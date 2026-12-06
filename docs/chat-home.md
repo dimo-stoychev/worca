@@ -64,21 +64,45 @@ Pins no longer show in a row. Every pinned workflow is listed in **More actions*
   archived, or hidden by its flag) simply doesn't show. Its pin is kept, so it shows again if the
   workflow comes back.
 
-## Chats column
+## Chats in the sidebar
 
-The Chat page's list has the Runs list's anatomy: a head with "Chats" and View ⌄ (Show with
-counts, Sort by and Group by as segmented rows, Select, Keyboard shortcuts), sections Pinned, then the Runs list's day sections
-(Today · Yesterday · Previous 7 days · Previous 30 days · Older, Older folded), divided rows with a state column and a `project · state · cost · time` sub line, a row ⋯ menu, a selection
-bar (⌘/Ctrl-click, Shift-click and a touch long-press select, as in the Runs list), a resize handle and the shared list keys. Pin and archive are new: Archive is blocked while a chat replies, runs
-a command or follows a run that is still going (the server answers 409 `CHAT_BUSY`), and sending a message in an
-archived chat unarchives it. The column's search moves into the top-bar search as a Chats group, and New chat is one +
-right after the list toggle in the conversation head (the browser extension's sidebar head shows the same +). The
-column loads only once Chat shows: while Chat is hidden, a change only marks the list stale, and the next show fetches
-it once; a load that failed is tried again on the next show. Below 1100px the column is an overlay with a scrim; a
-menu, picker or dialog opened from it keeps it open, and picking a chat closes it and focuses the composer. While
-View › Show is Designs (a filter that shows only while the design flag is on), the list holds only chats
-with a design (`GET /api/ask/threads?show=designs`, its total and counts too), and its New is "New design": it opens
-`#chat/new/design`, the design start, instead of a new chat; see [Design](design.md#in-the-chat).
+Your chats live in the left sidebar, on every page, under the main menu. Top to bottom the sidebar is: the logo row
+(fixed); a thin **quick strip** of four icons (Chat, Runs, Schedules, Workflows, with their badges) that shows only once
+the main menu has scrolled out of view; one scrolling band with **Projects** and **Workspaces**, the main menu (Chat,
+Runs, Schedules, Workflows), then the **Chats** section; and the Profile corner (fixed). The bottom of the band fades
+while more sits below it.
+
+- **The head.** "Chats", a search toggle, View ⌄ and **+ New**. It sticks to the top of the band, so New and search
+  stay one click away after the menu scrolls off. Search opens a box under the head that filters the list by the
+  server's search (`GET /api/ask/threads?q=`) and keeps the grouping; Escape in the box clears and closes it. The
+  search text is never stored.
+- **Grouped by project.** By default the chats sit under one foldable header per project (a folder icon, a
+  workspace's icon for a workspace, the name, the count of the loaded chats and a chevron), newest first inside, then
+  "No project" and "Several projects". View ⌄ › Group by still offers Date, Topic and None; the view is kept per
+  browser (`worca-cc.chats.view.v2`; an older stored view is read once with Group by set to Project). Under project
+  grouping a row's second line drops the project name: `state · cost · time`.
+- **Rows.** The Runs list's anatomy: a state column, a title that ellipsizes, a row ⋯ menu, a selection bar
+  (⌘/Ctrl-click, Shift-click and a touch long-press select, as in the Runs list), the runs a chat started under it, and
+  the shared list keys. The chat whose new reply lights the Chat row's dot carries a small dot of its own. "Show more"
+  at the end pages in older chats. Pin and archive: Archive is blocked while a chat replies, runs a command or follows
+  a run that is still going (the server answers 409 `CHAT_BUSY`), and sending a message in an archived chat
+  unarchives it.
+- **Always live.** The list re-reads on any page when a chat changes (debounced). Picking a chat on the Chat page opens
+  it in place; on any other page it goes to Chat. On a phone the drawer is the full sidebar: the list's own controls
+  (a group head, Show more, search, a selection) keep it open, and picking a chat or + New closes it.
+- **Keys on the Chat page.** ⌘\\ folds the menu to its icon rail, ⇧⌘L shows the chats (it unfolds a folded rail or
+  opens the phone drawer) and focuses one, ⌥↑/⌥↓ open the chat above or below. The icon rail shows no chats and no
+  quick strip.
+- **No chats column on the Chat page.** The Chat page has no list of its own; New chat is one + in the conversation
+  head (the browser extension's sidebar head shows the same +), and the top-bar search keeps a Chats group.
+- **Designs.** While View › Show is Designs (a filter that shows only while the design flag is on), the list holds only
+  chats with a design (`GET /api/ask/threads?show=designs`, its total and counts too), and its New is "New design": it
+  opens `#chat/new/design`, the design start, instead of a new chat; see [Design](design.md#in-the-chat).
+
+**Where the other pages went.** Statistics and Team metrics (Insights), Requirements (Build, a Labs page),
+Marketplace, Connectors and Models (Add-ons) and Team policy (Manage) are rows of the Profile corner's menu, under
+small labels, each at the interface mode it had in the sidebar. Their addresses (`#stats`, `#models`,
+`#marketplace`, …) still open them.
 
 Topic groups: Select › Group N or a chat's ⋯ › Add to group… puts chats in a group (one group per chat; adding a
 grouped chat moves it; ⋯ on a selected chat adds the whole selection). A group row shows its count and expands with ⌄; View › Group by › Topic lists one section per
@@ -108,7 +132,8 @@ back. Workflows has its own chat and no button.
 - **Size and layout.** Drag the column's left edge (or use the arrow keys on it) for 360–560px. Above
   1080px the column pushes the page, and the menu folds to its rail when the page would get too
   narrow. Between 761 and 1080px it covers the page. On a phone it fills the screen under the top bar.
-- **Head buttons.** The chat's title opens your chats. **New chat** starts one, **Open in Chat**
+- **Head buttons.** The chat's title opens your chats in a dropdown list; **Open History in Chat** at its foot goes to
+  Chat and focuses the sidebar's chats. **New chat** starts one, **Open in Chat**
   takes this chat to the Chat page, and **Hide chat** closes the column. Open or hidden is
   remembered across pages and reloads. A dot on the **Ask worca** button means a new reply: the
   button opens that chat, as the Chat row does.

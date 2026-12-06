@@ -32,7 +32,7 @@ test('Hooked shows the Advanced suggestion; dismiss hides it and does not change
   const banner = doc.getElementById(BANNER_ID);
   assert.ok(banner);
   assert.equal(banner.getAttribute('role'), 'status');
-  assert.match(banner.textContent, /You're Hooked\. Advanced mode shows Marketplace, Workspaces and Schedules in the sidebar\./);
+  assert.match(banner.textContent, /You're Hooked\. Advanced mode shows Workspaces and Schedules in the sidebar, and Statistics, Marketplace and Connectors in the Profile menu\./);
   const x = banner.querySelector('button[aria-label="Dismiss"]');
   assert.equal(x.querySelector('path').getAttribute('d'), 'M6 6l12 12M18 6L6 18');
   x.click();

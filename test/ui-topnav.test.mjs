@@ -21,14 +21,17 @@ test('pageTitle: New run, the three Runs routes, and the pages the sidebar does 
   assert.equal(pageTitle('settings'), 'Settings');
 });
 
-test('pageTitle: every sidebar page is named by its own sidebar label', () => {
+test('pageTitle: every sidebar page is named by its own sidebar label, and every page row of the account popup by its label', () => {
   const doc = new JSDOM(readIndexHtml()).window.document;
   const rows = [...doc.querySelectorAll('.nav button[data-nav]:not([data-nav="new"])')];
-  assert.ok(rows.length >= 12, `${rows.length} sidebar pages`);
+  assert.equal(rows.length, 6, `${rows.length} sidebar pages`);
   for (const b of rows) {
     const label = b.querySelector(':scope > span:not(.nav-count):not(.nav-rollup)').textContent.trim();
     assert.equal(pageTitle(b.dataset.nav), label, b.dataset.nav);
   }
+  const pages = [...doc.querySelectorAll('#acct-menu .mi-page[data-nav]')];
+  assert.equal(pages.length, 7, 'the pages that moved into the account popup');
+  for (const b of pages) assert.equal(pageTitle(b.dataset.nav), b.querySelector('.mi-lbl').textContent.trim(), b.dataset.nav);
 });
 
 test('pageTitle: every route app.js knows has a name; anything else is "Worca"', () => {

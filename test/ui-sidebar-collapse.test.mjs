@@ -193,8 +193,10 @@ test('every collapsed nav button gains a tooltip, and loses it on expand', async
     'the rail shows the avatar alone: its tooltip says who and what it opens (spend lives in the spend card, never on the avatar)');
   assert.equal(doc.querySelector('.nav button[data-nav="workflows"]').title, 'Workflows',
     'the tooltip is the label span verbatim — index.html:55');
-  assert.equal(doc.querySelector('.nav button[data-nav="stats"]').title, 'Statistics',
-    'the tooltip is the SIDEBAR label, Statistics (index.html)');
+  assert.deepEqual(rows().map(([n]) => n), ['projects', 'workspaces', 'chat', 'runs', 'schedules', 'workflows'], 'the rail keeps its icons');
+  assert.equal(doc.querySelector('.nav button[data-nav="projects"]').title, 'Projects',
+    'the tooltip is the SIDEBAR label (index.html)');
+  assert.equal(doc.querySelector('.nav button[data-nav="stats"]'), null, 'Statistics moved into the account popup');
   assert.match(doc.querySelector('.nav button[data-nav="runs"]').title, /^Runs/,
     'Runs keeps the count tooltip updateNavCounts owns (set at boot by '
     + 'refreshAllCounts, app.js:14034)');
@@ -248,7 +250,51 @@ test('a row or the foot changing height repaints the hairlines (a ResizeObserver
   const ro = made.find((o) => o.targets.includes(band));
   assert.ok(ro, 'the scroll band is observed');
   assert.ok(ro.targets.includes(doc.querySelector('#side-scroll > .nav')), 'and the nav inside it (rows added or kept)');
+  assert.ok(ro.targets.includes(doc.getElementById('side-chats')), 'and the chats (they load, fold and page)');
   stubScroll(band, { scrollTop: 0, clientHeight: 300, scrollHeight: 640 });
   ro.cb([]);
   assert.equal(doc.querySelector('.sidebar').classList.contains('under-bottom'), true);
+});
+
+test('the quick strip shows once the main menu has scrolled out of the band, and hides on the way back (scroll, resize and the observer repaint it)', async () => {
+  const made = [];
+  class FakeResizeObserver {
+    constructor(cb) { this.cb = cb; this.targets = []; made.push(this); }
+    observe(el) { this.targets.push(el); }
+    unobserve() {} disconnect() {}
+  }
+  const { window, click } = await boot({ resizeObserver: FakeResizeObserver });
+  const doc = window.document;
+  const band = doc.getElementById('side-scroll');
+  const nav = doc.querySelector('#side-scroll > .nav');
+  const strip = doc.getElementById('side-quick');
+  const m = stubScroll(band, { scrollTop: 0, clientHeight: 400, scrollHeight: 1400 });
+  // The boxes, as in a browser: the band starts under the 48px logo row; the menu's offsetTop (from <body>) is no measure.
+  const geo = { height: 260 };
+  band.getBoundingClientRect = () => ({ top: 48, bottom: 448 });
+  nav.getBoundingClientRect = () => ({ top: 48 - m.scrollTop, bottom: 48 - m.scrollTop + geo.height });
+  Object.defineProperty(nav, 'offsetTop', { configurable: true, get: () => 48 });
+  band.dispatchEvent(new window.Event('scroll'));
+  assert.equal(strip.hidden, true, 'the menu shows: no strip');
+  m.scrollTop = 200; band.dispatchEvent(new window.Event('scroll'));
+  assert.equal(strip.hidden, true, 'part of the menu still shows');
+  m.scrollTop = 259; band.dispatchEvent(new window.Event('scroll'));
+  assert.equal(strip.hidden, false, 'the menu\'s bottom reached the top (1px of slack)');
+  m.scrollTop = 30; band.dispatchEvent(new window.Event('scroll'));
+  assert.equal(strip.hidden, true, 'back up: hidden');
+  geo.height = 20;
+  made.find((o) => o.targets.includes(band)).cb([]);
+  assert.equal(strip.hidden, false, 'the observer repaints it (a level change shrank the menu)');
+  geo.height = 260;
+  window.dispatchEvent(new window.Event('resize'));
+  assert.equal(strip.hidden, true, 'a resize repaints it');
+  // Its buttons route like the menu's and light up with it.
+  const q = strip.querySelector('[data-nav="runs"]');
+  click('.side-quick [data-nav="runs"]');
+  window.dispatchEvent(new window.Event('hashchange'));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(q.getAttribute('aria-current'), 'page');
+  assert.ok(q.classList.contains('active'));
+  assert.equal(doc.querySelector('.nav button[data-nav="runs"]').getAttribute('aria-current'), 'page');
 });

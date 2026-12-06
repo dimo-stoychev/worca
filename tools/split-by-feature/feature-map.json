@@ -328,6 +328,7 @@
         "selectors": [
           ".flag-chip",
           ".nav button > span.flag-chip",
+          ".mi > span.flag-chip",
           ".flags-warn",
           ".flags-host",
           ".flag-row",

@@ -593,9 +593,10 @@ test('Save: declining the overwrite confirm sends no second POST', async () => {
   assert.equal(calls.filter((c) => c.url.endsWith('/save')).length, 1);
 });
 
-test('index.html: a Simple-level, flag-gated nav row and a page section', () => {
+test('index.html: a Simple-level, flag-gated page row in the account popup (under Build) and a page section', () => {
   const html = readIndexHtml();
-  assert.match(html, /<button type="button" data-nav="requirements" data-min-level="simple" data-flag="requirements" data-flag-chip>/);
+  assert.match(html, /<div class="msub" role="group" aria-labelledby="acct-k-build" data-min-level="simple" data-flag="requirements">\s*<div class="mi-k" id="acct-k-build">Build<\/div>\s*<button type="button" class="mi menu-item mi-page" role="menuitem" data-nav="requirements" data-min-level="simple" data-flag="requirements" data-flag-chip>/);
+  assert.doesNotMatch(html, /<button type="button" data-nav="requirements"/, 'no sidebar row any more');
   assert.match(html, /<section class="view hidden" data-view="requirements">[\s\S]*id="requirements-host"/);
   const topnav = readFileSync(new URL('../ui/public/topnav.mjs', import.meta.url), 'utf8');
   assert.match(topnav, /requirements: 'Requirements'/);

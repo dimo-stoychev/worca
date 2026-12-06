@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
+import { applyFlags } from '../ui/public/flags.mjs';
 
 // Release each booted window after its test (see test/helpers/jsdom-release.mjs).
 const trackDom = useDomRelease(afterEach);
@@ -32,9 +33,17 @@ async function boot(url = 'http://localhost:4317/') {
   let lastWs = null;
   window.WebSocket = class { constructor() { this.readyState = 1; this._l = {}; lastWs = this; }
     send() {} close() {} addEventListener(t, fn) { (this._l[t] ||= []).push(fn); } };
-  window.fetch = (u) => String(u).includes('/api/projects')
+  // The Statistics page reads one snapshot (the moved-rows rows open it).
+  const STATS = { range: 'month', bucket: 'day', windowStartMs: Date.now() - 30 * 864e5, windowEndMs: Date.now(), prev: null, budget: null, series: [],
+    totals: { spentUsd: 0, pipelineSpendUsd: 0, ask: { spendUsd: 0, sessions: 0, turns: 0 }, workedMs: 0, runs: 0, finished: 0, stopped: 0, failed: 0, paused: 0, running: 0, prsOpened: 0, prsMerged: 0 } };
+  // The moved pages' first reads (ui-addons-pages and ui-ask-side-shell answer them the same way).
+  const PAGES = [['/api/stats', STATS], ['/api/providers', {}], ['/api/models', { models: [], predefined: [], efforts: [] }], ['/api/plugins', { plugins: [], orphans: [] }],
+    ['/api/marketplaces', { marketplaces: [] }], ['/api/mcp/sets/', { set: { id: 'general', name: 'General', group: 'general', greyed: false, home: null, usedBy: [] }, members: [] }], ['/api/mcp/sets', { newer: false, sets: [] }], ['/api/team-metrics/scopes', { projects: [], workspaces: [], scopes: { projects: [], workspaces: [] }, anyEnabled: false }],
+    ['/api/policy/scopes', { projects: [], workspaces: [], scopes: { projects: [], workspaces: [] }, homes: [], requirements: [], blockedPlugins: [], anyEnabled: false }]];
+  const page = (u) => { const hit = PAGES.find(([p]) => String(u).startsWith(p)); return hit ? Promise.resolve({ ok: true, status: 200, json: async () => hit[1] }) : null; };
+  window.fetch = (u) => page(u) || (String(u).includes('/api/projects')
     ? Promise.resolve({ ok: true, status: 200, json: async () => ({ projects: [{ name: 'proj', path: PROJECT, exists: true }] }) })
-    : Promise.resolve({ ok: true, status: 200, json: async () => ({ config: { steps: {}, customModels: [] }, models: [], efforts: [], pipelines: 0, projects: 0, workspaces: 0 }) });
+    : Promise.resolve({ ok: true, status: 200, json: async () => ({ config: { steps: {}, customModels: [] }, models: [], efforts: [], pipelines: 0, projects: 0, workspaces: 0 }) }));
   for (const k of ['window', 'document', 'location', 'localStorage', 'WebSocket', 'fetch', 'navigator']) {
     try { Object.defineProperty(globalThis, k, { value: window[k], configurable: true, writable: true }); } catch {}
   }
@@ -152,4 +161,69 @@ test('F-5: an unknown address opens Chat, rewrites the hash and says so; an empt
       assert.deepEqual(toastTitles(), []);
     } },
   ]);
+});
+
+// ---- the pages that moved into the account popup (the sidebar merge) ----
+const MOVED = [['stats', 'stats'], ['team-metrics', 'team-metrics'], ['requirements', 'requirements'], ['marketplace', 'marketplace'],
+  ['connectors', 'connectors'], ['models', 'models'], ['team-policy', 'team-policy']];
+const go = async (window, hash) => { window.location.hash = hash; window.dispatchEvent(new window.Event('hashchange')); for (let i = 0; i < 4; i += 1) await tick(); };
+const shown = (doc) => [...doc.querySelectorAll('section.view')].filter((v) => !v.classList.contains('hidden')).map((v) => v.dataset.view);
+
+test('clicking each moved row routes to its view and closes the popup', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  applyFlags({ requirements: true }, doc);             // Requirements is a Labs page: off, its address opens Chat
+  await checkRows(MOVED.map(([view]) => ({ name: view, run: async () => {
+    await go(window, 'runs');
+    click(window, doc.getElementById('side-acct'));
+    assert.equal(doc.getElementById('acct-menu').hidden, false, 'the popup is open');
+    click(window, doc.querySelector(`#acct-menu .mi-page[data-nav="${view}"]`));
+    for (let i = 0; i < 4; i += 1) await tick();
+    assert.equal(window.location.hash, `#${view}`);
+    assert.deepEqual(shown(doc), [view]);
+    assert.equal(doc.getElementById('acct-menu').hidden, true, 'a page row closes the popup');
+  } })));
+});
+
+test('each old address opens its page: the moved views and MOVED_ROUTES (#plugins, #settings/mcp, #providers)', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  applyFlags({ requirements: true }, doc);             // Requirements is a Labs page: off, its address opens Chat
+  const want = [...MOVED, ['plugins', 'marketplace'], ['settings/mcp', 'connectors'], ['providers', 'models']];
+  await checkRows(want.map(([hash, view]) => ({ name: `#${hash}`, run: async () => {
+    await go(window, 'runs');
+    await go(window, hash);
+    assert.deepEqual(shown(doc), [view]);
+    assert.equal(doc.querySelector(`#acct-menu .mi-page[data-nav="${view}"]`).getAttribute('aria-current'), 'page', 'its popup row says it is open');
+  } })));
+});
+
+test('on #models the Models row has aria-current=page and the spend card\'s button does not', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  const spendBtn = doc.createElement('button');            // the spend card's Details-style button (renderSpendCard: data-nav, no .mi-page)
+  spendBtn.dataset.nav = 'models';
+  doc.getElementById('acct-spend').append(spendBtn);
+  await go(window, 'models');
+  assert.equal(doc.querySelector('#acct-menu .mi-page[data-nav="models"]').getAttribute('aria-current'), 'page');
+  assert.equal(spendBtn.hasAttribute('aria-current'), false, 'only the page rows light up');
+  assert.deepEqual([...doc.querySelectorAll('#acct-menu [aria-current="page"]')].map((n) => n.dataset.nav), ['models']);
+  await go(window, 'runs');
+  assert.equal(doc.querySelector('#acct-menu .mi-page[data-nav="models"]').hasAttribute('aria-current'), false, 'left: unlit');
+});
+
+test('the quick strip\'s buttons route and light up like the nav', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  for (const view of ['chat', 'runs', 'schedules', 'workflows']) {
+    await go(window, view === 'runs' ? 'workflows' : 'runs');
+    const q = doc.querySelector(`#side-quick button[data-nav="${view}"]`);
+    click(window, q);
+    for (let i = 0; i < 4; i += 1) await tick();
+    assert.equal(window.location.hash.split('/')[0], `#${view}`, view);
+    assert.ok(q.classList.contains('active'), `${view} lit`);
+    assert.equal(q.getAttribute('aria-current'), 'page');
+    assert.equal(doc.querySelector(`.nav button[data-nav="${view}"]`).getAttribute('aria-current'), 'page', 'the menu row with it');
+    assert.deepEqual([...doc.querySelectorAll('#side-quick [aria-current="page"]')].map((b) => b.dataset.nav), [view], 'one at a time');
+  }
 });

@@ -53,7 +53,7 @@ function mediaStub(width) {
   return { matchMedia, resize };
 }
 
-async function boot({ width = 1280, seed = {} } = {}) {
+async function boot({ width = 1280, seed = {}, threads = null } = {}) {
   const dom = trackDom(new JSDOM(html, { url: 'http://localhost:4317/' }));
   const { window } = dom;
   window.Element.prototype.scrollIntoView = function () {};
@@ -65,6 +65,16 @@ async function boot({ width = 1280, seed = {} } = {}) {
     send() {} close() {} addEventListener(t, fn) { (this._l[t] ||= []).push(fn); } };
   window.fetch = (u) => {
     const url = String(u);
+    // The sidebar's chats (`threads`): the list, and each chat's snapshot.
+    if (threads && url.startsWith('/api/ask/threads?')) {
+      const paged = url.includes('cursor=');
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ threads: paged ? [] : threads, cursor: paged ? null : 'c1', total: threads.length + 5, counts: {} }) });
+    }
+    const one = threads && /^\/api\/ask\/threads\/(ask_[0-9a-f]{8})$/.exec(url);
+    if (one) {
+      const t = threads.find((x) => x.id === one[1]);
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ thread: { ...t, model: null, effort: null, sessionId: null, context: null }, messages: [], attachments: [], runLinks: [], inFlight: null }) });
+    }
     if (url.includes('/api/projects')) {
       return Promise.resolve({ ok: true, status: 200, json: async () => ({ projects: [{ name: 'proj', path: PROJECT, exists: true }] }) });
     }
@@ -186,7 +196,8 @@ test('phone drawer: opens; closes by scrim/close/Escape/route/back/resize with f
       key('Escape');
       assert.equal($('#acct-menu').hidden, true, '…then the menu…');
       assert.ok(body.classList.contains('nav-open'), '…and never the drawer');
-      click('.nav button[data-nav="stats"]');
+      click('#side-acct');
+      click('#acct-menu .mi-page[data-nav="stats"]');   // Statistics lives in the account popup now
       await tick();
       assert.equal(window.location.hash, '#stats');
       assert.equal(body.classList.contains('nav-open'), false);
@@ -250,4 +261,89 @@ test('phone drawer: only a route closes it; a popup trigger and an option inside
   assert.ok(doc.body.classList.contains('nav-open'), 'an option inside a popup is not a route');
   click('#go');
   assert.equal(doc.body.classList.contains('nav-open'), false, 'a page inside a popup is');
+});
+
+// ---- the phone drawer and the sidebar's chats (the sidebar merge) ----
+const chat = (id, projectKey, title) => ({ id, title, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), totals: {},
+  scope: projectKey ? { projectKey } : null, inFlight: false, waiting: false, tracking: false, trackingRuns: 0, commands: 0, archived: false });
+const CHATS = [chat('ask_000000a1', 'alpha-1', 'Fix login'), chat('ask_000000a2', 'alpha-1', 'Docs'), chat('ask_000000b1', 'beta-2', 'Header')];
+
+test('phone drawer: the chats\' own controls keep it open (a project group, Show more, search, a bulk button); picking a chat, current or not, closes it', async () => {
+  const { $, click, window } = await boot({ width: 390, threads: CHATS });
+  const doc = window.document;
+  for (let i = 0; i < 6; i += 1) await tick();
+  const open = () => doc.body.classList.contains('nav-open');
+  const side = (sel) => doc.querySelector(`#side-chats ${sel}`);
+  assert.ok(side('a.runs-row[data-row-key="chat:ask_000000a1"]'), 'precondition: the sidebar lists the chats');
+  click('#mbar-menu');
+  assert.ok(open());
+  await checkRows([
+    { name: 'a project group head folds and unfolds; the drawer stays', run: () => {
+      click(side('.runs-sec[data-section="project:alpha-1"] .runs-sec-head'));
+      assert.equal(side('.runs-sec[data-section="project:alpha-1"] .runs-sec-head').getAttribute('aria-expanded'), 'false');
+      assert.ok(open());
+      click(side('.runs-sec[data-section="project:alpha-1"] .runs-sec-head'));
+      assert.ok(open());
+    } },
+    { name: 'Show more pages in; the drawer stays', run: async () => {
+      click(side('.runs-older'));
+      await tick();
+      assert.ok(open());
+    } },
+    { name: 'the search toggle opens the box; the drawer stays', run: () => {
+      click(side('.side-chats-search-btn'));
+      assert.equal(side('.side-chats-qrow').hidden, false);
+      assert.ok(open());
+      click(side('.side-chats-search-btn'));
+      assert.ok(open());
+    } },
+    { name: 'a bulk button (select a chat, then Cancel); the drawer stays', run: () => {
+      click(side('.runs-item[data-row-key="chat:ask_000000a2"] .runs-check'));
+      assert.equal(side('.runs-bulk').hidden, false);
+      click(side('.runs-bulk [data-bulk="cancel"]'));
+      assert.equal(side('.runs-bulk').hidden, true);
+      assert.ok(open());
+    } },
+    { name: 'picking a chat closes it (the Chat page: opened in place)', run: async () => {
+      click(side('a.runs-row[data-row-key="chat:ask_000000b1"]'));
+      assert.equal(open(), false, 'closed at once (closeSideNav), before any route');
+      for (let i = 0; i < 4; i += 1) await tick();
+      assert.equal(window.location.hash, '#chat/ask_000000b1');
+    } },
+    { name: 'picking the chat already open closes it too (no route to do it)', run: async () => {
+      click('#mbar-menu');
+      assert.ok(open());
+      const before = window.location.hash;
+      click(side('a.runs-row[data-row-key="chat:ask_000000b1"]'));
+      assert.equal(open(), false);
+      assert.equal(window.location.hash, before);
+    } },
+    { name: 'off the Chat page a pick routes to the chat and closes it', run: async () => {
+      window.location.hash = 'runs';
+      window.dispatchEvent(new window.HashChangeEvent('hashchange'));
+      for (let i = 0; i < 4; i += 1) await tick();
+      click('#mbar-menu');
+      click(side('a.runs-row[data-row-key="chat:ask_000000a2"]'));
+      assert.equal(open(), false);
+      for (let i = 0; i < 4; i += 1) await tick();
+      assert.equal(window.location.hash, '#chat/ask_000000a2');
+    } },
+    { name: 'the quick strip shows in the drawer after scrolling past the menu', run: () => {
+      click('#mbar-menu');
+      const band = $('#side-scroll');
+      const nav = $('#side-scroll > .nav');
+      const m = { scrollTop: 0, clientHeight: 500, scrollHeight: 1500 };
+      for (const k of Object.keys(m)) Object.defineProperty(band, k, { configurable: true, get: () => m[k], set: (v) => { m[k] = v; } });
+      // The boxes, as in a browser: the band under the 48px logo row, the menu 240px tall at the band's scroll top.
+      band.getBoundingClientRect = () => ({ top: 48, bottom: 548 });
+      nav.getBoundingClientRect = () => ({ top: 48 - m.scrollTop, bottom: 48 - m.scrollTop + 240 });
+      band.dispatchEvent(new window.Event('scroll'));
+      assert.equal($('#side-quick').hidden, true);
+      m.scrollTop = 300;
+      band.dispatchEvent(new window.Event('scroll'));
+      assert.equal($('#side-quick').hidden, false);
+      click('.side-quick [data-nav="schedules"]');
+      assert.equal(open(), false, 'a quick button is a route: the drawer closes');
+    } },
+  ]);
 });

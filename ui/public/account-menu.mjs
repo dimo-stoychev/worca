@@ -6,6 +6,7 @@
 import { BUDGET_WARN_AT, DEFAULT_FMT, fmtResetAt, periodWord, windowSaved, signedUsd, SAVED_NOTE } from './stats-view.mjs';
 import { freeDailyRow } from './openrouter-free-view.mjs';
 import { ICONS, iconSvg } from './icons.mjs';
+import { levelShows } from './ui-level.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -290,4 +291,20 @@ export function paintAwayRow(btn, row, { busy = false, err = '' } = {}) {
   btn.setAttribute('aria-description', tip);
   if (row.disabled || busy) btn.setAttribute('aria-disabled', 'true');
   else btn.removeAttribute('aria-disabled');
+}
+
+/**
+ * The account popup's pages section (#acct-pages: Insights, Build, Add-ons, Manage). Each group (.msub) carries its
+ * lowest row's level and any flag; the section hides when no group passes both, so the popup draws no empty divider
+ * between the switches and the preferences (its hairlines see only [hidden]). Pure DOM: app.js calls it at boot, on
+ * worca:level and after each flags frame.
+ */
+export function paintAcctPages(doc, { level, flagOn = () => false } = {}) {
+  const sect = doc.getElementById('acct-pages');
+  if (!sect) return;
+  // A group kept visible (the page open is one of its rows: app.js paintLevelBanner) shows at any level.
+  const shows = (g) => (!!g.dataset.levelKeep || levelShows(level, g.dataset.minLevel || 'simple'))
+    && String(g.dataset.flag || '').split(/\s+/).filter(Boolean).every((k) => flagOn(k));
+  const hide = ![...sect.querySelectorAll('.msub')].some(shows);
+  if (sect.hidden !== hide) sect.hidden = hide;
 }

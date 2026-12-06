@@ -79,10 +79,10 @@ test('first paint, live flip, events, and flags × levels', async () => {
       chip(b);
       assert.equal(b.nextElementSibling.className, 'flag-chip flag-chip-experimental');
     } },
-    { name: 'chip: a sidebar row wears it inside, right after its label, as text (a sibling would be a rail row of its own)', run: () => {
+    { name: 'chip: the Requirements Labs chip is a span inside the row, not a sibling link (the account popup row; a .nav row the same)', run: () => {
       const { document: doc } = page({ flags: { requirements: true } });
       decorateFlagChips(doc);
-      const b = doc.querySelector('.nav > button[data-nav="requirements"]');
+      const b = doc.querySelector('#acct-menu .mi-page[data-nav="requirements"]');
       const c = b.querySelector(':scope > .flag-chip');
       assert.ok(c, 'the chip is inside the row');
       assert.equal(c.tagName, 'SPAN', 'no link inside a button');
@@ -94,9 +94,16 @@ test('first paint, live flip, events, and flags × levels', async () => {
       // the stage word as everywhere else (Labs, like the Chat home's Shaper badge): short enough for the rail row
       assert.equal(c.textContent, 'Labs');
       assert.ok(!(b.nextElementSibling && b.nextElementSibling.classList.contains('flag-chip')), 'no chip row under it');
-      assert.equal(doc.querySelectorAll('.nav > .flag-chip').length, 0, 'no flagged row of the rail gets a sibling chip');
+      assert.equal(doc.querySelectorAll('.nav > .flag-chip, #acct-menu .msub > .flag-chip').length, 0, 'no sibling chip: the arrow keys rove menuitems only');
       decorateFlagChips(doc);
       assert.equal(b.querySelectorAll('.flag-chip').length, 1, 'idempotent');
+      // A row of the sidebar's own nav still takes it inside (the rule kept for .nav buttons).
+      const n = doc.createElement('button'); n.dataset.flag = 'requirements'; n.dataset.flagChip = ''; n.append(doc.createElement('span'));
+      doc.querySelector('.nav').append(n);
+      chip(n);
+      assert.equal(n.querySelector(':scope > span.flag-chip')?.tagName, 'SPAN');
+      n.remove();
+      assert.match(css, /\.mi > span\.flag-chip\{[^}]*margin-left:auto/, 'pushed to the popup row\'s right edge');
       // the label rule (flex:1, ellipsis) must not take the chip: it keeps its own width
       const at = (sel) => css.indexOf(sel);
       assert.match(css, /\.nav button > span\.flag-chip\{[^}]*flex:none/);

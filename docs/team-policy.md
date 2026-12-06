@@ -221,7 +221,7 @@ any project or workspace that resolves a policy from the cached branch reads
 
 ## The Team policy page
 
-The page is **Manage › Team policy** in the sidebar (Expert level). It separates what the team publishes from what your machine makes of it.
+The page is **Manage › Team policy** in the Profile menu (Expert level). It separates what the team publishes from what your machine makes of it.
 
 - The **top right** carries the sync chip that Team metrics uses: how fresh this machine's copy
   is, and **Refresh**. Nothing about the document itself.

@@ -45,8 +45,8 @@ Open **Profile** (see "Where to see your level") and read **To reach <next level
 
 When you reach Hooked, Worca offers Advanced mode; when you reach WorcaHolic it offers Expert mode. A dismissible banner appears at the top of the page, below the connection banner:
 
-- At Hooked: "You're Hooked. Advanced mode shows Marketplace, Workspaces and Schedules in the sidebar." with a **Try Advanced mode** button.
-- At WorcaHolic: "You're WorcaHolic. Expert mode shows Team metrics, Team policy and the Models page in the sidebar." with a **Try Expert mode** button.
+- At Hooked: "You're Hooked. Advanced mode shows Workspaces and Schedules in the sidebar, and Statistics, Marketplace and Connectors in the Profile menu." with a **Try Advanced mode** button.
+- At WorcaHolic: "You're WorcaHolic. Expert mode shows Team metrics, Team policy and the Models page in the Profile menu." with a **Try Expert mode** button.
 
 Click **Try Advanced mode** (or **Try Expert mode**) to switch the Interface mode. Click the close button to dismiss it. Your mode changes only if you say yes, and your first answer stands: a mode you answered is never offered again. The banner is not shown when you are already in that mode or a bigger one. A dismissed Expert offer is not followed by an Advanced one. A person who already holds Hooked or WorcaHolic when the current ladder first runs is not offered the mode for a level they already have. You can change the Interface mode any time from the account menu.
 
@@ -89,7 +89,7 @@ The choices of **Pick any 2** at WorcaHolic:
 
 Thresholds are the `WORCA_THRESHOLDS` constants in `src/shared/worca-levels.mjs`: `runnerSteps` 6, `runnerRealRuns` 3, `hookedRuns` 10, `hookedDays` 3, `hookedPick` 2, `hookedProjects` 2, `prsOpened` 1, `parallelFeatures` 2, `holicMergedPrs` 5, `holicPick` 2, `repeatingScheduleRuns` 3, `addonsAtOnce` 2, `holicProjects` 3, `councilDays` 20, `councilWindow` 30, `nudgeAt` 0.75.
 
-Schedules, Workspaces, Marketplace, Team metrics and Team policy are not in the sidebar in Simple mode, so the hints say the **Open** button opens the page anyway.
+Schedules and Workspaces are not in the sidebar in Simple mode, nor Marketplace, Team metrics and Team policy in the Profile menu, so the hints say the **Open** button opens the page anyway.
 
 ### Item rules
 

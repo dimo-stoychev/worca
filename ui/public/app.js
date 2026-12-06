@@ -283,7 +283,8 @@ import {
 } from './source-pane.mjs';
 import { renderStatsBody, renderStatsView, renderBudgetReadout, costPauseWords, statsQuery, groupsToCsv, statsRangeLabel, DEFAULT_FMT } from './stats-view.mjs';
 import { createCostReport } from './cost-report.mjs';
-import { personInitials, describeAccount, paintAccountCorner, paintIdentityCard, renderSpendCard, paintAwayRow, paintAppearanceIcon } from './account-menu.mjs';
+import { personInitials, describeAccount, paintAccountCorner, paintIdentityCard, renderSpendCard, paintAwayRow, paintAppearanceIcon, paintAcctPages } from './account-menu.mjs';
+import { mountSideQuick } from './side-quick.mjs';
 import { usageModel, ringParts, paintUsageRings, paintUsageRow, renderUsageMenu } from './usage-view.mjs';
 import { createComposer, isReservedWorkflowId, isBuiltinWorkflow } from './graph/composer.mjs';
 import { createWorkflowsShell, toSpawnEntry } from './workflows/shell.mjs';
@@ -539,7 +540,7 @@ const pageMarkdown = (text) => (hdMarkdown.isReady() ? hdMarkdown.render(text) :
 
 let askPanel = null;           // Chat panel — assigned by the boot mount; every seam uses askPanel?.
 let askSide = null;            // Ask worca beside the page: the side column's controller (ask-side.mjs), made after askPanel
-let askHistoryOnChat = false;  // the column's "Open History in Chat": the Chat page opens its History column once it hosts the chat
+let askListOnChat = false;  // the column's "Open History in Chat": once Chat hosts the chat, the sidebar's chats show and take the focus
 let askEntryThread = null;     // openChat({ threadId }) on a hidden column: the chat it opens on (askSide onShow), never the stored one first
 let chatSummariesPref = true;    // Settings › Chat › Summarise commands (#911): GET /api/settings chat.summariseCommands
 function setChatSummariesPref(chat) {
@@ -1489,13 +1490,20 @@ function railCollapsed() {
 // shows at an edge only while pages run under it (style.css .under-top / .under-bottom).
 // Repainted on scroll, resize, every rail change (repaintNavMode) and level change, and —
 // through a ResizeObserver on the band and the nav — whenever rows or the foot change height.
-// Looked up per call (no module-level const): repaintNavMode may run before this line does.
+// Looked up per call (no module-level const): repaintNavMode may run before this line does. The quick strip
+// (side-quick.mjs) shows once the main menu has scrolled out of the band; it is painted here too.
 function paintSideEdges() {
   const aside = $('.sidebar');
   const band = document.getElementById('side-scroll');
   if (!aside || !band) return;
   aside.classList.toggle('under-top', band.scrollTop > 0);
   aside.classList.toggle('under-bottom', band.scrollTop + band.clientHeight < band.scrollHeight - 1);
+  sideQuick().paint();
+}
+/** The quick strip's controller, made on first use (a hoisted function: repaintNavMode may run before this line). */
+function sideQuick() {
+  return sideQuick.ctl || (sideQuick.ctl = mountSideQuick({ doc: document, strip: document.getElementById('side-quick'),
+    scroller: document.getElementById('side-scroll'), menu: document.querySelector('#side-scroll > .nav') }));
 }
 {
   const band = document.getElementById('side-scroll');
@@ -1506,6 +1514,8 @@ function paintSideEdges() {
     ro.observe(band);
     const nav = band.querySelector(':scope > .nav');
     if (nav) ro.observe(nav);
+    const chats = document.getElementById('side-chats');   // the chats grow and shrink as they load, fold and page
+    if (chats) ro.observe(chats);
   }
 }
 
@@ -1727,6 +1737,11 @@ $('.sidebar')?.addEventListener('click', (e) => {
   // A popup trigger, or a button inside a popup that is not a page (a mode, the away row), is no
   // route; a page inside a popup ([data-nav]: Settings, Details, Raise limit, Free requests) is.
   if (!b || b.matches('[aria-haspopup]') || (b.closest('[role="menu"]') && !b.matches('[data-nav]'))) return;
+  // The chats' own controls (a group head, Show more, search, View, a bulk button, a row's runs) keep the drawer
+  // open; a chat pick or + New closes it through the panel (closeSideNav). Read from the event's path: the list
+  // repaints under the click, so the pressed button is often detached by now.
+  const chats = document.getElementById('side-chats');
+  if (chats && (chats.contains(b) || (typeof e.composedPath === 'function' && e.composedPath().includes(chats)))) return;
   setMobileNavOpen(false);
 });
 document.addEventListener('keydown', (e) => {
@@ -12176,7 +12191,7 @@ document.addEventListener('keydown', (e) => {
   if (currentView() !== 'workspace-create') return;
   if (askPanel?.ownsKey(e)) return;
   if (e.target?.closest?.('.term-pane')) return;                     // Escape typed in the terminal (vim, less) is the shell's
-  if (e.target?.closest?.('#ask-side')) return;                      // Ask worca beside the page: an Escape typed in the side column is the chat's
+  if (ownsPageKeys(e)) return;                      // the side column or the sidebar's chats: an Escape typed there is theirs
   if (document.querySelector('.wfv-menu, .group-picker, .label-picker')) return;   // an open menu or picker (in <body>: the side column's Chats list too) closes first
   if (dialogOpen(document)) return;                                    // a pop-up owns Escape
   if (document.querySelector('.viewer-modal:not(.hidden), .guide-layer')) return; // a dialog or the guide owns Escape
@@ -22947,7 +22962,7 @@ document.addEventListener('keydown', (e) => {
   if (document.querySelector('.wfv-menu, .group-picker, .label-picker')) return;   // an open menu or picker closes first
   // Escape typed in a text field (the search) is the field's: the browser clears it (a switch or a button is no field).
   if (e.target?.matches?.('input:not([type=checkbox]):not([type=radio]), textarea, select')) return;
-  if (e.target?.closest?.('#ask-side')) return;                      // Ask worca beside the page: the chat's Escape
+  if (ownsPageKeys(e)) return;                      // the side column or the sidebar's chats: their Escape
   if (askPanel?.ownsKey(e)) return;
   if (e.target?.closest?.('.term-pane')) return;                     // Escape typed in the terminal (vim, less) is the shell's
   if (document.querySelector('.guide-layer')) return;                // the guide owns Escape
@@ -34463,7 +34478,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (askPanel?.ownsKey(e)) return;
   if (e.target?.closest?.('.term-pane')) return;                     // Escape typed in the terminal (vim, less) is the shell's
-  if (e.target?.closest?.('#ask-side')) return;                      // Ask worca beside the page: an Escape typed in the side column is the chat's
+  if (ownsPageKeys(e)) return;                      // the side column or the sidebar's chats: an Escape typed there is theirs
   if (e.target?.closest?.('.ask-changes')) return;                   // the row's Ask for changes field: its Escape is the field's
   // Any pop-up on screen owns Escape — modal-guard.mjs hands it to the one on top — and the detail screen
   // stays. Capture phase, so this reads the state BEFORE the guard closes that pop-up.
@@ -34489,7 +34504,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (askPanel?.ownsKey(e)) return;
   if (e.target?.closest?.('.term-pane')) return;                     // Escape typed in the terminal (vim, less) is the shell's
-  if (e.target?.closest?.('#ask-side')) return;                      // Ask worca beside the page: an Escape typed in the side column is the chat's
+  if (ownsPageKeys(e)) return;                      // the side column or the sidebar's chats: an Escape typed there is theirs
   if (e.target?.closest?.('.ask-changes')) return;                   // the row's Ask for changes field: its Escape is the field's
   if (dialogOpen(document)) return;                                    // a pop-up owns Escape (modal-guard.mjs)
   if (currentView() !== 'running') return;
@@ -34509,7 +34524,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (askPanel?.ownsKey(e)) return;
   if (e.target?.closest?.('.term-pane')) return;                     // Escape typed in the terminal (vim, less) is the shell's
-  if (e.target?.closest?.('#ask-side')) return;                      // Ask worca beside the page: an Escape typed in the side column is the chat's
+  if (ownsPageKeys(e)) return;                      // the side column or the sidebar's chats: an Escape typed there is theirs
   if (document.querySelector('.wfv-menu, .group-picker, .label-picker')) return;   // an open menu or picker (in <body>: the side column's Chats list too) closes first
   if (dialogOpen(document)) return;                                    // a pop-up owns Escape (modal-guard.mjs)
   if (currentView() !== 'projects') return;
@@ -38507,7 +38522,7 @@ function overlayUp() {
 document.addEventListener('keydown', (e) => {
   // openMenu (workflows/menu.mjs) and the group picker stop their Escape at the menu, so it never gets here.
   if (e.key !== 'Escape' || e.defaultPrevented || overlayUp() || document.querySelector('.wfv-menu, .group-picker, .label-picker')) return;
-  if (e.target?.closest?.('#ask-side')) return;   // Ask worca beside the page: an Escape typed in the side column is the chat's
+  if (ownsPageKeys(e)) return;   // the side column or the sidebar's chats: an Escape typed there is theirs
   if (!runsUi.sel.size && !runsUi.selecting) return;
   e.preventDefault();
   runsUi.sel.clear();
@@ -38518,7 +38533,7 @@ document.addEventListener('keydown', (e) => {
 // ? anywhere on the Runs page (not while typing, not over a menu or a modal): the one Keyboard shortcuts sheet.
 document.addEventListener('keydown', (e) => {
   if (e.defaultPrevented || document.querySelector('section.view[data-view="runs"]')?.classList.contains('hidden') !== false) return;
-  if (e.target?.closest?.('#ask-side')) return;   // Ask worca beside the page: a ? typed in the side column opens the Chat keys
+  if (ownsPageKeys(e)) return;   // the side column or the sidebar's chats: a ? typed there is theirs
   const t = e.target;
   if (listKeyAction({ key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey,
     targetIsRow: false, inField: !!t.closest?.(LIST_FIELD) }) !== 'help') return;
@@ -38976,7 +38991,7 @@ function keepPaneFocus(screen) {
 let runDetailState = { runId: '', screen: null };
 // Chat P4: the run panel's own state (see "Chat P4: the run panel" below). Declared here, beside the
 // screen state it shares, so it is initialised before anything that could paint a run screen runs.
-const crp = { open: false, kind: '', id: '', want: null, waiting: '', historySeen: false, closedHistory: false, opener: null, handOff: false, lastWidth: 0,
+const crp = { open: false, kind: '', id: '', want: null, waiting: '', historySeen: false, opener: null, handOff: false, lastWidth: 0,
   aside: null, tabId: '', inTab: false, leaving: false };   // aside: the frame, kept when the Run tab moves it; tabId: the chat's Run tab
 const crpHints = new Map();   // pipelineId -> projectKey, from openRunPanel refs: a saved run opens before History lists it
 
@@ -39676,15 +39691,8 @@ function presentRunScreenInPanel(screen) {
   for (const stop of screen.querySelectorAll('.rd-stop, .hd-stop')) if (!stop.title) stop.title = stop.textContent.trim();
 }
 
-// P1 owns the history column: askPanel.setHistoryOpen sets chat-page[data-history] (the source of truth), the
-// toggle and the scrim. persist:false — the panel's fold is not the user's choice.
-function crpSetHistory(open) {
-  if (askPanel) askPanel.setHistoryOpen(open, { persist: false });
-}
-
-// Show the panel frame (once per opening): the slot un-hides, the page says so, the history column folds
-// below PANEL_HISTORY_MIN (back on close; also when the window narrows past it while open), and focus moves in
-// (back to the opener on close).
+// Show the panel frame (once per opening): the slot un-hides, the page says so, and focus moves in (back to the
+// opener on close). The Chat page has no chats column to fold any more: the chats live in the sidebar.
 function crpOpenFrame(els) {
   crp.waiting = '';
   runPanel.setPanelNotice(els.root, '');
@@ -39700,10 +39708,7 @@ function crpOpenFrame(els) {
   els.aside.hidden = false;
   const page = els.page;
   crp.lastWidth = window.innerWidth || 0;
-  if (page) {
-    page.dataset.panel = 'open';
-    if (crp.lastWidth < runPanel.PANEL_HISTORY_MIN) crpFoldHistory(page);
-  }
+  if (page) page.dataset.panel = 'open';
   crpSyncSheet();   // a full-screen sheet: the page behind it goes inert
   if (typeof els.aside.focus === 'function') els.aside.focus({ preventScroll: true });
 }
@@ -39745,27 +39750,6 @@ function crpTabLeft() {
   try { closeChatRunPanelRoute({ restoreFocus: false }); } finally { crp.leaving = false; }
 }
 
-// Fold an open history column beside the panel and remember to bring it back on close (closeChatRunPanel: never
-// below P1's overlay breakpoint).
-function crpFoldHistory(page) {
-  if (!page || page.dataset.history !== 'open') return;
-  crp.closedHistory = true;
-  crpSetHistory(false);
-  // The user re-opening the column beside the panel ends the fold: Close then leaves it as the user last set it.
-  const MO = window.MutationObserver;
-  if (!crp.historyMo && typeof MO === 'function') {
-    crp.historyMo = new MO(() => { if (crp.open && page.dataset.history === 'open') crp.closedHistory = false; });
-    crp.historyMo.observe(page, { attributes: true, attributeFilter: ['data-history'] });
-  }
-}
-// The window narrowing past PANEL_HISTORY_MIN with the panel open folds the column too — on the crossing only, so a
-// column the user re-opens beside the panel stays open.
-window.addEventListener('resize', () => {
-  if (!crp.open) return;
-  const was = crp.lastWidth;
-  crp.lastWidth = window.innerWidth || 0;
-  if (was >= runPanel.PANEL_HISTORY_MIN && crp.lastWidth < runPanel.PANEL_HISTORY_MIN) crpFoldHistory(crpEls()?.page);
-});
 
 // The Stop dialog asks about ONE run (openStopModal stamps dataset.runId or dataset.pipelineId). It closes with
 // the panel's screen only when it is about that screen's run: a dialog opened from another run's chat card
@@ -39934,13 +39918,8 @@ function closeChatRunPanel({ restoreFocus = false } = {}) {
     runPanel.setPanelNotice(els.root, '');
     els.aside.hidden = true;
     const page = els.page;
-    if (page) {
-      page.dataset.panel = 'closed';
-      // Never below P1's overlay breakpoint: there the column is an overlay (with a scrim), which only the user opens.
-      if (crp.closedHistory && page.dataset.history === 'closed' && (window.innerWidth || 0) >= runPanel.PANEL_HISTORY_OVERLAY_BELOW) crpSetHistory(true);
-    }
+    if (page) page.dataset.panel = 'closed';
   }
-  crp.closedHistory = false;
   const back = crp.opener;
   crp.opener = null;
   if (restoreFocus) {
@@ -42658,6 +42637,7 @@ function updateNavCounts() {
     rb.setAttribute('aria-label', t);
   }
   activityMenu?.refresh();       // the top bar's Activity badge (and its open list), from the same runs
+  sideQuick().sync();            // the quick strip's Runs badge and name
 }
 
 // Single authoritative refresh for the sidebar counts. Only Runs and Schedules carry a
@@ -42699,6 +42679,7 @@ function paintScheduleCounts(c) {
     el.navSchedulesUnread.textContent = String(c.unread);
     el.navSchedulesUnread.hidden = !c.unread;
   }
+  sideQuick().sync();            // the quick strip's Schedules badges
 }
 
 // ---------------------------------------------------------------------------
@@ -43627,7 +43608,7 @@ const howItWorks = createHowItWorks({
 howItWorks.mount();
 // The Chats list's head is built by the panel (chats-column.mjs): it asks for its button when it mounts.
 chatDeps.howtoButton = () => howItWorks.button('chat');
-const navLinks = $$('.nav button[data-nav], #acct-settings');
+const navLinks = $$('.nav button[data-nav], .side-quick button[data-nav], #acct-settings');
 // workflows took over composer, agents, scripts and agent-create (see MOVED_ROUTES); workspaces + workspace-create are appended.
 // workspace-create is in the array (so deep-links resolve) but has no nav link.
 // guardrails LEFT this array: it is a Settings tab now, reached as #settings/guardrails
@@ -43689,6 +43670,14 @@ function paintLevelBanner() {
     // Schedules is Advanced, but a run scheduled from Ask Worca in Simple keeps its entry (rule 2).
     keepVisible(b, (above && nav === currentShownView) || (nav === 'schedules' && schedulesInUse));
   }
+  // A page that moved into the account popup keeps its row there while it is open (its group too).
+  for (const b of $$('#acct-menu .mi-page[data-nav]')) {
+    const on = above && b.dataset.nav === currentShownView;
+    keepVisible(b, on);
+    const group = b.closest('.msub');
+    if (group) keepVisible(group, [...group.querySelectorAll('.mi-page[data-nav]')].some((x) => above && x.dataset.nav === currentShownView));
+  }
+  paintAcctPagesNow();
   // Settings › Runs is long: type to keep only the cards that mention it.
   const runsFilter = document.getElementById('settings-runs-filter');
   if (runsFilter && !runsFilter.dataset.bound) {
@@ -44402,6 +44391,7 @@ levelCtl.paint();
 // Feature flags: the shell came with them (data-flags + #flag-gates); a page restored from a stale
 // cache corrects itself from the server (D6), and static [data-flag-chip] markup gets its chip (D9).
 decorateFlagChips(document);
+paintAcctPagesNow();
 void mcpApi('GET', '/api/flags').then((r) => {
   if (r.ok && r.data && Array.isArray(r.data.flags)) applyFlags(Object.fromEntries(r.data.flags.map((f) => [f.key, f.on])));
 });
@@ -44412,6 +44402,7 @@ onLevelChange(() => paintHiddenSettings());
 onLevelChange(() => repaintOpenRunGroupLine());               // the Group row's "Add to group…" is Advanced (D18); both heads and their rows
 onLevelChange(() => scheduleGroupPagePaint());                // the group page's Logs tab is Expert
 onLevelChange(() => paintShelf());
+document.addEventListener('worca:flags', () => paintAcctPagesNow());   // Build is Requirements, a Labs flag (applyFlags fires it on a flip)
 onLevelChange(() => { reselectHiddenDetailTabs(); relayoutDetailTabs(); });
 onLevelChange(() => {                                       // node decorations are expert detail
   for (const host of $$('.run-flow.gv-host')) { const slot = GRAPH_MOUNTS.get(host); if (slot && slot.m.repaint) slot.m.repaint(); }
@@ -44439,6 +44430,12 @@ function paintNav(name, param) {
     if (on) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   });
+  // The pages in the account popup (#acct-pages) say which one is open; only those rows (the spend card's
+  // Statistics button is no page row).
+  for (const b of $$('#acct-menu .mi-page[data-nav]')) {
+    if (b.dataset.nav === navSection) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
   paintTopnavTitle(name);
 }
 /** A design chat's design mounted or left after the route painted (the chat loads first): light the nav again, and
@@ -44655,6 +44652,8 @@ function enterChatView(param = '', prevView = null) {
     }
   }
   askPanel?.open({ threadId });
+  // The column's Open History in Chat: once Chat shows (open() focused the composer), the sidebar's chats take the focus.
+  if (askListOnChat) { askListOnChat = false; askPanel?.focusSideList(); }
   if (designStart) askPanel?.startDesign({ all: designAll });
   if (chatComposerAdd) {
     const add = chatComposerAdd;
@@ -44703,10 +44702,9 @@ function syncAskSide(name) {
     const section = $('section.view[data-view="chat"]');
     if (section && askPanel.root.parentNode !== section) section.appendChild(askPanel.root);
     askPanel.setHost('page');
-    if (askHistoryOnChat) { askHistoryOnChat = false; askPanel.setHistoryOpen(true, { persist: false }); }
     return;
   }
-  askHistoryOnChat = false;
+  askListOnChat = false;
   const noColumn = name === 'workflows' || name === 'design';
   if (btn) btn.hidden = noColumn;
   askSide.setAvailable(!noColumn);
@@ -44715,6 +44713,15 @@ function syncAskSide(name) {
 function paintAskSideCover() {
   const covers = !!(askSide && askSide.shown()) && sideTier(window.innerWidth || 0) !== 'push';
   $('.main')?.toggleAttribute('inert', covers || mobileNavOpen);
+}
+/** A key typed in a surface that shows beside every page (the Ask side column, the sidebar's chats) belongs to it: the
+ *  page-level Escape arms and the Runs `?` sheet stand down. A NEW page-level key arm must call this too. */
+function ownsPageKeys(e) {
+  return !!e.target?.closest?.('#ask-side, #side-chats');
+}
+/** The account popup's pages section: hidden when no group shows at this level with these flags (account-menu.mjs). */
+function paintAcctPagesNow() {
+  paintAcctPages(document, { level: currentLevel(), flagOn: (k) => flagOn(k) });
 }
 /** The Chat row's dot (ask-panel onUnread): a reply in the chat the page shows finished while Chat was not on screen. */
 function paintChatUnread(on) {
@@ -44725,9 +44732,11 @@ function paintChatUnread(on) {
   if (askDot) askDot.hidden = !on;
   document.getElementById('topnav-ask')?.setAttribute('aria-label', on ? 'Ask worca, new reply' : 'Ask worca');
   const row = document.querySelector('.nav button[data-nav="chat"]');
-  if (!row) return;
-  if (on) row.setAttribute('aria-label', 'Chat, new reply');
-  else row.removeAttribute('aria-label');
+  if (row) {
+    if (on) row.setAttribute('aria-label', 'Chat, new reply');
+    else row.removeAttribute('aria-label');
+  }
+  sideQuick().sync();            // the quick strip's Chat dot and name
 }
 // The worca logo (#chat/new, home) on Chat home is a no-op: its push would be swapped back to #chat, leaving a Back
 // step that goes nowhere.
@@ -46242,12 +46251,26 @@ askPanel = createAskPanel({
   onToolScope: (hint) => toolPanel?.onContextChange(hint),         // a chat switch or a scope change moves no hash; hint.created: a new chat's id
   onChatsClosed: (ids) => { for (const id of ids || [null]) toolPanel?.closeScope({ type: 'chat', id }); },   // null: every chat (a history clear)
   getPageScope,
+  // The sidebar's chats (#side-chats): the panel mounts its always-live list there. A pick off the Chat page routes
+  // (goChat); every pick and + New closes the phone drawer; the Chat page's list keys reach the sidebar.
+  sideChatsHost: $('#side-chats'),
+  goChat: (id, { design = false } = {}) => {
+    const want = design ? 'chat/new/design' : id ? `chat/${id}` : 'chat/new';
+    if (location.hash.slice(1) !== want) location.hash = want;
+  },
+  closeSideNav: () => setMobileNavOpen(false),
+  toggleSideRail: () => { if (!document.body.classList.contains('ask-side-rail')) setSidebarCollapsed(!sidebarCollapsed); },
+  revealSideList: () => {
+    if (isPhoneNav()) { setMobileNavOpen(true); return mobileNavOpen; }
+    if (railCollapsed() && !document.body.classList.contains('ask-side-rail') && !(railTierMq && railTierMq.matches)) setSidebarCollapsed(false);
+    return !railCollapsed();
+  },
   sideActions: {
     hide: () => askSide?.hide(),
     // L8: the thread moves to the Chat page; the column stays wanted, so the next page shows it again.
     // An empty chat goes as chat/new (home): a bare #chat would open another, unread chat instead (enterChatView).
     openInChat: (id) => { location.hash = id ? `chat/${id}` : 'chat/new'; },
-    openHistoryInChat: () => { askHistoryOnChat = true; location.hash = askPanel.threadId() ? `chat/${askPanel.threadId()}` : 'chat/new'; },
+    openHistoryInChat: () => { askListOnChat = true; location.hash = askPanel.threadId() ? `chat/${askPanel.threadId()}` : 'chat/new'; },
     // R11: a page the chat opens itself (a topic row, Manage in Connectors, a run card's Open run) shows where the
     // column covers the page.
     uncover: () => askSide?.uncover(),

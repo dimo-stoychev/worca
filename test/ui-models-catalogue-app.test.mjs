@@ -702,3 +702,15 @@ test('5c: the hide switch never takes the keyboard back from a control you moved
   assert.equal(group(doc, 'codex').querySelector('.mv-hide-builtin[data-engine="codex"]').checked, true, 'the refresh drew the saved switch');
   assert.equal(doc.activeElement, search, 'the keyboard stays in the search');
 });
+
+test('Escape in the sidebar\'s chats (on every page now) leaves the open model panel alone', async () => {
+  const { window, doc } = await boot({ hash: 'models' });
+  press(window, row(doc, 'my-copilot-gpt'));
+  assert.ok(side(doc), 'the panel is open');
+  const toggle = doc.querySelector('#side-chats .side-chats-search-btn');   // a control with no Escape of its own
+  toggle.focus();
+  pressEscape(window, toggle);
+  assert.ok(side(doc), 'an Escape typed in the sidebar\'s chats is not the page\'s');
+  pressEscape(window);
+  assert.equal(side(doc), null, 'from the page itself Escape still closes it');
+});

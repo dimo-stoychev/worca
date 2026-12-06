@@ -226,18 +226,19 @@ test('the free-request row paints on its own answer: /api/budget fails, the card
   assert.equal(doc.querySelector('#acct-spend .mc-free .mi-val').textContent, '4 / 50');
 });
 
-test('the account menu: its order and roles (Signed in as · spend card + Usage · switches · team setup · appearance icons · Interface mode · Settings last), and the keyboard', async () => {
+test('the account menu: its order and roles (Signed in as · spend card + Usage · switches · the pages · team setup · appearance icons · Interface mode · Settings last), and the keyboard', async () => {
   const { doc, $, click, key } = await boot();
   await checkRows([
     { name: 'order and roles', run: () => {
       const menu = $('acct-menu');
       assert.deepEqual([...menu.children].map((el) => el.id || el.className),
-        ['acct-id', 'acct-spend', 'msect usage-sect', 'msect sw-sect', 'msect']);
+        ['acct-id', 'acct-spend', 'msect usage-sect', 'msect sw-sect', 'acct-pages', 'msect'], 'the pages between the switches and the preferences: Settings stays last');
       assert.equal(menu.querySelector('.usage-sect').hidden, true, 'no reading: the Usage section is hidden');
       assert.deepEqual([...menu.querySelectorAll('.msect')].map((s) => [s.getAttribute('role'), [...s.children].map((b) => b.id)]),
-        [['group', ['acct-usage']], ['group', ['acct-away', 'acct-keepawake']], ['group', ['acct-team-setup', '', 'acct-lvl', 'acct-settings']]], 'Usage under the spend card; the two switches share one; the preferences: team setup, Appearance, Interface mode, Settings');
-      assert.deepEqual([...menu.querySelectorAll('[role^="menuitem"]')].map((b) => b.id || b.dataset.themeMode || b.className),
-        ['btn btn-sm mc-btn', 'mi menu-item mc-free', 'acct-usage', 'acct-away', 'acct-keepawake', 'acct-team-setup', 'system', 'light', 'dark', 'acct-lvl', 'acct-settings'], 'Details, the free row, Usage (hidden until a reading), the two switches, the team-setup row (hidden until the team updates its setup), the three icons, Interface mode, then Settings');
+        [['group', ['acct-usage']], ['group', ['acct-away', 'acct-keepawake']], [null, ['', '', '', '']], ['group', ['acct-team-setup', '', 'acct-lvl', 'acct-settings']]], 'Usage under the spend card; the two switches share one; the pages are four labelled groups; the preferences: team setup, Appearance, Interface mode, Settings');
+      assert.deepEqual([...menu.querySelectorAll('[role^="menuitem"]')].map((b) => b.id || b.dataset.themeMode || (b.classList.contains('mi-page') ? b.dataset.nav : b.className)),
+        ['btn btn-sm mc-btn', 'mi menu-item mc-free', 'acct-usage', 'acct-away', 'acct-keepawake', 'stats', 'team-metrics', 'requirements', 'marketplace', 'connectors', 'models', 'team-policy',
+          'acct-team-setup', 'system', 'light', 'dark', 'acct-lvl', 'acct-settings'], 'Details, the free row, Usage (hidden until a reading), the two switches, the seven pages, the team-setup row (hidden until the team updates its setup), the three icons, Interface mode, then Settings');
       assert.equal($('acct-away').closest('.msect').getAttribute('aria-label'), 'Switches');
       assert.deepEqual([...$('acct-theme').querySelectorAll('button')].map((b) => [b.getAttribute('role'), b.getAttribute('aria-label'), b.textContent.trim()]),
         [['menuitemradio', 'System', ''], ['menuitemradio', 'Light', ''], ['menuitemradio', 'Dark', '']], 'icons only: the name is the aria-label');
@@ -258,7 +259,9 @@ test('the account menu: its order and roles (Signed in as · spend card + Usage 
       key('ArrowUp');
       assert.equal(doc.activeElement.dataset.themeMode, 'dark');
       key('ArrowUp'); key('ArrowUp'); key('ArrowUp');
-      assert.equal(doc.activeElement, $('acct-keepawake'), 'the arrows walk the icons and the switch rows; the hidden team-setup row is skipped');
+      assert.equal(doc.activeElement.dataset.nav, 'team-policy', 'the hidden team-setup row is skipped; the last page row');
+      for (let i = 0; i < 6; i += 1) key('ArrowUp');
+      assert.equal(doc.activeElement, $('acct-keepawake'), 'the arrows walk the icons, the six shown page rows (never their labels; Requirements is gated: its flag is off) and the switch rows');
       key('ArrowUp');
       assert.equal(doc.activeElement, $('acct-away'));
       key('Escape');
@@ -466,22 +469,29 @@ test('account menu: a hairline only between shown groups, never doubled or orpha
   await checkRows([
     { name: '(a) everything shown', run: () => {
       setUp({ level: true, id: true, spend: true, usage: true });
-      assert.deepEqual(lined(), ['acct-spend', 'msect sw-sect', 'msect']);
+      assert.deepEqual(lined(), ['acct-spend', 'msect sw-sect', 'acct-pages', 'msect']);
     } },
     { name: '(b) no level card, no spend, Usage hidden, identity and team setup shown', run: () => {
       setUp({ level: false, id: true, spend: false, usage: false });
       $('acct-team-setup').hidden = false;
-      assert.deepEqual(lined(), ['msect sw-sect', 'msect']);
+      assert.deepEqual(lined(), ['msect sw-sect', 'acct-pages', 'msect']);
       assert.equal([...menu.children].find((el) => !el.hidden).id, 'acct-id', 'the first shown group opens on no hairline');
       $('acct-team-setup').hidden = true;
     } },
     { name: '(c) level card only, spend hidden, Usage shown', run: () => {
       setUp({ level: true, id: false, spend: false, usage: true });
-      assert.deepEqual(lined(), ['msect usage-sect', 'msect sw-sect', 'msect']);
+      assert.deepEqual(lined(), ['msect usage-sect', 'msect sw-sect', 'acct-pages', 'msect']);
     } },
     { name: '(d) spend shown, Usage hidden, no level card, identity hidden', run: () => {
       setUp({ level: false, id: false, spend: true, usage: false });
+      assert.deepEqual(lined(), ['msect sw-sect', 'acct-pages', 'msect']);
+    } },
+    { name: '(e) no page group shows (#acct-pages hidden): no empty divider between the switches and the preferences', run: () => {
+      setUp({ level: false, id: false, spend: true, usage: false });
+      $('acct-pages').hidden = true;
       assert.deepEqual(lined(), ['msect sw-sect', 'msect']);
+      $('acct-pages').hidden = false;
+      assert.equal(cssRule('.acct-menu .pages-sect .msub') || '', 'display:flex;flex-direction:column;', 'no hairline between the page groups');
     } },
     { name: 'no headings: the hairlines do the grouping', run: () => {
       assert.equal(menu.querySelector('h1, h2, h3, h4, h5, h6, [role="heading"], .nav-fly-k'), null);
@@ -718,4 +728,91 @@ test('usage: at 360px the submenu clamps 8px from the left over the menu', async
   click($('acct-usage'));
   assert.equal(px($('usage-menu').style.left), 8, 'no room on either side: clamped to the left margin');
   assert.equal($('acct-menu').hidden, false);
+});
+
+// ── The pages that moved into the account popup (the sidebar merge): levels, the Requirements flag, the keys ──
+const IFACE_CSS = readFileSync(fileURLToPath(new URL('../ui/public/ui-levels/interface-mode.css', import.meta.url)), 'utf8');
+
+test('the pages section follows the level and the Requirements flag; the arrows rove from the switches through the shown page rows to Settings; the open page keeps its row', async () => {
+  const { window, doc, $, click, key } = await boot();
+  const { applyFlags } = await import('../ui/public/flags.mjs');
+  const gate = doc.createElement('style');
+  gate.textContent = IFACE_CSS;                       // jsdom loads no style.css: the level gate itself
+  doc.head.append(gate);
+  const level = (l) => { doc.documentElement.dataset.level = l; doc.dispatchEvent(new window.CustomEvent('worca:level', { detail: { level: l } })); };
+  // Shown inside the menu (the closed menu itself is [hidden]): no hidden or display:none box up to it.
+  const shown = (el) => { for (let n = el; n && n.id !== 'acct-menu'; n = n.parentElement) if (n.hidden || window.getComputedStyle(n).display === 'none') return false; return true; };
+  const pages = () => [...doc.querySelectorAll('#acct-pages .mi-page')].filter(shown).map((b) => b.dataset.nav);
+  try {
+    await checkRows([
+      { name: 'Simple: only the Build group (Requirements) shows when the flag is on; with it off #acct-pages is hidden', run: () => {
+        applyFlags({ requirements: true }, doc);
+        level('simple');
+        assert.deepEqual(pages(), ['requirements']);
+        assert.equal($('acct-pages').hidden, false);
+        applyFlags({ requirements: false }, doc);
+        assert.equal($('acct-pages').hidden, true, 'the flag flip repaints it (worca:flags)');
+        assert.deepEqual(pages(), []);
+        applyFlags({ requirements: true }, doc);
+        assert.equal($('acct-pages').hidden, false);
+      } },
+      { name: 'Advanced: Insights (Statistics), Build, Add-ons (Marketplace, Connectors)', run: () => {
+        level('advanced');
+        assert.deepEqual(pages(), ['stats', 'requirements', 'marketplace', 'connectors']);
+        applyFlags({ requirements: false }, doc);
+        assert.equal($('acct-pages').hidden, false, 'Insights and Add-ons still show');
+        assert.deepEqual(pages(), ['stats', 'marketplace', 'connectors']);
+        applyFlags({ requirements: true }, doc);
+      } },
+      { name: 'Expert: all 7', run: () => {
+        level('expert');
+        assert.deepEqual(pages(), ['stats', 'team-metrics', 'requirements', 'marketplace', 'connectors', 'models', 'team-policy']);
+      } },
+      { name: 'ArrowDown roves from the switches through the page rows to Settings, skipping labels and gated rows', run: () => {
+        level('advanced');
+        click($('side-acct'), 0);
+        $('acct-keepawake').focus();
+        const walk = [];
+        for (let i = 0; i < 4; i += 1) { key('ArrowDown'); walk.push(doc.activeElement.dataset.nav || doc.activeElement.id); }
+        assert.deepEqual(walk, ['stats', 'requirements', 'marketplace', 'connectors'], 'no label, no Expert row');
+        key('ArrowDown');
+        assert.equal(doc.activeElement.dataset.themeMode, 'system', 'then the preferences (the team-setup row is hidden)');
+        key('End');
+        assert.equal(doc.activeElement, $('acct-settings'), 'Settings ends the menu');
+        key('Escape');
+      } },
+      { name: 'keepVisible: on #models at Advanced the Models row shows (and its Add-ons group); leaving drops it', run: async () => {
+        level('advanced');
+        window.location.hash = 'models';
+        window.dispatchEvent(new window.Event('hashchange'));
+        await settle(10);
+        assert.equal(doc.querySelector('#acct-pages .mi-page[data-nav="models"]').dataset.levelKeep, '1');
+        assert.deepEqual(pages(), ['stats', 'requirements', 'marketplace', 'connectors', 'models']);
+        assert.equal(doc.querySelector('#acct-pages .mi-page[data-nav="models"]').getAttribute('aria-current'), 'page');
+        window.location.hash = 'runs';
+        window.dispatchEvent(new window.Event('hashchange'));
+        await settle(10);
+        assert.deepEqual(pages(), ['stats', 'requirements', 'marketplace', 'connectors']);
+      } },
+      { name: 'keepVisible at Simple: on #models its Add-ons group is kept with the row, so the section shows; leaving hides it again', run: async () => {
+        applyFlags({ requirements: false }, doc);
+        level('simple');
+        assert.equal($('acct-pages').hidden, true, 'no group passes at Simple without the flag');
+        window.location.hash = 'models';
+        window.dispatchEvent(new window.Event('hashchange'));
+        await settle(10);
+        assert.equal(doc.querySelector('#acct-pages .msub[aria-labelledby="acct-k-addons"]').dataset.levelKeep, '1', 'the group, not only its row');
+        assert.deepEqual(pages(), ['models']);
+        assert.equal($('acct-pages').hidden, false);
+        window.location.hash = 'runs';
+        window.dispatchEvent(new window.Event('hashchange'));
+        await settle(10);
+        assert.deepEqual(pages(), []);
+        assert.equal($('acct-pages').hidden, true);
+        applyFlags({ requirements: true }, doc);
+      } },
+    ]);
+  } finally {
+    applyFlags({ requirements: false }, doc);
+  }
 });

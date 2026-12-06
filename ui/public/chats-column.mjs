@@ -1,13 +1,13 @@
-// The Chats column (issue #948 slice 2), mounted by ask-panel.mjs into its aside.chat-history. The Runs
-// list's parts: the head (Chats + View), the view chip, renderRunsList's sections, rows and notes, the ⋯ menu (openMenu),
-// the .runs-bulk bar (list-dom.mjs paintBulkBar), createRunsSelection / rangeKeys, the roving Tab stop (list-dom.mjs
-// createListRove), the resize handle and the shared list keys. It owns the fetch and the paging; the panel owns
-// opening, new chat, rename and delete (deps).
+// The Chats list (issue #948 slice 2), mounted twice by ask-panel.mjs: into the sidebar's #side-chats (`variant: 'side'`,
+// always live, with a search box) and lazily into the side column's aside.chat-history (the dropdown). The Runs list's
+// parts: the head (Chats + View), the view chip, renderRunsList's sections, rows and notes, the ⋯ menu (openMenu), the
+// .runs-bulk bar (list-dom.mjs paintBulkBar), createRunsSelection / rangeKeys, the roving Tab stop (list-dom.mjs
+// createListRove) and the shared list keys. It owns the fetch and the paging; the panel owns opening, new chat, rename
+// and delete (deps). `idPrefix` keeps the two instances' ids apart.
 import { renderRunsList } from './runs-list.mjs';
 import { createRunsSelection, rangeKeys } from './runs-selection.mjs';
 import { listKeyAction, LIST_FIELD, isMac } from './list-keys.mjs';
 import { createListRove, paintBulkBar, navKey, bindPointerSelect, landOn, paintLanded, collapsedSectionOf } from './list-dom.mjs';
-import { mountRunsResize } from './runs-resize.mjs';
 import { openMenu } from './workflows/menu.mjs';
 import { notify } from './feedback.mjs';
 import { icon } from './icons.mjs';
@@ -16,7 +16,7 @@ import { openChatGroupDialog } from './chat-group-dialog.mjs';
 import { readRecentGroups, noteRecentGroup, addedNotice } from './group-add.mjs';
 import { CHAT_BUSY, chatGroupBusyText } from '../../src/shared/chat-busy.mjs';
 import { buildChatsModel, chatArchivePlan, chatRowMenuItems, chatGroupMenuItems, CHAT_STATES, chatsViewChip, chatsViewMenuItems, loadChatsView,
-  saveChatsView, DEFAULT_CHATS_VIEW, CHATS_PAGE, CHATS_EMPTY, DESIGN_CHATS_EMPTY, CHATS_LOADING, CHATS_OFFLINE, CHATS_LIST_W_KEY } from './chats-list.mjs';
+  saveChatsView, DEFAULT_CHATS_VIEW, CHATS_PAGE, CHATS_EMPTY, DESIGN_CHATS_EMPTY, CHATS_LOADING, CHATS_OFFLINE } from './chats-list.mjs';
 
 // The route's own clamp. A refresh re-reads as many chats as are loaded, up to this; past it the refresh keeps the
 // first MAX_PAGE and the cursor after them, so "Show older" / "Show more" carries on from there (rows loaded beyond
@@ -26,7 +26,10 @@ const MAX_PAGE = 200;
 export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = () => Date.now(), level = () => 'simple',
   scopeName = () => '', currentId = () => null, onOpen, onRename, onDelete, onHelp = () => {},
   flagOn = () => false, confirm = async () => false, onChatsGone = () => {}, onChatsArchived = () => {}, requestRefresh = null, onThreads = () => {}, onDesignsView = () => {}, newButton = null, howtoButton = null,
-  runRows = null, onOpenRun = () => {}, openRun = () => null }) {
+  runRows = null, onOpenRun = () => {}, openRun = () => null, idPrefix = 'chats', variant = 'column', search = false,
+  unreadId = () => null, onViewChange = () => {} }) {
+  const p = idPrefix;
+  const side = variant === 'side';
   const doc = host.ownerDocument;
   const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   // focusKey uses list-dom.mjs's navKey form (`row:chat:ID`, `sec:older`), as runsUi does.
@@ -34,23 +37,48 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
     collapsed: new Set(), sel: createRunsSelection(), selecting: false, anchorKey: null, focusKey: null, near: [], byKey: new Map(),
     model: null, timer: null, cmd: new Map(), destroyed: false, loaded: false, failed: false,
     groups: [], toggled: new Map(),   // #948 s3: the topic groups (GET /api/ask/groups) and the person's ⌄ per group row
-    designs: false };                 // View › Show › Designs is on (derived from the view: syncDesigns)
+    designs: false,                   // View › Show › Designs is on (derived from the view: syncDesigns)
+    q: '', qTimer: null };            // the sidebar's search text (never stored, never part of the view)
 
   // Head, chip, list, bar: the Runs markup (index.html #runs-list-pane and #runs-bulk), built here because ask-panel
   // builds the whole aside in JS.
   const head = el('div', 'runs-head');
   const viewBtn = el('button', 'btn btn-sm btn-quiet runs-view-btn', 'View ');
   viewBtn.type = 'button';
-  viewBtn.id = 'chats-view-btn';
+  viewBtn.id = `${p}-view-btn`;
   viewBtn.setAttribute('aria-haspopup', 'menu');
   viewBtn.setAttribute('aria-expanded', 'false');
   viewBtn.append(icon(doc, 'chevron-down', 14));
   // New chat comes after View, as New run does in the Runs list's head (`newButton`: the panel's own button); the page's
   // How it works button ends the head (`howtoButton`: how-it-works.mjs's, named for Chat or Design as the route goes).
+  // The sidebar's head (`variant: 'side'`): Chats, search, View, New; it has no How it works (the Chat page's head does).
   const title = el('h2', 'runs-head-title', 'Chats');
-  head.append(title, viewBtn, ...(newButton ? [newButton] : []), ...(howtoButton ? [howtoButton] : []));
+  let searchBtn = null;
+  let qrow = null;
+  let qInput = null;
+  if (search) {
+    searchBtn = el('button', 'btn btn-sm btn-quiet btn-icon side-chats-search-btn');
+    searchBtn.type = 'button';
+    searchBtn.setAttribute('aria-expanded', 'false');
+    searchBtn.setAttribute('aria-controls', `${p}-q`);
+    searchBtn.setAttribute('aria-label', 'Search chats');
+    searchBtn.title = 'Search chats';
+    searchBtn.append(icon(doc, 'search', 14));
+    qrow = el('div', 'side-chats-qrow');
+    qrow.hidden = true;
+    qInput = el('input', 'side-chats-q');
+    qInput.type = 'search';
+    qInput.id = `${p}-q`;
+    qInput.setAttribute('aria-label', 'Search chats');
+    qInput.placeholder = 'Search chats';
+    qInput.autocomplete = 'off';
+    qInput.spellcheck = false;
+    qrow.append(qInput);
+  }
+  if (side) head.classList.add('side-chats-head');
+  head.append(title, ...(searchBtn ? [searchBtn] : []), viewBtn, ...(newButton ? [newButton] : []), ...(howtoButton && !side ? [howtoButton] : []));
   const chip = el('div', 'runs-view-chip');
-  chip.id = 'chats-view-chip';
+  chip.id = `${p}-view-chip`;
   chip.hidden = true;
   const chipT = el('span', 'runs-view-chip-t');
   const reset = el('button', 'btn btn-sm btn-quiet btn-icon runs-view-reset');
@@ -60,10 +88,10 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
   reset.append(icon(doc, 'x', 12));
   chip.append(chipT, reset);
   const list = el('div', 'runs-list chats-list');
-  list.id = 'chats-list';
+  list.id = `${p}-list`;
   list.setAttribute('aria-label', 'Chats');
   const bar = el('div', 'runs-bulk');
-  bar.id = 'chats-bulk';
+  bar.id = `${p}-bulk`;
   bar.setAttribute('role', 'toolbar');
   bar.setAttribute('aria-label', 'Selected chats');
   bar.hidden = true;
@@ -81,7 +109,10 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
   groupBtn.append(el('span', 'runs-bulk-w', 'Group'), ' ', el('span', 'runs-bulk-c', '0'));
   bar.append(el('span', 'runs-bulk-n', '0 selected'), archBtn, groupBtn, cancelBtn);
   host.classList.add('chats-col');
-  host.replaceChildren(head, chip, list, bar);
+  // The sidebar's host keeps the focus when the focused rows go with the list (the last chat deleted), as the dropdown's
+  // aside (tabIndex -1) does: never <body>.
+  if (side) { host.classList.add('side-chats-col'); if (!host.hasAttribute('tabindex')) host.tabIndex = -1; }
+  host.replaceChildren(head, ...(qrow ? [qrow] : []), chip, list, bar);
   const rove = createListRove({ host: list, state: st });   // the Runs list's one Tab stop (list-dom.mjs)
   // A11: ⌘/Ctrl-click, Shift-click and a touch long-press select chats as they select runs (list-dom.mjs). A group row
   // selects like a row; selectedRows() expands it. The range is the one Shift+↑/↓ extends over.
@@ -89,14 +120,11 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
     getAnchor: () => st.anchorKey, setAnchor: (k) => { st.anchorKey = k; },
     toggle: (k) => { if (isRun(st.byKey.get(k))) return; st.selecting = true; toggleSel(k); },
     selectRange: (keys) => { st.selecting = true; st.sel.selectAll(keys); paint(); } });
-  const page = host.closest('[data-chat-page]') || host.parentElement;
-  const resize = mountRunsResize(page, { storage, win, key: CHATS_LIST_W_KEY, cssVar: '--chats-list-w', paneSel: '.chat-history',
-    label: 'Resize the chats list' });
 
   // ---- data ----
   const sortOf = () => (st.view.groupBy === 'date' && st.view.show === 'all' ? 'activity' : st.view.sort);
   const query = (extra = {}) => new URLSearchParams({ show: st.view.show, sort: sortOf(),
-    limit: String(extra.limit || CHATS_PAGE), ...(extra.cursor ? { cursor: extra.cursor } : {}), }).toString();
+    limit: String(extra.limit || CHATS_PAGE), ...(extra.cursor ? { cursor: extra.cursor } : {}), ...(st.q ? { q: st.q } : {}) }).toString();
   async function load({ cursor = null } = {}) {
     const gen = ++st.gen;
     const limit = cursor ? CHATS_PAGE : Math.min(MAX_PAGE, Math.max(CHATS_PAGE, st.threads.length));
@@ -153,7 +181,8 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
     st.sel.prune(new Set(st.byKey.keys()));
     const checked = new Set([...st.sel.keys()]);
     list.replaceChildren(...renderRunsList(doc, st.model, { checked, selecting: st.selecting || st.sel.size > 0,
-      emptyText: st.designs ? 'No design chats yet.' : 'No chats yet.', emptyByShow: st.designs ? DESIGN_CHATS_EMPTY : CHATS_EMPTY,
+      emptyText: st.q ? `No chats match “${st.q}”.` : st.designs ? 'No design chats yet.' : 'No chats yet.',
+      emptyByShow: st.q ? {} : st.designs ? DESIGN_CHATS_EMPTY : CHATS_EMPTY,
       loading: !st.loaded && !st.failed, offline: st.failed,
       retry: st.failed, loadingText: CHATS_LOADING, offlineText: CHATS_OFFLINE }));
     paintCurrent();
@@ -162,8 +191,8 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
     // The chats the list holds now, in its view (ask-panel.mjs: the side column's Recent chats). `loaded`: false while
     // "Loading chats…" (a view change); `newest`: they hold the newest chats by activity — the All view in activity order
     // (pinned chats lead its page), or every chat the view has.
-    // Design chats only are never the newest chats.
-    onThreads(st.threads, st.view, { loaded: st.loaded, newest: !st.designs && st.view.show === 'all' && (!st.cursor || sortOf() === 'activity') });
+    // Design chats only are never the newest chats. A searched list is no one's Recent chats: it is never handed on.
+    if (!st.q) onThreads(st.threads, st.view, { loaded: st.loaded, newest: !st.designs && st.view.show === 'all' && (!st.cursor || sortOf() === 'activity') });
     // A focused row the repaint dropped (E, a bulk archive) hands its stop to the nearest row still shown.
     if (st.near.length && !rove.find([st.focusKey])) { const n = rove.find(st.near); if (n) st.focusKey = navKey(n); }
     st.near = [];
@@ -173,6 +202,7 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
     paintLanded(list, st);   // Add to group: the moved chat keeps its brief fill across repaints (list-dom.mjs)
   }
   function paintCurrent() {
+    paintUnread();
     const id = currentId();
     const ref = id ? openRun() : null;   // { kind, id }: the run the chat's run panel shows
     const rows = [...list.querySelectorAll('a.runs-row')];
@@ -188,6 +218,22 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
     for (const a of list.querySelectorAll('a.runs-row-chat-group')) {
       const g = st.byKey.get(a.dataset.rowKey);
       a.classList.toggle('member-open', !!id && !!g && g.members.some((m) => m.id === id));
+    }
+  }
+  /** The one chat the panel's unread flag points at carries a dot (ask-panel.mjs `unreadId`); every other row loses it. */
+  function paintUnread() {
+    const un = unreadId();
+    for (const a of list.querySelectorAll('a.runs-row')) {
+      const on = !!un && a.dataset.rowKey === `chat:${un}`;
+      a.classList.toggle('is-unread', on);
+      const t = a.querySelector('.runs-row-title');
+      const dot = t ? t.querySelector(':scope > .chat-unread-dot') : null;
+      if (on && t && !dot) {
+        const d = el('span', 'chat-unread-dot');
+        d.setAttribute('role', 'img');
+        d.setAttribute('aria-label', 'New reply');
+        t.append(d);
+      } else if (!on && dot) dot.remove();
     }
   }
   function paintChip() {
@@ -505,13 +551,63 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
     st.designs = on;
     onDesignsView(on);
   }
-  function setView(p) {
-    st.view = { ...st.view, ...p };
+  function setView(pick) {
+    st.view = { ...st.view, ...pick };
     saveChatsView(storage, st.view);
+    onViewChange({ ...st.view });   // the other instance follows (ask-panel.mjs syncView)
     syncDesigns();
-    if (Object.keys(p).every((k) => k === 'runs')) { paint(); return; }   // Runs only arranges the rows on hand
+    if (Object.keys(pick).every((k) => k === 'runs')) { paint(); return; }   // Runs only arranges the rows on hand
     restart();
     void refresh();
+  }
+  /** Another instance's View pick (the same stored view): take it without saving; nothing changed, nothing happens. */
+  function syncView(view) {
+    if (st.destroyed || !view) return;
+    const keys = Object.keys(DEFAULT_CHATS_VIEW).filter((k) => view[k] !== undefined && view[k] !== st.view[k]);
+    if (!keys.length) return;
+    st.view = { ...st.view, ...Object.fromEntries(keys.map((k) => [k, view[k]])) };
+    syncDesigns();
+    if (keys.every((k) => k === 'runs')) { paint(); return; }
+    restart();
+    void refresh();
+  }
+
+  // ---- search (the sidebar) ----
+  function openSearch() {
+    qrow.hidden = false;
+    searchBtn.setAttribute('aria-expanded', 'true');
+    try { qInput.focus({ preventScroll: true }); } catch { /* detached */ }
+  }
+  /** Clear, close and hand the focus back to the toggle; a list that was filtered re-reads without q. */
+  function closeSearch() {
+    if (st.qTimer) { win.clearTimeout(st.qTimer); st.qTimer = null; }
+    qInput.value = '';
+    qrow.hidden = true;
+    searchBtn.setAttribute('aria-expanded', 'false');
+    try { searchBtn.focus({ preventScroll: true }); } catch { /* detached */ }
+    if (!st.q) return;
+    st.q = '';
+    restart();
+    void refresh();
+  }
+  if (search) {
+    searchBtn.addEventListener('click', () => { if (qrow.hidden) openSearch(); else closeSearch(); });
+    qInput.addEventListener('input', () => {
+      if (st.qTimer) win.clearTimeout(st.qTimer);
+      st.qTimer = win.setTimeout(() => {
+        st.qTimer = null;
+        const q = qInput.value.trim();
+        if (st.destroyed || q === st.q) return;
+        st.q = q;
+        restart();
+        void refresh();
+      }, 250);
+    });
+    qInput.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      closeSearch();
+    });
   }
   /** A new set of chats: "Loading chats…" until it answers, never the old set's rows or count. */
   function restart() {
@@ -583,6 +679,7 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
       return k ? k.slice('chat:'.length) : null;
     },
     focusTarget: () => rove.rove() || viewBtn,
+    syncView,
     /** The design flag flipped: a stored Designs view reads as All while it is off (and comes back with it). */
     refreshFlags() {
       const view = loadChatsView(storage, { designOn: flagOn('design') });
@@ -597,8 +694,8 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
       unbindSelect();
       st.destroyed = true;
       if (st.timer) win.clearTimeout(st.timer);
-      resize.destroy();
-      host.classList.remove('chats-col');
+      if (st.qTimer) win.clearTimeout(st.qTimer);
+      host.classList.remove('chats-col', 'side-chats-col');
       host.replaceChildren();
     },
   };

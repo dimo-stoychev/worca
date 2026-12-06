@@ -7,7 +7,7 @@ gets into the catalog, how it reaches its endpoint, and what Worca's built-in
 first, then any OpenAI-compatible endpoint, with no LiteLLM and no second
 daemon.
 
-One page holds all of it: **Models**, in the sidebar's Add-ons group, at the
+One page holds all of it: **Models**, in the Profile menu's Add-ons group, at the
 **Expert** level (see [ui-levels.md](ui-levels.md)). It has three tabs:
 **Catalogue** (every model), **Jobs** (which model does which job) and
 **Providers** (the sign-ins, keys and services the models share).

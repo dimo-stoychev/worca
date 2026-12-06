@@ -175,7 +175,10 @@ async function openPage(url) {
 }
 
 const A = await openPage(`${base}/#chat`);
-const navShown = () => A.evalJs(`(() => { const b = document.querySelector('.nav button[data-nav="requirements"]'); return !!b && getComputedStyle(b).display !== 'none'; })()`);
+// The Requirements row lives in the account popup (the sidebar merge): open it from the corner, then read the row. Shown =
+// the popup open, the row and its Build group not display:none (the flag gate hides both).
+const openAcct = () => A.evalJs(`(() => { const m = document.getElementById('acct-menu'); if (m && m.hidden) document.getElementById('side-acct').click(); return !!m && !m.hidden; })()`);
+const navShown = async () => { await openAcct(); return A.evalJs(`(() => { const b = document.querySelector('#acct-menu [data-nav="requirements"]'); if (!b) return false; for (let n = b; n && n.id !== 'acct-menu'; n = n.parentElement) if (n.hidden || getComputedStyle(n).display === 'none') return false; return !document.getElementById('acct-menu').hidden; })()`); };
 const until = async (fn, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return true; await sleep(100); } return false; };
 /** Start a feature as the person does: the Start button (`sel`) opens the run setup overlay (Auto too, since #1505: the
  *  note step), then its Start run, with no note. False when the overlay or its enabled Start run never shows. */
@@ -191,7 +194,7 @@ check('the app booted (window.__np.flags exists)', booted);
 if (!booted) await shutdown(1);
 // Not vacuous: the nav row must exist in the DOM (so "hidden" is a real computed style) and the server must
 // report the flag registered and off before "no row" counts; then give the hello frame a moment to land.
-const navExists = () => A.evalJs(`!!document.querySelector('.nav button[data-nav="requirements"]')`);
+const navExists = () => A.evalJs(`!!document.querySelector('#acct-menu [data-nav="requirements"]')`);
 const flagOff = () => A.evalJs(`fetch('/api/flags').then((r) => r.json()).then((d) => (d.flags || []).some((f) => f.key === 'requirements' && f.on === false))`);
 check('flag off (precondition): the nav row exists in the DOM and the server reports the flag off',
   await until(async () => (await navExists()) && (await flagOff()), 8000));

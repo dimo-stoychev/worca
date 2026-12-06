@@ -105,18 +105,23 @@ test('a #chat route without a run segment closes the panel', async () => {
   assert.equal(ctx.window.__np.rdOpenRun(), null);
 });
 
-test('below 1500px the history column folds while the panel is open and comes back on close; at 1500px or wider it stays', async () => {
+test('the run panel never opens or folds a chats column on the Chat page (the chats are the sidebar\'s): data-history stays closed at every width, open or closed, narrowing or not', async () => {
   const ctx = await bootLive();
-  pageOf(ctx).dataset.history = 'open';
-  Object.defineProperty(ctx.window, 'innerWidth', { value: 1280, configurable: true });
-  const screen = await openPanel(ctx, 'r1');
-  assert.equal(pageOf(ctx).dataset.history, 'closed');
-  click(ctx, screen.querySelector('.crp-close'));
-  await ctx.settle();
-  assert.equal(pageOf(ctx).dataset.history, 'open');
-  Object.defineProperty(ctx.window, 'innerWidth', { value: 1600, configurable: true });
-  await openPanel(ctx, 'r1');
-  assert.equal(pageOf(ctx).dataset.history, 'open');
+  const page = pageOf(ctx);
+  assert.equal(page.dataset.history, 'closed', 'the Chat page has no chats column');
+  for (const w of [1280, 1500, 1600, 1000]) {
+    Object.defineProperty(ctx.window, 'innerWidth', { value: w, configurable: true });
+    const screen = await openPanel(ctx, 'r1');
+    assert.equal(page.dataset.history, 'closed', `${w}px: the panel opened`);
+    Object.defineProperty(ctx.window, 'innerWidth', { value: w - 300, configurable: true });
+    ctx.window.dispatchEvent(new ctx.window.Event('resize'));
+    await ctx.settle();
+    assert.equal(page.dataset.history, 'closed', `${w}px: the window narrowed`);
+    click(ctx, screen.querySelector('.crp-close'));
+    await ctx.settle();
+    assert.equal(page.dataset.history, 'closed', `${w}px: Close never re-opens one`);
+  }
+  assert.equal(ctx.window.localStorage.getItem('worca-cc.chat.history'), null, 'nothing stored');
 });
 
 test('Open full page: the run page takes the screen over on the same tab, and the panel lets it go', async () => {
@@ -221,73 +226,6 @@ test('a route keeps the tab key it was given; only a changed id rewrites the add
   assert.equal(ctx.window.location.hash, '#chat/new/run/r1/clarify');
 });
 
-test('exactly 1500px wide, the history column stays beside the panel', async () => {
-  const ctx = await bootLive();
-  pageOf(ctx).dataset.history = 'open';
-  Object.defineProperty(ctx.window, 'innerWidth', { value: 1500, configurable: true });
-  await openPanel(ctx, 'r1');
-  assert.equal(pageOf(ctx).dataset.history, 'open');
-});
-
-test("the fold is not the user's choice: a column the user closed stays closed, the stored setting is untouched, and a fold is undone once", async () => {
-  const ctx = await bootLive();
-  const stored = () => ctx.window.localStorage.getItem('worca-cc.chat.history');
-  const before = stored();
-  pageOf(ctx).dataset.history = 'closed';
-  Object.defineProperty(ctx.window, 'innerWidth', { value: 1280, configurable: true });
-  let screen = await openPanel(ctx, 'r1');
-  click(ctx, screen.querySelector('.crp-close'));
-  await ctx.settle();
-  assert.equal(pageOf(ctx).dataset.history, 'closed', 'closed by the user: it stays closed');
-  pageOf(ctx).dataset.history = 'open';
-  screen = await openPanel(ctx, 'r1');
-  assert.equal(pageOf(ctx).dataset.history, 'closed');
-  assert.equal(stored(), before, 'the fold is not persisted');
-  click(ctx, screen.querySelector('.crp-close'));
-  await ctx.settle();
-  assert.equal(pageOf(ctx).dataset.history, 'open');
-  assert.equal(stored(), before);
-  pageOf(ctx).dataset.history = 'closed';             // the user closes it
-  Object.defineProperty(ctx.window, 'innerWidth', { value: 1600, configurable: true });
-  screen = await openPanel(ctx, 'r1');
-  click(ctx, screen.querySelector('.crp-close'));
-  await ctx.settle();
-  assert.equal(pageOf(ctx).dataset.history, 'closed', 'an earlier fold is not undone twice');
-});
-
-test('the window narrowing past 1500px with the panel open folds the history column; Close brings it back', async () => {
-  const ctx = await bootLive();
-  pageOf(ctx).dataset.history = 'open';
-  Object.defineProperty(ctx.window, 'innerWidth', { value: 1600, configurable: true });
-  const screen = await openPanel(ctx, 'r1');
-  assert.equal(pageOf(ctx).dataset.history, 'open');
-  Object.defineProperty(ctx.window, 'innerWidth', { value: 1280, configurable: true });
-  ctx.window.dispatchEvent(new ctx.window.Event('resize'));
-  assert.equal(pageOf(ctx).dataset.history, 'closed');
-  click(ctx, screen.querySelector('.crp-close'));
-  await ctx.settle();
-  assert.equal(pageOf(ctx).dataset.history, 'open');
-});
-
-test("below P1's 1100px overlay breakpoint Close never re-opens the history column", async () => {
-  const ctx = await bootLive();
-  pageOf(ctx).dataset.history = 'open';
-  Object.defineProperty(ctx.window, 'innerWidth', { value: 1280, configurable: true });
-  const screen = await openPanel(ctx, 'r1');
-  assert.equal(pageOf(ctx).dataset.history, 'closed');
-  Object.defineProperty(ctx.window, 'innerWidth', { value: 1000, configurable: true });
-  ctx.window.dispatchEvent(new ctx.window.Event('resize'));
-  click(ctx, screen.querySelector('.crp-close'));
-  await ctx.settle();
-  assert.equal(pageOf(ctx).dataset.history, 'closed', 'narrowed to an overlay width: it stays closed');
-  pageOf(ctx).dataset.history = 'open';               // P1's overlay, open when the panel opens
-  const again = await openPanel(ctx, 'r1');
-  assert.equal(pageOf(ctx).dataset.history, 'closed');
-  click(ctx, again.querySelector('.crp-close'));
-  await ctx.settle();
-  assert.equal(pageOf(ctx).dataset.history, 'closed', 'the overlay is the user\'s to open');
-});
-
 test('Close after a re-tab still returns focus to the opener', async () => {
   const ctx = await bootLive();
   const doc = ctx.window.document;
@@ -351,29 +289,6 @@ test('closing the panel destroys the Workflow graph mounted in it', async () => 
   assert.ok(disconnects > before, 'its ResizeObserver was disconnected (the mount destroyed)');
 });
 
-test('the history column folds on the 1500px crossing only: wider or exactly 1500px keeps it, 1500 -> 1499 folds it, and with the panel closed a resize never folds it', async () => {
-  const ctx = await bootLive();
-  const resize = (w) => {
-    Object.defineProperty(ctx.window, 'innerWidth', { value: w, configurable: true });
-    ctx.window.dispatchEvent(new ctx.window.Event('resize'));
-  };
-  pageOf(ctx).dataset.history = 'open';
-  Object.defineProperty(ctx.window, 'innerWidth', { value: 1600, configurable: true });
-  const screen = await openPanel(ctx, 'r1');
-  resize(1700);
-  assert.equal(pageOf(ctx).dataset.history, 'open', 'widening crosses nothing');
-  resize(1500);
-  assert.equal(pageOf(ctx).dataset.history, 'open', 'exactly 1500px still fits the column');
-  resize(1499);
-  assert.equal(pageOf(ctx).dataset.history, 'closed', 'from 1500px to below it folds');
-  click(ctx, screen.querySelector('.crp-close'));
-  await ctx.settle();
-  assert.equal(pageOf(ctx).dataset.history, 'open');
-  resize(1600);
-  resize(1280);
-  assert.equal(pageOf(ctx).dataset.history, 'open', 'no panel: the column is the user\'s');
-});
-
 test('a non-Q&A route with a waiting question leaves focus on the panel (only Q&A jumps to the question)', async () => {
   const ctx = await bootChat();
   hello(ctx, [liveRun()]);
@@ -409,19 +324,6 @@ test('Back (a #chat route) with focus in the chat composer leaves it there; with
   assert.equal(doc.activeElement, opener, 'focus lost with the panel goes back to the opener');
 });
 
-test("exactly at P1's 1100px overlay breakpoint the column is not an overlay: Close re-opens a folded column", async () => {
-  const ctx = await bootLive();
-  pageOf(ctx).dataset.history = 'open';
-  Object.defineProperty(ctx.window, 'innerWidth', { value: 1280, configurable: true });
-  const screen = await openPanel(ctx, 'r1');
-  assert.equal(pageOf(ctx).dataset.history, 'closed');
-  Object.defineProperty(ctx.window, 'innerWidth', { value: 1100, configurable: true });
-  ctx.window.dispatchEvent(new ctx.window.Event('resize'));
-  click(ctx, screen.querySelector('.crp-close'));
-  await ctx.settle();
-  assert.equal(pageOf(ctx).dataset.history, 'open');
-});
-
 test('Close after the opener left the page (a repainted chat card) puts focus in the chat composer', async () => {
   const ctx = await bootLive();
   const doc = ctx.window.document;
@@ -435,22 +337,6 @@ test('Close after the opener left the page (a repainted chat card) puts focus in
   click(ctx, screenOf(ctx).querySelector('.crp-close'));
   await ctx.settle();
   assert.ok(doc.activeElement.matches('[data-chat-page] textarea.ask-input'), `focus is on ${doc.activeElement.tagName}.${doc.activeElement.className}`);
-});
-
-test('a history column the user re-opens beside the panel stays open while the window keeps resizing below 1500px', async () => {
-  const ctx = await bootLive();
-  const resize = (w) => {
-    Object.defineProperty(ctx.window, 'innerWidth', { value: w, configurable: true });
-    ctx.window.dispatchEvent(new ctx.window.Event('resize'));
-  };
-  pageOf(ctx).dataset.history = 'open';
-  Object.defineProperty(ctx.window, 'innerWidth', { value: 1280, configurable: true });
-  await openPanel(ctx, 'r1');
-  assert.equal(pageOf(ctx).dataset.history, 'closed', 'precondition: the panel folded it');
-  pageOf(ctx).dataset.history = 'open';               // the user opens it again (P1's toggle sets the attribute)
-  resize(1279);
-  resize(1200);
-  assert.equal(pageOf(ctx).dataset.history, 'open', 'only the 1500px crossing folds it');
 });
 
 test('Runs page, slide layout: going back to the list empties the live host after the slide; a run re-opened during the slide keeps its screen', async () => {
@@ -471,24 +357,6 @@ test('Runs page, slide layout: going back to the list empties the live host afte
   await ctx.settle(6);
   await new Promise((r) => setTimeout(r, 650));
   assert.ok(doc.querySelector('#run-detail .rd'), 'the re-opened screen survives the earlier clear');
-});
-
-test("a history column the user opens and then closes again beside the panel stays closed after Close (the user's last word)", async () => {
-  const ctx = await bootLive();
-  pageOf(ctx).dataset.history = 'open';
-  Object.defineProperty(ctx.window, 'innerWidth', { value: 1280, configurable: true });
-  const screen = await openPanel(ctx, 'r1');
-  assert.equal(pageOf(ctx).dataset.history, 'closed', 'precondition: the panel folded it');
-  const toggle = ctx.window.document.querySelector('[data-chat-page] [data-ask-threads-btn]');
-  click(ctx, toggle);                                 // the user opens it beside the panel
-  await ctx.settle();
-  assert.equal(pageOf(ctx).dataset.history, 'open');
-  click(ctx, toggle);                                 // and closes it again
-  await ctx.settle();
-  assert.equal(pageOf(ctx).dataset.history, 'closed');
-  click(ctx, screen.querySelector('.crp-close'));
-  await ctx.settle();
-  assert.equal(pageOf(ctx).dataset.history, 'closed', "Close never undoes the user's own close");
 });
 
 // Shaper small runs D2 (D10) and slice 10 (R-ux-2): the panel re-hosts the run page, so a marked run's overview shows

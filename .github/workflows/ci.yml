@@ -296,7 +296,7 @@ jobs:
           - group: theme
             proofs: "verify:theme"
           - group: composer + run-monitor + the rest
-            proofs: "verify:composer verify:run-monitor verify:feature-page verify:memory verify:scripts verify:ask-forms verify:workspace-map verify:flags verify:requirements verify:ticket-updates verify:chat-layout verify:design-preview verify:design-stage verify:run-page"
+            proofs: "verify:composer verify:run-monitor verify:feature-page verify:memory verify:scripts verify:ask-forms verify:workspace-map verify:flags verify:requirements verify:ticket-updates verify:chat-layout verify:sidebar verify:design-preview verify:design-stage verify:run-page"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

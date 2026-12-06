@@ -86,12 +86,13 @@ test('the dock look of the chat page: its own head, the History column as a drop
   assert.deepEqual([decl(pop, 'top'), decl(pop, 'bottom')], ['auto', 'calc(var(--ask-box-top) + 6px)'], 'the docked composer opens its menus upward even on home');
 });
 
-test('the dock beside the Chats column: the dropdown comes after the column rules it ties, no resize handle, the composer meter back', () => {
+test('the dock\'s dropdown: after the base aside rule it overrides, no push-column rule left to tie, no resize handle, the composer meter back', () => {
   const at = (sel, media = '') => ALL.findIndex((r) => r.sel === sel && r.media === media);
   const dock = at('.chat-page[data-host="dock"] .chat-history');
-  assert.ok(dock > at('.chat-page[data-chats="on"] .chat-history'), 'same specificity as the push column: it must come later to win');
-  assert.ok(dock > at('.chat-page[data-chats="on"] .chat-history', '@media (max-width:1099px)'), '…and later than the overlay width below 1100px');
-  assert.equal(decl(rule('.chat-page[data-host="dock"] .runs-resize'), 'display'), 'none', 'the Chat page\'s list width is not the dropdown\'s');
+  assert.ok(dock > at('.chat-history'), 'later than the base rule');
+  assert.equal(at('.chat-page[data-chats="on"] .chat-history'), -1, 'the Chat page has no chats column (the sidebar holds the chats)');
+  assert.equal(at('.chat-page[data-chats="on"] .chat-history', '@media (max-width:1099px)'), -1);
+  assert.equal(at('.chat-page[data-host="dock"] .runs-resize'), -1, 'neither host mounts a resize handle (D4)');
   const meter = at('.chat-page[data-host="dock"] [data-ask-meter]');
   assert.equal(decl(ALL[meter], 'display'), 'flex', 'the head meter hides in the column (the hide list): the composer\'s shows');
   assert.ok(meter > at('.chat-page[data-chats="on"] [data-ask-meter]'), 'later than the rule that hides it on the Chat page');

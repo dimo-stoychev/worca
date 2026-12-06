@@ -8,8 +8,8 @@ export const HOST_ID = 'mode-suggest-host';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const X_PATH = 'M6 6l12 12M18 6L6 18';
 const MODE_SENTENCE = Object.freeze({
-  advanced: 'Advanced mode shows Marketplace, Workspaces and Schedules in the sidebar.',
-  expert: 'Expert mode shows Team metrics, Team policy and the Models page in the sidebar.',
+  advanced: 'Advanced mode shows Workspaces and Schedules in the sidebar, and Statistics, Marketplace and Connectors in the Profile menu.',
+  expert: 'Expert mode shows Team metrics, Team policy and the Models page in the Profile menu.',
 });
 const SUGGESTED = Object.keys(MODE_SENTENCE);
 

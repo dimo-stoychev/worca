@@ -48,7 +48,8 @@
    round its sections, top to bottom: the level card (with "Signed in as"), the spend card with
    Usage, the switches, then the preferences. The level, spend and identity cards are flat on the
    --panel sheet with 6px 9px of padding, so their text lines up with the rows' 9px icon column;
-   each .msect run of rows sits on the sheet, its 32px rows led by a 16px --ink-2 icon. No headings:
+   each .msect run of rows sits on the sheet, its 32px rows led by a 16px --ink-2 icon. Only the pages
+   section (#acct-pages) has headings, a small label over each of its groups (Insights, Build, Add-ons, Manage). Otherwise:
    between each shown section and the next, 4px, a 1px --line hairline that stops 6px short of the
    content on both sides, 4px (the identity card straight after the level card gets a 6px gap
    instead, and Usage straight under the spend card none). Appearance is one row: its icon and
@@ -101,6 +102,9 @@
 .id-card b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 12px/1.3 var(--sans);color:var(--ink);}
 .id-card small{font:400 11px/1.35 var(--sans);color:var(--ink-2);}
 .msect{display:flex;flex:none;flex-direction:column;}
+/* The pages that left the sidebar (#acct-pages): four groups under small labels, no hairline between them. */
+.acct-menu .pages-sect .msub{display:flex;flex-direction:column;}
+.acct-menu .pages-sect .mi-k{padding:8px 9px 4px;color:var(--ink-2);font-size:var(--fs-meta);font-weight:600;line-height:1.2;}
 .mi{flex:none;font:400 var(--fs-body)/1 var(--sans);white-space:nowrap;}
 .mi[aria-expanded="true"]{background:var(--hover);}
 .mi[aria-current="page"]{font-weight:500;}

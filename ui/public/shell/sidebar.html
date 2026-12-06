@@ -28,9 +28,46 @@
           </button>
         </div>
 
-        <!-- The one scrolling band: the logo row above and .side-foot below stay put. -->
+        <!-- The quick strip (side-quick.mjs): Chat, Runs, Schedules and Workflows as icons, fixed under the logo row. It
+             shows only once the main menu has scrolled out of #side-scroll (app.js#paintSideEdges). Its badges mirror the
+             menu's (data-mirror names the badge they copy); each button copies its row's accessible name. -->
+        <div class="side-quick" id="side-quick" role="toolbar" aria-label="Quick access" hidden>
+          <button type="button" class="side-quick-btn" data-nav="chat" data-min-level="simple">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5H4.5A2.5 2.5 0 0 0 2 7.5v8A2.5 2.5 0 0 0 4.5 18H6v2.2c0 .9 1.1 1.3 1.7.6L10.5 18h6A2.5 2.5 0 0 0 19 15.5v-3"></path><path d="M18 2.2Q18.8 5.2 21.8 6Q18.8 6.8 18 9.8Q17.2 6.8 14.2 6Q17.2 5.2 18 2.2z"></path></svg>
+            <span class="sr-only">Chat</span>
+            <span class="nav-count nav-dot" data-mirror="nav-chat-unread" aria-hidden="true" hidden></span>
+          </button>
+          <button type="button" class="side-quick-btn" data-nav="runs" data-min-level="simple">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7"></path><path d="M3 4v4h4"></path><path d="M12 8v4l3 2"></path></svg>
+            <span class="sr-only">Runs</span>
+            <span class="nav-count n-amber" data-mirror="nav-needs-count" aria-hidden="true" hidden></span>
+            <span class="nav-count n-grey" data-mirror="nav-running-count" aria-hidden="true" hidden></span>
+          </button>
+          <button type="button" class="side-quick-btn" data-nav="schedules" data-min-level="advanced">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path><path d="M12 13.2v2.6l1.8 1.1"></path></svg>
+            <span class="sr-only">Schedules</span>
+            <span class="nav-count n-grey" data-mirror="nav-schedules-count" aria-hidden="true" hidden></span>
+            <span class="nav-count n-amber" data-mirror="nav-schedules-unread" aria-hidden="true" hidden></span>
+          </button>
+          <button type="button" class="side-quick-btn" data-nav="workflows" data-min-level="simple">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="9" width="6" height="6" rx="1.6"></rect><rect x="15" y="4" width="6" height="5.5" rx="1.6"></rect><rect x="15" y="14.5" width="6" height="5.5" rx="1.6"></rect><path d="M9 12h2.5M11.5 12V6.8H15M11.5 12v5.3H15"></path></svg>
+            <span class="sr-only">Workflows</span>
+          </button>
+        </div>
+
+        <!-- The one scrolling band: the logo row and the quick strip above and .side-foot below stay put. It holds
+             Projects and Workspaces, the main menu, then the chats (#side-chats, ask-panel.mjs mounts the list). -->
         <div class="side-scroll" id="side-scroll">
           <nav class="nav" aria-label="Primary">
+            <button type="button" data-nav="projects" data-min-level="simple">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2.2H19.5A1.5 1.5 0 0 1 21 9.7v8.3A1.5 1.5 0 0 1 19.5 19.5h-15A1.5 1.5 0 0 1 3 18z"></path></svg>
+              <span>Projects</span>
+            </button>
+            <button type="button" data-nav="workspaces" data-min-level="advanced">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.6"></rect><rect x="14" y="3" width="7" height="7" rx="1.6"></rect><rect x="3" y="14" width="7" height="7" rx="1.6"></rect><path d="M14 17.5h7M17.5 14v7"></path></svg>
+              <span>Workspaces</span>
+            </button>
+            <div class="nav-sep" aria-hidden="true"></div>
             <!-- Chat (worca Chat): the app's home, Ask Worca as a page. The dot (a .nav-count, so the rail parks it in
                  the square's corner): a reply in the chat you left finished while you were on another page
                  (app.js#paintChatUnread). -->
@@ -55,58 +92,14 @@
               <span class="nav-count n-grey" id="nav-schedules-count" hidden>0</span>
               <span class="nav-count n-amber" id="nav-schedules-unread" hidden title="Scheduled runs that need a look">0</span>
             </button>
-            <!-- Insights: what the runs cost and did (Statistics) and how the team works (Team metrics). -->
-            <div class="nav-sect" data-min-level="advanced">Insights</div>
-            <button type="button" data-nav="stats" data-min-level="advanced">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 20v-7M12 20V4M19 20v-11"></path></svg>
-              <span>Statistics</span>
-            </button>
-            <button type="button" data-nav="team-metrics" data-min-level="expert">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"></path><path d="M6 15l4-5 4 3 4-6"></path><circle cx="6" cy="15" r="1.2"></circle><circle cx="10" cy="10" r="1.2"></circle><circle cx="14" cy="13" r="1.2"></circle><circle cx="18" cy="7" r="1.2"></circle></svg>
-              <span>Team metrics</span>
-            </button>
-
-            <div class="nav-sect" data-min-level="simple">Build</div>
             <button type="button" data-nav="workflows" data-min-level="simple">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="9" width="6" height="6" rx="1.6"></rect><rect x="15" y="4" width="6" height="5.5" rx="1.6"></rect><rect x="15" y="14.5" width="6" height="5.5" rx="1.6"></rect><path d="M9 12h2.5M11.5 12V6.8H15M11.5 12v5.3H15"></path></svg>
               <span>Workflows</span>
             </button>
-            <button type="button" data-nav="requirements" data-min-level="simple" data-flag="requirements" data-flag-chip>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8l3 3v13H5V4h3"></path><path d="M9 11h6M9 15h4"></path><path d="M9 4v2h6V4"></path></svg>
-              <span>Requirements</span>
-            </button>
-
-            <!-- Add-ons: Settings tabs that became pages of their own (Plugins → Marketplace,
-                 Sets → Connectors, Models). Providers is the Models page's third tab now. Old
-                 #settings/<tab> and #providers addresses land here (app.js MOVED_ROUTES). -->
-            <div class="nav-sect" data-min-level="advanced">Add-ons</div>
-            <button type="button" data-nav="marketplace" data-min-level="advanced">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 12H6.2L5 8z"></path><path d="M9 10V6.5a3 3 0 0 1 6 0V10"></path></svg>
-              <span>Marketplace</span>
-            </button>
-            <button type="button" data-nav="connectors" data-min-level="advanced">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v5M15 3v5"></path><path d="M6 8h12v3a6 6 0 0 1-12 0V8z"></path><path d="M12 17v4"></path></svg>
-              <span>Connectors</span>
-            </button>
-            <button type="button" data-nav="models" data-min-level="expert">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"></path><path d="M4 7.5l8 4.5 8-4.5M12 12v9"></path></svg>
-              <span>Models</span>
-            </button>
-
-            <div class="nav-sect">Manage</div>
-            <button type="button" data-nav="projects" data-min-level="simple">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2.2H19.5A1.5 1.5 0 0 1 21 9.7v8.3A1.5 1.5 0 0 1 19.5 19.5h-15A1.5 1.5 0 0 1 3 18z"></path></svg>
-              <span>Projects</span>
-            </button>
-            <button type="button" data-nav="workspaces" data-min-level="advanced">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.6"></rect><rect x="14" y="3" width="7" height="7" rx="1.6"></rect><rect x="3" y="14" width="7" height="7" rx="1.6"></rect><path d="M14 17.5h7M17.5 14v7"></path></svg>
-              <span>Workspaces</span>
-            </button>
-            <button type="button" data-nav="team-policy" data-min-level="expert">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 7.6-8 9-4.6-1.4-8-4.5-8-9V6l8-3z"></path><path d="M9 12l2 2 4-4"></path></svg>
-              <span>Team policy</span>
-            </button>
           </nav>
+          <!-- The chats (ask-panel.mjs mountChats, chats-column.mjs variant 'side'): a sticky head (Chats, search, View,
+               + New), then the chats grouped by project. The rail hides it. -->
+          <section class="side-chats" id="side-chats" data-side-chats aria-label="Chats" data-min-level="simple"></section>
         </div>
 
         <div class="side-foot" id="side-foot">
@@ -176,6 +169,52 @@
               <span class="mi-lbl">Keep awake</span>
               <span class="switch" aria-hidden="true"></span>
             </button>
+          </div>
+          <!-- The pages that left the sidebar's menu (the sidebar merge): Insights, Build, Add-ons and Manage, each a group
+               under a small label, its rows at their old interface levels. A group carries its lowest row's level (and
+               Build the Requirements flag); account-menu.mjs#paintAcctPages hides the section when no group shows.
+               Old addresses (#stats, #models, …) still open these pages. -->
+          <div class="msect pages-sect" id="acct-pages">
+            <div class="msub" role="group" aria-labelledby="acct-k-insights" data-min-level="advanced">
+              <div class="mi-k" id="acct-k-insights">Insights</div>
+              <button type="button" class="mi menu-item mi-page" role="menuitem" data-nav="stats" data-min-level="advanced">
+                <svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V4M19 20v-11"></path></svg>
+                <span class="mi-lbl">Statistics</span>
+              </button>
+              <button type="button" class="mi menu-item mi-page" role="menuitem" data-nav="team-metrics" data-min-level="expert">
+                <svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16"></path><path d="M6 15l4-5 4 3 4-6"></path><circle cx="6" cy="15" r="1.2"></circle><circle cx="10" cy="10" r="1.2"></circle><circle cx="14" cy="13" r="1.2"></circle><circle cx="18" cy="7" r="1.2"></circle></svg>
+                <span class="mi-lbl">Team metrics</span>
+              </button>
+            </div>
+            <div class="msub" role="group" aria-labelledby="acct-k-build" data-min-level="simple" data-flag="requirements">
+              <div class="mi-k" id="acct-k-build">Build</div>
+              <button type="button" class="mi menu-item mi-page" role="menuitem" data-nav="requirements" data-min-level="simple" data-flag="requirements" data-flag-chip>
+                <svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8l3 3v13H5V4h3"></path><path d="M9 11h6M9 15h4"></path><path d="M9 4v2h6V4"></path></svg>
+                <span class="mi-lbl">Requirements</span>
+              </button>
+            </div>
+            <div class="msub" role="group" aria-labelledby="acct-k-addons" data-min-level="advanced">
+              <div class="mi-k" id="acct-k-addons">Add-ons</div>
+              <button type="button" class="mi menu-item mi-page" role="menuitem" data-nav="marketplace" data-min-level="advanced">
+                <svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 12H6.2L5 8z"></path><path d="M9 10V6.5a3 3 0 0 1 6 0V10"></path></svg>
+                <span class="mi-lbl">Marketplace</span>
+              </button>
+              <button type="button" class="mi menu-item mi-page" role="menuitem" data-nav="connectors" data-min-level="advanced">
+                <svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5"></path><path d="M6 8h12v3a6 6 0 0 1-12 0V8z"></path><path d="M12 17v4"></path></svg>
+                <span class="mi-lbl">Connectors</span>
+              </button>
+              <button type="button" class="mi menu-item mi-page" role="menuitem" data-nav="models" data-min-level="expert">
+                <svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"></path><path d="M4 7.5l8 4.5 8-4.5M12 12v9"></path></svg>
+                <span class="mi-lbl">Models</span>
+              </button>
+            </div>
+            <div class="msub" role="group" aria-labelledby="acct-k-manage" data-min-level="expert">
+              <div class="mi-k" id="acct-k-manage">Manage</div>
+              <button type="button" class="mi menu-item mi-page" role="menuitem" data-nav="team-policy" data-min-level="expert">
+                <svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 7.6-8 9-4.6-1.4-8-4.5-8-9V6l8-3z"></path><path d="M9 12l2 2 4-4"></path></svg>
+                <span class="mi-lbl">Team policy</span>
+              </button>
+            </div>
           </div>
           <!-- The preferences, the last section: the team-setup row (hidden until the team updates its setup),
                Appearance, Interface mode and Settings. -->

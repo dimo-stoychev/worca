@@ -7,8 +7,10 @@
 .flag-chip:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
 /* A sidebar row wears its chip inside, after the label (flags.mjs chip()). This rule comes after the
    label's `.nav button > span:not(.nav-count)` at the same specificity, so the chip keeps its own width
-   instead of taking the label's flex:1, ellipsis and line-height. The rail hides it with the label. */
+   instead of taking the label's flex:1, ellipsis and line-height. The rail hides it with the label. A page row in
+   the account popup (Requirements) wears it inside too, pushed to the row's right edge. */
 .nav button > span.flag-chip{flex:none;min-width:auto;overflow:visible;line-height:1;}
+.mi > span.flag-chip{margin-left:auto;}
 .flags-warn{margin:0 0 12px;padding:10px 12px;border-radius:var(--r-sm);background:var(--amber-bg);color:var(--amber-ink-strong);font-weight:500;}
 .flags-host{display:flex;flex-direction:column;}
 .flag-row{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:14px 0;border-top:1px solid var(--line);}

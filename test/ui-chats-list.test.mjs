@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CHATS_SHOW, cleanChatsView, buildChatsModel, chatRow, chatArchivePlan, chatRowMenuItems, chatsViewChip, loadChatsView, CHATS_VIEW_KEY,
-  chatGroupRow, chatGroupMenuItems, CHAT_KINDS } from '../ui/public/chats-list.mjs';
+  chatGroupRow, chatGroupMenuItems, CHAT_KINDS, CHATS_VIEW_KEY_V1, DEFAULT_CHATS_VIEW } from '../ui/public/chats-list.mjs';
 import { CHAT_BUSY, chatGroupBusyText } from '../src/shared/chat-busy.mjs';
 import { ICONS } from '../ui/public/icons.mjs';
 import { checkRows } from './helpers/rows.mjs';
@@ -12,6 +12,7 @@ const HOUR = 3600e3;
 const thread = (id, o = {}) => ({ id, title: `Chat ${id}`, createdAt: new Date(NOW - 50 * HOUR).toISOString(),
   updatedAt: new Date(NOW - HOUR).toISOString(), totals: { costUsd: 0.4 }, scope: { projectKey: 'worka-1' }, ...o });
 const daysAgo = (d) => new Date(NOW - d * 24 * HOUR).toISOString();
+const DATE = { groupBy: 'date' };   // the default is Project since the sidebar merge (D5): Date rows say so
 
 test('Group by Date: Pinned, then the Runs day sections by last activity; Older is folded and counts the unloaded', () => {
   const threads = [
@@ -19,7 +20,7 @@ test('Group by Date: Pinned, then the Runs day sections by last activity; Older 
     thread('t1'), thread('t2'),
     ...[1, 3, 7, 8, 30, 31, 90].map((d) => thread(`d${d}`, { updatedAt: daysAgo(d) })),
   ];
-  const m = buildChatsModel({ threads, total: 15, now: NOW });
+  const m = buildChatsModel({ view: DATE, threads, total: 15, now: NOW });
   assert.deepEqual(m.sections.map((s) => [s.title, s.rows.map((r) => r.id)]), [
     ['Pinned', ['p1']], ['Today', ['t1', 't2']], ['Yesterday', ['d1']], ['Previous 7 days', ['d3', 'd7']],
     ['Previous 30 days', ['d8', 'd30']], ['Older', ['d31', 'd90']]]);
@@ -27,13 +28,13 @@ test('Group by Date: Pinned, then the Runs day sections by last activity; Older 
   assert.equal(older.collapsed, true);
   assert.equal(older.count, 15 - 8, 'the 2 loaded plus the 5 not loaded');
   assert.equal(older.more, false, 'Show older only once Older is open');
-  assert.equal(buildChatsModel({ threads, total: 15, more: true, olderOpen: true, now: NOW }).sections[5].more, true);
+  assert.equal(buildChatsModel({ view: DATE, threads, total: 15, more: true, olderOpen: true, now: NOW }).sections[5].more, true);
   assert.deepEqual(m.sections.slice(1, 5).map((s) => s.collapsed), [false, false, false, false], 'the other day sections fold by hand');
-  assert.equal(buildChatsModel({ threads, collapsed: new Set(['week']), now: NOW }).sections[3].collapsed, true);
+  assert.equal(buildChatsModel({ view: DATE, threads, collapsed: new Set(['week']), now: NOW }).sections[3].collapsed, true);
 });
 
 test('Group by Date: before the loaded chats reach Older, Show more ends the last day section and no Older is guessed', () => {
-  const m = buildChatsModel({ threads: [thread('t1'), thread('d3', { updatedAt: daysAgo(3) })], total: 9, more: true, now: NOW });
+  const m = buildChatsModel({ view: DATE, threads: [thread('t1'), thread('d3', { updatedAt: daysAgo(3) })], total: 9, more: true, now: NOW });
   assert.deepEqual(m.sections.map((s) => s.id), ['today', 'week']);
   assert.equal(m.sections[1].more, true);
   assert.equal(m.sections[1].moreLabel, 'Show more');
@@ -42,7 +43,7 @@ test('Group by Date: before the loaded chats reach Older, Show more ends the las
 test('Today starts at local midnight: a chat at 00:00 today is Today, one a millisecond earlier is Yesterday', () => {
   const midnight = new Date(NOW);
   midnight.setHours(0, 0, 0, 0);
-  const m = buildChatsModel({ threads: [thread('at', { updatedAt: new Date(midnight.getTime()).toISOString() }),
+  const m = buildChatsModel({ view: DATE, threads: [thread('at', { updatedAt: new Date(midnight.getTime()).toISOString() }),
     thread('before', { updatedAt: new Date(midnight.getTime() - 1).toISOString() })], total: 2, now: NOW });
   const ids = (sec) => m.sections.find((s) => s.id === sec).rows.map((r) => r.id);
   assert.deepEqual(ids('today'), ['at']);
@@ -144,13 +145,13 @@ test('Show = Archived and Group by None are flat (bare); the chip names the view
   for (const groupBy of ['project', 'topic', 'none']) {
     assert.equal(chatsViewChip({ show: 'all', sort: 'activity', groupBy }, { shown: 4 }), '', 'grouping draws no chip (the Runs rule)');
   }
-  const mem = { m: new Map([[CHATS_VIEW_KEY, '{"show":"bogus","sort":"cost"}']]), getItem(k) { return this.m.get(k) ?? null; } };
+  const mem = { m: new Map([[CHATS_VIEW_KEY, '{"show":"bogus","sort":"cost","groupBy":"date"}']]), getItem(k) { return this.m.get(k) ?? null; } };
   assert.deepEqual(loadChatsView(mem), { show: 'all', sort: 'cost', groupBy: 'date', runs: 'nested' });
 });
 
 test('Sort by orders rows inside a section, not across sections', () => {
   const threads = [thread('a', { title: 'Zed', updatedAt: daysAgo(2) }), thread('b', { title: 'Alpha', updatedAt: daysAgo(3) })];
-  const m = buildChatsModel({ threads, view: { sort: 'title' }, now: NOW });
+  const m = buildChatsModel({ threads, view: { sort: 'title', groupBy: 'date' }, now: NOW });
   assert.deepEqual(m.sections.find((s) => s.id === 'week').rows.map((r) => r.title), ['Alpha', 'Zed']);
 });
 
@@ -161,7 +162,7 @@ test('flat lists put pinned chats first and mark them; grouped lists do not; Sho
   assert.deepEqual(none.sections[0].rows.map((r) => r.id), ['p', 'a']);
   assert.match(none.sections[0].rows[0].model.line, /^Pinned · /);
   assert.equal(none.sections[0].moreLabel, 'Show more');
-  const byDate = buildChatsModel({ threads, now: NOW });
+  const byDate = buildChatsModel({ view: DATE, threads, now: NOW });
   assert.equal(byDate.sections[0].title, 'Pinned');
   assert.doesNotMatch(byDate.sections[0].rows[0].model.line, /Pinned/);
   const byProject = buildChatsModel({ threads, view: { groupBy: 'project' }, more: true, now: NOW });
@@ -178,7 +179,7 @@ test('a group row folds its chats, sits in its newest chat\'s section, counts th
     thread('b', { groupId: GID, scope: { projectKey: 'worka-2' } }),     // today
     thread('c', { updatedAt: daysAgo(2) }),
   ];
-  const m = buildChatsModel({ threads, groups: [G(GID, 'Release prep')], now: NOW, scopeName: (s) => s.projectKey });
+  const m = buildChatsModel({ view: DATE, threads, groups: [G(GID, 'Release prep')], now: NOW, scopeName: (s) => s.projectKey });
   const today = m.sections.find((s) => s.id === 'today');
   const g = today.rows.find((r) => r.kind === 'chat-group');
   assert.equal(g.key, `cgroup:${GID}`);
@@ -192,11 +193,11 @@ test('a group row folds its chats, sits in its newest chat\'s section, counts th
 
 test('Group by Date: a group row counts its chats, so no phantom Older section appears', () => {
   const threads = [thread('a', { groupId: GID }), thread('b', { groupId: GID }), thread('c', { groupId: GID }), thread('d')];
-  const m = buildChatsModel({ threads, total: 4, groups: [G(GID, 'Release prep', { count: 3 })], now: NOW });
+  const m = buildChatsModel({ view: DATE, threads, total: 4, groups: [G(GID, 'Release prep', { count: 3 })], now: NOW });
   assert.deepEqual(m.sections.map((s) => s.id), ['today']);
   const older = [thread('o1', { groupId: GID, updatedAt: daysAgo(40) }), thread('o2', { groupId: GID, updatedAt: daysAgo(41) }),
     ...Array.from({ length: 10 }, (_, i) => thread(`r${i}`, { updatedAt: daysAgo(i + 1) }))];
-  const m2 = buildChatsModel({ threads: older, total: 10 + 4, groups: [G(GID, 'x')], now: NOW });
+  const m2 = buildChatsModel({ view: DATE, threads: older, total: 10 + 4, groups: [G(GID, 'x')], now: NOW });
   assert.equal(m2.sections.find((s) => s.id === 'older').count, 4, 'the 2 folded chats plus 2 not loaded');
 });
 
@@ -320,4 +321,75 @@ test('Designs is a Show option: last in the list, named in the chip, and read as
   assert.equal(cleanChatsView({ show: 'designs' }, { designOn: false }).show, 'all');
   assert.equal(cleanChatsView({ show: 'needs' }, { designOn: false }).show, 'needs', 'only Designs is dropped');
   assert.equal(writes, 0, 'loading writes nothing back');
+});
+
+// ── The sidebar merge: Project is the default, the view moves to a v2 key, project sections carry icon and chevron ──
+const memStore = (entries = {}) => ({ m: new Map(Object.entries(entries)), writes: [],
+  getItem(k) { return this.m.get(k) ?? null; }, setItem(k, v) { this.writes.push([k, v]); this.m.set(k, v); } });
+
+test('default view groups by project', () => {
+  assert.equal(DEFAULT_CHATS_VIEW.groupBy, 'project');
+  assert.deepEqual(loadChatsView(memStore()), { show: 'all', sort: 'activity', groupBy: 'project', runs: 'nested' });
+  assert.equal(cleanChatsView({ groupBy: 'bogus' }).groupBy, 'project', 'the fallback reads the default');
+  const m = buildChatsModel({ threads: [thread('a'), thread('n', { scope: null })], now: NOW });
+  assert.deepEqual(m.sections.map((s) => s.id), ['project:worka-1', 'project:none']);
+});
+
+test('v1 view migrates to v2 with groupBy project, keeps show/sort/runs', () => {
+  assert.equal(CHATS_VIEW_KEY, 'worca-cc.chats.view.v2');
+  assert.equal(CHATS_VIEW_KEY_V1, 'worca-cc.chats.view');
+  const s = memStore({ [CHATS_VIEW_KEY_V1]: JSON.stringify({ show: 'needs', sort: 'cost', groupBy: 'date', runs: 'separate' }) });
+  const v = loadChatsView(s);
+  assert.deepEqual(v, { show: 'needs', sort: 'cost', groupBy: 'project', runs: 'separate' });
+  assert.deepEqual(s.writes, [[CHATS_VIEW_KEY, JSON.stringify(v)]], 'written to v2 once');
+  assert.deepEqual(loadChatsView(s), v, 'the next load reads v2');
+  assert.equal(s.writes.length, 1);
+  const refusing = { getItem: (k) => (k === CHATS_VIEW_KEY_V1 ? '{"sort":"title"}' : null), setItem: () => { throw new Error('quota'); } };
+  assert.deepEqual(loadChatsView(refusing), { show: 'all', sort: 'title', groupBy: 'project', runs: 'nested' }, 'a write error is swallowed');
+});
+
+test('a stored v2 Date view stays Date', () => {
+  const s = memStore({ [CHATS_VIEW_KEY]: JSON.stringify({ groupBy: 'date' }), [CHATS_VIEW_KEY_V1]: JSON.stringify({ groupBy: 'topic' }) });
+  assert.equal(loadChatsView(s).groupBy, 'date');
+  assert.deepEqual(s.writes, []);
+});
+
+test('a broken v2 falls back to defaults', () => {
+  const s = memStore({ [CHATS_VIEW_KEY]: '{not json', [CHATS_VIEW_KEY_V1]: JSON.stringify({ sort: 'cost' }) });
+  assert.deepEqual(loadChatsView(s), { ...DEFAULT_CHATS_VIEW });
+  assert.deepEqual(loadChatsView({ getItem: () => { throw new Error('denied'); } }), { ...DEFAULT_CHATS_VIEW }, 'never throws');
+});
+
+test('project grouping drops the project name from the row line; date keeps it', () => {
+  const t = thread('a');
+  assert.equal(chatRow(t, { scopeName: () => 'worka-cc', now: NOW, groupBy: 'project' }).model.line, '$0.40 · 11:00');
+  for (const groupBy of ['date', 'topic', 'none', undefined]) {
+    assert.equal(chatRow(t, { scopeName: () => 'worka-cc', now: NOW, groupBy }).model.line, 'worka-cc · $0.40 · 11:00', String(groupBy));
+  }
+  const by = (view) => buildChatsModel({ threads: [t], view, scopeName: () => 'worka-cc', now: NOW }).sections[0].rows[0].model.line;
+  assert.equal(by({ groupBy: 'project' }), '$0.40 · 11:00');
+  assert.equal(by({ groupBy: 'date' }), 'worka-cc · $0.40 · 11:00');
+  assert.equal(by({ groupBy: 'project', show: 'needs' }), 'worka-cc · $0.40 · 11:00', 'a flat Show list has no project heads: it keeps the name');
+});
+
+test('project sections carry icon and chev; workspace groups get the workspace icon', () => {
+  const GW = 'askg_00000009';
+  const threads = [
+    thread('a'),
+    thread('w', { scope: { workspaceId: 'ws_1' } }),
+    thread('n', { scope: null }),
+    thread('x', { groupId: GW, scope: { projectKey: 'worka-1' } }), thread('y', { groupId: GW, scope: { projectKey: 'other' } }),
+  ];
+  const m = buildChatsModel({ threads, groups: [G(GW, 'Cross')], now: NOW });
+  const sec = (id) => m.sections.find((s) => s.id === id);
+  assert.deepEqual([sec('project:worka-1').icon, sec('project:worka-1').chev], ['folder', true]);
+  assert.deepEqual([sec('project:ws_1').icon, sec('project:ws_1').chev], ['workspace', true]);
+  assert.deepEqual([sec('project:none').icon, sec('project:none').chev], ['chat', true]);
+  assert.deepEqual([sec('project:multi').icon, sec('project:multi').chev], ['folder', true]);
+  for (const s of m.sections) assert.ok(ICONS[s.icon], `${s.icon} is a real icon`);
+  assert.equal(chatRow(threads[1], { now: NOW }).groupKind, 'workspace');
+  assert.equal(chatRow(threads[0], { now: NOW }).groupKind, 'project');
+  assert.equal(chatRow(threads[2], { now: NOW }).groupKind, '');
+  const date = buildChatsModel({ threads, view: DATE, now: NOW });
+  assert.ok(date.sections.every((s) => s.icon === undefined && s.chev === undefined), 'Date sections carry neither');
 });

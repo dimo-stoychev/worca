@@ -121,3 +121,50 @@ test('the Runs empty note turns into a row when a run appears (0 -> 1), no linge
   assert.equal(doc.querySelector('#runs-list .runs-note'), null, 'placeholder removed once a run is live');
   assert.ok(doc.querySelector('#runs-list .runs-row[data-run-id="r1"]'), 'live row rendered');
 });
+
+// ---- the quick strip (side-quick.mjs) mirrors the menu's badges and names ----
+const quick = (doc, id) => doc.querySelector(`#side-quick [data-mirror="${id}"]`);
+
+test('the quick strip mirrors the counts: needs 2 → the quick Runs badge reads 2 and is shown, 0 → hidden; the schedules counts; paintChatUnread lights the quick Chat dot', async () => {
+  const { window, wsBox, box } = await boot({ counts: { pipelines: 0, projects: 0, workspaces: 0, schedules: { scheduled: 2, missed: 1, recurring: 0, unread: 4 } } });
+  const doc = window.document;
+  await new Promise((r) => setTimeout(r, 5));
+  const send = (obj) => wsBox.ws.dispatch('message', { data: JSON.stringify(obj) });
+  const run = (runId, extra = {}) => ({ runId, title: runId, projectDir: '/tmp/p', status: 'running', kind: 'run', startedAt: '10:00:00', pendingQuestion: null, ...extra });
+  const q = { id: 'q1', kind: 'clarify', questions: [{ question: 'x?', options: ['a'] }] };
+  await checkRows([
+    { name: 'needs 2 → the quick Runs badge reads 2 and is shown; its name follows the Runs row', run: async () => {
+      send({ type: 'hello', runs: [run('a', { pendingQuestion: q }), run('b', { pendingQuestion: { ...q, id: 'q2' } })] });
+      await new Promise((r) => setTimeout(r, 5));
+      assert.equal(doc.getElementById('nav-needs-count').hidden, false, 'precondition');
+      assert.deepEqual([quick(doc, 'nav-needs-count').hidden, quick(doc, 'nav-needs-count').textContent], [false, doc.getElementById('nav-needs-count').textContent]);
+      assert.match(quick(doc, 'nav-needs-count').textContent, /2/);
+      assert.equal(doc.querySelector('#side-quick [data-nav="runs"]').getAttribute('aria-label'), navButton(doc, 'runs').getAttribute('aria-label'));
+    } },
+    { name: 'needs 0 → hidden', run: async () => {
+      for (const id of ['a', 'b']) send({ type: 'done', runId: id, status: 'done' });
+      await new Promise((r) => setTimeout(r, 5));
+      assert.equal(doc.getElementById('nav-needs-count').hidden, true, 'precondition: nothing needs you');
+      assert.equal(quick(doc, 'nav-needs-count').hidden, true);
+      assert.equal(quick(doc, 'nav-running-count').hidden, true);
+    } },
+    { name: 'the schedules counts mirror', run: async () => {
+      assert.deepEqual([quick(doc, 'nav-schedules-count').hidden, quick(doc, 'nav-schedules-count').textContent], [false, '3']);
+      assert.deepEqual([quick(doc, 'nav-schedules-unread').hidden, quick(doc, 'nav-schedules-unread').textContent], [false, '4']);
+      box.counts = { pipelines: 0, projects: 0, workspaces: 0, schedules: { scheduled: 0, missed: 0, recurring: 0, unread: 0 } };
+      send({ type: 'projects-changed', action: 'deleted' });
+      await new Promise((r) => setTimeout(r, 5));
+      assert.equal(quick(doc, 'nav-schedules-count').hidden, true);
+      assert.equal(quick(doc, 'nav-schedules-unread').hidden, true);
+    } },
+    { name: 'paintChatUnread lights the quick Chat dot and names its button', run: async () => {
+      window.__np.chat.paintChatUnread(true);
+      const dot = quick(doc, 'nav-chat-unread');
+      assert.equal(dot.hidden, false);
+      assert.equal(doc.querySelector('#side-quick [data-nav="chat"]').getAttribute('aria-label'), 'Chat, new reply');
+      window.__np.chat.paintChatUnread(false);
+      assert.equal(dot.hidden, true);
+      assert.equal(doc.querySelector('#side-quick [data-nav="chat"]').hasAttribute('aria-label'), false);
+    } },
+  ]);
+});

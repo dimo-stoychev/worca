@@ -101,6 +101,7 @@
     "verify:requirements": "node --disable-warning=ExperimentalWarning tools/verify-requirements-cdp.mjs",
     "verify:ticket-updates": "node --disable-warning=ExperimentalWarning tools/verify-ticket-updates-cdp.mjs",
     "verify:chat-layout": "node --disable-warning=ExperimentalWarning tools/verify-chat-layout-cdp.mjs",
+    "verify:sidebar": "node --disable-warning=ExperimentalWarning tools/verify-sidebar-cdp.mjs",
     "verify:design-preview": "node --disable-warning=ExperimentalWarning tools/verify-design-preview-cdp.mjs",
     "verify:design-stage": "node --disable-warning=ExperimentalWarning tools/verify-design-stage-cdp.mjs",
     "verify:run-line": "node --disable-warning=ExperimentalWarning tools/verify-run-line-cdp.mjs",

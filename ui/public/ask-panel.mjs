@@ -202,7 +202,8 @@ const THREADS_REFRESH_MS = 250;
 const HISTORY_KEY = 'worca-cc.chat.history';
 const HISTORY_OVERLAY_BELOW = 1100;
 
-export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContext, openNewPipeline, openComposer = null, showTerminal = () => {}, openEngineSetup = null, openAddModel = null, engineRows = () => null, loadMarkdown, hljsLoader, storage, raf, now, runStore = null, createVoice = null, voiceLongPressMs = 500, chatDeps = null, onRoute = null, onUnread = null, composerActions = null, summariseCommands = () => true, getPageChips = () => [], getPageScope = () => null, sideActions = null, onToolScope = () => {}, onChatsClosed = () => {}, designChat = null }) {
+export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContext, openNewPipeline, openComposer = null, showTerminal = () => {}, openEngineSetup = null, openAddModel = null, engineRows = () => null, loadMarkdown, hljsLoader, storage, raf, now, runStore = null, createVoice = null, voiceLongPressMs = 500, chatDeps = null, onRoute = null, onUnread = null, composerActions = null, summariseCommands = () => true, getPageChips = () => [], getPageScope = () => null, sideActions = null, onToolScope = () => {}, onChatsClosed = () => {}, designChat = null,
+  sideChatsHost = null, goChat = () => {}, closeSideNav = () => {}, toggleSideRail = () => {}, revealSideList = () => false }) {
   const homePick = browserPick();         // hoisted declaration (defined below)
   const st = {
     open: false,
@@ -277,7 +278,7 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     wantThread: undefined,    // the chat the page shows or is loading: an id, null = home (a new chat), undefined = none yet
     threadLoad: null,         // the last switchThread's load (a promise): Pinpoint's send waits on a chat still loading
     unread: false,            // what onUnread was last told (the Chat row's dot)
-    historyStale: true,       // the History rows need a fetch at the next show (a refresh frame landed while hidden)
+    historyStale: false,      // the dropdown's rows need a fetch at its next show (a refresh frame landed while it was hidden)
     historyAsPush: false,     // the column was opened as a push column: narrowing the window below 1100px closes it
     unreadThread: null,       // the chat whose reply lit the dot — the most recent one (app.js opens it from the Chat row)
     askedIn: new Set(),       // chats this tab sent a message in: only their replies (and the open chat's) light the dot
@@ -529,8 +530,8 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     page.dataset.fresh = 'yes';   // a new chat until syncView says otherwise (the head's New chat hides on it)
     page.dataset.panel = 'closed';
     page.dataset.host = 'page';
-    st.historyAsPush = initialHistoryOpen();          // never below 1100px: there a load starts closed
-    page.dataset.history = st.historyAsPush ? 'open' : 'closed';
+    // The Chat page has no chats column (the chats are in the sidebar): its aside is the side column's dropdown only.
+    page.dataset.history = 'closed';
 
     el.history = buildHistory();
     page.appendChild(el.history);
@@ -2391,11 +2392,15 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
   /** The Chat row's dot (app.js paints it through onUnread): a reply ended while the page was hidden — in the open
    *  chat, or in another chat this tab asked in. `threadId` = that chat; the most recent one wins. Off clears it. */
   function setUnread(on, threadId = null) {
+    const was = `${st.unread}:${st.unreadThread}`;
     if (on && threadId) st.unreadThread = threadId;
     if (!on) st.unreadThread = null;
-    if (st.unread === on) return;
-    st.unread = on;
-    if (typeof onUnread === 'function') { try { onUnread(on); } catch { /* the dot is a nicety */ } }
+    if (st.unread !== on) {
+      st.unread = on;
+      if (typeof onUnread === 'function') { try { onUnread(on); } catch { /* the dot is a nicety */ } }
+    }
+    // The chats lists' row dot (chats-column.mjs unreadId) moves, lights and clears with the Chat row's.
+    if (`${st.unread}:${st.unreadThread}` !== was) paintHistoryCurrent();
   }
 
   /**
@@ -2429,7 +2434,8 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
       refChips.show();                               // run chips skipped the store events while hidden
       onPageChange();                                // the page may have changed while the chat was hidden
       scheduleMcpRefresh();                          // the page may have changed while Chat was hidden
-      if (st.historyStale) loadHistory();            // the first show, or a refresh frame landed while hidden
+      if (st.historyStale) loadHistory({ side: false });   // the dropdown's first show, or a refresh frame landed while hidden
+      paintHistoryCurrent();                        // D9: the sidebar marks the open chat while Chat shows
       if (createVoice && voiceUsedBefore()) voice().preload();   // the mic is ready by the time it is clicked
     }
     if (routed) showThread(req.threadId);
@@ -2501,6 +2507,7 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     closePopover({ focusTrigger: false });
     if (historyOverlayOpen()) setHistoryOpen(false, { persist: false });
     st.open = false;
+    paintHistoryCurrent();                           // D9: off the Chat page no sidebar row is the open chat
   }
 
   /** Home (no message yet) or thread — CONTRACT §1 `chat-page[data-view]` — and the ONE composer follows: the hero
@@ -2688,7 +2695,8 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     el.page.dataset.host = next;
     closePopover({ focusTrigger: false });
     syncMeterPopup();
-    setHistoryOpen(next === 'dock' ? false : initialHistoryOpen(), { persist: false });
+    setHistoryOpen(false, { persist: false });      // the dropdown starts closed; the page has none
+    if (next === 'dock') ensureDockCol();            // the dropdown's list is made on the first trip beside a page
     syncView();
     onPageChange();
     applyPin();                                      // a moved scroller can come back at the top: a pinned reply stays at the bottom
@@ -2849,12 +2857,7 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     // placeholder — measured while the field was narrow wraps differently now: fit it again when its width changes.
     const fitW = el.input.clientWidth;
     if (fitW !== st.fitW) { st.fitW = fitW; fitInput(); }
-    // Narrowed past 1100px with the push column open: as an overlay it would cover the chat (and the focused composer).
-    // Close it, as a load at that width does (initialHistoryOpen); the stored choice is kept.
-    if (st.historyAsPush && overlayMode() && historyOpen()) setHistoryOpen(false, { persist: false });
-    // Widened past 1100px with the overlay open: a push column now — narrowing again closes it too.
-    if (historyOpen() && !overlayMode()) st.historyAsPush = true;
-    paintHistory();                                  // crossing 1100px turns the column into an overlay, or back
+    paintHistory();
     relayoutCards();
     applyPin();
     st.moments?.refresh();
@@ -2886,7 +2889,7 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     e.preventDefault();
     if (st.moments?.dismiss()) return;               // the moment card sits on top: it goes first
     if (st.popover) { closePopover({ focusTrigger: true }); return; }
-    setHistoryOpen(false, { persist: false });       // the overlay (below 1100px) closes; focus back on its toggle
+    setHistoryOpen(false, { persist: false });       // the side column's dropdown closes; focus back on its toggle
     try { historyToggle().focus(); } catch { /* detached */ }
   }
 
@@ -2992,15 +2995,24 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     });
     return aside;
   }
-  // ---- Chats column (#948 s2) -----------------------------------------------------------------------------------
-  let chatsCol = null;
-  /** The chats list's View › Show is Designs (or not): its New names what it starts. The column reloads itself. */
+  // ---- Chats lists (#948 s2; the sidebar merge) ---------------------------------------------------------------------
+  // Two instances of chats-column.mjs (D1): the sidebar's (#side-chats), mounted at boot and live on every page, and
+  // the side column's dropdown (aside.chat-history), mounted on the first dock host. They share the stored view
+  // (onViewChange → syncView); only the dropdown feeds Recent chats (onThreads).
+  let sideCol = null;
+  let dockCol = null;
+  const cols = () => [sideCol, dockCol].filter(Boolean);
+  /** The list the open host's keys and fallbacks use: the dropdown beside a page, the sidebar's on the Chat page. */
+  const hostCol = () => (st.host === 'dock' ? dockCol : sideCol);
+  /** The chats lists' View › Show is Designs (or not): each New names what it starts. The lists reload themselves. */
   function setListDesigns(on) {
     st.listDesigns = !!on;
-    if (!el.listNew) return;
-    const name = st.listDesigns ? 'New design' : el.listNewName;
-    el.listNew.title = name;
-    el.listNew.setAttribute('aria-label', name);
+    for (const [b, name] of [[el.listNew, el.listNewName], [el.sideNew, 'New chat']]) {
+      if (!b) continue;
+      const label = st.listDesigns ? 'New design' : name;
+      b.title = label;
+      b.setAttribute('aria-label', label);
+    }
   }
   /** The head's one New chat: a + right after the list toggle (mock 11). It carries [data-ask-new-btn], which the add-ons'
    *  capture-phase listeners read (chat/home-flip.mjs arms the glide, chat/intent.mjs drops the intent). Below 1100px
@@ -3020,32 +3032,24 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     b.setAttribute('data-ask-new-btn', '');
     return b;
   }
-  function mountChats() {
-    el.page.dataset.chats = 'on';
-    el.listNew = newChatPlus('New', { list: true });   // New chat at the end of the chats list's head (the head's own shows only while the list is folded)
-    el.listNewName = el.listNew.getAttribute('aria-label');
-    el.listNew.classList.add('chat-list-new');
-    // The page's How it works button (app.js: chatDeps.howtoButton, one per call) ends the list's head. The chat's own
-    // head carries a second one while the list is folded (a phone, a folded column), as it does New chat: paintHistory.
-    el.listHowto = chatDep('howtoButton', doc) || null;
-    const currentId = () => (typeof st.wantThread === 'string' ? st.wantThread : st.threadId);
-    const openChat = (id) => {
-      const overlay = historyOverlayOpen();
-      if (overlay) setHistoryOpen(false, { persist: false });   // the overlay gives the chat its room
-      showThread(id);
-      route(id);
-      if (overlay) focusComposer();                // the picked row is hidden now: focus goes to the chat
-    };
-    chatsCol = mountChatsColumn({ host: el.history, newButton: el.listNew, howtoButton: el.listHowto, fetch, storage, win, now, level: () => currentLevel(doc),
-      scopeName: (sc) => chatDep('scopeName', sc) || '', currentId,
-      onOpen: openChat,
-      // A run under its chat (View › Runs › Under chats): its Runs list row, and a click opens the chat, then the run beside it.
+  /** The chat the Chat page shows (or is loading). */
+  const pageChatId = () => (typeof st.wantThread === 'string' ? st.wantThread : st.threadId);
+  /** Open a chat in place: the dropdown closes first (it gives the chat its room) and the focus goes to the chat. */
+  function openChat(id) {
+    const overlay = historyOverlayOpen();
+    if (overlay) setHistoryOpen(false, { persist: false });
+    showThread(id);
+    route(id);
+    if (overlay) focusComposer();                  // the picked row is hidden now: focus goes to the chat
+  }
+  /** On screen as the Chat page (not beside another page, not hidden). */
+  const onChatPage = () => st.host === 'page' && st.open;
+  /** What both lists share: the panel owns opening, rename, delete and the cleanup of removed chats. */
+  function chatsListDeps() {
+    return { fetch, storage, win, now, level: () => currentLevel(doc),
+      scopeName: (sc) => chatDep('scopeName', sc) || '',
+      // A run under its chat (View › Runs › Under chats): its Runs list row.
       runRows: (refs) => chatDep('chatRunRows', refs) || [],
-      onOpenRun: (ref, chatId) => {
-        if (chatId && chatId !== currentId()) openChat(chatId);
-        else if (historyOverlayOpen()) setHistoryOpen(false, { persist: false });
-        chatDep('openRunPanel', ref);
-      },
       openRun: () => chatDep('openRunRef') || null,   // its row is selected while the panel shows it
       onRename: (r) => { void renameThread(r); }, onDelete: (r) => { void deleteThread({ id: r.id, title: r.title }); },
       onHelp: (opener) => openChatKeys(opener),
@@ -3064,11 +3068,46 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
           newThread();
           route(null, { replace: true });
         }
+      } };
+  }
+  /** The sidebar's + New: on the Chat page today's list New; elsewhere a route to Chat. The phone drawer closes. */
+  function sideNewButton() {
+    const b = make('button', 'btn btn-sm btn-quiet side-chats-new');   // + New: the + is the plus icon, never a typed character
+    b.append(svgIcon(ICONS.plus, 12, 2), doc.createTextNode('New'));
+    b.type = 'button';
+    b.setAttribute('data-side-new', '');
+    b.setAttribute('aria-label', 'New chat');
+    b.title = 'New chat';
+    b.addEventListener('click', () => {
+      if (onChatPage()) {
+        if (st.listDesigns) route(null, { design: true });
+        else { newThread(); route(null); }
+      } else goChat(null, { design: st.listDesigns });
+      closeSideNav();
+    });
+    return b;
+  }
+  /** The side column's dropdown list (D1): made on the first dock host, never on the page, and kept afterwards. */
+  function ensureDockCol() {
+    if (dockCol || st.destroyed || !el.history) return;
+    el.listNew = newChatPlus('New', { list: true });   // New chat at the end of the dropdown's head
+    el.listNewName = el.listNew.getAttribute('aria-label');
+    el.listNew.classList.add('chat-list-new');
+    el.listHowto = chatDep('howtoButton', doc) || null;   // hidden beside a page (that page has its own)
+    dockCol = mountChatsColumn({ host: el.history, newButton: el.listNew, howtoButton: el.listHowto, ...chatsListDeps(),
+      currentId: pageChatId,
+      onOpen: openChat,
+      // A click on a run under its chat opens the chat, then the run (its own page beside a page).
+      onOpenRun: (ref, chatId) => {
+        if (chatId && chatId !== pageChatId()) openChat(chatId);
+        else if (historyOverlayOpen()) setHistoryOpen(false, { persist: false });
+        chatDep('openRunPanel', ref);
       },
-      // Ask worca beside the page: the side column's empty state shows the newest chats. The column's list holds them
-      // only in its All view in activity order (or with every chat loaded); in any other view (Needs you, Archived, A–Z
-      // with more to page) they come apart (loadRecent). "Loading chats…" (a view change) and a repaint of the same
-      // list keep the rows on screen.
+      onViewChange: (v) => sideCol?.syncView(v),
+      // Ask worca beside the page: the side column's empty state shows the newest chats. The list holds them only in
+      // its All view in activity order (or with every chat loaded); in any other view (Needs you, Archived, A–Z with
+      // more to page) they come apart (loadRecent). "Loading chats…" (a view change) and a repaint of the same list
+      // keep the rows on screen.
       onThreads: (threads, _view, { loaded = true, newest = false } = {}) => {
         if (!loaded || threads === st.recentFrom) return;
         st.recentFrom = threads;
@@ -3076,8 +3115,8 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
         st.recentGen += 1;                           // an older apart fetch never paints over these
         setRecent(threads);
       } });
-    // Ask worca beside the page: the dropdown's way to the whole list (style.css shows the footer only in the side column),
-    // after the column's own parts (mountChatsColumn replaces the host's children).
+    setListDesigns(st.listDesigns);
+    // The dropdown's way to the whole list, after the list's own parts (mountChatsColumn replaces the host's children).
     const foot = make('div', 'chat-history-foot');
     const inChat = make('button', 'btn btn-sm btn-quiet chat-history-in-chat', 'Open History in Chat');
     inChat.type = 'button';
@@ -3088,6 +3127,29 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     });
     foot.appendChild(inChat);
     el.history.appendChild(foot);
+    paintHistory();
+    st.historyStale = true;                          // "Loading chats…" until the dock's first show reads it
+    if (st.open) loadHistory({ side: false });
+  }
+  function mountChats() {
+    el.page.dataset.chats = 'on';
+    if (sideChatsHost) {
+      el.sideNew = sideNewButton();
+      sideCol = mountChatsColumn({ host: sideChatsHost, idPrefix: 'side-chats', variant: 'side', search: true, newButton: el.sideNew,
+        ...chatsListDeps(),
+        currentId: () => (onChatPage() ? pageChatId() : null),   // D9: off the Chat page no row is "you are here"
+        unreadId: () => (st.unread ? st.unreadThread : null),     // D8: the chat the Chat row's dot is about
+        // D10: on the Chat page in place; elsewhere a route to it. Either way the phone drawer closes.
+        onOpen: (id) => { if (onChatPage()) openChat(id); else goChat(id); closeSideNav(); },
+        onOpenRun: (ref, chatId) => {
+          if (onChatPage()) {
+            if (chatId && chatId !== pageChatId()) openChat(chatId);
+            chatDep('openRunPanel', ref);
+          } else chatDep('openRunPanel', ref, chatId ? { threadId: chatId } : {});
+          closeSideNav();
+        },
+        onViewChange: (v) => dockCol?.syncView(v) });
+    }
     el.historyBtn.after(el.headPlus = newChatPlus());
     // D28: the open chat's figures, once, as the context popover's button (the composer's .ask-meter hides by CSS).
     el.headMeter = make('button', 'btn btn-sm btn-quiet chat-head-meter');
@@ -3106,7 +3168,7 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     if (el.headHowto) el.head.appendChild(el.headHowto);
     paintHistory();
     updateMeters();
-    loadHistory();                                // hidden (a boot on another page): stale until Chat shows
+    loadHistory();                                // the sidebar's list reads at once, on any page
   }
   async function renameThread(r) {
     const v = await chatDep('prompt', { title: 'Rename chat', fields: [{ id: 'title', label: 'Title', value: r.title, required: true }] });
@@ -3119,10 +3181,11 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     loadHistory();
   }
   function openChatKeys(opener) {
-    openKeysSheet({ doc, opener, page: 'chat', advanced: levelShows(currentLevel(doc), 'advanced'), fallback: () => chatsCol && chatsCol.focusTarget() });
+    openKeysSheet({ doc, opener, page: 'chat', advanced: levelShows(currentLevel(doc), 'advanced'), fallback: () => hostCol()?.focusTarget() });
   }
   function onChatKeys(e) {
-    if (!chatsCol || !st.open || st.destroyed || e.defaultPrevented || modalUp() || el.page.closest('[inert]')) return;
+    const col = hostCol();
+    if (!col || !st.open || st.destroyed || e.defaultPrevented || modalUp() || el.page.closest('[inert]')) return;
     const t = e.target;
     // Ask worca beside the page: the side column takes the Chat keys only from inside it — the page beside it keeps its own.
     if (st.host === 'dock' && !(t && el.page.contains(t))) return;
@@ -3131,10 +3194,14 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     if (act) {
       e.preventDefault();
       if (act === 'new-chat') el.headPlus.click();              // the click the intent / home-flip hooks see
-      else if (act === 'toggle-list') toggleHistory();
-      else if (act === 'focus-list') { if (!historyOpen()) setHistoryOpen(true, { persist: !overlayMode() }); chatsCol.focusList(); }
-      else {
-        const id = chatsCol.neighbour(st.threadId, act === 'next-chat' ? 1 : -1);
+      // D11: on the Chat page the list is the sidebar's: ⌘\ folds the menu to its rail, ⌘⇧L shows the list and
+      // focuses a row (the next frame: a rail that just expanded lays out first). Beside a page: the dropdown.
+      else if (act === 'toggle-list') { if (st.host === 'page') toggleSideRail(); else toggleHistory(); }
+      else if (act === 'focus-list') {
+        if (st.host === 'page') { revealSideList(); raf(() => { if (!st.destroyed) col.focusList(); }); }
+        else { if (!historyOpen()) setHistoryOpen(true, { persist: !overlayMode() }); col.focusList(); }
+      } else {
+        const id = col.neighbour(st.threadId, act === 'next-chat' ? 1 : -1);
         if (id) { showThread(id); route(id); }
       }
       return;
@@ -3151,24 +3218,25 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
   /** The column is an overlay below 1100px and always in the side column (a dropdown under its head). */
   function overlayMode() { return st.host === 'dock' || (win.innerWidth || 0) < HISTORY_OVERLAY_BELOW; }
   /** The control that opens the column: the History button on the Chat page, the chats menu in the side column. */
-  function historyToggle() { return st.host === 'dock' ? el.sideThread : el.historyBtn; }
+  function historyToggle() { return st.host === 'dock' ? el.sideThread : null; }
   function historyOpen() { return !!el.page && el.page.dataset.history === 'open'; }
   function historyOverlayOpen() { return historyOpen() && overlayMode(); }
-  /** Closed under an overlay width; else the stored choice; else open: Chat shows its chats list by default. */
-  function initialHistoryOpen() {
-    if (overlayMode()) return false;
-    let stored = null;
-    try { stored = storage.getItem(HISTORY_KEY); } catch { stored = null; }
-    return stored !== 'closed';
-  }
-  /** Open or close the column — synchronously, on the page's data-history. persist:false keeps the stored choice
-   *  (an overlay's open/close, P4's auto-close beside the run panel). */
+  /** Open or close the side column's dropdown — synchronously, on the page's data-history. The Chat page has no
+   *  chats column (the sidebar holds the chats): there it stays closed and this returns false. persist:false keeps the
+   *  stored choice. */
   function setHistoryOpen(open, { persist = true } = {}) {
-    if (!el.page) return;
+    if (!el.page) return false;
+    if (st.host === 'page') {
+      el.page.dataset.history = 'closed';
+      st.historyAsPush = false;
+      paintHistory();
+      return false;
+    }
     el.page.dataset.history = open ? 'open' : 'closed';
     st.historyAsPush = !!open && !overlayMode();
     paintHistory();
     if (persist) { try { storage.setItem(HISTORY_KEY, open ? 'open' : 'closed'); } catch { /* a remembered choice is a nicety */ } }
+    return true;
   }
   function toggleHistory() {
     const opening = !historyOpen();
@@ -3185,40 +3253,41 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     if (el.sideThread) el.sideThread.setAttribute('aria-expanded', String(open && st.host === 'dock'));
     if (el.scrim) el.scrim.hidden = !(open && overlayMode());
     // How it works belongs to the Chat page: beside another page (the dock) that page has its own. On the Chat page
-    // it is the list's while the list shows, the head's while it is folded.
+    // it is the head's (the chats are the sidebar's, which carries none).
     const docked = st.host === 'dock';
+    if (el.historyBtn) el.historyBtn.hidden = !docked;   // the page's History toggle: its list is the sidebar's now
     if (el.listHowto) el.listHowto.hidden = docked;
     if (el.headHowto) el.headHowto.hidden = docked || open;
   }
 
-  /** Refresh the Chats column. While Chat is hidden it only marks the list stale; the next show fetches it. */
-  function loadHistory() {
-    if (!chatsCol) return;
-    if (!st.open) { st.historyStale = true; return; }
+  /** Refresh the chats lists. The sidebar's always reads (it shows on every page, D2); the dropdown reads only while it
+   *  shows beside a page, else it is marked stale and the next show reads it. */
+  function loadHistory({ side = true } = {}) {
+    if (side && sideCol) void sideCol.refresh();
+    if (!dockCol) return;
+    if (!(st.open && st.host === 'dock')) { st.historyStale = true; return; }
     st.historyStale = false;
-    void chatsCol.refresh().then((ok) => { if (ok === false) st.historyStale = true; });   // failed: the next show asks again
+    void dockCol.refresh().then((ok) => { if (ok === false) st.historyStale = true; });   // failed: the next show asks again
   }
 
   /** A refresh frame landed (a run some chat follows moved, a turn started or ended, a question notice, a title):
    *  refetch the list, debounced — a run transition fans out one frame per linked chat. Sits BEFORE
-   *  pushServerFrame's threadId filter: the frame is usually for ANOTHER chat. While Chat is hidden it only marks the
-   *  list stale; the next show fetches it. */
+   *  pushServerFrame's threadId filter: the frame is usually for ANOTHER chat. The sidebar's list reads on any page;
+   *  the dropdown only while it shows (loadHistory marks it stale otherwise). */
   function scheduleThreadsRefresh() {
     if (st.destroyed) return;
-    if (!st.open) { st.historyStale = true; return; }
     if (st.threadsRefresh) return;
     st.threadsRefresh = setTimeout(() => {
       st.threadsRefresh = null;
       if (st.destroyed) return;
-      if (st.open) loadHistory();
-      else st.historyStale = true;                   // Chat was left inside the debounce: the next show fetches it
+      loadHistory();
     }, THREADS_REFRESH_MS);
     if (st.threadsRefresh && typeof st.threadsRefresh.unref === 'function') st.threadsRefresh.unref();
   }
 
   /** Mark the chat the page shows (or is loading). */
   function paintHistoryCurrent() {
-    if (chatsCol) chatsCol.paintCurrent();
+    for (const c of cols()) c.paintCurrent();
   }
 
   // ---- catalog + picker (D8) ------------------------------------------------
@@ -4467,11 +4536,12 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
 
   async function deleteThread(t) {
     closePopover({ focusTrigger: false });
-    // A delete from the Chats column keeps the focus in the column (below 1100px the composer sits under the overlay).
-    const from = el.history && el.history.contains(doc.activeElement) ? doc.activeElement : null;
+    // A delete from a chats list (the sidebar's, the dropdown's) keeps the focus in that list.
+    const listHost = [sideChatsHost, el.history].find((h) => h && h.contains(doc.activeElement)) || null;
+    const from = listHost ? doc.activeElement : null;
     const back = () => {
       if (!from) { focusComposer(); return; }
-      try { (from.isConnected ? from : el.history).focus({ preventScroll: true }); } catch { /* detached */ }
+      try { (from.isConnected ? from : listHost).focus({ preventScroll: true }); } catch { /* detached */ }
     };
     const ok = await confirm({
       title: 'Delete this chat?',
@@ -8822,7 +8892,7 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
       else if (frame.type === 'ask-history-cleared') dismissSubject((s) => s.startsWith(chatSubject('')), { doc });
       if (frame.type === 'ask-thread-deleted') return;
     }
-    if (chatsCol) chatsCol.onFrame(frame);   // #948 s2: before the ask-command branch below returns
+    for (const c of cols()) c.onFrame(frame);   // #948 s2: before the ask-command branch below returns
     if (frame.type === 'ask-history-cleared') {
       // The chats it removed (every one when it names none) leave the "asked in" set, and a Chat row dot lit for one
       // of them goes out: the Chat row never routes to a deleted chat.
@@ -9316,7 +9386,9 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     orbs.destroy();
     doc.removeEventListener('keydown', onDocKeydown, true);
     doc.removeEventListener('keydown', onChatKeys);
-    if (chatsCol) { chatsCol.destroy(); chatsCol = null; }
+    for (const c of cols()) c.destroy();
+    sideCol = null;
+    dockCol = null;
     doc.removeEventListener('pointerdown', onDocPointerdown, true);
     doc.removeEventListener('worca:level', onLevelChange);
     focusKeep.destroy();
@@ -9410,13 +9482,18 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     refreshDesign: (threadId) => refreshDesign(threadId),
     /** Chat `id` is not the chat on screen yet (it loads) and its chats-list row has a design. The chat on screen
      *  answers through its mounted design (app.js designStudio). */
-    designChatLoading: (id) => typeof id === 'string' && !!id && st.threadId !== id && !!chatsCol && chatsCol.hasDesign(id),
+    designChatLoading: (id) => typeof id === 'string' && !!id && st.threadId !== id && !!(sideCol?.hasDesign(id) || dockCol?.hasDesign(id)),
     /** The design flag flipped: a stored Designs view reads as All while it is off (chats-column.mjs refreshFlags). */
-    refreshChatFlags() { chatsCol?.refreshFlags(); },
+    refreshChatFlags() { for (const c of cols()) c.refreshFlags(); },
     setHost,                                        // Ask worca beside the page: 'page' (the Chat section) or 'dock' (the side column)
     host: () => st.host,
-    runsChanged: () => { if (chatsCol) chatsCol.runsChanged(); },   // a run moved: the runs under the chats repaint
-    runPanelChanged: () => { if (chatsCol) chatsCol.paintCurrent(); },   // the run panel showed a run or closed
+    runsChanged: () => { for (const c of cols()) c.runsChanged(); },   // a run moved: the runs under the chats repaint
+    runPanelChanged: () => paintHistoryCurrent(),   // the run panel showed a run or closed
+    /** "Open History in Chat" (and ⌘⇧L): show the sidebar's chats (expand a stored rail, open the phone drawer) and focus a row. */
+    focusSideList() {
+      revealSideList();
+      if (sideCol && !sideCol.focusList()) { try { sideChatsHost.focus({ preventScroll: true }); } catch { /* detached */ } }   // no rows: the list itself, never <body>
+    },
     appendToComposer,
     addFiles: (files) => addFiles(files),           // Pick element (issue 1064 slice 3): files the "+" checks take, as chips
     setQuote,

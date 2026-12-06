@@ -310,7 +310,7 @@ test('setHost: the side column marks the root, shows its own head, closes the Hi
   const page = ctx.panel.root;
   assert.equal(ctx.panel.host(), 'page');
   assert.equal(page.dataset.host, 'page');
-  assert.equal(page.dataset.history, 'open', 'the Chat page opens its History column by default');
+  assert.equal(page.dataset.history, 'closed', 'the Chat page has no chats column: the chats are the sidebar\'s');
   ctx.panel.setHost('dock');
   assert.equal(ctx.panel.host(), 'dock');
   assert.equal(page.dataset.host, 'dock');
@@ -320,9 +320,16 @@ test('setHost: the side column marks the root, shows its own head, closes the Hi
   assert.deepEqual(['[data-ask-side-new]', '[data-ask-open-in-chat]', '[data-ask-side-hide]'].map((s) => page.querySelector(s).getAttribute('aria-label')), ['New chat', 'Open in Chat', 'Hide chat']);
   ctx.panel.setHost('sideways');
   assert.equal(ctx.panel.host(), 'dock');
+  // Two lists in one document (D1, D3): the dropdown's ids are chats-*, the sidebar's side-chats-*, none twice.
+  for (const id of ['chats-view-btn', 'chats-view-chip', 'chats-list', 'chats-bulk']) {
+    assert.ok(page.querySelector(`[data-chat-history] #${id}`), id);
+    assert.ok(ctx.doc.querySelector(`[data-side-chats] #side-${id}`), `side-${id}`);
+  }
+  const ids = [...ctx.doc.querySelectorAll('[id]')].map((n) => n.id);
+  assert.deepEqual(ids.filter((x, i) => ids.indexOf(x) !== i), [], 'no id twice');
   ctx.panel.setHost('page');
   assert.equal(page.dataset.host, 'page');
-  assert.equal(page.dataset.history, 'open', 'back on the Chat page: the stored (or default) choice');
+  assert.equal(page.dataset.history, 'closed', 'back on the Chat page: still no column');
   ctx.panel.destroy();
 });
 
@@ -1426,7 +1433,7 @@ test('the Chat page asks nothing apart for the recent rows; the side column asks
   const apart = () => ctx.fetchCalls.filter((c) => c.url.startsWith('/api/ask/threads?show=all&sort=activity')).length;
   ctx.panel.open();                                          // the Chat page
   await ticks(ctx, 6);
-  assert.ok(ctx.doc.querySelector('[data-chat-history] a.runs-row[data-row-key="chat:ask_00000005"]'), 'precondition: the Needs you list loaded');
+  assert.ok(ctx.doc.querySelector('[data-side-chats] a.runs-row[data-row-key="chat:ask_00000005"]'), 'precondition: the Needs you list loaded (the sidebar\'s)');
   assert.equal(apart(), 0, 'the Chat page shows no recent rows: nothing asked');
   ctx.panel.setHost('dock');
   await ticks(ctx, 4);
@@ -1459,5 +1466,33 @@ test('an apart answer for the recent rows that lands after the All view loaded n
   release();
   await ticks(ctx, 4);
   assert.deepEqual(recentTitles(ctx.doc), ['Alpha', 'Beta'], 'the late answer is dropped');
+  ctx.panel.destroy();
+});
+
+test('a View pick in the sidebar reaches the open dock list (syncView); a runs-only pick does not re-read', async () => {
+  const ctx = makePanel({ fetchHandler: api({ list: [listRow('ask_00000005', 'Alpha'), listRow('ask_00000006', 'Beta')] }), innerWidth: 1600 });
+  ctx.panel.setHost('dock');
+  ctx.panel.open();
+  await ticks(ctx, 4);
+  ctx.flush();
+  ctx.doc.querySelector('[data-ask-side-thread]').click();
+  await ticks(ctx, 4);
+  const reads = () => ctx.fetchCalls.filter((c) => c.url.startsWith('/api/ask/threads?')).length;
+  const sections = (sel) => [...ctx.doc.querySelectorAll(`${sel} .runs-sec`)].map((n) => n.dataset.section);
+  assert.deepEqual(sections('[data-chat-history]'), ['project:none'], 'Project by default (D5)');
+  const pick = (label) => {
+    ctx.doc.querySelector('#side-chats-view-btn').click();
+    [...ctx.doc.querySelectorAll('.wfv-menu .wfv-seg [role="menuitemradio"]')].find((b) => b.textContent === label).click();
+    ctx.doc.querySelector('.wfv-menu')?.remove();
+  };
+  const before = reads();
+  pick('Date');
+  await ticks(ctx, 4);
+  assert.equal(reads(), before + 2, 'the sidebar\'s list and the dropdown both read the new grouping');
+  assert.deepEqual(sections('[data-chat-history]'), ['today'], 'the open dropdown follows at once');
+  assert.deepEqual(sections('[data-side-chats]'), ['today']);
+  pick('Separate');
+  await ticks(ctx, 4);
+  assert.equal(reads(), before + 2, 'Runs only arranges the rows on hand: no read');
   ctx.panel.destroy();
 });

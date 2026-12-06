@@ -129,8 +129,12 @@ test('Hide chat and Open in Chat: the column closes; Open in Chat takes the chat
   assert.equal(ctx.window.localStorage.getItem(OPEN_KEY), '0');
 });
 
-test('Open History in Chat: the Chat page opens with its History column', async () => {
-  const ctx = await bootChat({ arms: sideArms });
+// The chats list's rows (the sidebar's and the dropdown's): one chat.
+const LIST_ROW = { id: 'ask_00000001', title: 'Deck chat', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), totals: {}, scope: null, inFlight: false, waiting: false };
+const oneChatArms = (href, opts, box) => (href.startsWith('/api/ask/threads?') ? ok({ threads: [LIST_ROW], total: 1 }) : sideArms(href, opts, box));
+
+test('Open History in Chat from the dock lands on #chat and focuses a sidebar row (the page grows no column)', async () => {
+  const ctx = await bootChat({ arms: oneChatArms });
   await nav(ctx, 'runs');
   click(ctx, els(ctx).btn);
   await ctx.settle(4);
@@ -142,7 +146,9 @@ test('Open History in Chat: the Chat page opens with its History column', async 
   await ctx.settle(6);
   assert.match(ctx.window.location.hash, /^#chat/);
   assert.equal(page.dataset.host, 'page');
-  assert.equal(page.dataset.history, 'open', 'opened once the Chat page hosts it');
+  assert.equal(page.dataset.history, 'closed', 'the Chat page has no chats column');
+  const active = ctx.window.document.activeElement;
+  assert.ok(active.matches('#side-chats a.runs-row'), `a sidebar row has the focus (${active.outerHTML.slice(0, 60)})`);
   assert.equal(ctx.window.localStorage.getItem('worca-cc.chat.history'), null, 'not a stored choice');
 });
 
@@ -536,8 +542,8 @@ test('a live run Diff with the column open: its first file, opened with no click
   assert.deepEqual(chipsOf(ctx), ['run:Add dark mode', 'file:src/limiter.js']);
 });
 
-test('Open History in Chat is spent once: the person closes the History column and it stays closed on the next chat', async () => {
-  const ctx = await bootChat({ arms: threadArms });
+test('Open History in Chat is spent once: the next chat route leaves the focus alone', async () => {
+  const ctx = await bootChat({ arms: (h, o, b) => (h.startsWith('/api/ask/threads?') ? ok({ threads: [LIST_ROW], total: 1 }) : threadArms(h, o, b)) });
   await nav(ctx, 'runs');
   click(ctx, els(ctx).btn);
   await ctx.settle(4);
@@ -545,13 +551,13 @@ test('Open History in Chat is spent once: the person closes the History column a
   click(ctx, els(ctx).page.querySelector('[data-ask-history-in-chat]'));
   ctx.window.dispatchEvent(new ctx.window.Event('hashchange'));
   await ctx.settle(6);
-  const page = els(ctx).page;
-  assert.equal(page.dataset.history, 'open');
+  const doc = ctx.window.document;
   assert.equal(ctx.window.location.hash, '#chat', 'an empty chat goes to the Chat home');
-  click(ctx, page.querySelector('.chat-history-toggle'));
-  assert.equal(page.dataset.history, 'closed', 'the person closed it');
+  assert.ok(doc.activeElement.closest('#side-chats'), 'the sidebar list took the focus');
+  const input = els(ctx).page.querySelector('textarea.ask-input');
+  input.focus();
   await nav(ctx, `chat/${TID}`, 8);
-  assert.equal(els(ctx).page.dataset.history, 'closed', 'the one-off request is spent');
+  assert.equal(doc.activeElement.closest('#side-chats'), null, 'the one-off request is spent');
 });
 
 test('the terminal: closing it gives the menu back, and dragging its width re-asks the rail question (L12)', async () => {
@@ -919,8 +925,8 @@ test('openChat naming a chat on a hidden column opens that chat at once: the dot
   assert.equal(dot().hidden, true, 'and its news is on screen now');
 });
 
-test('Open History in Chat below 1100px: the History overlay takes the focus, never <body>', async () => {
-  const ctx = await bootChat({ arms: sideArms, innerWidth: 1000 });
+test('Open History in Chat with no chat listed: the sidebar list itself takes the focus, never <body>', async () => {
+  const ctx = await bootChat({ arms: (h, o, b) => (h.startsWith('/api/ask/threads?') ? ok({ threads: [], total: 0 }) : sideArms(h, o, b)), innerWidth: 1000 });
   await nav(ctx, 'runs');
   click(ctx, els(ctx).btn);
   await ctx.settle(4);
@@ -932,8 +938,7 @@ test('Open History in Chat below 1100px: the History overlay takes the focus, ne
   ctx.window.dispatchEvent(new ctx.window.Event('hashchange'));
   await ctx.settle(6);
   assert.match(ctx.window.location.hash, /^#chat/);
-  assert.equal(page.dataset.history, 'open');
-  assert.equal(ctx.window.document.activeElement, page.querySelector('#chat-history'));
+  assert.equal(ctx.window.document.activeElement, ctx.window.document.getElementById('side-chats'));
 });
 
 // ---- v7 (cycle 6): an entry point names a chat once; a keyboard topic row beside the page ------------------------------
@@ -1015,4 +1020,100 @@ test('? typed in the column on the Runs page opens the Chat keys, not the Runs k
   const heads = [...e.doc.querySelectorAll('.keys-modal .keys-h')].map((n) => n.textContent);
   assert.ok(heads.includes('Chat page'), `the Chat sheet (${heads.join(', ')})`);
   assert.ok(!heads.includes('Runs list'), 'not the Runs sheet');
+});
+
+// ---- the sidebar's chats (#side-chats) take keys on every page: no page-level arm acts on them (ownsPageKeys) ----
+/** Escape typed in the sidebar's chat search box (its own Escape clears and closes it). */
+const sideEscape = (ctx) => {
+  const q = ctx.window.document.querySelector('#side-chats .side-chats-q');
+  q.focus();
+  return escape(ctx, q);
+};
+const sideArmsList = (href, opts, box) => (href.startsWith('/api/ask/threads?') ? ok({ threads: [LIST_ROW], total: 1 }) : sideArms(href, opts, box));
+
+test('Escape in the sidebar\'s chats leaves a History detail alone', async () => {
+  const ctx = await bootChat({ arms: sideArmsList, rows: [ROW] });
+  await nav(ctx, `history/${KEY}/${ROW.id}/details/overview`, 10);
+  ctx.window.document.getElementById('runs-shell').dataset.layout = 'slide';
+  const at = ctx.window.location.hash;
+  sideEscape(ctx);
+  await ctx.settle(4);
+  assert.equal(ctx.window.location.hash, at, 'still on the run\'s Details');
+  ctx.window.document.querySelector('#hist-detail .hd').dispatchEvent(new ctx.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await ctx.settle(4);
+  assert.notEqual(ctx.window.location.hash, at, 'from the page itself Escape still steps back');
+});
+
+test('Escape in the sidebar\'s chats leaves a Running detail alone', async () => {
+  const ctx = await bootChat({ arms: sideArmsList });
+  hello(ctx, [liveRun()]);
+  await ctx.settle();
+  await nav(ctx, 'running/r1/details/overview', 10);
+  ctx.window.document.getElementById('runs-shell').dataset.layout = 'slide';
+  const at = ctx.window.location.hash;
+  sideEscape(ctx);
+  await ctx.settle(4);
+  assert.equal(ctx.window.location.hash, at, 'the run page stays on its Details');
+  escape(ctx, ctx.window.document.body);
+  await ctx.settle(4);
+  assert.notEqual(ctx.window.location.hash, at, 'from the page itself Escape still steps back');
+});
+
+test('Escape in the sidebar\'s chats leaves an open project page alone', async () => {
+  const ctx = await bootChat({ arms: sideArmsList });
+  await nav(ctx, 'projects/worca-cc-551183d0', 10);
+  const at = ctx.window.location.hash;
+  sideEscape(ctx);
+  await ctx.settle(6);
+  assert.equal(ctx.window.location.hash, at, 'the project page stays open');
+  escape(ctx, ctx.window.document.body);
+  await ctx.settle(6);
+  assert.notEqual(ctx.window.location.hash, at, 'from the page itself Escape still leaves the project');
+});
+
+test('Escape in the sidebar\'s chats keeps the Runs list selection', async () => {
+  const ctx = await bootChat({ arms: sideArmsList, rows: [ROW, { ...ROW, id: 'r2-pipeline', title: 'Second' }] });
+  await nav(ctx, 'runs', 10);
+  const doc = ctx.window.document;
+  doc.querySelector('#runs-list a.runs-row').dispatchEvent(new ctx.window.MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }));
+  await ctx.settle(2);
+  const selected = () => !doc.getElementById('runs-bulk').hidden;
+  assert.ok(selected(), 'the row is selected');
+  // A control of the list with no Escape of its own (the search toggle): the Runs selection arm listens in the bubble
+  // phase, so the search box's own Escape (preventDefault) would hide a missing exemption.
+  const toggle = doc.querySelector('#side-chats .side-chats-search-btn');
+  toggle.focus();
+  escape(ctx, toggle);
+  await ctx.settle(2);
+  assert.ok(selected(), 'the selection survives an Escape typed in the sidebar\'s chats');
+  escape(ctx, doc.body);
+  await ctx.settle(2);
+  assert.equal(selected(), false, 'from the page itself Escape clears it');
+});
+
+test('Escape in the sidebar\'s chats leaves the New workspace wizard open', async () => {
+  const ctx = await bootChat({ arms: sideArmsList });
+  await nav(ctx, 'workspace-create', 8);
+  sideEscape(ctx);
+  await ctx.settle(4);
+  assert.equal(ctx.window.location.hash, '#workspace-create', 'the wizard stays open');
+  escape(ctx, ctx.window.document.body);
+  await ctx.settle(4);
+  assert.notEqual(ctx.window.location.hash, '#workspace-create', 'from the page itself Escape still closes it');
+});
+
+test('? on a sidebar row on #runs does not open the Runs keys sheet', async () => {
+  const ctx = await bootChat({ arms: sideArmsList, rows: [ROW] });
+  await nav(ctx, 'runs', 10);
+  const doc = ctx.window.document;
+  const row = doc.querySelector('#side-chats a.runs-row');
+  assert.ok(row, 'the sidebar lists a chat');
+  row.focus();
+  row.dispatchEvent(new ctx.window.KeyboardEvent('keydown', { key: '?', shiftKey: true, bubbles: true, cancelable: true }));
+  await ctx.settle(2);
+  assert.equal(doc.querySelector('.keys-modal'), null, 'no Runs list sheet');
+  doc.querySelector('#runs-list a.runs-row').focus();
+  doc.activeElement.dispatchEvent(new ctx.window.KeyboardEvent('keydown', { key: '?', shiftKey: true, bubbles: true, cancelable: true }));
+  await ctx.settle(2);
+  assert.ok([...doc.querySelectorAll('.keys-modal .keys-h')].some((n) => n.textContent === 'Runs list'), 'from the Runs list itself ? still opens it');
 });

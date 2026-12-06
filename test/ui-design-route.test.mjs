@@ -388,42 +388,40 @@ test('in the real app: a chat with a design draws its replies and its round card
 test('in the real app: the design start lights Chat and is named Chat in the bar, and the chats list stays as the person left it', async () => {
   const { window, doc } = await boot({ design: true }, {}, { answer: designChatAnswer(), raf: true });
   const page = doc.querySelector('[data-chat-page]');
-  Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });   // a push column, not the overlay
+  Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });   // a desktop width (the sidebar shows its chats)
   window.dispatchEvent(new window.Event('resize'));
   window.location.hash = '#chat'; await settle();
-  if (page.dataset.history !== 'open') { doc.querySelector('[data-ask-threads-btn]').click(); await settle(); }
-  assert.equal(page.dataset.history, 'open', 'precondition: the list is open on Chat');
+  assert.ok(doc.querySelector('[data-side-chats] .runs-list'), 'precondition: the chats list is the sidebar\'s (the page has no column)');
   window.location.hash = '#chat/new/design';
   await settle();
   assert.equal(window.location.hash, '#chat/new/design');
-  assert.equal(page.dataset.history, 'open', 'the design start keeps the chats list open');
+  assert.ok(doc.querySelector('[data-side-chats] .runs-list') && page.dataset.history === 'closed', 'the design start keeps the chats list shown');
   assert.deepEqual([...doc.querySelectorAll('.nav button.active')].map((x) => x.dataset.nav), ['chat'], 'the sidebar lights Chat');
   assert.equal(doc.querySelector('.nav button[data-nav="chat"]').getAttribute('aria-current'), 'page');
   assert.equal(doc.getElementById('topnav-title').textContent, 'Chat');
   doc.querySelector('.nav button[data-nav="chat"]').click();
   await settle();
   assert.deepEqual([...doc.querySelectorAll('.nav button.active')].map((x) => x.dataset.nav), ['chat'], 'back on Chat, Chat is lit');
-  assert.equal(page.dataset.history, 'open', 'back on Chat, the list is still open');
+  assert.ok(doc.querySelector('[data-side-chats] .runs-list') && page.dataset.history === 'closed', 'back on Chat, the list is still shown');
 });
 test('in the real app: a design\'s chat lights Chat and is named Chat beside the open chats list, as a chat with no design is', async () => {
   const { window, doc } = await boot({ design: true }, {}, { answer: designChatAnswer(), raf: true });
   const page = doc.querySelector('[data-chat-page]');
-  Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });   // a push column, not the overlay
+  Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });   // a desktop width (the sidebar shows its chats)
   window.dispatchEvent(new window.Event('resize'));
   window.location.hash = '#chat'; await settle();
-  if (page.dataset.history !== 'open') { doc.querySelector('[data-ask-threads-btn]').click(); await settle(); }
-  assert.equal(page.dataset.history, 'open', 'precondition: the list is open on Chat');
+  assert.ok(doc.querySelector('[data-side-chats] .runs-list'), 'precondition: the chats list is the sidebar\'s (the page has no column)');
   await openFromLibrary(window, doc);
   assert.equal(window.location.hash, `#chat/${APP_TID}`);
   const lit = () => [...doc.querySelectorAll('.nav button.active')].map((x) => x.dataset.nav);
   assert.deepEqual(lit(), ['chat'], 'the design\'s chat lights Chat');
   assert.equal(doc.getElementById('topnav-title').textContent, 'Chat');
-  assert.equal(page.dataset.history, 'open', 'the chats list stays open beside a design');
+  assert.ok(doc.querySelector('[data-side-chats] .runs-list') && page.dataset.history === 'closed', 'the chats list stays shown beside a design');
   window.location.hash = '#chat/new';                                // a new chat (the worca logo's route)
   await settle();
   assert.deepEqual(lit(), ['chat'], 'a chat with no design: Chat is lit');
   assert.equal(doc.getElementById('topnav-title').textContent, 'Chat');
-  assert.equal(page.dataset.history, 'open', 'and the list is still open');
+  assert.ok(doc.querySelector('[data-side-chats] .runs-list') && page.dataset.history === 'closed', 'and the list is still shown');
 });
 test('in the real app: the design routes no longer switch the chats list to design chats; View › Show › Designs does, and a design chat picked from the list opens', async () => {
   const at = new Date().toISOString();
@@ -441,12 +439,11 @@ test('in the real app: the design routes no longer switch the chats list to desi
   };
   const { window, doc, urls } = await boot({ design: true }, {}, { answer, raf: true });
   const page = doc.querySelector('[data-chat-page]');
-  Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });   // a push column, not the overlay
+  Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });   // a desktop width (the sidebar shows its chats)
   window.dispatchEvent(new window.Event('resize'));
   window.location.hash = '#chat'; await settle();
-  if (page.dataset.history !== 'open') { doc.querySelector('[data-ask-threads-btn]').click(); await settle(); }
-  const title = () => doc.querySelector('[data-chat-history] .runs-head-title').textContent;
-  const rows = () => [...doc.querySelectorAll('[data-chat-history] a.runs-row')].map((a) => a.dataset.rowKey);
+  const title = () => doc.querySelector('[data-side-chats] .runs-head-title').textContent;
+  const rows = () => [...doc.querySelectorAll('[data-side-chats] a.runs-row')].map((a) => a.dataset.rowKey);
   const lastList = () => urls.filter((u) => u.startsWith('/api/ask/threads?')).at(-1);
   assert.deepEqual(rows(), [`chat:${APP_TID}`, `chat:${PLAIN}`], 'Chat lists every chat');
   window.location.hash = '#chat/new/design';
@@ -454,12 +451,12 @@ test('in the real app: the design routes no longer switch the chats list to desi
   assert.equal(title(), 'Chats', 'the design start keeps the title');
   assert.deepEqual(rows(), [`chat:${APP_TID}`, `chat:${PLAIN}`], 'and every chat');
   assert.doesNotMatch(lastList(), /designs/);
-  doc.querySelector('#chats-view-btn').click();
+  doc.querySelector('#side-chats-view-btn').click();
   [...doc.querySelectorAll('.wfv-menu [role="menuitemradio"]')].find((b) => b.querySelector('.wfv-menu-l').textContent === 'Designs').click();
   await settle();
   assert.match(lastList(), /[?&]show=designs(&|$)/, 'the Designs view asks for design chats only');
   assert.deepEqual(rows(), [`chat:${APP_TID}`], 'the chat with a design, alone');
-  doc.querySelector(`[data-chat-history] a.runs-row[data-row-key="chat:${APP_TID}"]`).click();
+  doc.querySelector(`[data-side-chats] a.runs-row[data-row-key="chat:${APP_TID}"]`).click();
   await settle(); await settle();
   assert.equal(window.location.hash, `#chat/${APP_TID}`);
   assert.deepEqual([...doc.querySelectorAll('.nav button.active')].map((x) => x.dataset.nav), ['chat']);
@@ -469,9 +466,9 @@ test('in the real app: under View › Show › Designs the chats list\'s New sta
   const { window, doc } = await boot({ design: true }, {}, { answer: designChatAnswer(), raf: true });
   const page = doc.querySelector('[data-chat-page]');
   window.location.hash = '#chat'; await settle();
-  const btn = doc.querySelector('[data-chat-history] .runs-head > .chat-list-new');
-  assert.match(btn.getAttribute('aria-label'), /^New chat /);
-  doc.querySelector('#chats-view-btn').click();
+  const btn = doc.querySelector('[data-side-chats] .runs-head > .side-chats-new');
+  assert.equal(btn.getAttribute('aria-label'), 'New chat');
+  doc.querySelector('#side-chats-view-btn').click();
   [...doc.querySelectorAll('.wfv-menu [role="menuitemradio"]')].find((b) => b.querySelector('.wfv-menu-l').textContent === 'Designs').click();
   await settle();
   assert.equal(btn.getAttribute('aria-label'), 'New design');
@@ -894,10 +891,9 @@ test('in the real app: a design chat picked from the list, still loading, names 
   Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
   window.dispatchEvent(new window.Event('resize'));
   window.location.hash = '#chat'; await settle();
-  if (page.dataset.history !== 'open') { doc.querySelector('[data-ask-threads-btn]').click(); await settle(); }
   const howto = () => [...doc.querySelectorAll('.page-howto')].filter((b) => !b.hidden && !b.closest('.hidden, [hidden], .chat-page[data-history="closed"] .chat-history')).map((b) => b.title);
   assert.deepEqual(howto(), ['How Chat works'], 'precondition: Chat\'s guide');
-  doc.querySelector(`[data-chat-history] a.runs-row[data-row-key="chat:${APP_TID}"]`).click();
+  doc.querySelector(`[data-side-chats] a.runs-row[data-row-key="chat:${APP_TID}"]`).click();
   await settle();
   assert.equal(window.location.hash, `#chat/${APP_TID}`);
   assert.deepEqual(howto(), ['How Design works'], 'still loading, the row says it holds a design');
@@ -914,7 +910,6 @@ test('in the real app: turning Design off refreshes the chats list: a stored Des
   Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
   window.dispatchEvent(new window.Event('resize'));
   window.location.hash = '#chat'; await settle();
-  if (page.dataset.history !== 'open') { doc.querySelector('[data-ask-threads-btn]').click(); await settle(); }
   const lastList = () => urls.filter((u) => u.startsWith('/api/ask/threads?')).at(-1);
   assert.match(lastList(), /[?&]show=designs(&|$)/, 'precondition: the stored view asks designs');
   recv({ type: 'flags', flags: { design: false } });

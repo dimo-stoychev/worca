@@ -1238,20 +1238,21 @@ test('no copy points at the Marketplace page\'s old Available list, plugin cards
 });
 
 // ── the sidebar's Add-ons group (CONTRACT §3) ─────────────────────────────────
-test('the sidebar\'s Add-ons group sits between Workflows and Manage: a label and three rows, each with its level', () => {
+test('the account popup\'s Add-ons group sits between Build and Manage: a label and three rows, each with its level', () => {
   const doc = new JSDOM(html).window.document;
-  const sect = [...doc.querySelectorAll('.nav > .nav-sect')].find((s) => s.textContent.trim() === 'Add-ons');
-  assert.ok(sect, 'the Add-ons label');
-  assert.equal(sect.dataset.minLevel, 'advanced', 'the label hides with its Advanced rows');
-  assert.equal(sect.previousElementSibling.dataset.nav, 'requirements', 'right after the last Build row (Requirements follows Workflows)');
-  const rows = [];
-  for (let n = sect.nextElementSibling; n && n.tagName === 'BUTTON'; n = n.nextElementSibling) rows.push(n);
-  assert.deepEqual(rows.map((b) => [b.dataset.nav, b.dataset.minLevel, b.querySelector(':scope > span').textContent]), [
+  const group = doc.querySelector('#acct-pages .msub[aria-labelledby="acct-k-addons"]');
+  assert.ok(group, 'the Add-ons group');
+  assert.equal(doc.getElementById('acct-k-addons').textContent, 'Add-ons');
+  assert.equal(group.dataset.minLevel, 'advanced', 'the group hides with its Advanced rows');
+  assert.equal(group.previousElementSibling.getAttribute('aria-labelledby'), 'acct-k-build', 'right after Build (Requirements)');
+  const rows = [...group.querySelectorAll(':scope > button')];
+  assert.deepEqual(rows.map((b) => [b.dataset.nav, b.dataset.minLevel, b.querySelector('.mi-lbl').textContent]), [
     ['marketplace', 'advanced', 'Marketplace'], ['connectors', 'advanced', 'Connectors'],
     ['models', 'expert', 'Models'],
   ]);
   for (const b of rows) assert.equal(b.firstElementChild.tagName.toLowerCase(), 'svg', `${b.dataset.nav}: the icon comes first`);
-  assert.equal(rows.at(-1).nextElementSibling.textContent.trim(), 'Manage');
+  assert.equal(group.nextElementSibling.getAttribute('aria-labelledby'), 'acct-k-manage');
+  assert.equal(doc.querySelector('.nav [data-nav="marketplace"], .nav [data-nav="connectors"], .nav [data-nav="models"]'), null, 'no sidebar rows');
 });
 
 test('an Add-ons row opens its page, lights itself and names the page in the top bar; at Simple the open page keeps its row', async () => {
@@ -1259,13 +1260,12 @@ test('an Add-ons row opens its page, lights itself and names the page in the top
   await checkRows([
     ...rows.map(([view, label]) => ({ name: `the ${label} row`, run: async () => {
       const { window, doc } = await boot();
-      const row = doc.querySelector(`.nav > button[data-nav="${view}"]`);
+      const row = doc.querySelector(`#acct-menu .mi-page[data-nav="${view}"]`);
       row.click();
       window.dispatchEvent(new window.Event('hashchange'));
       await settle();
       assert.equal(window.location.hash, `#${view}`);
       assert.deepEqual(shownView(doc), [view]);
-      assert.ok(row.classList.contains('active'));
       assert.equal(row.getAttribute('aria-current'), 'page');
       // The Marketplace and Models pages' own tab strips mark their selected tab too (marketplace CONTRACT §5, models C1);
       // the sidebar lights one row.
@@ -1274,7 +1274,7 @@ test('an Add-ons row opens its page, lights itself and names the page in the top
     } })),
     { name: 'at Simple the Models row stays on screen while Models is open, and goes when you leave', run: async () => {
       const { window, doc } = await boot({ level: 'simple' });
-      const row = doc.querySelector('.nav > button[data-nav="models"]');
+      const row = doc.querySelector('#acct-menu .mi-page[data-nav="models"]');
       await go(window, 'models');
       assert.equal(row.dataset.levelKeep, '1');
       await go(window, 'runs');
@@ -1292,7 +1292,7 @@ test('one entry, one load: a row click and an old address each fetch the page on
     { name: `the ${view} row`, run: async () => {
       const { window, doc, calls } = await boot({ hash: 'runs' });
       const n = calls.filter((c) => c === req).length;
-      doc.querySelector(`.nav > button[data-nav="${view}"]`).click();
+      doc.querySelector(`#acct-menu .mi-page[data-nav="${view}"]`).click();
       await settle(12);
       assert.equal(window.location.hash, `#${view}`);
       assert.equal(calls.filter((c) => c === req).length - n, 1, `${req} once`);

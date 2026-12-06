@@ -1369,6 +1369,16 @@ export function renderRunsList(doc, model, { checked = new Set(), selecting = fa
       head.className = 'runs-sec-head';
       if (collapsible) { head.type = 'button'; head.dataset.sectionKey = s.id; head.setAttribute('aria-expanded', s.collapsed ? 'false' : 'true'); }
       head.append(textEl(doc, 'span', 'runs-sec-title', s.title), ...(s.kind ? [kindChip(doc, s.kind)].filter(Boolean) : []), textEl(doc, 'span', 'runs-count', String(s.count)));
+      // The sidebar's chats (chats-list.mjs project sections): a leading icon and a trailing chevron. Runs sections
+      // carry neither, so their heads stay as they were.
+      if (s.icon) head.prepend(icon(doc, s.icon, 14, 'runs-sec-ic'));
+      if (s.chev && collapsible) {
+        const chev = doc.createElement('span');
+        chev.className = 'runs-sec-chev';
+        chev.setAttribute('aria-hidden', 'true');
+        chev.append(icon(doc, 'chevron-down', 12));
+        head.append(chev);
+      }
     }
     const rows = doc.createElement('div');
     rows.className = 'runs-sec-rows';

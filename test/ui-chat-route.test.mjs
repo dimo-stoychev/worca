@@ -54,9 +54,9 @@ async function boot(hash = '') {
   return { window, doc: window.document, calls, recv, chat: window.__np.chat };
 }
 
-test('the Chat row leads the sidebar (simple, "Chat", an unread dot that starts hidden); the logo links go to Chat; the chat view exists', () => {
+test('the Chat row leads the main menu, after Projects, Workspaces and the hairline (simple, "Chat", an unread dot that starts hidden); the logo links go to Chat; the chat view exists', () => {
   const doc = new JSDOM(html).window.document;
-  const first = doc.querySelector('.nav').firstElementChild;
+  const first = doc.querySelector('.nav > .nav-sep').nextElementSibling;
   assert.equal(first.dataset.nav, 'chat');
   assert.equal(first.dataset.minLevel, 'simple');
   assert.equal(first.querySelector(':scope > span:not(.nav-count)').textContent, 'Chat');

@@ -42,3 +42,24 @@ test('a Folder project group: the Folder chip on its head; its finished rows rea
     groupKey: 'tax-papers-1a2b3c4d', groupName: 'Tax papers 2026', groupKind: 'folder' }] });
   assert.equal(live.sections.find((x) => x.id.startsWith('project:')).kind, 'folder', 'a live run names its group kind too');
 });
+
+test('a section with icon/chev renders .runs-sec-ic and .runs-sec-chev; a section without them renders no new nodes', () => {
+  const doc = new JSDOM('<!doctype html><div id="h"></div>').window.document;
+  const row = { key: 'chat:a', id: 'a', kind: 'chat', title: 'A', href: '#chat/a', labels: [], model: { state: 'idle', dot: 'grey', line: '' } };
+  const model = { now: NOW, spansProjects: false, view: { show: 'all' }, sections: [
+    { id: 'project:p1', title: 'P1', rows: [row], count: 1, collapsed: false, icon: 'folder', chev: true },
+    { id: 'project:p2', title: 'P2', rows: [], count: 3, collapsed: true, icon: 'workspace', chev: true },
+    { id: 'project:p3', title: 'P3', rows: [], count: 2, collapsed: true },
+  ] };
+  doc.getElementById('h').append(...renderRunsList(doc, model));
+  const head = (id) => doc.querySelector(`.runs-sec[data-section="${id}"] .runs-sec-head`);
+  assert.deepEqual([...head('project:p1').children].map((c) => c.classList[0]), ['runs-sec-ic', 'runs-sec-title', 'runs-count', 'runs-sec-chev']);
+  assert.ok(head('project:p1').querySelector('.runs-sec-ic svg'), 'the icon draws');
+  assert.ok(head('project:p1').querySelector('.runs-sec-chev svg'), 'the chevron draws');
+  assert.equal(head('project:p2').getAttribute('aria-expanded'), 'false', 'CSS turns the chevron on aria-expanded');
+  assert.deepEqual([...head('project:p3').children].map((c) => c.getAttribute('class')), ['runs-sec-title', 'runs-count'],
+    'the Runs list: no icon, no chevron, as before');
+  // The Runs list's own model never carries them.
+  const runs = buildRunsModel({ now: NOW, groupBy: 'project', history: [hist('h1')] });
+  assert.ok(runs.sections.every((s) => s.icon === undefined && s.chev === undefined));
+});

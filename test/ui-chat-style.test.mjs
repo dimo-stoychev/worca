@@ -132,10 +132,13 @@ test('the mockup look (2026-10-10, corners and shadows per the runs redesign): t
   assert.doesNotMatch(bare, /chat-history-toggle-(line|fill)/, 'the panel glyph\'s open/closed parts are gone');
 });
 
-test('History: the Chats column\'s host, a push column that turns into an overlay with a scrim below 1100px; the old rows\' rules are gone', () => {
-  assert.match(css, /\n\.chat-history\{flex:0 0 264px;width:264px;/, 'the base rule (ruleBody would find the earlier closed-state rule first)');
+test('History: the side column\'s chats dropdown only; the Chat page shows no aside and no toggle (the chats are the sidebar\'s); the old rows\' rules are gone', () => {
+  assert.match(css, /\n\.chat-history\{min-width:0;min-height:0;display:flex;flex-direction:column;box-sizing:border-box;background:var\(--panel\);\}/, 'the base rule: no width of its own');
+  assert.doesNotMatch(css, /\.chat-history\{[^}]*\b264px\b/, 'no push column');
+  assert.doesNotMatch(css, /\.chat-page\[data-chats="on"\] \.chat-history\{/, 'nor the Chats column\'s width');
+  assert.doesNotMatch(css, /--chats-list-w|\.chat-list-new\b/, 'no list width, no page-host list New');
+  assert.equal(ruleBody('.chat-page[data-host="page"] .chat-history,.chat-page[data-host="page"] .chat-history-toggle'), 'display:none;');
   assert.equal(ruleBody('.chat-page[data-history="closed"] .chat-history'), 'display:none;');
-  assert.match(css, /@media \(max-width:1099px\)\{\n {2}\.chat-history\{position:absolute;top:0;bottom:0;left:0;z-index:6;width:min\(300px,86vw\);/);
   assert.match(css, /\.chat-scrim:not\(\[hidden\]\)\{display:block;position:absolute;inset:0;z-index:5;background:var\(--scrim-soft\);\}/);
   assert.doesNotMatch(bare, /\.ask-pop-threads\b/);
   // #952: the old History rows, search and labelled New chat went with the chatsColumn flag.

@@ -136,22 +136,24 @@ be skipped by forgetting it.
 |---|---|
 | Getting started, Runs, Projects | S |
 | New run: the Runs page head (#runs-new; the top bar no longer has it) | S; the way to the New run page at every level and width; the guide's New run hop rings it after the Runs row |
-| How it works: the **?** that ends each page's own top row (the intro line, the tabs or the list header; on Chat and Design the Chats list's head, or the chat's head while the list is folded; the top bar no longer has it) | all; never gated: every page with an explainer shows it at every level. The Workflows editor's, after the zoom menu, is S |
-| Build: the group label, Workflows (the full-screen editor; agents and scripts live in its Library) | S |
-| Build: Requirements (behind the requirements flag) | S |
+| How it works: the **?** that ends each page's own top row (the intro line, the tabs or the list header; on Chat and Design the chat's head; the top bar no longer has it) | all; never gated: every page with an explainer shows it at every level. The Workflows editor's, after the zoom menu, is S |
+| Workflows (the full-screen editor; agents and scripts live in its Library) | S |
+| The sidebar's chats: the sticky head (Chats, search, View, + New), the chats grouped by project, Show more | S |
+| The quick strip under the logo row (Chat, Runs, Schedules, Workflows; it shows once the menu has scrolled out) | S; Schedules A, as its menu row |
+| Profile menu › Build: Requirements (behind the requirements flag) | S; the group and the section hide with it |
 | Runs counts: the amber Needs-you number (no symbol), else the live count as a grey number | S; each hidden at zero |
 | Chat (the first sidebar row; the app's home) | S |
 | Chat home: Start from a preset chips; "N more…" opens New run below Advanced and Settings › Presets from Advanced | S |
 | The account corner and its menu: the level card, "Signed in as" (a shared identity), the spend card and Usage, the Away and Keep awake switches, Appearance, Interface mode, Settings | S |
 | The menu's spend card (with the free-request row) and its small ring (with a total limit set) | S; never hidden: a blocked limit turns the ring red and full, and the card and the New run page's note say until when. The avatar itself no longer shows spend |
 | The usage rings on the avatar (outer Session, inner Week, else Day; each the provider closest to its plan limit) and the menu's Usage row with its Limits submenu | S; plan usage per provider, not spend; hidden while no provider reports |
-| Insights: the group label, Statistics | A |
+| Profile menu › Insights: the group label, Statistics | A |
 | Workspaces | A |
-| Add-ons: the group label, Marketplace, Connectors | A |
-| Add-ons: Models (Providers is its third tab) | E; like every page, the open one keeps its row at a lower mode while the banner names its level |
+| Profile menu › Add-ons: the group label, Marketplace, Connectors | A |
+| Profile menu › Add-ons: Models (Providers is its third tab) | E; like every page, the open one keeps its row at a lower mode while the banner names its level |
 | Schedules | A; kept visible at every level while anything is scheduled, missed, repeating or unread; its grey count and amber unread pill each hide at zero |
-| Insights: Team metrics | E |
-| Team policy | E |
+| Profile menu › Insights: Team metrics | E |
+| Profile menu › Manage: the group label, Team policy | E |
 | The level avatar art in the corner (the round art on the account corner and the level card) | all; a level is shown to everyone, whatever the mode |
 | The account-menu level card (the first item of the account menu, a compact card: the level's avatar and name with "View level", then "To <Next>" with the count and a small segment bar; a click or Enter goes straight to the Profile level page (`#profile/level`) and closes the menu, with no popover or dialog in between; the menu opens on a click or Enter, and nothing opens on hover or focus) | all |
 | Profile (the level section) | all; it has no sidebar entry; it opens from "View level" on the account-menu level card, the Getting started level line and "See your level" in the level-up dialog |

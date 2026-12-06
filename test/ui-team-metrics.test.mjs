@@ -98,14 +98,15 @@ const TM_DATA = {
 
 test('#team-metrics routes from the sidebar entry (directly below Stats) and renders when booted straight onto the hash', async () => {
   await checkRows([
-    { name: 'nav entry sits directly below Stats in the sidebar; routes to the view', run: async () => {
+    { name: 'the account popup\'s entry sits directly below Statistics (Insights); routes to the view', run: async () => {
       const { window, tick } = await boot({ fetchHandler: tmHandler({ scopes: SCOPES_ON, data: TM_DATA }) });
       const doc = window.document;
-      for (const sel of ['.sidebar .nav']) {
-        const btns = [...doc.querySelectorAll(`${sel} button[data-nav]`)].map((b) => b.dataset.nav);
+      for (const sel of ['#acct-menu']) {
+        const btns = [...doc.querySelectorAll(`${sel} .mi-page[data-nav]`)].map((b) => b.dataset.nav);
         assert.equal(btns[btns.indexOf('stats') + 1], 'team-metrics', sel);
       }
-      assert.equal(doc.querySelector('.sidebar [data-nav="team-metrics"] span').textContent, 'Team metrics');
+      assert.equal(doc.querySelector('.nav [data-nav="team-metrics"]'), null, 'no sidebar row');
+      assert.equal(doc.querySelector('#acct-menu [data-nav="team-metrics"] .mi-lbl').textContent, 'Team metrics');
       window.location.hash = 'team-metrics'; window.dispatchEvent(new window.Event('hashchange')); await tick(); await tick();
       assert.equal(doc.querySelector('section[data-view="team-metrics"]').classList.contains('hidden'), false);
     } },

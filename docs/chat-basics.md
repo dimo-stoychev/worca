@@ -51,7 +51,7 @@ In the chats list, the column before a chat's title shows what the chat did:
 
 A dot pulses while the chat is replying, running a command or following a run. Chat shows one icon, the first that
 applies in this order: needs you, started a run, follows a run, proposed a workflow. See the
-[Chats column](chat-home.md#chats-column).
+[chats in the sidebar](chat-home.md#chats-in-the-sidebar).
 
 ## Copy buttons
 
@@ -87,5 +87,5 @@ and the Workflows chat never have them.
 ## Related
 
 - [Chat](chat.md): which engine answers, scopes and cards you confirm.
-- [Chat home](chat-home.md): the chats column and the page around the composer.
+- [Chat home](chat-home.md): the chats in the sidebar and the page around the composer.
 - [Runs](runs.md): the runs Chat finds and follows.

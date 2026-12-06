@@ -454,7 +454,7 @@ test('ask-panel-stream: an unfinished assistant row reads Thinking before any fr
   ]);
 });
 
-test('ask-panel-stream: the Chats column refetches on ask-run-status / ask-start for ANY thread (debounced) while Chat shows — column open or not — keeps its node and the composer focus, and stops once Chat is hidden', async () => {
+test('ask-panel-stream: the sidebar\'s chats list refetches on ask-run-status / ask-start for ANY thread (debounced), keeps its node and the composer focus, and stays live while Chat is hidden', async () => {
   const TID2 = 'ask_00000002';
   const listRow = (id, inFlight, tracking) => ({ id, title: id, updatedAt: 't', createdAt: 't', model: null, effort: null, sessionId: null, context: null, totals: {}, runLinks: 0, inFlight, tracking });
   const list = { threads: [listRow(TID, false, false), listRow(TID2, false, false)], total: 2 };
@@ -468,9 +468,9 @@ test('ask-panel-stream: the Chats column refetches on ask-run-status / ask-start
   const settle = () => new Promise((r) => setTimeout(r, 320));   // past the ~250 ms debounce
   ctx.panel.open();
   await ctx.tick();
-  assert.equal(listFetches(), 1, 'one fetch on the first show');
-  assert.equal(ctx.panel.root.dataset.history, 'closed', 'jsdom is 1024px wide: the column is closed, it still loads');
-  const col = ctx.doc.querySelector('[data-chat-history]');
+  assert.equal(listFetches(), 1, 'one fetch: the sidebar\'s list (it read at boot; the show asks nothing more)');
+  assert.equal(ctx.panel.root.dataset.history, 'closed', 'the Chat page has no column of its own');
+  const col = ctx.doc.querySelector('[data-side-chats] .runs-list');
   const input = ctx.doc.querySelector('textarea.ask-input');
   assert.equal(ctx.doc.activeElement, input, 'open() focused the composer');
   // The chat behind row 2 starts following a run: no thread is active (st.threadId null),
@@ -482,22 +482,22 @@ test('ask-panel-stream: the Chats column refetches on ask-run-status / ask-start
   assert.equal(listFetches(), 1, 'nothing refetched synchronously — the burst is debounced');
   await settle();
   assert.equal(listFetches(), 2, 'three frames in a burst → ONE refetch');
-  assert.equal(ctx.doc.querySelector('[data-chat-history]'), col, 'same column node');
+  assert.equal(ctx.doc.querySelector('[data-side-chats] .runs-list'), col, 'same list node');
   assert.equal(ctx.doc.activeElement, input, 'a refresh never steals focus');
   // A turn starting elsewhere refetches the same way.
   list.threads[1] = listRow(TID2, true, true);
   ctx.panel.pushServerFrame({ type: 'ask-start', userMessageId: 'u', model: 'm', effort: 'high', startedAt: 't', threadId: TID2, messageId: 'askm_00000009', seq: 1 });
   await settle();
   assert.equal(listFetches(), 3);
-  // Hidden: a pending debounce fetches nothing, later frames neither (they mark the list stale for the next show).
+  // Hidden: the sidebar shows on every page (D2), so a pending debounce and later frames still refetch it, once.
   ctx.panel.pushServerFrame({ type: 'ask-run-status', threadId: TID2, runId: 'uuid-1', pipelineId: 'aaaa1111', cardId: null, status: 'running', phase: 'x' });
   ctx.panel.close();
   ctx.panel.pushServerFrame({ type: 'ask-run-status', threadId: TID2, runId: 'uuid-1', pipelineId: 'aaaa1111', cardId: null, status: 'running', phase: 'y' });
   await settle();
-  assert.equal(listFetches(), 3, 'no refetch while Chat is hidden');
+  assert.equal(listFetches(), 4, 'one refetch while Chat is hidden');
   ctx.panel.open();
   await ctx.tick();
-  assert.equal(listFetches(), 4, 'the next show fetches the stale list once');
+  assert.equal(listFetches(), 4, 'the next show asks nothing: the list is fresh');
 });
 
 test('ask-panel-stream: an adopted turn (no ask-start) gets the orb row and Stop; the subscribe replay renders the whole answer', async () => {

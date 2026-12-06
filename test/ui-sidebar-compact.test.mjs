@@ -21,15 +21,101 @@ function ruleBody(selector) {
   return m ? m[1].replace(/\s+/g, ' ') : null;
 }
 
-test('three bands: the logo row and the foot stay put, the pages scroll between them', () => {
+test('the bands: the logo row, the quick strip and the foot stay put; the project block, the menu and the chats scroll between them', () => {
   const aside = doc.querySelector('aside.sidebar#side-rail');
-  assert.deepEqual([...aside.children].slice(0, 3).map((el) => el.id || el.className), ['brand', 'side-scroll', 'side-foot']);
-  assert.equal(doc.querySelector('nav.nav').parentElement.id, 'side-scroll', 'the nav is the scroll band');
+  assert.deepEqual([...aside.children].slice(0, 4).map((el) => el.id || el.className), ['brand', 'side-quick', 'side-scroll', 'side-foot']);
+  assert.equal(doc.querySelector('nav.nav').parentElement.id, 'side-scroll', 'the nav is in the scroll band');
+  assert.deepEqual([...doc.querySelector('#side-scroll').children].map((el) => el.id || el.tagName.toLowerCase()), ['nav', 'side-chats'],
+    '#side-scroll holds the nav, then the chats');
+  const chats = doc.getElementById('side-chats');
+  assert.ok(chats.matches('section.side-chats[data-side-chats][aria-label="Chats"][data-min-level="simple"]'));
+  assert.equal(chats.children.length, 0, 'empty: the panel mounts the list');
   assert.ok(doc.querySelector('#side-scroll').classList.contains('side-scroll'));
   assert.ok(doc.querySelector('#side-foot').classList.contains('side-foot'));
   for (const id of ['side-actions', 'side-acct']) {
     assert.equal(doc.getElementById(id).parentElement.id, 'side-foot', `#${id} sits in the fixed foot`);
   }
+});
+
+test('the quick strip: a hidden toolbar of Chat, Runs, Schedules and Workflows with the menu\'s icons, levels and mirrored badges', () => {
+  const strip = doc.getElementById('side-quick');
+  assert.ok(strip.matches('div.side-quick[role="toolbar"][aria-label="Quick access"]'));
+  assert.equal(strip.hidden, true, 'shown by app.js once the menu scrolled out');
+  const btns = [...strip.querySelectorAll(':scope > button.side-quick-btn')];
+  assert.deepEqual(btns.map((b) => [b.dataset.nav, b.dataset.minLevel, b.querySelector('.sr-only').textContent]),
+    [['chat', 'simple', 'Chat'], ['runs', 'simple', 'Runs'], ['schedules', 'advanced', 'Schedules'], ['workflows', 'simple', 'Workflows']]);
+  for (const b of btns) {
+    const row = doc.querySelector(`.nav button[data-nav="${b.dataset.nav}"]`);
+    assert.equal(b.querySelector('svg').innerHTML, row.querySelector('svg').innerHTML, `${b.dataset.nav}: the row's icon`);
+    assert.equal(b.dataset.minLevel, row.dataset.minLevel);
+  }
+  assert.deepEqual([...strip.querySelectorAll('[data-mirror]')].map((n) => [n.dataset.mirror, n.getAttribute('aria-hidden'), n.hidden]),
+    [['nav-chat-unread', 'true', true], ['nav-needs-count', 'true', true], ['nav-running-count', 'true', true],
+      ['nav-schedules-count', 'true', true], ['nav-schedules-unread', 'true', true]]);
+  for (const n of strip.querySelectorAll('[data-mirror]')) assert.ok(doc.getElementById(n.dataset.mirror), `#${n.dataset.mirror} exists`);
+  assert.equal(strip.querySelectorAll('[id]').length, 0, 'no copied ids');
+  assert.match(ruleBody('.side-quick'), /flex:none;display:flex;align-items:center;gap:4px;height:36px;/);
+  assert.match(ruleBody('.side-quick'), /border-bottom:1px solid var\(--line\);/);
+  assert.match(ruleBody('.side-quick-btn'), /width:40px;height:28px;/, 'a 28px control on the size scale');
+});
+
+test('the main menu is exactly chat, runs, schedules, workflows after the project block (projects, workspaces, a hairline); no group labels', () => {
+  const nav = doc.querySelector('nav.nav');
+  assert.deepEqual([...nav.children].map((n) => (n.tagName === 'BUTTON' ? n.dataset.nav : n.className)),
+    ['projects', 'workspaces', 'nav-sep', 'chat', 'runs', 'schedules', 'workflows']);
+  assert.equal(nav.querySelector('.nav-sep').getAttribute('aria-hidden'), 'true');
+  assert.deepEqual([...nav.querySelectorAll(':scope > button')].map((b) => b.dataset.minLevel),
+    ['simple', 'advanced', 'simple', 'simple', 'advanced', 'simple'], 'today\'s levels');
+  assert.equal(doc.querySelector('.nav-sect'), null, 'no .nav-sect labels');
+  assert.doesNotMatch(css, /\.nav-sect\b/, 'nor their rules');
+});
+
+const MOVED = [['stats', 'advanced', 'Statistics', 'Insights'], ['team-metrics', 'expert', 'Team metrics', 'Insights'],
+  ['requirements', 'simple', 'Requirements', 'Build'], ['marketplace', 'advanced', 'Marketplace', 'Add-ons'],
+  ['connectors', 'advanced', 'Connectors', 'Add-ons'], ['models', 'expert', 'Models', 'Add-ons'], ['team-policy', 'expert', 'Team policy', 'Manage']];
+
+test('the 7 moved views have no .nav row and exactly one #acct-menu .mi-page row with today\'s data-min-level', () => {
+  for (const [view, level, label] of MOVED) {
+    assert.equal(doc.querySelectorAll(`.nav [data-nav="${view}"], .side-quick [data-nav="${view}"]`).length, 0, `${view}: no sidebar row`);
+    const rows = doc.querySelectorAll(`#acct-menu .mi-page[data-nav="${view}"]`);
+    assert.equal(rows.length, 1, view);
+    assert.equal(rows[0].dataset.minLevel, level, `${view} keeps its level`);
+    assert.equal(rows[0].querySelector('.mi-lbl').textContent, label);
+    assert.ok(rows[0].querySelector('svg.mi-ic[aria-hidden="true"]'), `${view}: its icon`);
+  }
+  const req = doc.querySelector('#acct-menu .mi-page[data-nav="requirements"]');
+  assert.equal(req.dataset.flag, 'requirements');
+  assert.ok(req.hasAttribute('data-flag-chip'));
+});
+
+test('every moved row is role=menuitem inside role=group under a label; each group carries its lowest row\'s level', () => {
+  const sect = doc.getElementById('acct-pages');
+  assert.ok(sect.matches('div.msect.pages-sect'));
+  const groups = [...sect.querySelectorAll(':scope > .msub')];
+  assert.deepEqual(groups.map((g) => [doc.getElementById(g.getAttribute('aria-labelledby')).textContent, g.dataset.minLevel, g.dataset.flag || '']),
+    [['Insights', 'advanced', ''], ['Build', 'simple', 'requirements'], ['Add-ons', 'advanced', ''], ['Manage', 'expert', '']]);
+  for (const g of groups) {
+    assert.equal(g.getAttribute('role'), 'group');
+    assert.ok(g.firstElementChild.matches('div.mi-k'), 'the label leads the group');
+    for (const b of g.querySelectorAll('button')) {
+      assert.equal(b.getAttribute('role'), 'menuitem');
+      assert.ok(b.matches('.mi.menu-item.mi-page'));
+      assert.equal(MOVED.find(([v]) => v === b.dataset.nav)[3], doc.getElementById(g.getAttribute('aria-labelledby')).textContent);
+    }
+  }
+  assert.equal(ruleBody('.acct-menu .pages-sect .mi-k'), 'padding:8px 9px 4px;color:var(--ink-2);font-size:var(--fs-meta);font-weight:600;line-height:1.2;');
+});
+
+test('the chats: a sticky 36px head, a sticky bulk bar, a faded bottom edge, a visible thin thumb', () => {
+  assert.match(ruleBody('.side-chats .side-chats-head'), /^position:sticky;top:0;z-index:1;/);
+  assert.match(ruleBody('.side-chats .side-chats-head'), /height:36px;/);
+  assert.match(ruleBody('.side-chats .side-chats-head'), /background:var\(--side-bg\);/, 'opaque: rows scroll under it');
+  assert.match(ruleBody('.side-chats-qrow'), /position:sticky;top:36px;/);
+  assert.match(ruleBody('.side-chats .runs-bulk'), /position:sticky;bottom:0;/);
+  assert.match(ruleBody('.sidebar.under-bottom .side-scroll'), /mask-image:linear-gradient\(to bottom, currentColor calc\(100% - 28px\), transparent\);/);
+  assert.match(ruleBody('.side-scroll'), /scrollbar-width:thin;scrollbar-color:var\(--line-2\) transparent;/);
+  assert.match(ruleBody('.runs-sec-head[aria-expanded="false"] .runs-sec-chev'), /transform:rotate\(-90deg\);/);
+  assert.match(ruleBody('.chat-unread-dot'), /width:6px;height:6px;/);
 });
 
 test('the column is 224px and never scrolls itself; #side-scroll is the one scroller; the rail is 60px', () => {
@@ -43,7 +129,8 @@ test('the column is 224px and never scrolls itself; #side-scroll is the one scro
   assert.match(ruleBody('.brand .logo'), /height:32px;/);
   assert.match(ruleBody('.side-scroll'), /flex:1 1 auto;min-height:0;/);
   assert.match(ruleBody('.side-scroll'), /overflow-y:auto;/);
-  assert.match(ruleBody('.side-scroll'), /padding:11px 10px 10px;/);
+  assert.match(ruleBody('.side-scroll'), /padding:0 10px 10px;/, 'no top padding: the chats\' sticky head sits flush');
+  assert.match(ruleBody('.nav'), /flex:none;padding-top:11px;/, 'the nav carries the band\'s top padding and no longer fills it');
   assert.match(ruleBody('.side-foot'), /flex:none;/);
   assert.match(ruleBody('.side-foot'), /padding:8px 10px 10px;/);
   assert.match(ruleBody('.sidebar.collapsed'), /width:60px;flex:0 0 60px;/);
@@ -75,8 +162,7 @@ test('row rhythm: 32px rows a 4px gap apart, 13px medium labels, 16px icons at s
   }
   assert.match(ruleBody('.nav button svg'), /width:16px;height:16px;margin:0 2px;flex:0 0 auto;stroke-width:2;/);
   assert.match(ruleBody('.nav button > span:not(.nav-count)'), /min-width:0;overflow:hidden;text-overflow:ellipsis;/);
-  assert.match(ruleBody('.nav-sect'), /padding:15px 10px 6px;font-size:11px;font-weight:500;/);
-  assert.match(ruleBody('.nav-sect'), /color:var\(--side-ink\);/, 'group labels share the rows\' ink: --ink-3 fails 4.5:1 on --side-bg');
+  assert.equal(ruleBody('.nav-sep'), 'flex:none;height:1px;margin:4px 9px;background:var(--line);', 'the project block\'s hairline');
 });
 
 test('the open page is a soft grey fill and hover the lighter field grey; nothing paints a row black', () => {
@@ -86,23 +172,11 @@ test('the open page is a soft grey fill and hover the lighter field grey; nothin
   assert.equal(ruleBody('.nav button.active .nav-count'), null, 'no white-on-wash count: the fill is light now');
 });
 
-test('the first group has no label: "Activity" is gone, Insights, Build, Add-ons and Manage remain; Chat leads the nav, then Runs; there is no Design row', () => {
-  assert.deepEqual([...doc.querySelectorAll('.nav .nav-sect')].map((s) => s.textContent.trim()), ['Insights', 'Build', 'Add-ons', 'Manage']);
-  assert.equal(doc.querySelector('.nav').firstElementChild.dataset.nav, 'chat');
-  assert.equal(doc.querySelector('.nav').firstElementChild.nextElementSibling.dataset.nav, 'runs');
+test('Projects leads the nav, then Workspaces; Chat leads the main menu, then Runs; there is no Design row', () => {
+  assert.equal(doc.querySelector('.nav').firstElementChild.dataset.nav, 'projects');
+  assert.equal(doc.querySelector('.nav .nav-sep').nextElementSibling.dataset.nav, 'chat');
+  assert.equal(doc.querySelector('.nav .nav-sep').nextElementSibling.nextElementSibling.dataset.nav, 'runs');
   assert.equal(doc.querySelector('.nav [data-nav="design"]'), null);
-});
-
-test('Insights: a label after Schedules, then Statistics and Team metrics, each with its level; Build follows', () => {
-  const sect = [...doc.querySelectorAll('.nav > .nav-sect')].find((s) => s.textContent.trim() === 'Insights');
-  assert.ok(sect, 'the Insights label');
-  assert.equal(sect.dataset.minLevel, 'advanced', 'the label hides with its Advanced rows');
-  assert.equal(sect.previousElementSibling.dataset.nav, 'schedules', 'right after the first group');
-  const rows = [];
-  for (let n = sect.nextElementSibling; n && n.tagName === 'BUTTON'; n = n.nextElementSibling) rows.push(n);
-  assert.deepEqual(rows.map((b) => [b.dataset.nav, b.dataset.minLevel, b.querySelector(':scope > span').textContent]),
-    [['stats', 'advanced', 'Statistics'], ['team-metrics', 'expert', 'Team metrics']]);
-  assert.equal(rows.at(-1).nextElementSibling.textContent.trim(), 'Build');
 });
 
 test('New run has no sidebar row (the top bar\'s button opens it): no "+" tile, no nav-new, no nav-cta anywhere', () => {
@@ -148,11 +222,11 @@ test('counts: a plain grey mono number, the amber needs-you count is the one pil
   }
 });
 
-test('the 60px rail: 40x32 squares (review A5: on the size scale) 3px apart, section labels as 1px hairlines, child-combinator row rules only', () => {
+test('the 60px rail: 40x32 squares (review A5: on the size scale) 3px apart, the separator a 1px hairline, no chats or quick strip, child-combinator row rules only', () => {
   assert.equal(ruleBody('.sidebar.collapsed .nav'), 'align-items:center;gap:3px;');
   assert.match(css, /\.sidebar\.collapsed \.nav > button,\.sidebar\.collapsed \.gs-pill-host > button\{flex:0 0 auto;width:40px;height:32px;padding:0;gap:0;justify-content:center;\}/);
-  assert.match(ruleBody('.sidebar.collapsed .nav-sect'), /align-self:stretch;height:1px;margin:10px 6px;padding:0;font-size:0;/);
-  assert.match(ruleBody('.sidebar.collapsed .nav-sect'), /background:var\(--line\);/);
+  assert.equal(ruleBody('.sidebar.collapsed .nav-sep'), 'align-self:stretch;height:1px;margin:10px 6px;padding:0;background:var(--line);');
+  assert.equal(ruleBody('.sidebar.collapsed .side-quick,.sidebar.collapsed .side-chats'), 'display:none;');
   assert.equal(ruleBody('.sidebar.collapsed .nav .gs-pill .gs-pill-count'), 'display:none;');
   // A descendant `.nav button` rule on the rail would square off the Nodes flyout's rows too.
   assert.doesNotMatch(css, /\.sidebar\.collapsed \.nav button/);

@@ -76,9 +76,10 @@ test('the panel lives in the Chat section and the boot route opens it: no floati
   for (const u of ['GET /api/ask/models', 'POST /api/ask/mcp-preview']) assert.ok(urls.includes(u), u);
 });
 
-test('a boot on another page fetches nothing from /api/ask until Chat shows', async () => {
+test('a boot on another page reads only the sidebar\'s chats list from /api/ask until Chat shows', async () => {
   const { window, calls } = await boot({ hash: '#runs' });
-  assert.ok(calls.every((c) => !c.url.includes('/api/ask')), 'the repo-wide fence holds off Chat');
+  const ask = [...new Set(calls.filter((c) => c.url.includes('/api/ask')).map((c) => c.url.split('?')[0]))].sort();
+  assert.deepEqual(ask, ['/api/ask/groups', '/api/ask/threads'], 'the repo-wide fence holds off the rest of Chat (the sidebar\'s list is live on every page, D2)');
   window.location.hash = '#chat';
   await settle();
   assert.ok(calls.some((c) => c.url === '/api/ask/models'));

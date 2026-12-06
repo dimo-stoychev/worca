@@ -7,8 +7,9 @@ import { keyHint } from './list-keys.mjs';
 import { fmtUsd } from './graph/run-decor.mjs';
 import { chatBusyReason, CHAT_BUSY, chatGroupBusyText } from '../../src/shared/chat-busy.mjs';
 
-export const CHATS_VIEW_KEY = 'worca-cc.chats.view';
-export const CHATS_LIST_W_KEY = 'worca-cc.chats.listWidth';
+// v2 (the sidebar merge): Project became the default. A v1 view is read once, its Group by reset to Project (D5).
+export const CHATS_VIEW_KEY = 'worca-cc.chats.view.v2';
+export const CHATS_VIEW_KEY_V1 = 'worca-cc.chats.view';
 export const CHATS_SHOW = Object.freeze([['all', 'All'], ['needs', 'Needs you'], ['archived', 'Archived'], ['designs', 'Designs']]);
 export const CHATS_SORT = Object.freeze([['activity', 'Recent', 'Last activity'], ['created', 'Created'], ['title', 'A–Z', 'Title A–Z'], ['cost', 'Cost']]);
 // Date's third entry is its segment title in the View menu. The Runs list's Group by uses the same order and title.
@@ -16,7 +17,7 @@ export const CHATS_GROUP = Object.freeze([['date', 'Date', DATE_GROUP_TITLE], ['
 // Runs: where the runs a chat started show. Under chats folds them under their chat (they stay in the Runs list too);
 // Separate keeps the Chats column to chats.
 export const CHATS_RUNS = Object.freeze([['nested', 'Under chats', 'Runs under the chat that started them'], ['separate', 'Separate', 'Chats only']]);
-export const DEFAULT_CHATS_VIEW = Object.freeze({ show: 'all', sort: 'activity', groupBy: 'date', runs: 'nested' });
+export const DEFAULT_CHATS_VIEW = Object.freeze({ show: 'all', sort: 'activity', groupBy: 'project', runs: 'nested' });
 export const CHATS_PAGE = 50;
 export const CHATS_EMPTY = Object.freeze({ needs: 'No chat needs you.', archived: 'No archived chats.' });
 export const DESIGN_CHATS_EMPTY = Object.freeze({ needs: 'No design chat needs you.', archived: 'No archived design chats.' });
@@ -31,11 +32,21 @@ const fullName = (list, id) => { const e = list.find(([k]) => k === id); return 
  *  person's pick returns with the flag. */
 export function cleanChatsView(v, { designOn = true } = {}) {
   const show = pick(CHATS_SHOW, v?.show, 'all');
-  return { show: show === 'designs' && !designOn ? 'all' : show, sort: pick(CHATS_SORT, v?.sort, 'activity'), groupBy: pick(CHATS_GROUP, v?.groupBy, 'date'),
+  return { show: show === 'designs' && !designOn ? 'all' : show, sort: pick(CHATS_SORT, v?.sort, 'activity'), groupBy: pick(CHATS_GROUP, v?.groupBy, DEFAULT_CHATS_VIEW.groupBy),
     runs: pick(CHATS_RUNS, v?.runs, 'nested') };
 }
+/** v2, else v1 with Group by reset to Project (written to v2, best effort), else the defaults. Never throws. */
 export function loadChatsView(storage, opts) {
-  try { const raw = storage.getItem(CHATS_VIEW_KEY); return raw ? cleanChatsView(JSON.parse(raw), opts) : { ...DEFAULT_CHATS_VIEW }; } catch { return { ...DEFAULT_CHATS_VIEW }; }
+  try {
+    const raw = storage.getItem(CHATS_VIEW_KEY);
+    if (raw) return cleanChatsView(JSON.parse(raw), opts);
+    const v1 = storage.getItem(CHATS_VIEW_KEY_V1);
+    if (!v1) return { ...DEFAULT_CHATS_VIEW };
+    const parsed = JSON.parse(v1);
+    const migrated = cleanChatsView({ ...parsed, groupBy: 'project' });
+    try { storage.setItem(CHATS_VIEW_KEY, JSON.stringify(migrated)); } catch { /* private mode: migrate again next load */ }
+    return cleanChatsView(migrated, opts);
+  } catch { return { ...DEFAULT_CHATS_VIEW }; }
 }
 export function saveChatsView(storage, v) {
   try { storage.setItem(CHATS_VIEW_KEY, JSON.stringify(cleanChatsView(v))); } catch { /* private mode: the view lasts the session */ }
@@ -98,8 +109,9 @@ function chatDot(state, kind) {
     icon: shows ? CHAT_KINDS[k].icon : null, dotLabel: shows ? CHAT_KINDS[k].label : null };
 }
 
-/** One API list item as a Runs list item. `scopeName(scope)` names a project or workspace (app.js knows them). */
-export function chatRow(t, { scopeName = () => '', now = Date.now() } = {}) {
+/** One API list item as a Runs list item. `scopeName(scope)` names a project or workspace (app.js knows them).
+ *  `groupBy: 'project'`: the section head names the project, so the sub line does not. */
+export function chatRow(t, { scopeName = () => '', now = Date.now(), groupBy = '' } = {}) {
   const busy = chatBusyReason({ inFlight: !!t.inFlight, commands: t.commands || 0, tracking: t.trackingRuns || 0 });
   const state = t.waiting ? 'needs-you' : busy || 'idle';
   const s = CHAT_STATES[state];
@@ -108,13 +120,14 @@ export function chatRow(t, { scopeName = () => '', now = Date.now() } = {}) {
   const scope = t.scope || null;
   const groupKey = scope ? scope.projectKey || scope.workspaceId || '' : '';
   const groupName = groupKey ? scopeName(scope) || groupKey : 'No project';
-  const line = [groupName, s.line, cost != null ? fmtUsd(cost) : '', Number.isFinite(activityMs) ? rowTime(activityMs, now) : '']
+  const line = [groupBy === 'project' ? '' : groupName, s.line, cost != null ? fmtUsd(cost) : '', Number.isFinite(activityMs) ? rowTime(activityMs, now) : '']
     .filter(Boolean).join(' · ');
+  const groupKind = scope ? (scope.projectKey ? 'project' : scope.workspaceId ? 'workspace' : '') : '';
   return {
     key: `chat:${t.id}`, id: t.id, kind: 'chat', title: t.title || 'New chat', href: `#chat/${t.id}`,
     groupId: t.groupId || '',   // #948 s3: the topic group; groupKey stays the project
     needs: state === 'needs-you', busy, pinned: !!t.pinnedAt, isArchived: !!(t.archived || t.archivedAt),
-    activityMs, createdMs: timeMs(t.createdAt, now), cost, groupKey, groupName, projectKey: (scope && scope.projectKey) || '',
+    activityMs, createdMs: timeMs(t.createdAt, now), cost, groupKey, groupName, groupKind, projectKey: (scope && scope.projectKey) || '',
     labels: [], model: { ...chatDot(state, chatKind(t)), line },
     origin: t.origin || null,   // the chat integration that opened it (drawn as its platform's mark), null = an app chat
     ...(t.designId ? { designId: t.designId } : {}),   // a chat with a design (drawn with Design's mark)
@@ -209,7 +222,9 @@ export function buildChatsModel({ threads = [], view = DEFAULT_CHATS_VIEW, total
   collapsed = new Set(), groups = [], toggled = new Map(), scopeName = () => '', runRows = null, now = Date.now() } = {}) {
   const v = cleanChatsView(view);
   const nest = v.runs === 'nested' ? { runRows, toggled } : { runRows: null, toggled };
-  const rows = threads.map((t) => withRuns(chatRow(t, { scopeName, now }), t.startedRunRefs, nest));
+  // Only the project sections name the project in their head; flat Show lists keep it on the line.
+  const rowGroupBy = v.show === 'all' ? v.groupBy : '';
+  const rows = threads.map((t) => withRuns(chatRow(t, { scopeName, now, groupBy: rowGroupBy }), t.startedRunRefs, nest));
   const byId = new Map(groups.map((g) => [g.id, g]));
   // D9: Needs you and Archived stay flat (a question never hides behind ⌄); Topic makes sections instead of rows.
   const top = v.show === 'all' && v.groupBy !== 'topic' ? foldGroups(rows, byId, toggled, now) : rows;
@@ -269,9 +284,11 @@ export function buildChatsModel({ threads = [], view = DEFAULT_CHATS_VIEW, total
         if (!by.has(k)) by.set(k, { name, rows: [] });
         by.get(k).rows.push(r);
       }
+      // Each head draws an icon (a workspace's when every chat in it is a workspace chat) and a chevron (the sidebar).
       for (const [k, g] of by) {
         const id = `project:${k === '*multi' ? 'multi' : k || 'none'}`;
-        push(id, g.name, sortChats(g.rows, v.sort), { collapsed: collapsed.has(id) });
+        const ic = k === '*multi' ? 'folder' : !k ? 'chat' : g.rows.every((r) => r.groupKind === 'workspace') ? 'workspace' : 'folder';
+        push(id, g.name, sortChats(g.rows, v.sort), { collapsed: collapsed.has(id), icon: ic, chev: true });
       }
       if (sections.length && more) Object.assign(sections[sections.length - 1], { more: true, moreLabel: 'Show more' });
     }

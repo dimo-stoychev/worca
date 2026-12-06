@@ -109,9 +109,9 @@ test('boot: the pill mounts at the top of the sidebar and routes to the page (wh
   assert.equal(host.hidden, true, 'not painted while the page is not open');
   const pillHost = doc.querySelector('.nav').firstElementChild;
   assert.ok(pillHost && pillHost.classList.contains('gs-pill-host'), 'the pill host is the first child of the nav (New run has no row)');
-  assert.equal(pillHost.nextElementSibling.dataset.nav, 'chat', 'right above Chat');
+  assert.equal(pillHost.nextElementSibling.dataset.nav, 'projects', 'right above Projects, the nav\'s first row');
   assert.equal(pillHost.querySelector('.gs-pill .nav-count').textContent, '1/9');
-  assert.equal(doc.querySelectorAll('.nav button[data-nav]').length, 13, 'the nav census (Chat, Schedules, Team policy, Workflows, Requirements and the three Add-ons pages included; Running and History are one Runs item; Settings is in the account menu; New run is the top bar\'s button)');
+  assert.equal(doc.querySelectorAll('.nav button[data-nav]').length, 6, 'the nav census (Projects, Workspaces, Chat, Runs, Schedules, Workflows; Running and History are one Runs item; Statistics, Team metrics, Requirements, the Add-ons pages, Team policy and Settings are in the account menu; New run is the top bar\'s button)');
   assert.equal(doc.getElementById('welcome-modal').classList.contains('hidden'), false, 'first visit to the home page (Chat): welcome up');
   assert.deepEqual(posts, [], 'showing the welcome writes nothing until a choice');
   click(window, doc.querySelector('#welcome-modal .ob-skip'));

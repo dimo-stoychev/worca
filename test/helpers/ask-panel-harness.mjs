@@ -5,6 +5,9 @@
 import { JSDOM } from 'jsdom';
 import { createAskPanel } from '../../ui/public/ask-panel.mjs';
 
+/** The sidebar's chats list (#side-chats, app.js sideChatsHost): the panel's always-live list. */
+export const SIDE = '[data-side-chats]';
+
 function makeStorage() {
   const map = new Map();
   return {
@@ -65,6 +68,15 @@ export function makePanel(overrides = {}) {
   const rafQueue = [];
   const lastRafs = new Map();   // a call site's source → its latest callback: the panel's flush, the moment track's frame
   const storage = overrides.storage || makeStorage();
+  // The sidebar's chats host (`sideHost: false` leaves it out) and app.js's sidebar seams, recorded in `calls`.
+  const calls = [];
+  let sideHost = null;
+  if (overrides.sideHost !== false) {
+    sideHost = window.document.createElement('section');
+    sideHost.id = 'side-chats';
+    sideHost.setAttribute('data-side-chats', '');
+    window.document.body.appendChild(sideHost);
+  }
   const deps = {
     doc: window.document,
     win: window,
@@ -85,6 +97,11 @@ export function makePanel(overrides = {}) {
     now: overrides.now || (() => 1_000_000),
     // `chatDeps`: app.js's chat dependencies (the Overview's openOverview, linksInPanel); none by default.
     ...(overrides.chatDeps ? { chatDeps: overrides.chatDeps } : {}),
+    sideChatsHost: sideHost,
+    goChat: (id, opts) => { calls.push(['goChat', id, ...(opts ? [opts] : [])]); },
+    closeSideNav: () => { calls.push(['closeSideNav']); },
+    toggleSideRail: () => { calls.push(['toggleSideRail']); },
+    revealSideList: () => { calls.push(['revealSideList']); return true; },
     ...(overrides.deps || {}),
   };
   // `innerWidth: n` fixes window.innerWidth before the panel is built (jsdom's is 1024): the History column opens
@@ -102,7 +119,7 @@ export function makePanel(overrides = {}) {
     for (let i = 0; i < 5 && rafQueue.length; i++) rafQueue.splice(0).forEach((fn) => fn());
   };
   const tick = () => new Promise((r) => setTimeout(r, 0));
-  return { panel, window, doc: window.document, fetchCalls, wsSends, flush, tick, storage, resizeObservers, orbFrames };
+  return { panel, window, doc: window.document, fetchCalls, wsSends, flush, tick, storage, resizeObservers, orbFrames, calls, sideHost };
 }
 
 /**
@@ -117,12 +134,14 @@ export async function openChat(ctx, id) {
 }
 
 /**
- * Delete chat `id` the way a person does: its Chats list row › ⋯ › Delete… (Older unfolds first when the row sits
- * there folded). The panel's confirm decides the rest.
+ * Delete chat `id` the way a person does: its chats list row › ⋯ › Delete… (Older unfolds first when the row sits
+ * there folded). `host`: the sidebar's list ('side', the default) or the side column's dropdown ('dock').
+ * The panel's confirm decides the rest.
  */
-export async function deleteFromList(ctx, id) {
-  const row = () => ctx.doc.querySelector(`[data-chat-history] .runs-item[data-row-key="chat:${id}"]`);
-  if (!row()) ctx.doc.querySelector('[data-chat-history] [data-section="older"] .runs-sec-head')?.click();
+export async function deleteFromList(ctx, id, { host = 'side' } = {}) {
+  const at = host === 'dock' ? '[data-chat-history]' : SIDE;
+  const row = () => ctx.doc.querySelector(`${at} .runs-item[data-row-key="chat:${id}"]`);
+  if (!row()) ctx.doc.querySelector(`${at} [data-section="older"] .runs-sec-head`)?.click();
   row().querySelector('.runs-more').click();
   [...ctx.doc.querySelectorAll('.wfv-menu [role="menuitem"]')].find((b) => b.querySelector('.wfv-menu-l')?.textContent === 'Delete…').click();
   await ctx.tick();

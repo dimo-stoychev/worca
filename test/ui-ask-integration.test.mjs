@@ -135,9 +135,10 @@ test('ui-ask-integration: the boot opens Chat with the panel inside its section;
       assert.equal(doc.querySelector('.ask-dock, .ask-pill, .ask-tip, .ask-sheet, [data-ask-sheet]'), null);
       await settle(window);   // its queued work (the #chat hashchange's MCP preview) lands now, not on the next boot's fetch
     } },
-    { name: 'a boot on #new: zero /api/ask fetches — the panel loads when Chat first shows', run: async () => {
+    { name: 'a boot on #new: only the sidebar\'s chats list reads /api/ask (one list page and its groups); the panel loads when Chat first shows', run: async () => {
       const { calls } = await boot({ url: 'http://localhost:4317/#new' });
-      assert.ok(calls.every((c) => !c.url.includes('/api/ask')), 'no ask fetch at boot — the repo-wide fence');
+      const ask = calls.filter((c) => c.url.includes('/api/ask')).map((c) => c.url.split('?')[0]);
+      assert.deepEqual(ask.sort(), ['/api/ask/groups', '/api/ask/threads'], 'the sidebar\'s list is on every page (D2); nothing else of Chat loads at boot — the repo-wide fence');
     } },
   ]);
 });
@@ -186,14 +187,13 @@ test('ui-ask-integration: ask frames reach the panel, runId frames and an ask-le
   ]);
 });
 
-test('ui-ask-integration: delete flows through confirmModal and focus stays in the Chats column', async () => {
+test('ui-ask-integration: delete flows through confirmModal and focus stays in the sidebar\'s chats list', async () => {
   const { window, calls } = await boot();
   await openChat(window);
   const doc = window.document;
-  doc.querySelector('[data-ask-threads-btn]').click();
   await settle(window);
-  const row = () => doc.querySelector(`[data-chat-history] .runs-item[data-row-key="chat:${TID}"]`);
-  if (!row()) doc.querySelector('[data-chat-history] [data-section="older"] .runs-sec-head').click();
+  const row = () => doc.querySelector(`[data-side-chats] .runs-item[data-row-key="chat:${TID}"]`);
+  if (!row()) doc.querySelector('[data-side-chats] [data-section="older"] .runs-sec-head').click();
   row().querySelector('.runs-more').click();
   [...doc.querySelectorAll('.wfv-menu [role="menuitem"]')].find((b) => b.querySelector('.wfv-menu-l')?.textContent === 'Delete…').click();
   await settle(window);
@@ -203,8 +203,8 @@ test('ui-ask-integration: delete flows through confirmModal and focus stays in t
   window.document.querySelector('#confirm-ok').click();
   await settle(window, 6);
   assert.ok(calls.some((c) => c.url.includes(`/api/ask/threads/${TID}`) && c.opts.method === 'DELETE'));
-  // jsdom is 1024px wide: the Chats column is an overlay over the chat, so focus stays in it, never under its scrim.
-  assert.ok(window.document.querySelector('[data-chat-history]').contains(window.document.activeElement), 'focus stays in the Chats overlay');
+  // The pressed ⋯ is in the sidebar's list: the focus goes back there, never to <body> or the composer.
+  assert.ok(window.document.querySelector('[data-side-chats]').contains(window.document.activeElement), 'focus stays in the sidebar\'s list');
 });
 
 test('ui-ask-integration: a Chat send carries { view: chat } (plus the run its panel shows); getPageContext still names every other page', async () => {

@@ -234,19 +234,17 @@ test('modifier combos are ignored', async () => {
   assert.equal(c.geo.jumps.length, 0);
 });
 
-test('Esc dismisses the card first, then the open overlay', async () => {
+test('Esc dismisses the card first; the Chat page has no chats overlay, so the next Escape is not the panel\'s', async () => {
   const c = await openMoments();
-  c.$('[data-chat-history-toggle], .chat-history-toggle').click();
   c.ticks()[0].dispatchEvent(new c.window.Event('pointerover', { bubbles: true }));
   assert.ok(c.$('.chat-moment-card.is-open'));
   const esc = () => new c.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
   assert.equal(c.panel.ownsKey(esc()), true);
   assert.equal(c.press('Escape').defaultPrevented, true);
-  assert.equal(c.$('.chat-moment-card.is-open'), null);
-  assert.equal(c.$('.chat-page').dataset.history, 'open', 'one Escape closes one thing');
-  c.press('Escape');
+  assert.equal(c.$('.chat-moment-card.is-open'), null, 'one Escape closes one thing');
   assert.equal(c.$('.chat-page').dataset.history, 'closed');
   assert.equal(c.panel.ownsKey(esc()), false);
+  assert.equal(c.press('Escape').defaultPrevented, false, 'the page\'s own Escape arms get it');
 });
 
 test('dock host and design threads draw no track', async () => {
