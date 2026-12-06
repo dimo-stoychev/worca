@@ -4,7 +4,8 @@
 // sticky head with a reachable + New, project group heads on one line, ellipsized rows, the bottom fade, the icon rail
 // with no chats and no strip, the phone drawer (it stays open on list controls and closes on a pick), the account popup
 // that holds the moved pages (inside the window, scrolling, Settings reachable), no chats column on the Chat page, and
-// the side column's dropdown list still working. Dark and light, at 1440×900 and 1100×768.
+// the side column's dropdown list still working, and the menu's resize handle (drag, snap to the rail, a reload with no
+// slide, keys, no handle where the rail is forced or on the phone). Dark and light, at 1440×900 and 1100×768.
 // `worca ui start --mock` as a child on a free port, with a scratch HOME and WORCA_HOME. NOT part of `npm test`.
 // Run: npm run verify:sidebar [-- --root DIR] [--label before|after] [--report-only]
 //   --root DIR    the tree whose CLI is started and whose store seeds the chats (default: this repo)
@@ -332,6 +333,101 @@ try {
   check('10. the side column opens its dropdown with rows', await until(`document.querySelectorAll('#ask-side [data-chat-history] a.runs-row').length > 0`, 10000));
   check('10. its list keeps the chats-* ids, the sidebar\'s side-chats-*', await ev(`!!document.querySelector('#ask-side #chats-list') && !!document.querySelector('#side-chats #side-chats-list')`));
   await shot('dock');
+
+  // 11. The menu's width: the drag handle on its right edge, the live snap to the rail, the remembered width, the keys,
+  // and no handle where the rail is forced (tablets, the Ask column folding the menu) or on the phone drawer. Motion
+  // stays on here (no reduced-motion emulation): a reload must not slide the menu from 224px.
+  const motion = (scheme) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'no-preference' }] });
+  const sideRect = () => ev(`(() => { const a = document.querySelector('.sidebar'); const r = a.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, h: r.height, w: r.width, collapsed: a.classList.contains('collapsed') }; })()`);
+  const mouse = (type, x, y, buttons) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 });
+  // Press 2px inside the right edge, then move so the menu's edge (not the pointer) lands on each target width.
+  const dragEdge = async (targets, { release = true } = {}) => {
+    const r = await sideRect();
+    const x0 = r.r - 2, y = r.t + r.h / 2;
+    await mouse('mousePressed', x0, y, 1);
+    for (const w of targets) { await mouse('mouseMoved', x0 + (w - r.w), y, 1); await kick(); }
+    if (release) await mouse('mouseReleased', x0 + (targets[targets.length - 1] - r.w), y, 0);
+    await settle();
+  };
+  await size(1440, 900); await motion('dark');
+  await open('runs');
+  await ev(`(() => { localStorage.setItem('worca-cc.askSide.open', '0'); localStorage.removeItem('worca-cc.sidebar.width'); return 1; })()`);
+  await open('runs');
+  const edge = await ev(`(() => { const r = document.querySelector('.sidebar').getBoundingClientRect(); const h = document.elementFromPoint(r.right - 2, r.top + r.height / 2);
+    return { hit: !!h && h.classList.contains('side-resize'), w: r.width }; })()`);
+  check('11a. the menu\'s right edge is the resize handle', edge.hit && Math.abs(edge.w - 224) <= 1, JSON.stringify(edge));
+  await dragEdge([260, 300]);
+  const a = await sideRect();
+  check('11a. a mouse drag from the edge sets the width to 300', Math.abs(a.w - 300) <= 1 && !a.collapsed, JSON.stringify(a));
+  check('11a. and stores it on release', await ev(`localStorage.getItem('worca-cc.sidebar.width')`) === '300');
+  await shot('side-resize-300');
+
+  const boot = await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__sideTransitions = 0; addEventListener('transitionrun', (e) => { if (e.target && e.target.classList && e.target.classList.contains('sidebar')) window.__sideTransitions += 1; }, true);` });
+  navN += 1;
+  await send('Page.navigate', { url: `${base}/?p=${navN}#runs` });
+  await until('document.readyState === "complete" && !!window.__np');
+  const firstW = await ev(`document.querySelector('.sidebar').getBoundingClientRect().width`);
+  await settle(); await sleep(400);
+  const runs = await ev('window.__sideTransitions');
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: boot.identifier });
+  await ev(`document.getElementById('welcome-modal')?.remove(), 1`);
+  check('11b. a reload shows the remembered 300px at once', Math.abs(firstW - 300) <= 1, String(firstW));
+  check('11b. and the menu does not slide in from 224px', runs === 0, String(runs));
+
+  await dragEdge([200, 120], { release: false });
+  const c1 = await ev(`(() => { const a = document.querySelector('.sidebar'); const t = document.getElementById('side-toggle');
+    return { collapsed: a.classList.contains('collapsed'), w: a.getBoundingClientRect().width, key: localStorage.getItem('worca-cc.sidebar.collapsed'), label: t.getAttribute('aria-label') }; })()`);
+  check('11c. a drag under 140px folds the menu to the 60px rail as the compact button does', c1.collapsed && Math.abs(c1.w - 60) <= 1 && c1.key === '1' && c1.label === 'Expand menu', JSON.stringify(c1));
+  {
+    const r = await ev(`(() => { const r = document.querySelector('.sidebar').getBoundingClientRect(); return { l: r.left, y: r.top + r.height / 2 }; })()`);
+    // The drag started 2px inside a 300px edge; the same offset carries over the snap.
+    await mouse('mouseMoved', r.l + 250 - 2, r.y, 1); await settle();
+    await mouse('mouseReleased', r.l + 250 - 2, r.y, 0); await settle();
+  }
+  const c2 = await sideRect();
+  check('11c. back out to 250 in the same drag unfolds it at 250', !c2.collapsed && Math.abs(c2.w - 250) <= 1, JSON.stringify(c2));
+  await shot('side-resize-250');
+
+  await dragEdge([120]);
+  const railW = await sideRect();
+  check('11d. a drag released on the rail leaves the rail', railW.collapsed && Math.abs(railW.w - 60) <= 1, JSON.stringify(railW));
+  check('11d. and keeps the stored width', await ev(`localStorage.getItem('worca-cc.sidebar.width')`) === '250');
+  await dragEdge([100, 150, 260]);
+  const d = await sideRect();
+  check('11d. from the rail a drag to 260 unfolds the menu at 260', !d.collapsed && Math.abs(d.w - 260) <= 1, JSON.stringify(d));
+  check('11d. and stores 260', await ev(`localStorage.getItem('worca-cc.sidebar.width')`) === '260');
+
+  await ev(`document.querySelector('.side-resize').focus(), 1`);
+  await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  await settle(); await sleep(300);
+  const e1 = await sideRect();
+  check('11e. the focused handle: ArrowRight widens the menu by 16px', Math.abs(e1.w - 276) <= 1, JSON.stringify(e1));
+
+  const handleGone = () => ev(`(() => { const h = document.querySelector('.side-resize'); return !!h && h.offsetParent === null; })()`);
+  // The tablet tier is 761-1080px (1100 still shows the full menu, as SIZES above says).
+  await size(1000, 768); await settle(); await sleep(300);
+  check('11f. on a tablet (1000px) the rail is forced and the handle is not rendered', await ev(`document.querySelector('.sidebar').classList.contains('collapsed')`) && await handleGone());
+
+  await size(1280, 900); await settle();
+  await ev(`document.getElementById('topnav-ask').click(), 1`);
+  await until(`document.body.classList.contains('ask-side-rail')`, 10000);
+  await settle();
+  check('11g. at 1280 with the Ask column folding the menu the handle is not rendered', await ev(`document.body.classList.contains('ask-side-rail')`) && await handleGone());
+  await ev(`document.getElementById('topnav-ask').click(), 1`);
+  await settle();
+
+  await ev(`localStorage.setItem('worca-cc.sidebar.width', '400'), 1`);
+  await size(390, 844, true);
+  await open('runs');
+  await ev(`document.getElementById('mbar-menu').click(), 1`);
+  await settle(); await sleep(400);
+  const h = await sideRect();
+  check('11h. the phone drawer keeps min(224px, 86vw) with 400 stored', Math.abs(h.w - Math.min(224, 0.86 * 390)) <= 1, JSON.stringify(h));
+  check('11h. and has no handle', await handleGone());
+  await ev(`document.getElementById('mbar-menu').click(), 1`);
+  await ev(`(() => { localStorage.setItem('worca-cc.sidebar.collapsed', '0'); localStorage.removeItem('worca-cc.sidebar.width'); return 1; })()`);
+  await size(1440, 900); await media('dark');
 
   check('no page errors or exceptions', pageErrors.length === 0, pageErrors.slice(0, 3).join(' | '));
 } catch (e) {

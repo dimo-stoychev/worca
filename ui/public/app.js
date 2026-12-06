@@ -176,6 +176,7 @@ import { createMcpView, mountProjectMcp, paintMcpResolution, paintAskMcpBlock, s
 import { createAskPanel } from './ask-panel.mjs';
 import { pageChips, pageScopeOf } from './ask-page-chips.mjs';
 import { createAskSide, sideTier } from './ask-side.mjs';
+import { mountSideResize } from './side-resize.mjs';
 import { ATTACH_MAX_MESSAGE_BYTES } from './attach-files.mjs';
 // worca Chat P2: the receipt, stop and pull-request cards (registered below, before the chat mounts).
 import { registerChatActionCards, refreshChatPrWatch } from './chat/action-cards.mjs';
@@ -540,6 +541,7 @@ const pageMarkdown = (text) => (hdMarkdown.isReady() ? hdMarkdown.render(text) :
 
 let askPanel = null;           // Chat panel — assigned by the boot mount; every seam uses askPanel?.
 let askSide = null;            // Ask worca beside the page: the side column's controller (ask-side.mjs), made after askPanel
+let sideResize = null;         // the left menu's resize handle (side-resize.mjs): read by the hoisted applySidebarCollapsed
 let askListOnChat = false;  // the column's "Open History in Chat": once Chat hosts the chat, the sidebar's chats show and take the focus
 let askEntryThread = null;     // openChat({ threadId }) on a hidden column: the chat it opens on (askSide onShow), never the stored one first
 let chatSummariesPref = true;    // Settings › Chat › Summarise commands (#911): GET /api/settings chat.summariseCommands
@@ -1557,6 +1559,8 @@ function applySidebarCollapsed() {
       delete b.dataset.railTitle;
     }
   }
+  // The resize handle follows every rail flip, tier crossing and Ask layout (its room, its lock): all of them land here.
+  sideResize?.paint();
 }
 
 /** Everything that renders differently on the rail: one call after the rail state moves
@@ -1577,6 +1581,21 @@ function setSidebarCollapsed(v) {
 }
 
 $('#side-toggle')?.addEventListener('click', () => { if (!document.body.classList.contains('ask-side-rail')) setSidebarCollapsed(!sidebarCollapsed); });
+
+// The menu's width: a drag handle on its right edge (side-resize.mjs). A drag under 140px folds the menu through the
+// compact button's own path (setSidebarCollapsed); a forced rail (tablets, phones, the Ask column folding it) hides it.
+{
+  const aside = $('.sidebar');
+  if (aside) {
+    sideResize = mountSideResize({
+      doc: document, win: window, storage: localStorage, aside,
+      isRail: railCollapsed,
+      setRail: setSidebarCollapsed,
+      locked: () => isPhoneNav() || !!(railTierMq && railTierMq.matches) || document.body.classList.contains('ask-side-rail'),
+      room: () => (askSide ? askSide.menuRoom() : Infinity),
+    });
+  }
+}
 
 // The rail's Running actions: one tile (a green dot and the count) opening the same rows, Stop
 // included, in a side flyout — so a running service stays stoppable on the rail too.
@@ -1694,7 +1713,8 @@ if (topnavSearchRoot) createTopnavSearch({
 // slid into the rail on every reload (transitionstart at ~50ms, still one pixel
 // short of full width). Suppress it for this one call, force the layout so the collapsed width
 // becomes the transition's start value, then hand the transition back.
-const railAtBoot = railCollapsed() ? $('.sidebar') : null;
+// A width other than the default (side-resize.mjs) is a starting state too.
+const railAtBoot = (railCollapsed() || (sideResize && sideResize.shown() !== 224)) ? $('.sidebar') : null;
 if (railAtBoot) railAtBoot.style.transition = 'none';
 applySidebarCollapsed();
 if (railAtBoot) {

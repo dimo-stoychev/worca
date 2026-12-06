@@ -93,6 +93,10 @@ while more sits below it.
 - **Keys on the Chat page.** ⌘\\ folds the menu to its icon rail, ⇧⌘L shows the chats (it unfolds a folded rail or
   opens the phone drawer) and focuses one, ⌥↑/⌥↓ open the chat above or below. The icon rail shows no chats and no
   quick strip.
+- **The menu's width.** Drag the menu's right edge (or focus it and use ←/→) to set its width, 180-400px; it is
+  remembered in this browser. Dragging it narrower than 140px folds it to the icon rail, and dragging the rail wider
+  unfolds it. Double-click the edge or press Home to reset it to 224px. Tablets, phones and an Ask column that folds
+  the menu keep the rail, with no edge to drag.
 - **No chats column on the Chat page.** The Chat page has no list of its own; New chat is one + in the conversation
   head (the browser extension's sidebar head shows the same +), and the top-bar search keeps a Chats group.
 - **Designs.** While View › Show is Designs (a filter that shows only while the design flag is on), the list holds only

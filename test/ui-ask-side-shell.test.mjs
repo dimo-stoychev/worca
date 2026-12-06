@@ -324,6 +324,32 @@ test('while the column folds the menu, the menu toggle is out of the way and sto
   assert.equal(doc.body.classList.contains('ask-side-rail'), false);
 });
 
+test('the menu\'s resize handle: hidden while the column folds the menu; a pushing column caps a wide menu to the room left, the stored width kept', async () => {
+  const ctx = await bootChat({ arms: sideArms, innerWidth: 1280, local: { 'worca-cc.sidebar.width': '400' } });
+  const doc = ctx.window.document;
+  const side = doc.querySelector('.sidebar');
+  const handle = side.querySelector('.side-resize');
+  await nav(ctx, 'runs');
+  assert.equal(side.style.getPropertyValue('--side-w'), '400px');
+  click(ctx, els(ctx).btn);
+  await ctx.settle(4);
+  assert.equal(side.classList.contains('collapsed'), true, 'the fold threshold is the default menu: 1280 - 224 - 440 < 640');
+  assert.ok(doc.body.classList.contains('ask-side-rail'));
+  assert.equal(handle.hidden, true, 'no handle while the rail is forced');
+  const left = new ctx.window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true });
+  handle.dispatchEvent(left);
+  assert.equal(left.defaultPrevented, false);
+  assert.equal(ctx.window.localStorage.getItem('worca-cc.sidebar.width'), '400', 'a key writes nothing');
+  ctx.window.innerWidth = 1400;
+  ctx.window.dispatchEvent(new ctx.window.Event('resize'));
+  assert.equal(side.classList.contains('collapsed'), false, '1400 - 224 - 440 >= 640: the menu unfolds');
+  assert.equal(handle.hidden, false);
+  assert.equal(side.style.getPropertyValue('--side-w'), '320px', 'room = 1400 - 440 - 640');
+  assert.equal(ctx.window.localStorage.getItem('worca-cc.sidebar.width'), '400');
+  click(ctx, els(ctx).btn);
+  assert.equal(side.style.getPropertyValue('--side-w'), '400px', 'the column hidden: the chosen width back');
+});
+
 test('below 1081px the column covers the main column, which is inert while it shows', async () => {
   const ctx = await bootChat({ arms: sideArms, innerWidth: 1000 });
   const main = ctx.window.document.querySelector('main.main');

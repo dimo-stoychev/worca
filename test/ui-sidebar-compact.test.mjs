@@ -118,9 +118,10 @@ test('the chats: a sticky 36px head, a sticky bulk bar, a faded bottom edge, a v
   assert.match(ruleBody('.chat-unread-dot'), /width:6px;height:6px;/);
 });
 
-test('the column is 224px and never scrolls itself; #side-scroll is the one scroller; the rail is 60px', () => {
+test('the column is the person\'s width (224px by default) and never scrolls itself; #side-scroll is the one scroller; the rail is 60px', () => {
   const side = ruleBody('.sidebar');
-  assert.match(side, /width:224px;flex:0 0 224px;/);
+  assert.match(side, /width:var\(--side-w,224px\);flex:0 0 var\(--side-w,224px\);/);
+  assert.match(side, /position:relative;/, 'the resize handle is placed inside it');
   assert.match(side, /display:flex;flex-direction:column;/);
   assert.match(side, /overflow:hidden;/);
   assert.doesNotMatch(side, /overflow-y|padding/, 'the bands own the padding and the scrolling');
@@ -140,8 +141,17 @@ test('the column is 224px and never scrolls itself; #side-scroll is the one scro
   assert.match(ruleBody('.brand .logo-mark'), /width:26px;height:26px;/);
 });
 
+test('the resize handle: a 5px edge inside the column; no transition while dragging; no text selection under the drag', () => {
+  assert.equal(ruleBody('.sidebar.is-resizing'), 'transition:none;');
+  const h = ruleBody('.side-resize');
+  for (const d of ['position:absolute;', 'right:0;', 'width:5px;', 'cursor:col-resize;', 'touch-action:none;']) assert.ok(h.includes(d), d);
+  assert.match(ruleBody('body.side-resizing'), /cursor:col-resize;user-select:none;/);
+});
+
 test('the phone drawer follows the new widths; no 298 / 76px literal is left', () => {
   assert.match(css, /\.sidebar\{position:fixed;top:0;bottom:0;left:0;z-index:42;width:min\(224px,86vw\);/);
+  const phone = css.match(/\.sidebar\{position:fixed;top:0;bottom:0;left:0;z-index:42;[^}]*\}/)[0];
+  assert.doesNotMatch(phone, /--side-w/, 'the drawer never reads the chosen width');
   // The Ask threads popover's right:76px sits on the right edge: it is not the rail.
   const rest = css.replace('.ask-pop-threads{top:46px;right:76px;', '');
   assert.doesNotMatch(rest, /\b298\b|\b76px\b/);

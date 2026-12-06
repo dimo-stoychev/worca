@@ -7,8 +7,8 @@ import { JSDOM } from 'jsdom';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { pointer } from './helpers/ask-panel-harness.mjs';
 import {
-  createAskSide, clampWidth, sideTier, railForced,
-  SIDE_MIN, SIDE_MAX, SIDE_DEFAULT, SIDE_MS, OPEN_KEY, WIDTH_KEY,
+  createAskSide, clampWidth, sideTier, railForced, menuRoom,
+  SIDE_MIN, SIDE_MAX, SIDE_DEFAULT, SIDE_MS, OPEN_KEY, WIDTH_KEY, MENU_W,
 } from '../ui/public/ask-side.mjs';
 
 const trackDom = useDomRelease(afterEach);
@@ -53,6 +53,38 @@ test('clampWidth, sideTier and railForced', () => {
   assert.equal(railForced({ innerWidth: 1440, sideW: 440, termW: 460, shown: true }), true);
   assert.equal(railForced({ innerWidth: 1000, sideW: 440, shown: true }), false, 'over tier: the page is not narrowed');
   assert.equal(railForced({ innerWidth: 1280, sideW: 440, shown: false }), false);
+});
+
+test('menuRoom: the widest the full menu may render beside a pushing column; never under the default where the rail is not forced', () => {
+  assert.equal(menuRoom({ innerWidth: 1440, sideW: 440, shown: false }), Infinity, 'hidden: no cap');
+  assert.equal(menuRoom({ innerWidth: 1000, sideW: 440, shown: true }), Infinity, 'over the main column: no cap');
+  assert.equal(menuRoom({ innerWidth: 1440, sideW: 440, shown: true }), 360);
+  assert.equal(menuRoom({ innerWidth: 1440, sideW: 440, termW: 120, shown: true }), 240);
+  for (let innerWidth = 1081; innerWidth <= 2400; innerWidth++) {
+    for (let sideW = 360; sideW <= 680; sideW += 40) {
+      for (const termW of [0, 460]) {
+        const o = { innerWidth, sideW, termW, shown: true };
+        if (!railForced(o)) assert.ok(menuRoom(o) >= MENU_W, `${JSON.stringify(o)}: room ${menuRoom(o)}`);
+      }
+    }
+  }
+});
+
+test('the controller\'s menuRoom follows the column width and the terminal', () => {
+  const s = shell({ innerWidth: 1440 });
+  let term = 0;
+  const side = s.make({ getTermW: () => term });
+  assert.equal(side.menuRoom(), Infinity, 'not shown');
+  side.setAvailable(true);
+  side.show();
+  assert.equal(side.menuRoom(), 360);
+  term = 120;
+  assert.equal(side.menuRoom(), 240);
+  term = 0;
+  s.aside.querySelector('.ask-side-grip').dispatchEvent(new s.window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+  assert.equal(side.width(), 460);
+  assert.equal(side.menuRoom(), 340);
+  side.destroy();
 });
 
 test('show and hide are remembered; availability hides without forgetting', () => {
