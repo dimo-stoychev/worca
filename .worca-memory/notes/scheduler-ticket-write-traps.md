@@ -2,7 +2,7 @@
 name: scheduler-ticket-write-traps
 description: Facts about scheduler tickets that break new verbs and readers built on them (stale tick writes, run-now answers incl. skipped, run_at after Run now and resumes
 paths: src/core/scheduler.mjs, src/core/schedule-*.mjs, ui/routes/scheduled-runs/*.mjs
-updated: 2026-12-12T10:46:43.222Z
+updated: 2026-12-12T17:55:17.405Z
 author: Denislav Prinov
 ---
 
@@ -60,6 +60,12 @@ from a server-given `ticketStatus`, never from that list.
   `startChainAnyway` re-picks N as "the first missed member" at press time and `skipMember` skips whatever is stopped
   NOW: with only `{ chainId }` sent, a stale tab's "Start run 2 anyway" on a fork started run 3 (a paid run nobody
   named). `expect` on cancel-waiting is the same rule for a count; every verb a label names needs it.
-- `GET /api/run-groups` sequence members carry NO member state: a member skipped by an earlier Skip has a `canceled`
-  ticket, which a ticket-status reader takes for `failed`/still to come. "Start run N anyway" on a sequence card named
-  such a member; the press skipped the stopped run and ended the sequence with nothing started.
+- **A skipped sequence member: read its `skipped` flag, never its ticket.** `GET /api/run-groups` members carry
+  `skipped: true` (from `run_sequence_members.skipped_at`; added by the runs-wait-in-line run, 2026-12-12) and no other
+  member state. Its ticket is a TRAP twice: a Skip leaves it `canceled`, which a ticket-status reader takes for
+  `failed` or still to come; and `purgeScheduler` (every server start) deletes canceled/failed tickets after 30 days,
+  so the member then arrives with `ticket: null`, which the Schedules model's `seqState` reads as `waiting`. A filter
+  that checks only the state (review cycle 2: `listed = ms.filter(m => m.state === 'waiting')`) drew such a member as
+  the next waiting card, under the wrong head. Earlier: "Start run N anyway" named such a member, and the press
+  skipped the stopped run and ended the sequence with nothing started. Pin with a member that has `skipped: true` and
+  no ticket.
