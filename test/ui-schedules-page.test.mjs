@@ -628,7 +628,9 @@ test('nothing waits and runs are done: the examples, then Done; the headline dro
 });
 
 test('the calendar: open, arrow keys move the focus, Enter picks, Escape closes and focuses the day button, picking the picked day clears it, Back to all days', async () => {
-  const m = mount({ tickets: [ticket('t_a')] });
+  // The ticket starts later today: the default (now + 100 min) is tomorrow in the last 100 minutes of a day.
+  const endOfToday = new Date(); endOfToday.setHours(23, 59, 59, 0);
+  const m = mount({ tickets: [ticket('t_a', { runAt: iso(Math.min(Date.now() + 100 * MIN + 30_000, Math.max(Date.now() + 1000, endOfToday.getTime()))) })] });
   try {
     await m.view.load();
     const aside = m.host.querySelector('aside#schedules-cal.sx-cal');
