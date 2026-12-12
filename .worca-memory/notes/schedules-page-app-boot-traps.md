@@ -2,7 +2,7 @@
 name: schedules-page-app-boot-traps
 description: Writing or porting a jsdom test or CDP proof of the Schedules page (#schedules, schedules-view.mjs, pageModel): boot, fixture and seed traps
 paths: test/schedules-view*.test.mjs, test/ui-schedules*.test.mjs, test/ui-*.test.mjs, test/schedule-model.test.mjs, ui/public/schedules-view.mjs, ui/public/scheduled-runs/*.mjs, tools/verify-schedules*-cdp.mjs
-updated: 2026-12-12T20:00:19.542Z
+updated: 2026-12-12T20:13:43.582Z
 author: Denislav Prinov
 ---
 
@@ -49,6 +49,11 @@ author: Denislav Prinov
   (`schedule-model.test.mjs` "a run sequence a month on").
 - Sub-daily stepping is slow (`nextOccurrence` rescans the day): 500 steps of a 15-min rule ~170 ms per `pageModel`, and the
   500 cap ends marks after ~5 days; `countOccurrences` is linear. `nextOccurrence` ignores `end.count` without `firedCount`.
+- **`ui-schedules-page`'s default history mock ignores the query** (`state.starts` whole, every call): a reader that pages
+  until a short page never ends on it; use the file's `historyOf(all)`. Its `ticket()` is due 100 min from now, so a day view
+  of today counts it (a "600 rows" row reads 601).
+- **Never name a local `toMs` in `pageModel`** (a destructured `{ toMs }` from a new helper): the model imports the function
+  `toMs` and calls it from the top, so the shadow throws (TDZ) on every earlier call.
 - Mutation-proven rows for holdAct, Needs-you resolve, calendar, hash reset and the 30 s timer are in
   `ui-schedules-page`; a hold row dispatches a `MouseEvent` with `detail`, the destroy row stubs `globalThis.setInterval`
   BEFORE creating the view.
