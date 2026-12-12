@@ -1,71 +1,67 @@
 ---
 name: scheduler-ticket-write-traps
-description: Facts about scheduler tickets that break new verbs and readers built on them (stale tick writes, run-now answers incl. skipped, run_at after Run now and resumes
-paths: src/core/scheduler.mjs, src/core/schedule-*.mjs, ui/routes/scheduled-runs/*.mjs
-updated: 2026-12-12T17:55:17.405Z
+description: Adding a scheduler verb or reader (run-now, bulk cancel, chains, sequences) or showing a live run's duration or state from the wire: ticket and clock traps
+paths: src/core/scheduler.mjs, src/core/schedule-*.mjs, src/core/run-groups.mjs, src/core/run-sequences.mjs, ui/routes/scheduled-runs/*.mjs, ui/server.mjs, ui/public/app.js, ui/public/schedules-view.mjs, ui/public/scheduled-runs/*.mjs
+updated: 2026-12-12T20:00:19.542Z
 author: Denislav Prinov
 ---
 
-Probed 2026-12-12 (Schedules page review, lane A) in-process with `runDueTickets({ start })` stubs.
+## Writes and verbs
+- **A tick writes on a stale snapshot.** `runDueTickets` reads `dueTickets()` once, then awaits `start(t)` per ticket;
+  `missAfter`, `miss` and the D11 `touchTicket(run_at = now)` have NO `status` guard (only `claimTicket` does). A ticket
+  canceled during that await flips back to `missed` with a new problem notice, cascading to dependents. Any bulk cancel
+  inherits it.
+- **Run now refuses a chained ticket whose predecessor never ran:** 409 "Start ‘X’ first…" for a `sourceFromPrevious` ticket
+  (every chain link past the root) when `previousBranchesOf` is null. A verb that writes before calling run-now leaves the
+  writes behind: check the predecessor first or write after success.
+- "Success" is `status === 200` AND `body.status` `fired` (or `scheduled`/`firing`): run-now also answers 200 with `failed` and
+  `skipped` (tag rule, `ui/server.mjs` ~:4199; resume ticket whose run is no longer paused, ~:4082). Allow-list, don't
+  exclude `failed`.
+- **Run now on a waiting one-off keeps its FUTURE `run_at`** (`requestRunNow` sets `forced` only; D11 moves it for
+  after-tickets only). Date a fired ticket by the run's `pipelines.started_at`, EXCEPT a resume ticket (`resume_pipeline_id`:
+  its `started_at` is the original start): date it by `t.updated_at` when `updated_at < run_at`, else an early Resume now
+  vanishes until its slot.
+- **A start refusal moved to fire time is a FAILURE, not a skip:** any 4xx from `startRunHandler` is `failed` + "could not
+  start" notice + `bumpFailure`; overlap `skip` sees only the series' own fired tickets and Run now bypasses it (3 presses
+  while another defragment holds the scope pause a new series, `failure_streak`). The one-live-defragment 409
+  (`liveDefragRun`) is not race-free (~8 awaits before `runs.set`). Pin with a fake live entry + Run now: `failReason`.
+- **A bulk verb must repeat every side effect of the one-ticket route:** `DELETE /api/schedules/:id` also calls
+  `releaseAskCard(t)`; a loop over `cancelTicket` leaves Chat cards `scheduled` on a canceled ticket.
+- A series' Run now (`runScheduleNow`, forced ticket) resolves no notice on the server (a ticket's `requestRunNow` does): a
+  "missed series" card whose client resolve fails stays armed, and a second press starts a second paid run.
 
-**A tick writes on a stale snapshot.** `runDueTickets` reads `dueTickets()` once, then awaits `start(t)` per ticket.
-`missAfter`, `miss` and the D11 `touchTicket(run_at = now)` are UPDATEs with NO `status` guard (only `claimTicket` has
-one). A ticket canceled during that await (DELETE, a bulk cancel) is flipped back to `missed` with a NEW problem
-notice when the tick reaches it, and its dependents cascade the same way. Probe: hold `start()` of a timed ticket that
-sorts first, cancel an after-ticket whose run ended badly, release: it reads `missed`. Any new bulk cancel inherits it.
+## Page offers must match server refusals (each mismatch is a button that 409s every press)
+- A count sent for a re-check (`expect`) must come from data the server also counts: `GET /api/schedules` tickets are `LIMIT
+  500` by `run_at` (sentinel after-tickets cut first, missed never purged), so count chain members from `ticketStatus`.
+- "Owned by a run sequence" (`sequenceOwned`, `src/core/schedule-chains.mjs`): ask `sequenceOfTicket` FIRST and let the
+  sequence's state decide (`done`/`canceled` = finished). `after.policy === 'hold'` is only for a held ticket no sequence
+  lists: a skipped member's ticket keeps `hold`, `missed`, inside a `done` sequence.
+- **A button naming a member must send that member's id and the verb 409 on mismatch:** `startChainAnyway` re-picks "the first
+  missed member" and `skipMember` skips whatever is stopped now; a stale tab started run 3 (a paid run nobody named) on
+  "Start run 2 anyway". `expect` on cancel-waiting is the same rule for a count; every verb a label names needs it.
+- `canStart` must read what run-now needs (`previousBranchesOf`, not the predecessor's `pipelineId`).
+- **Every one-ticket verb (run-now, cancel, patch) answers 409 on a ticket ANY sequence lists, a finished one's too**
+  (`scheduleVerb`, `ui/server.mjs` ~:4406, `sequenceTicketRefused` = `!!sequenceOfTicket`). The chain verbs differ: they
+  refuse only a LIVE sequence. So a Needs you one-off card (Run now, Cancel it, Reschedule; `schedule-model.mjs` ~:501) for
+  a `missed` ticket of a done sequence is three dead buttons with no Dismiss (PR 1923 fixes refine, 2026-12-12): gate such
+  cards on the model's `seqOwned({ ticketId })`, and build the fixture as the server sends it (the missed ticket in `tickets`).
 
-**Run now refuses a chained ticket whose predecessor never ran.** `scheduleVerb('run-now')` answers 409 "Start ‘X’
-first, or change its source branch" for a `sourceFromPrevious` ticket when `previousBranchesOf` is null: the
-predecessor is a canceled, failed or skipped ticket (no pipeline), or a run with no branch record. Every link of a
-`runChains` chain past the root has `sourceFromPrevious` (#1096), so a verb that writes (re-arms, resolves notices)
-BEFORE calling run-now leaves those writes behind on this 409; the next ticks re-miss the re-armed tickets with fresh
-problem notices. Check the predecessor first or write after run-now succeeds.
-"Succeeds" means `status === 200` AND `body.status` is `fired` (or `scheduled`/`firing`, still due to fire). Run-now
-answers 200 with the TICKET's status: `failed` (start failed) and also `skipped` (the fire-time tag rule refused,
-`ui/server.mjs` ~:4199, or a resume ticket whose run is no longer paused, ~:4082). A gate excluding only `failed` still
-writes after a skip (review cycle 2 found exactly that in `startChainAnyway`). Allow-list the starting statuses.
+## Skipped sequence members
+Read the member's `skipped: true` flag (`GET /api/run-groups`, from `run_sequence_members.skipped_at`), never its ticket: a
+Skip leaves it `canceled` (read as failed or still to come), and `purgeScheduler` deletes it after 30 days, leaving `ticket:
+null` (the model's `seqState` reads `waiting`). A state-only filter drew a skipped run as the next card. Pin with `skipped:
+true` and no ticket.
 
-**Run now on a waiting one-off keeps its FUTURE `run_at`.** `requestRunNow` sets `forced = 1` only; `markFired` never
-moves `run_at` (D11 moves it for after-tickets only). A reader that treats `run_at <= now` as "already started" misses a
-run started early until its old slot passes, then dates it there. Use the run's `pipelines.started_at` for a fired
-ticket, EXCEPT a resume ticket (`resume_pipeline_id` set): its `pipeline_id` is the paused run's own id, whose
-`started_at` is the ORIGINAL start, days earlier (review cycle 2: Earlier misdated usage-limit resumes). Excluding resume
-tickets from the early arm is not the fix either (cycle 3): a resume fired EARLY by the page's own Resume now then has
-`at = run_at` in the future and vanishes until its slot. Date it by `t.updated_at` (markFired writes it) when
-`resume_pipeline_id` is set and `updated_at < run_at`.
-
-**A start refusal moved from schedule time to fire time is a FAILURE, not a skip** (schedule-defragment review,
-2026-12-12, probed). Any 4xx from `startRunHandler` at fire is `failed` + a "could not start: ..." notice + `bumpFailure`:
-overlap `skip` only sees the series' OWN fired tickets (`previousStillRunning`) and a forced Run now bypasses it, so 3 Run
-now presses while another defragment holds the scope paused a new series (`failure_streak`). The one-live-defragment 409
-(`liveDefragRun`) is not race-free either: ~8 awaits sit before `runs.set`, and two concurrent `POST /api/run` starts on
-one scope both answered 200. Pin a fire-time refusal with a fake live entry + Run now: `failReason` names it.
-
-**A bulk verb over tickets must repeat every side effect of the one-ticket route.** `DELETE /api/schedules/:id` also
-calls `releaseAskCard(t)` (a Chat card that scheduled the ticket goes back to `proposed`); a verb that loops
-`cancelTicket` leaves such cards `scheduled` on a canceled ticket. Read the single route's whole branch before writing
-the loop.
-
-**The page's offer and the server's refusal must read the same facts.** Seen in review cycle 2: the model hid chains for
-UNFINISHED sequences only while `sequenceOwned` refuses any `run_sequence_members` row, and `canStart` read the
-predecessor's `pipelineId` while run-now needs `previousBranchesOf`. Each mismatch is a button that 409s on every press.
-Likewise a count sent for a re-check (`expect`) must come from data the server also counts: `GET /api/schedules`
-tickets are `LIMIT 500` by `run_at` (sentinel after-tickets cut first, missed ones never purged), so count chain members
-from a server-given `ticketStatus`, never from that list.
-- "Owned by a run sequence" (fix cycle 2, `sequenceOwned` in `src/core/schedule-chains.mjs`): ask `sequenceOfTicket`
-  FIRST and let the sequence's state decide (`readRunSequence(id).state` `done`/`canceled` = finished). The `after.policy
-  === 'hold'` test is only for a held ticket no sequence lists (an older try): a SKIPPED member's ticket keeps `hold`
-  and stays `missed` in a `done` sequence, so a hold-first check refuses every row that extends a finished sequence.
-- **A button whose label names a member must send that member's id, and the verb must 409 on a mismatch** (cycle 3).
-  `startChainAnyway` re-picks N as "the first missed member" at press time and `skipMember` skips whatever is stopped
-  NOW: with only `{ chainId }` sent, a stale tab's "Start run 2 anyway" on a fork started run 3 (a paid run nobody
-  named). `expect` on cancel-waiting is the same rule for a count; every verb a label names needs it.
-- **A skipped sequence member: read its `skipped` flag, never its ticket.** `GET /api/run-groups` members carry
-  `skipped: true` (from `run_sequence_members.skipped_at`; added by the runs-wait-in-line run, 2026-12-12) and no other
-  member state. Its ticket is a TRAP twice: a Skip leaves it `canceled`, which a ticket-status reader takes for
-  `failed` or still to come; and `purgeScheduler` (every server start) deletes canceled/failed tickets after 30 days,
-  so the member then arrives with `ticket: null`, which the Schedules model's `seqState` reads as `waiting`. A filter
-  that checks only the state (review cycle 2: `listed = ms.filter(m => m.state === 'waiting')`) drew such a member as
-  the next waiting card, under the wrong head. Earlier: "Start run N anyway" named such a member, and the press
-  skipped the stopped run and ended the sequence with nothing started. Pin with a member that has `skipped: true` and
-  no ticket.
+## Running time and run state on the wire
+- **Do not use `started_at`** for "running now · N min": written on insert only, so it counts paused hours after a resume.
+- Use the run clock: `pipelines.elapsed_ms` (folded time) and `elapsed_since` (epoch ms, NULL while parked or old rows). While
+  live (`LIVE_PIPELINE`), `elapsed_since - elapsed_ms` is a fixed "running since". `rowElapsedMs` (`artifacts.mjs`) credits
+  only to `heartbeat_at`.
+- The wire carries `runStatus`/`runningSince` on `runChains` members and `runningSince` on `ticket.after` (`withAfter`,
+  `ui/server.mjs`; takes the spread without a new line) and `/api/run-groups` members.
+- **Keep new wire keys conditional** (`...(since != null ? { runningSince } : {})`): `api-schedules` (~:435) deepEquals
+  `ticket.after` as `{ kind, id, policy, title, status, pipelineId }`.
+- **A surface wording a chain member's state needs status on the member itself** (no waiting ticket to read `after` from): a
+  paused run is `state: 'current'` and otherwise reads "running now"; a stopped one "ended with an error".
+- **Name it `runStatus`, never `status`:** app.js `memberRun` (~:36692) treats any member with `status` as a `/api/run-groups`
+  member and drops its `prUrl`; `test/scheduler.test.mjs` pins `'status' in member === false`.
