@@ -95,6 +95,8 @@ function familyKey(m) {
   }
   const fam = (m.id.match(/^claude-(opus|fable|sonnet|haiku)-/) || [])[1];
   if (fam) return `claude:${fam}`;
+  const codexFam = (m.engine || 'claude') === 'codex' && (m.id.match(/^gpt-[\d.]+-([a-z][a-z0-9-]*)$/) || [])[1];
+  if (codexFam) return `codex:${codexFam}`;
   if (m.custom === 'plugin' && m.plugin) return `plugin:${m.plugin}`;
   return 'other';
 }

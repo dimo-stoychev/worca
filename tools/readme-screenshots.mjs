@@ -970,7 +970,7 @@ const SHOTS = [
       await until2("document.querySelectorAll('#wfv-canvas .gv-world .node').length >= 4", 'agent nodes'); } },
   { name: 'stats', level: 'advanced', hash: () => 'stats',
     prep: async () => { await click(`#stats-range button[data-range="${statsRange()}"]`); await sleep(800); await until2("document.querySelectorAll('[data-view=\"stats\"] svg').length >= 2", 'stats charts'); } },
-  { name: 'schedules', level: 'advanced', hash: () => 'schedules/repeating',
+  { name: 'schedules', level: 'advanced', hash: () => 'schedules',
     prep: () => until2("document.querySelector('[data-view=\"schedules\"]').innerText.includes('Nightly dependency audit')", 'schedules list') },
   { name: 'team-metrics', level: 'expert', hash: () => 'team-metrics', before: `localStorage.setItem('worca.teamMetrics.scope', ${JSON.stringify(`project:${PROJECTS['nimbus-crm'].key}`)})`,
     prep: async () => { await until2("document.querySelector('#tm-body .tm-kpis')", 'team metrics'); await click('#tm-range button[data-range="last-month"]'); await sleep(800);

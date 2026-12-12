@@ -112,7 +112,7 @@ as skipped.
 A sequence stops when one of its runs fails, is stopped by you, or could not start. Worca finds that stop on its next
 scheduler pass (and right after each answer below) and tells it **once**, in one message:
 
-- **A notice** in the Activity feed, kind `sequence_stopped`, for example "“Invites” failed. 2 runs after it are
+- **A notice** in the Activity feed (Schedules › Needs you), kind `sequence_stopped`, for example "“Invites” failed. 2 runs after it are
   waiting." (or "was stopped", "could not start"; "It was the last run." when none wait).
 - **A card in the chat** the sequence was started from (type `sequence-stop`), when that chat still exists and is not
   archived. It names the run, how many wait after it and, when Skip would leave out more, "Skip also leaves out: …".
@@ -241,7 +241,7 @@ does not count. Worca asks the PR's host for that branch once, after it first se
 A run's page reads "From the run sequence" beside the PR setting, and its breadcrumb reads "Runs › {sequence title} ›
 Run {k} of {n}".
 
-When the one pull request is not opened, every finished run says why, and the Activity feed has a notice:
+When the one pull request is not opened, every finished run says why, and the Activity feed (Schedules › Needs you) has a notice:
 
 - A run whose work could not be committed blocks it: "One pull request for “{title}” was not opened: run {k} kept
   uncommitted work, so the last branch does not hold every run's work. Create each run's PR from its page."

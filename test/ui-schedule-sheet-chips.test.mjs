@@ -1,11 +1,12 @@
 // test/ui-schedule-sheet-chips.test.mjs
-// The schedule sheet's quick chips (Once): In 1 hour, 22:00 (today's while it is ahead, else
+// The schedule sheet's quick chips (ticket mode, At a time): In 1 hour, 22:00 (today's while it is ahead, else
 // tomorrow's), Tomorrow 02:00, Monday 06:00 — always in chronological order, whatever the hour.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { checkRows } from './helpers/rows.mjs';
+import { backdropClick, pressEscape, discardPrompt, keepEditing } from './helpers/popups.mjs';
 
 const sheetPath = fileURLToPath(new URL('../ui/public/schedule-sheet.mjs', import.meta.url));
 const { zonedToUtc, zonedParts } = await import('../src/shared/schedule/recurrence.mjs');
@@ -23,7 +24,7 @@ async function sheetAt(localHour) {
   const realNow = Date.now;
   Date.now = () => nowMs;
   const mod = await import(pathToFileURL(sheetPath).href + `?b=${nowMs}_${Math.random()}`);
-  const done = mod.openScheduleSheet({ mode: 'create' });
+  const done = mod.openScheduleSheet({ mode: 'ticket' });
   const chips = [...window.document.querySelectorAll('.sched-chip')].map((b) => {
     b.click();
     return { label: b.textContent, at: zonedToUtc({ y: +window.document.getElementById('sched-date').value.slice(0, 4), m: +window.document.getElementById('sched-date').value.slice(5, 7), d: +window.document.getElementById('sched-date').value.slice(8, 10), hh: +window.document.getElementById('sched-time').value.slice(0, 2), mm: +window.document.getElementById('sched-time').value.slice(3, 5) }, tz) };
@@ -63,7 +64,7 @@ test('the sheet renders exactly one dismiss control: Cancel, no Close (F-17)', a
     try { Object.defineProperty(globalThis, k, { value: window[k], configurable: true, writable: true }); } catch {}
   }
   const mod = await import(pathToFileURL(sheetPath).href + `?f17_${Math.random()}`);
-  const done = mod.openScheduleSheet({ mode: 'create' });
+  const done = mod.openScheduleSheet({ mode: 'ticket' });
   const modal = window.document.getElementById('schedule-modal');
   const card = modal.querySelector('.card.dlg');
   assert.ok(card?.querySelector(':scope > .dlg-head #sched-title') && card.querySelector(':scope > .dlg-foot .sched-ok') && card.querySelector(':scope > .dlg-foot .sched-err'), 'the shared dialog anatomy');
@@ -73,4 +74,43 @@ test('the sheet renders exactly one dismiss control: Cancel, no Close (F-17)', a
   assert.equal(dismiss.length, 1);
   assert.equal(dismiss[0].textContent.trim(), 'Cancel');
   assert.ok(dismiss[0].classList.contains('sched-cancel'));
+});
+
+test('the modal guard in ticket mode: the backdrop never closes, Escape closes while untouched, after a time change Escape asks Discard changes?, Cancel closes', async () => {
+  const open = async () => {
+    const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost/' });
+    const { window } = dom;
+    for (const k of ['window', 'document', 'Node', 'HTMLElement', 'Event', 'KeyboardEvent']) {
+      try { Object.defineProperty(globalThis, k, { value: window[k], configurable: true, writable: true }); } catch {}
+    }
+    const mod = await import(pathToFileURL(sheetPath).href + `?guard_${Math.random()}`);
+    const done = mod.openScheduleSheet({ mode: 'ticket', initial: { scheduledFor: new Date(Date.now() + 3 * 3600_000).toISOString() } });
+    return { window, doc: window.document, done };
+  };
+  await checkRows([
+    { name: 'untouched: Escape resolves null at once', run: async () => {
+      const { doc, window, done } = await open();
+      pressEscape(window);
+      assert.equal(discardPrompt(doc), null);
+      assert.equal(doc.getElementById('schedule-modal'), null, 'Escape closed it at once');
+      assert.equal(await done, null);
+    } },
+    { name: 'a changed time: no backdrop close, Escape asks, Cancel closes at once', run: async () => {
+      const { doc, window, done } = await open();
+      const modal = doc.getElementById('schedule-modal');
+      backdropClick(window, modal);
+      assert.ok(modal.isConnected, 'never on a backdrop click');
+      const time = doc.getElementById('sched-time');
+      time.value = time.value === '23:45' ? '23:30' : '23:45';
+      time.dispatchEvent(new window.Event('input', { bubbles: true }));
+      pressEscape(window);
+      assert.ok(discardPrompt(doc), 'a changed time asks');
+      keepEditing(doc);
+      await new Promise((r) => setTimeout(r, 0));
+      assert.ok(modal.isConnected);
+      modal.querySelector('.sched-cancel').click();
+      assert.equal(await done, null, 'Cancel resolves null at once');
+      assert.equal(doc.getElementById('schedule-modal'), null);
+    } },
+  ]);
 });

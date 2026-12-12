@@ -273,7 +273,7 @@ Waiting, Finished, **Ready to ship** (finished, no PR yet) or Archived, and grou
 
 A live run's page shows its state and current step, the time ticking, its cost and the files it changed. Its Overview leads with a one-line status bar: one stop per workflow step, the step it is on, work sent back, and the task cells of a step that fans out. The
 **Workflow** tab shows the running step inside its graph, and so does the Overview's **Live workflow** card: the whole graph, or on a narrow screen the running step alone, with the steps before and after it. **Diff** shows the worktree's changes so far. **Open in <Editor>** is at the top right (edits you make there go into the run). Each file's head, on live and finished runs, has an icon that opens the file at its first changed line; on a finished run that is not checked out, that one click checks it out first (see [Actions](actions.md#built-ins)). **Logs**
-streams every step with search, and at Expert you can filter by source, level, step and cycle.
+streams every step with search, and at Expert you can filter by source, level, step and cycle. A **Thinking** row holds the model's reasoning as its harness reports it (on Claude Code, a summary); it opens to the full text. The reasoning is kept with the run's log (`live-log.ndjson`), with secrets redacted like other model text, so anyone who can open the run's Logs can read it and it stays as long as the run does.
 
 The top bar's **Activity** pill counts what needs you and what is running. To hear about it outside the tab, turn
 on Settings › General › **Alerts** for desktop notifications and a tab badge when a run waits for you.
@@ -301,6 +301,30 @@ into `main` describes the earlier work on that branch too, each run and each com
 read whole is described from those commit messages and a summary of the changed folders. If you pick another target, a
 draft you have not edited is written again for it; your own words and an edited draft stay. When the target cannot be
 read, the draft covers the run's own changes.
+
+If the project has a pull request template, Generate fills it in instead of writing Summary, Changes and Testing.
+Worca reads the template from git, first at the base remote's default branch, where GitHub and Azure DevOps read it
+too. When that branch is not known or has no template, it tries the PR's base branch (the run's source branch when
+none is picked): the base remote's copy, then `origin`'s, then your local branch. Only when none of these exists does
+it use the run's own branch, then the checked-out HEAD, so a removed worktree does not matter: a template the run
+added on its own branch is not used while a base branch exists. On GitHub it looks for
+`.github/pull_request_template.md`, then `pull_request_template.md` in the root, then `docs/pull_request_template.md`.
+On Azure DevOps it looks for `pull_request_template.md` or `.txt` in `.azuredevops/`, `.vsts/`, `docs/` and the root.
+File names are matched without regard to case. A `PULL_REQUEST_TEMPLATE/` folder of several templates is not used, and
+Bitbucket has no template file, so both keep the default sections. A template that is a symbolic link, or holds NUL
+bytes (UTF-16, for example), is not used. When Worca cannot read the template (a project it cloned whose host refuses
+the credential, for example), the draft keeps the default sections. A checklist box is checked only when the run
+proves it, such as the base branch it names or docs the diff changes. Boxes it cannot verify, such as a full test run
+or secrets, stay unchecked, so review them before you create the PR. Fixed text such as contributor terms stays as
+written. Worca checks the draft against the template afterwards. A dropped section comes back. The checklist keeps the
+template's items, in its order and under its labels, with the draft's ticks: an invented item is removed, and a note
+written after an item stays. Fixed text the draft kept, such as contributor terms, is restored word for word unless
+the model added words to it. Headings match without the template's comments, punctuation or emphasis, and nothing
+inside an HTML comment or a code block of the template counts. On Azure DevOps, when the checked draft is longer than
+4,000 characters, the model's own draft is used if it fits. On GitHub, a run started from an issue fills the
+template's `Closes #` line with that issue. Otherwise the empty line is dropped, and Worca adds its own `Closes` or
+`Refs` line when you create the PR. Workspace runs keep the default sections. Only the first 8,000 characters of a
+template are used; a comment or code block cut there is left out.
 
 Worca then pushes the branch and opens the PR. On GitHub it uses the GitHub CLI (`gh`). On
 [Azure DevOps](azure-devops.md) it uses a personal access token, and on [Bitbucket Cloud](bitbucket.md) an access

@@ -17,6 +17,7 @@ import { readPluginsLock, pluginCurrentDir } from './plugins-lock.mjs'; // plugi
 import { declaredApi, negotiatedApi, NOT_META_V2, ASK_NEEDS_API_4 } from './plugin-manifest.mjs'; // plugin API declared/negotiated by a layer's manifest
 import { WORCA_ASK_FORMS_API } from './plugin-api.mjs';
 import { normalizeAgentMeta, DEFAULT_ORDER } from '../shared/graph/agent-meta.mjs'; // meta v2 (one source: registry + store + UI)
+import { isIconImageUrl, sanitizeIconImage } from '../shared/graph/agent-icon.mjs'; // uploaded agent icons
 import { MOCK_WRITER_ROLES } from './claude-runner.mjs';             // mockRole vocabulary (no cycle: claude-runner imports no registry)
 import { readFrontmatterSync } from './frontmatter.mjs';
 
@@ -77,6 +78,30 @@ export function collectDomains(registry) {
   return seen;
 }
 
+/** Vetted icon images by data URL ('' = refused). The deep check decodes up to
+ *  ~100 KB per image and loadAgentRegistry runs on every request path, so the
+ *  result is memoised HERE — src/shared may hold no mutable state. Bounded: the
+ *  oldest entry (Map insertion order) goes when full. */
+const ICON_IMAGE_MEMO_MAX = 64;
+const iconImageMemo = new Map();
+let iconImageDecodes = 0;
+
+/** How many deep checks `vetIconImage` has actually run (a memo hit adds none). */
+export function _iconImageDecodeCount() { return iconImageDecodes; }
+
+/** The data URL when it is a PNG/SVG image that passes the deep check, else ''.
+ *  Never throws. A value that fails the cheap shape check is not memoised, so
+ *  hostile oversized input cannot fill the memo. */
+export function vetIconImage(raw) {
+  if (!isIconImageUrl(raw)) return '';
+  if (iconImageMemo.has(raw)) return iconImageMemo.get(raw);
+  iconImageDecodes++;
+  const vetted = sanitizeIconImage(raw);
+  if (iconImageMemo.size >= ICON_IMAGE_MEMO_MAX) iconImageMemo.delete(iconImageMemo.keys().next().value);
+  iconImageMemo.set(raw, vetted);
+  return vetted;
+}
+
 /** Agent keys become filename stems (review basenames, config keys); keep them
  *  identifier-shaped so a key can never escape a directory. */
 const AGENT_KEY_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -115,6 +140,12 @@ export function normalizeMeta(raw, { warn = console.warn, onDropForm = null } = 
   // Coherence is forced HERE (single source of truth): an agent that cannot ask
   // can be neither locked nor default-on, so UI/agent-gen never validate this.
   const asksQuestions = !!raw.asksQuestions;
+  // An uploaded icon is kept only when it passes the deep check; a bad one is
+  // dropped (the agent still loads and falls back to its glyph).
+  const iconImage = vetIconImage(raw.iconImage);
+  if (!iconImage && raw.iconImage != null && raw.iconImage !== '') {
+    warn(`[agent-registry] sidecar "${key}" has an iconImage that is not a valid PNG/SVG image; dropped`);
+  }
   const base = {
     key,
     displayName: typeof raw.displayName === 'string' && raw.displayName.trim()
@@ -123,6 +154,7 @@ export function normalizeMeta(raw, { warn = console.warn, onDropForm = null } = 
     description: typeof raw.description === 'string' ? raw.description : '',
     color,
     icon: typeof raw.icon === 'string' ? raw.icon : '',
+    ...(iconImage ? { iconImage } : {}),
     agentFile: typeof raw.agentFile === 'string' && raw.agentFile.trim() ? raw.agentFile.trim() : null,
     runnerType,
     scope,

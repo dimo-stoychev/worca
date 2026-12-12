@@ -18,7 +18,10 @@ import { ENGINES, ENGINE_NAMES, MODEL_ENGINE_NAMES, SIGN_IN_ENGINE_NAMES, CHAT_E
  *  re-exports it) so settings.mjs can validate a catalog entry's `efforts`
  *  without importing the core graph. */
 export const EFFORTS = ['medium', 'high', 'xhigh', 'max'];
-export const CODEX_EFFORTS = ['minimal', 'low', 'medium', 'high'];
+export const CODEX_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+/** The efforts a Codex model takes when nothing says which: a stored custom, plugin or team-policy entry without
+ *  `efforts` (saved when these four were all of Codex's) and a built-in no models_cache.json lists. */
+export const CODEX_DEFAULT_EFFORTS = ['minimal', 'low', 'medium', 'high'];
 /** Cursor has no effort flag (engines/cursor.mjs capability `effort: false`). */
 export const CURSOR_EFFORTS = [];
 /** Goose's GOOSE_THINKING_EFFORT values (engines/goose.mjs); the provider decides what each one does. */
@@ -89,6 +92,10 @@ export const lockedChatEngine = (engine) => engine !== 'claude' && ASK_ENGINES.i
 export function effortsForEngine(engine) {
   return engine === 'codex' ? CODEX_EFFORTS : engine === 'copilot' ? COPILOT_EFFORTS : engine === 'goose' ? GOOSE_EFFORTS : engine === 'opencode' ? OPENCODE_EFFORTS
     : engine === 'qwen' ? QWEN_EFFORTS : engine === 'gemini' ? GEMINI_EFFORTS : OWN_SIGNIN_ENGINES.includes(engine) ? CURSOR_EFFORTS : EFFORTS;
+}
+/** The efforts an entry of `engine` with no `efforts` of its own takes: Codex's four defaults, else the whole vocabulary. */
+export function defaultEffortsFor(engine) {
+  return engine === 'codex' ? CODEX_DEFAULT_EFFORTS : effortsForEngine(engine);
 }
 export const ALL_EFFORTS = [...new Set([...EFFORTS, ...CODEX_EFFORTS, ...COPILOT_EFFORTS])];
 
@@ -489,7 +496,7 @@ export const CAPABILITY_FLAGS = Object.freeze(['toolCalls', 'vision', 'reasoning
 /** Numeric capability limits an entry may pin. */
 export const CAPABILITY_LIMITS = Object.freeze(['maxPromptTokens', 'maxOutputTokens']);
 /** Reasoning-effort levels an upstream may list, lowest first (capabilities.reasoningEfforts). */
-export const REASONING_EFFORT_LEVELS = Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+export const REASONING_EFFORT_LEVELS = Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 /** List-valued capabilities an entry may pin. */
 export const CAPABILITY_LISTS = Object.freeze(['reasoningEfforts']);
 const FORBIDDEN_UPSTREAM_HEADERS = new Set(['authorization', 'host', 'content-length', 'content-type', 'transfer-encoding']);

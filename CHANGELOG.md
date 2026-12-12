@@ -32,6 +32,10 @@
 - The built-in plugin marketplace moves with the repo. Plugins installed from it keep their update notices.
 - To check an image signature, accept both repositories: see [Verify](docs/docker.md).
 
+### Agent icon picker
+
+- **The agent form picks an icon from a gallery** instead of asking for an SVG path: search the built-in, general and custom icons, upload a PNG (up to 5 MB, shrunk to icon size) or an SVG (up to 100 KB), paste drawing markup, or pick the default icon. Custom icons are shared across the installation and deleting one from the gallery never changes an agent. See [UI levels](docs/ui-levels.md#workflows).
+
 ### Git automations: labels that need the trigger label
 
 - **New rule setting: Only with the trigger label when labelled** (`filter.untrustedLabels`). An issue or PR with one of these labels starts only once a maintainer adds the rule's trigger label, even when a collaborator opened it. Useful for reports a tool files under a maintainer's account. Activity shows such an item as skipped, "it has a label that needs the trigger label", and adding the label starts it on the next poll. Skip labels still win over the trigger label, and comment rounds run only while the trigger label is on the item.

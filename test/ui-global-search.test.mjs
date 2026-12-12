@@ -165,9 +165,9 @@ test('other rows carry only real fields: project, workspace count, built-in work
   assert.equal(by['wks-b'].meta, 'Workspace · 3 projects');
   assert.deepEqual(by.wf_default, { kind: 'workflow', id: 'wf_default', title: 'shop Default', meta: 'Workflow · built-in', workflowId: 'wf_default' });
   assert.equal(by.wf_x.meta, 'Workflow');
-  assert.deepEqual(by.s1, { kind: 'schedule', id: 's1', title: 'shop nightly', meta: 'Every day at 02:00', href: '#schedules/repeating' });
-  assert.deepEqual(by.s3, { kind: 'schedule', id: 's3', title: 'Repeating schedule', meta: 'shop weekly', href: '#schedules/repeating' });
-  assert.deepEqual(by.t1, { kind: 'ticket', id: 't1', title: 'shop once', meta: 'Fri Oct 9, 02:00', href: '#schedules/once' });
+  assert.deepEqual(by.s1, { kind: 'schedule', id: 's1', title: 'shop nightly', meta: 'Every day at 02:00', href: '#schedules/s:s1' });
+  assert.deepEqual(by.s3, { kind: 'schedule', id: 's3', title: 'Repeating schedule', meta: 'shop weekly', href: '#schedules/s:s3' });
+  assert.deepEqual(by.t1, { kind: 'ticket', id: 't1', title: 'shop once', meta: 'Fri Oct 9, 02:00', href: '#schedules/t:t1' });
   assert.equal(by.t2.meta, 'Missed · Wed Oct 7, 23:30');
   assert.equal(by.t3.meta, 'Waiting for a run', 'an after-ticket’s runAt is a sentinel, never a time');
   assert.equal(by.t7.meta, 'Missed', 'a missed after-ticket says Missed, as the Schedules page does, and still shows no time');

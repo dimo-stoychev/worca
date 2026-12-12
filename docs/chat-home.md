@@ -42,8 +42,8 @@ tab. Each tab shows its cards (a name and a one-line hint):
   the address then reads `#chat`. See [Design](design.md#how-it-works).
 - **Levels.** Schedule, Chain runs, Watch PRs and Explain a diff are Advanced; Explain a diff also needs git.
 
-**More actions** under the cards of Build, Review and Automate (never on Design, which shows **Your designs** there)
-opens a menu: **Write a script**, **Add project** ([Projects](projects.md)),
+**More actions** is the ⋯ button at the right end of the tab row (hidden on Design, which shows **Your designs** under the cards)
+and opens a menu: **Write a script** (left out on Build while the **Write a script** card shows), **Add project** ([Projects](projects.md)),
 **Readiness check** (the readiness card of the chat's project, else of your most recent project, else Projects),
 **Tidy memory** (arms New run with "Run Memory defragment on <project>"), then the Advanced and Expert items (Team metrics,
 Add a model, New workspace, Remember something, Find tasks), then your **Pinned** workflows.

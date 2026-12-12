@@ -3,7 +3,7 @@
 // from scheduler.mjs runChains. Synchronous; tx() from db.mjs (never nested).
 import { randomUUID } from 'node:crypto';
 import { getDb, tx } from './db.mjs';
-import { getTicket } from './scheduler.mjs';
+import { getTicket, runningSinceOf } from './scheduler.mjs';
 import { sequenceGroupFacts, sequenceOfPipeline } from './run-sequences.mjs';
 import { spendOfPipelines } from './stats.mjs';
 
@@ -31,7 +31,7 @@ function pipelineRows(ids) {
   if (!ids.length) return new Map();
   // Deleted rows are read too: purgePipeline keeps the row and its status, so a deleted member still counts as the run
   // it was, not fall through runModel to 'stopped' and become the group's current member.
-  const rows = getDb().prepare(`SELECT id, title, status, pr_url, pr_number, pr_state, pr_verdict, pr_base, project_key FROM pipelines
+  const rows = getDb().prepare(`SELECT id, title, status, pr_url, pr_number, pr_state, pr_verdict, pr_base, project_key, elapsed_ms, elapsed_since FROM pipelines
     WHERE id IN (${qs(ids)})`).all(...ids);
   return new Map(rows.map((r) => [r.id, r]));
 }
@@ -40,7 +40,9 @@ function pipelineRows(ids) {
  *  member is today's shape: `status` and `pr` from its run's row, `ticket` only while it has no run, `after` = the number a person
  *  reads for the run before it while it waits (null for member 1, and for a growing sequence's first build run, which starts
  *  from the source branch; a growing sequence's build runs count from 1, so it is the position less 2), and `ticket.held` while it waits on a stopped sequence. A growing sequence (chat flow C15) carries its `grow`
- *  (null for a plain one) and its planning run `plans: true`, as the SequenceView does. */
+ *  (null for a plain one) and its planning run `plans: true`, as the SequenceView does. A working member carries `runningSince`
+ *  (its run clock, scheduler.mjs runningSinceOf; absent otherwise); a skipped one (its `skipped_at`, Skip or "Start the next anyway")
+ *  carries `skipped: true`, so a reader never takes its canceled ticket for a member still to come. */
 function sequenceGroup({ view, members }) {
   const rows = pipelineRows(members.map((m) => m.run).filter(Boolean));
   const stopped = view.state === 'stopped';
@@ -53,9 +55,11 @@ function sequenceGroup({ view, members }) {
     members: members.map((m) => {
       const p = m.run ? rows.get(m.run) || null : null;
       const ticket = m.run ? null : ticketOf(m.ticket);
+      const since = p ? runningSinceOf(p) : null;
       return { position: m.position, title: m.title, pipelineId: m.run || null, ticketId: m.ticketId, status: p ? p.status : null, pr: prOf(p),
         ticket: ticket && stopped && m.state === 'waiting' ? { ...ticket, held: true } : ticket,
-        after: m.state === 'waiting' && m.position > first ? m.position - first : null, adhoc: false, ...(m.plans ? { plans: true } : {}) };
+        after: m.state === 'waiting' && m.position > first ? m.position - first : null, adhoc: false, ...(m.plans ? { plans: true } : {}), ...(since != null ? { runningSince: since } : {}),
+        ...(m.state === 'skipped' ? { skipped: true } : {}) };
     }) };
 }
 

@@ -285,7 +285,7 @@ test('plan 04 C10: a run sequence lists as one group row; a waiting member opens
   assert.equal(members().length, 3, members().map((m) => m.textContent).join(' | '));
   assert.equal(member(1).querySelector('a.runs-row').getAttribute('href'), '#history/acme/p1');
   for (const n of [2, 3]) {
-    assert.equal(member(n).querySelector('a.runs-row').getAttribute('href'), '#group/seq_0a1b2c3d', `run ${n} opens the sequence, not #schedules/once`);
+    assert.equal(member(n).querySelector('a.runs-row').getAttribute('href'), '#group/seq_0a1b2c3d', `run ${n} opens the sequence, not the Schedules page`);
     assert.equal(member(n).querySelector(':scope > .runs-pick > .status-ring').dataset.form, 'waiting', 'a waiting run wears the dashed ring');
   }
   const menuOf = async (item) => {
@@ -385,7 +385,7 @@ test('chat flow C15: a growing sequence held at open plans: its sentence, Plan a
   assert.deepEqual([...pageOf(ctx).querySelectorAll('.gpage .gruns-num')].map((n) => n.textContent), ['', '1', '2'], 'the build runs count from 1');
 });
 
-test('plan 04 C10: the Schedules feed\'s sequence_stopped item opens its group page, found from the run groups by its member\'s run', async () => {
+test('plan 04 C10: the Schedules page\'s sequence_stopped row in Earlier opens its group page, found from the run groups by its member\'s run', async () => {
   const STOP = { position: 1, title: 'Invites', reason: 'failed', waiting: 1, alsoSkips: [] };
   const SEQ = { id: 'seq_0a1b2c3d', kind: 'sequence', title: 'Onboarding', projectKey: 'acme', planning: null, state: 'stopped', stop: STOP,
     members: [{ position: 1, title: 'Invites', pipelineId: 'p_inv', ticketId: 't_inv', status: 'error', pr: null, ticket: null, after: null, adhoc: false },
@@ -399,14 +399,17 @@ test('plan 04 C10: the Schedules feed\'s sequence_stopped item opens its group p
   const ctx = await boot((url, o) => (url.startsWith('/api/run-groups') ? json({ groups: [SEQ] })
     : url.startsWith('/api/notifications') ? json({ notifications: feed, unread: 0 })
       : url.startsWith('/api/schedules') ? json({ schedules: [], tickets: [], counts: {}, defaults: {} }) : handler(url, o)));
+  // The old Activity tab's link lands on the page, where Done lists the notices.
   ctx.go('schedules/activity');
   await ctx.settle(10);
   const doc = ctx.window.document;
-  const item = (id) => doc.querySelector(`#schedules-feed .sched-feed-item[data-id="${id}"]`);
-  assert.ok(item(3), 'the feed painted');
-  const opens = (id) => [...item(id).querySelectorAll('.sched-feed-open')].map((b) => b.textContent);
-  assert.deepEqual([opens(3), opens(2), opens(1)], [['Open'], ['Open'], []]);
-  item(2).querySelector('.sched-feed-open').click();
+  assert.equal(ctx.window.location.hash, '#schedules');
+  assert.equal(doc.querySelector('#sx-done .sx-part h2').textContent, 'Done');
+  const item = (id) => doc.querySelector(`#sx-done .sx-row[data-key="n:${id}"]`);
+  assert.ok(item(3), 'Done painted the notices');
+  const opens = (id) => (item(id).querySelector('.sx-row-btn') ? item(id).querySelector('.sx-eta').textContent : '');
+  assert.deepEqual([opens(3), opens(2), opens(1)], ['Open', 'Open', ''], 'found by its run, by its ticket; a gone group has no Open');
+  item(2).querySelector('.sx-row-btn').click();
   await ctx.settle(4);
   assert.equal(ctx.window.location.hash, '#group/seq_0a1b2c3d');
 });

@@ -1,5 +1,6 @@
-// test/secrets-flag-off.test.mjs — with the secretVault flag off, nothing differs from no flag at all: same bytes,
-// same modes, same stdout, no vault file, no OS-store call, no fake imported. Plus the harness's own positive control.
+// test/secrets-flag-off.test.mjs — with the secret vault off (secretVault.enabled false) and no vault file, an OS store
+// within reach changes nothing: same bytes, same modes, same stdout, no vault file, no OS-store call, no fake imported.
+// Plus the harness's own positive control.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, rmSync } from 'node:fs';
@@ -12,7 +13,7 @@ const roots = [];
 after(() => { for (const r of roots) rmSync(r, { recursive: true, force: true, maxRetries: 5 }); });
 const CHILD = 'test/fixtures/secrets/vault-child.mjs';
 
-test('flag off: CLI help and the settings scenario are byte- and mode-identical, with no vault and no fake', () => {
+test('vault off: CLI help and the settings scenario are byte- and mode-identical, with no vault and no fake', () => {
   const r = runFlagOffPair({ steps: [{ args: ['src/cli/worca-cc.mjs', 'help'] }, { args: [CHILD, 'scenario'] }] });
   roots.push(r.root);
   for (const side of [r.baseline, r.flagOff]) for (const run of side.runs) assert.equal(run.status, 0, `${run.args.join(' ')}: ${run.stderr}`);
@@ -28,7 +29,7 @@ test('flag off: CLI help and the settings scenario are byte- and mode-identical,
   assert.ok(r.flagOff.imports.some((u) => u.includes('src/core/secrets/vault.mjs')));
 });
 
-test('harness self-check: a planted put that ignores the flag is reported everywhere', () => {
+test('harness self-check: a planted put that ignores the setting is reported everywhere', () => {
   const r = runFlagOffPair({ steps: [{ args: [CHILD, 'probe-store'] }] });
   roots.push(r.root);
   assert.ok(r.vaultFiles.some((p) => p.startsWith('flag-off/') && p.endsWith('/.worca-cc/worca-vault.enc')), JSON.stringify(r.vaultFiles));
@@ -59,7 +60,7 @@ const FORBIDDEN = [
   'src/core/secrets/keyring-backend.mjs', 'src/core/secrets/wsl-dpapi.mjs',
 ];
 
-test('flag off: worca help and worca secrets status match a flag-absent run, with no store call and no secrets module', () => {
+test('vault off: worca help and worca secrets status match a run with no store switch, with no store call and no secrets module', () => {
   const r = runFlagOffPair({
     steps: [{ args: ['src/cli/worca-cc.mjs', 'help'] }, { args: ['src/cli/worca-cc.mjs', 'secrets', 'status'] }],
     forbidModules: FORBIDDEN,
@@ -71,7 +72,7 @@ test('flag off: worca help and worca secrets status match a flag-absent run, wit
   assert.equal(r.fakeCalls, 0);
   assert.deepEqual(r.forbiddenHits, []);
   assert.deepEqual(r.flagOff.stdout, r.baseline.stdout);
-  assert.equal(r.flagOff.stdout[1], 'Secrets vault: off (the secretVault flag is off)\n');
+  assert.equal(r.flagOff.stdout[1], 'Secrets vault: off (turn it on in Settings › General › Secret vault)\n');
   assert.ok(r.flagOff.imports.some((u) => u.includes('src/cli/secrets.mjs')), 'the secrets command ran');
 });
 
@@ -84,7 +85,7 @@ test('static: the server, the CLI and the status route reach no secrets module a
   assert.ok(importClosure('ui/server.mjs').modules.includes('ui/routes/settings/secrets.mjs'));
 });
 
-test('flag off: saving provider keys, model keys and env credentials matches a flag-absent run', () => {
+test('vault off: saving provider keys, model keys and env credentials matches a run with no store switch', () => {
   const r = runFlagOffPair({
     steps: [{ args: ['test/fixtures/secrets/settings-child.mjs', 'save-settings-keys', '--value', 'sk-flag-off-1234'] }],
     forbidModules: ['src/core/secrets/settings-vault.mjs', 'src/core/secrets/vault.mjs'],
@@ -101,7 +102,7 @@ test('flag off: saving provider keys, model keys and env credentials matches a f
   assert.ok(r.flagOff.imports.some((u) => u.includes('src/core/secrets/settings-resolver.mjs')));
 });
 
-test('flag off: MCP, plugin and proxy saves and deletes match a flag-absent run', () => {
+test('vault off: MCP, plugin and proxy saves and deletes match a run with no store switch', () => {
   const VALUE = 'sk-store-flag-off-5678';
   const r = runFlagOffPair({
     steps: [{ args: ['test/fixtures/secrets/settings-child.mjs', 'save-and-delete-store-secrets', '--value', VALUE] }],
@@ -128,7 +129,7 @@ test('flag off: MCP, plugin and proxy saves and deletes match a flag-absent run'
   assert.ok(![...r.baseline.tree.keys()].some((p) => p.includes('/plugins/vault-b')), 'plugin B was purged');
 });
 
-test('flag off: seeding literals, the migrate child and worca models list match a flag-absent run, with no migration module', () => {
+test('vault off: seeding literals, the migrate child and worca models list match a run with no store switch, with no migration module', () => {
   const MIGRATION = ['src/core/secrets/migrate.mjs', 'src/core/secrets/crash-point.mjs'];
   const r = runFlagOffPair({
     steps: [{ args: ['test/fixtures/secrets/settings-child.mjs', 'seed-literals'] }, { args: ['test/fixtures/secrets/settings-child.mjs', 'migrate'] },

@@ -1,0 +1,181 @@
+/* Schedules page (docs/scheduled-runs.md): the page's own .sx- rules. */
+/* The boards' values in the app's tokens (docs/design-system.md › Schedules page). Page frame and header. */
+.view[data-view="schedules"]{width:100%;max-width:860px;margin-inline:auto;}
+.view[data-view="schedules"] > .topbar{flex-wrap:wrap;align-items:flex-end;gap:16px;}
+/* The buttons (Any day, New schedule, the how-to) are 315px together: below that they shrink and wrap, never scroll
+   the page; they never grow, so at a wide width they stay at the row's end. */
+.view[data-view="schedules"] .topbar-actions{flex:0 1 auto;flex-wrap:wrap;min-width:0;}
+.sx-head{flex:1 1 280px;min-width:0;}
+.sx-headline{margin:0;font-size:var(--fs-display);line-height:var(--lh-title);font-weight:600;letter-spacing:-0.01em;color:var(--ink);overflow-wrap:anywhere;}
+.sx-headline:focus{outline:none;}
+.sx-pill{border-radius:var(--r-pill);padding-inline:16px;gap:8px;}
+.sx-new{padding-inline:20px;}
+.sx-day-btn[data-picked]{background:var(--ink);border-color:var(--ink);color:var(--on-ink);}
+.sx-pill svg{flex:none;}
+
+/* Body and Needs you */
+.sx-body{position:relative;display:flex;flex-wrap:wrap;align-items:flex-start;gap:28px;padding-bottom:16px;}
+.sx-table{order:1;flex:999 1 480px;min-width:0;display:flex;flex-direction:column;gap:8px;}
+.sx-needs-head{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;}
+.sx-needs-head .sx-dismiss-all{margin-left:auto;}
+.sx-needs{margin:0;padding:0 4px 2px;font-size:var(--fs-body);font-weight:600;color:var(--amber-ink-strong);}
+.sx-need{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:16px 18px;border:1px solid var(--amber-line);border-radius:var(--r-lg);background:var(--amber-wash);}
+.sx-need-text{flex:999 1 280px;min-width:0;}
+.sx-need-title{font-size:var(--fs-section);font-weight:600;color:var(--ink);overflow-wrap:anywhere;}
+.sx-need-why{margin-top:2px;font-size:var(--fs-body);color:var(--ink-2);}
+.sx-need-acts{display:flex;flex-wrap:wrap;gap:8px;}
+.sx-need-acts > .btn:not(.btn-primary){border-color:var(--amber-ring);background:transparent;}
+
+/* Empty state */
+/* Compact: one 40px line per example, the title and its sub-line side by side (they wrap at a phone width). */
+.sx-empty{display:flex;flex-direction:column;gap:8px;padding:16px 20px;border-radius:var(--r-lg);background:var(--panel);}
+.sx-empty h2{margin:0;font-size:var(--fs-section);font-weight:600;}
+.sx-example{display:flex;align-items:center;gap:12px;min-height:40px;padding:6px 14px;border-radius:var(--r-lg);background:var(--field);color:var(--ink);text-decoration:none;}
+.sx-example:hover{background:var(--hover);}
+.sx-example:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+.sx-ex-time{flex:0 0 44px;font-size:var(--fs-body);font-weight:600;font-variant-numeric:tabular-nums;}
+.sx-ex-text{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;}
+.sx-ex-title{font-size:var(--fs-body);font-weight:600;}
+.sx-ex-sub{font-size:var(--fs-body);color:var(--ink-2);}
+
+/* Day head */
+.sx-dayhead{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:6px 4px 2px;}
+.sx-dayhead h2{margin:0;font-size:var(--fs-page);font-weight:600;}
+.sx-dayhead-sub{flex:1;font-size:var(--fs-body);color:var(--ink-2);}
+
+/* Part, group and chain heads */
+.sx-part{padding:20px 4px 0;}
+.sx-part h2{margin:0;font-size:var(--fs-subpage);line-height:1.3;font-weight:600;letter-spacing:-0.01em;}
+.sx-group{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;padding:14px 4px 2px;}
+.sx-group h3{margin:0;font-size:var(--fs-body);font-weight:600;}
+.sx-group-sub{font-size:var(--fs-body);color:var(--ink-2);}
+/* A row of runs and Done hold their own head, rows and foot: spaced as the table's rows are. */
+.sx-chain,.sx-done{display:flex;flex-direction:column;gap:8px;}
+/* Done: what already ran. Its head holds Mark all read; Load more ends the list. */
+.sx-done-head{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;}
+.sx-done-head .sx-mark-read{margin-left:auto;}
+.sx-more{align-self:center;margin-top:8px;}
+
+/* A line of runs: its head names the run the others wait for (running, a start time, or how it ended). The mark sits on
+   the rail, which runs from under it to the first card's rail (top:-8px). */
+.sx-line-head{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;min-height:20px;padding:14px 4px 2px;}
+.sx-line-head.has-rail::before{content:"";position:absolute;left:-11px;top:24px;bottom:-8px;width:2px;background:var(--sess-line);pointer-events:none;}
+.sx-line-title{margin:0;font-size:var(--fs-body);line-height:20px;font-weight:600;min-width:0;overflow-wrap:anywhere;}
+.sx-line-state{font-size:var(--fs-body);line-height:20px;color:var(--ink-2);}
+.sx-line-state.is-warn{color:var(--amber-ink-strong);}
+/* A link-look button: 24px to press, pulled back into the head's 20px line. */
+.sx-line-open{min-height:24px;margin-block:-2px;padding:0;border:0;background:transparent;color:var(--ink);font:inherit;font-size:var(--fs-body);font-weight:500;text-decoration:underline;cursor:pointer;}
+.sx-line-open:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+.sx-line-mark{position:absolute;pointer-events:none;}
+.sx-line-mark svg{display:block;}
+/* Running: a ring on the rail whose halo pulses while the run works (still under reduced motion, below). */
+.sx-live-dot{left:-18px;top:16px;width:16px;height:16px;border-radius:50%;background:var(--bg);color:var(--ink);animation:sx-live-halo 2s ease-out infinite;}
+.sx-live-track{stroke:var(--sess-line);}
+/* A start time: the clock, on a page-coloured square that hides the rail behind it. */
+.sx-time-mark{left:-18px;top:16px;width:16px;height:16px;background:var(--bg);color:var(--ink);}
+/* How it ended (red, green) or not started yet (hollow). */
+.sx-bad-dot,.sx-done-dot,.sx-wait-dot{left:-16px;top:18px;box-sizing:border-box;width:12px;height:12px;border-radius:50%;box-shadow:0 0 0 2px var(--bg);}
+.sx-bad-dot{background:var(--red-ink);}
+.sx-done-dot{background:var(--green);}
+.sx-wait-dot{border:2px solid var(--group-line);background:var(--panel);}
+@keyframes sx-live-halo{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ink) 30%,transparent)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){
+  .sx-live-dot{animation:none;}
+}
+
+/* Chain foot */
+.sx-chain-foot{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;min-height:40px;padding:0 14px;border:1px dashed var(--sess-line);border-radius:var(--r-lg);}
+.sx-add-end{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-body);font-weight:600;color:var(--ink);text-decoration:none;}
+.sx-add-end svg{width:12px;height:12px;}
+.sx-gap{flex:1 1 8px;}
+.sx-danger{color:var(--red-ink-strong);}
+
+/* Row card and rail */
+.sx-row{position:relative;border-radius:var(--r-lg);background:var(--panel);}
+.sx-row.is-rail::before{content:"";position:absolute;left:-11px;top:-8px;bottom:0;width:2px;background:var(--sess-line);pointer-events:none;}
+.sx-row.is-rail.is-first::before{top:34px;}
+.sx-row.is-rail.is-last::before{bottom:calc(100% - 34px);}
+.sx-rail-dot{position:absolute;left:-15px;top:29px;box-sizing:border-box;width:10px;height:10px;border:2px solid var(--group-line);border-radius:50%;background:var(--panel);box-shadow:0 0 0 2px var(--bg);pointer-events:none;}
+.sx-row.is-next .sx-rail-dot{border-color:var(--ink);background:var(--ink);}
+
+/* Row toggle and its columns */
+.sx-row-btn{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;width:100%;min-height:68px;padding:12px 18px;border:0;border-radius:var(--r-lg);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;}
+.sx-row-btn:hover{background:var(--hover);}
+.sx-row-btn:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;}
+/* A past or note row with no target */
+.sx-row-static{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;min-height:68px;padding:12px 18px;}
+.sx-time{flex:0 0 64px;display:flex;flex-direction:column;}
+.sx-t1{font-size:var(--fs-subpage);line-height:1.2;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink);}
+.sx-t1.is-muted{color:var(--ink-2);}
+.sx-t2{font-size:var(--fs-meta);color:var(--ink-2);}
+.sx-mid{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:2px;}
+.sx-title{display:flex;align-items:center;gap:8px;font-size:var(--fs-section);font-weight:600;overflow-wrap:anywhere;}
+.sx-unread-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--amber);}
+.sx-meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;font-size:var(--fs-body);color:var(--ink-2);}
+.sx-meta svg{width:13px;height:13px;flex:none;}
+.sx-out-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--sess-line);}
+.sx-out-dot.is-green{background:var(--green);}
+.sx-out-dot.is-red{background:var(--red-ink);}
+.sx-out-dot.is-amber{background:var(--peach-ink);}
+.sx-out-dot.is-ink{background:var(--ink);}
+.sx-end{flex:0 0 auto;margin-left:auto;display:flex;align-items:center;gap:10px;}
+.sx-eta{font-size:var(--fs-body);font-weight:500;color:var(--ink);}
+/* A row with no eta: the empty span takes no gap, so the chevron keeps the title's line at 390 px. */
+.sx-eta:empty{display:none;}
+.sx-eta.is-muted,.sx-eta.is-quiet{color:var(--ink-2);}
+.sx-eta.is-warn{color:var(--amber-ink-strong);}
+.sx-chev{width:16px;height:16px;color:var(--ink-2);transition:transform .15s;}
+.sx-row-btn[aria-expanded="true"] .sx-chev{transform:rotate(180deg);}
+
+/* Open body */
+.sx-open{display:flex;flex-direction:column;gap:18px;padding:18px 18px 16px;border-top:1px solid var(--line);}
+.sx-cols{display:flex;flex-wrap:wrap;gap:20px 32px;}
+.sx-col-when{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:16px;}
+.sx-col-facts{flex:1 1 240px;min-width:0;display:flex;flex-direction:column;gap:16px;}
+.sx-label{margin-bottom:4px;font-size:var(--fs-meta);font-weight:500;color:var(--ink-2);}
+.sx-sentence{font-size:var(--fs-page);line-height:var(--lh-title);font-weight:600;letter-spacing:-0.01em;}
+.sx-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
+.sx-chip{padding:4px 12px;border-radius:var(--r-pill);background:var(--bg);color:var(--ink);font-size:var(--fs-meta);font-weight:500;}
+.sx-chip:first-child{background:var(--ink);color:var(--on-ink);}
+.sx-last-line{font-size:var(--fs-body);color:var(--ink-2);}
+.sx-rules{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:2px 16px;font-size:var(--fs-body);color:var(--ink-2);}
+
+/* Details list */
+.sx-kvs{display:grid;gap:6px;margin-top:8px;}
+.sx-kv{display:grid;grid-template-columns:minmax(0,160px) minmax(0,1fr);gap:12px;font-size:var(--fs-meta);}
+.sx-k{color:var(--ink-2);}
+.sx-v{color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;}
+
+/* Note and actions */
+.sx-note{padding:10px 14px;border-radius:var(--r-lg);background:var(--green-bg);color:var(--green-ink-strong);font-size:var(--fs-body);font-weight:500;}
+.sx-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:14px;border-top:1px solid var(--line);}
+.sx-onoff{display:inline-flex;align-items:center;gap:8px;padding:0 8px;font-size:var(--fs-body);font-weight:500;color:var(--ink);cursor:pointer;}
+
+/* Calendar */
+.sx-cal{position:absolute;top:0;right:0;z-index:5;width:340px;max-width:100%;box-sizing:border-box;padding:18px 16px 16px;border:1px solid var(--line-2);border-radius:var(--r-lg);background:var(--panel);box-shadow:var(--shadow-pop);}
+.sx-cal h2{margin:0;padding:0 6px 12px;font-size:var(--fs-section);font-weight:600;}
+.sx-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center;}
+.sx-cal-wd{padding-bottom:4px;font-size:var(--fs-caption);color:var(--ink-2);}
+.sx-cal-day{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:40px;border:0;border-radius:var(--r-lg);background:transparent;color:var(--ink);font:inherit;font-size:var(--fs-body);cursor:pointer;}
+.sx-cal-day.is-today{background:var(--hover);font-weight:600;}
+.sx-cal-day.is-other{color:var(--ink-2);}
+/* The picked day is a selected filter (docs/design-system.md › Filter chips): never a solid ink fill. */
+.sx-cal-day[aria-pressed="true"]{border:1px solid var(--ink);background:var(--field);color:var(--ink);font-weight:600;}
+.sx-cal-day:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;}
+.sx-cal-dots{display:flex;align-items:center;gap:2px;height:5px;}
+.sx-cal-dots > .is-done{width:5px;height:5px;border-radius:50%;background:var(--green);}
+.sx-cal-dots > .is-bad{width:9px;height:4px;border-radius:var(--r-xs);background:var(--red-ink);}
+.sx-cal-dots > .is-will{width:5px;height:5px;border-radius:50%;background:var(--ink);}
+.sx-cal-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:var(--fs-meta);color:var(--ink-2);}
+.sx-cal-legend span{display:inline-flex;align-items:center;gap:6px;}
+.sx-legend-dot{width:6px;height:6px;border-radius:50%;background:var(--ink);}
+.sx-legend-dot.is-done{background:var(--green);}
+.sx-legend-bar{width:10px;height:4px;border-radius:var(--r-xs);background:var(--red-ink);}
+
+/* Phone width: the app's phone line (shell/responsive-nav.css). The calendar joins the flow above the table, and the
+   page keeps 26px to the cards' left edge so the line marks stay on screen (the shell pads --main-pad-x). */
+@media (max-width:760px){
+  .view[data-view="schedules"]{padding-left:max(0px,calc(26px - var(--main-pad-x)));}
+  .sx-cal{position:static;order:0;flex:1 1 100%;width:100%;box-shadow:none;}
+  .sx-kv{grid-template-columns:minmax(0,1fr);gap:1px;}
+}

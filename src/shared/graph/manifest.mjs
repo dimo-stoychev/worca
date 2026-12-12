@@ -19,6 +19,10 @@ import { portsFnFor, portsOf, resolveOrOutType } from './ports.mjs';
 import { classifyLoops } from './loops.mjs';
 import { rankNodes } from './layout.mjs';
 import { pickTemplateExtras, normalizeSessions } from './template.mjs';
+import { isIconImageUrl } from './agent-icon.mjs';
+import { sanitizeIcon } from './icon-sanitize.mjs';
+// Kept importable from here: the canvas, the run line and the stores reach it through this module.
+export { sanitizeIcon };
 
 /** Agent key -> the UI stepper bucket. The only copy: the v1 original left
  *  workflows.mjs with the topology helpers. */
@@ -28,60 +32,6 @@ export const UI_PHASE = Object.freeze({
   manualTestsChecklist: 'manual-checklist', manualWebUiTesting: 'manual-web', planReviewer: 'plan-review',
   workspaceReviewer: 'review',
 });
-
-const ICON_MAX = 2048;
-/** The icon is an ALLOWLIST, not a denylist: a sidecar can be user- or
- *  plugin-authored (exactly what v1's UI refuses to inline — `safeAgentIcon`),
- *  the markup rides the manifest into innerHTML, and the manifest is persisted,
- *  so it outlives any renderer-side fix. A denylist of `on…=` handlers misses
- *  `/`, `"` and `'` as attribute separators and every entity encoding; these
- *  three tables cover the whole shipped icon vocabulary instead. */
-const ICON_TAGS = new Set(['path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon', 'g']);
-const ICON_ATTRS = new Set(['d', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'x1', 'y1', 'x2', 'y2',
-  'width', 'height', 'points', 'transform', 'opacity', 'fill', 'fill-rule', 'fill-opacity',
-  'stroke', 'stroke-width', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray',
-  'stroke-dashoffset', 'stroke-miterlimit', 'vector-effect', 'clip-rule']);
-// Both alternations are UNAMBIGUOUS at every position (the bare class excludes
-// the quotes), so neither can backtrack quadratically on a malformed icon.
-const ICON_TAG_RE = /<\s*(\/?)\s*([a-zA-Z][a-zA-Z0-9-]*)((?:[^<>"']|"[^"]*"|'[^']*')*)>/g;
-const ICON_ATTR_RE = /([a-zA-Z][a-zA-Z0-9:-]*)\s*=\s*("[^"]*"|'[^']*')/g;
-
-/** Inline SVG markup rides the manifest into innerHTML, so anything outside the
- *  allowlist is dropped WHOLE (never truncated — a half tag is worse).
- *  EXPORTED (C-2): the composer's canvas reaches the SAME untrusted field through
- *  GET /api/agents rather than through a manifest, and it had only an
- *  `origin === 'user'` denylist — so a plugin sidecar's icon went to innerHTML
- *  verbatim. One allowlist, both paths. Idempotent: a string that passes is
- *  returned unchanged, so sanitizing an already-sanitized icon is a no-op. */
-export function sanitizeIcon(raw) {
-  const s = typeof raw === 'string' ? raw.trim() : '';
-  if (!s || s.length > ICON_MAX) return '';
-  let cursor = 0;
-  ICON_TAG_RE.lastIndex = 0;
-  for (let m; (m = ICON_TAG_RE.exec(s));) {
-    if (s.slice(cursor, m.index).trim()) return '';           // a text node between tags
-    cursor = m.index + m[0].length;
-    if (!ICON_TAGS.has(m[2].toLowerCase())) return '';
-    if (m[1]) { if (m[3].trim()) return ''; continue; }        // a closing tag carries nothing
-    if (!iconAttrsOk(m[3])) return '';
-  }
-  return cursor === s.length ? s : '';                        // trailing text or an unclosed tag
-}
-
-/** Every attribute quoted, named in ICON_ATTRS, and free of `<`/`&` — an
- *  entity-encoded `javascript:` decodes only AFTER the filter would have run. */
-function iconAttrsOk(rawAttrs) {
-  const attrs = rawAttrs.replace(/\/\s*$/, '');               // the self-closing slash
-  let cursor = 0;
-  ICON_ATTR_RE.lastIndex = 0;
-  for (let m; (m = ICON_ATTR_RE.exec(attrs));) {
-    if (attrs.slice(cursor, m.index).trim()) return false;    // a bare or unquoted attribute
-    cursor = m.index + m[0].length;
-    if (!ICON_ATTRS.has(m[1].toLowerCase())) return false;
-    if (/[<&]/.test(m[2])) return false;
-  }
-  return !attrs.slice(cursor).trim();
-}
 
 const isNode = (n) => Boolean(n) && typeof n === 'object' && !Array.isArray(n) && typeof n.id === 'string';
 const isWire = (w) => Boolean(w) && typeof w === 'object' && !Array.isArray(w)
@@ -145,6 +95,8 @@ export function buildGraphManifest(tpl, agentsByKey, opts = {}) {
     if (node.kind === 'agent') {
       cell.color = meta?.color || '';
       cell.icon = sanitizeIcon(meta?.icon);
+      // An uploaded image icon, copied in like the SVG one so History needs no registry; absent otherwise (cells stay byte-equal).
+      if (isIconImageUrl(meta?.iconImage)) cell.iconImage = meta.iconImage;
       cell.model = over.model ?? cfg.model ?? '';
       // The resolver names an agent node's effort on purpose (undefined = none: an effort only travels with the model
       // that named it, workflows.mjs), so the template's own effort is a fallback only when no resolution was handed in.
@@ -263,6 +215,7 @@ export function manifestPortsFn(manifest) {
       displayName: cell.label,
       color: cell.color,
       icon: cell.icon,
+      ...(cell.iconImage ? { iconImage: cell.iconImage } : {}),
       runtime: cell.runtime,
       // A verdict-bearing node is one with a conditional output — enough for V13
       // and firedOutputs; the filename itself never leaves the engine.

@@ -50,9 +50,10 @@ const QUIET_ENV = Object.freeze({ LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_ASK
  *  `merge` is a network command too (v8): worca's own clones are blobless (clone-project.mjs:102,
  *  --filter=blob:none), so a fast-forward that checks out new files lazily fetches their blobs.
  *  `merge-tree` likewise (#620): it reads the blobs of both sides, which a blobless clone fetches lazily.
+ *  `cat-file` likewise (readBlob): a blob a blobless clone does not hold yet is fetched lazily.
  *  Windows (v8): no setsid. Git for Windows' ssh can still prompt on an inherited console; on a
  *  timeout the whole tree is ended with `taskkill /T /F`, as script-runner.mjs:264-272 does. */
-const NETWORK_CMDS = new Set(['fetch', 'merge', 'merge-tree']);
+const NETWORK_CMDS = new Set(['fetch', 'merge', 'merge-tree', 'cat-file']);
 /** Every git-sync call runs with git-guard.mjs's env (security G2): `reference-transaction` fires on
  *  fetch / update-ref / branch and `post-merge` on merge --ff-only, with the spawn env — worca's GitHub
  *  credential included — and run worktrees share the project's .git/hooks and .git/config, so an agent
@@ -669,6 +670,29 @@ const SHA_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 async function readEnvFor(dir, remote) {
   const info = isSafeRemoteName(remote) ? await remoteInfo(dir, remote) : { ok: false };
   return info.ok && (info.githubRepo || info.azure || info.bitbucket || info.bitbucketServer) ? (await readCred(info)).env : null;
+}
+
+/** The largest blob readBlob reads, in bytes. */
+export const BLOB_READ_MAX_BYTES = 1_000_000;
+
+/**
+ * One blob's text by its id, read with `remote`'s read credential: in a blobless clone (worca's own) a blob
+ * the clone does not hold yet is fetched lazily from the promisor remote. Its size is asked first (`cat-file -s`),
+ * and a blob over BLOB_READ_MAX_BYTES is answered `too-large` without being read. Never throws.
+ * @returns {Promise<{ok:true, text:string}|{ok:false, kind:string, error:string}>}
+ */
+export async function readBlob(dir, oid, { remote = 'origin', timeoutMs = INTERACTIVE_TIMEOUT_MS } = {}) {
+  if (!SHA_RE.test(oid || '')) return { ok: false, kind: 'bad-request', error: 'not an object id' };
+  const opts = { cwd: dir, timeoutMs, env: await readEnvFor(dir, remote) };
+  const failure = (r) => ({ ok: false, kind: r.timedOut ? 'timeout' : classifyFetchError(r.stderr), error: scrubGitText(r.stderr, 300) });
+  const size = await _run(['cat-file', '-s', oid], opts);
+  if (!size.ok) return failure(size);
+  if (Number(size.stdout.trim()) > BLOB_READ_MAX_BYTES) {
+    return { ok: false, kind: 'too-large', error: `blob is over ${BLOB_READ_MAX_BYTES} bytes` };
+  }
+  const r = await _run(['cat-file', 'blob', oid], opts);
+  if (r.ok) return { ok: true, text: r.stdout };
+  return failure(r);
 }
 
 /** Where the base lives: the fetched <remote>/<base> when present, else the local <base> (Q&A base-ref). */

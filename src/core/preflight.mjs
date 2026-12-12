@@ -419,6 +419,10 @@ export function explainUnspawnableClaude(bin = 'claude', o = {}) {
   return explainUnspawnableCli(bin || 'claude', CLAUDE_CLI, o);
 }
 
+/** The first Claude Code that takes `--thinking-display` (hidden from --help; Agent SDK 0.3.142 passes it, which ships
+ *  with 2.1.142). Without it a `-p` spawn's thinking blocks arrive with no text (display "omitted"). */
+export const CLAUDE_THINKING_DISPLAY_MIN = '2.1.142';
+
 export async function probeClaudeCapabilities(bin = 'claude') {
   const name = bin && String(bin).trim() ? String(bin).trim() : 'claude';
   const exe = resolveClaudeBin(name).bin; // same resolution as the runner's spawn (npm shim → native .exe)
@@ -431,7 +435,9 @@ export async function probeClaudeCapabilities(bin = 'claude') {
   // accepted by the binary (verify suggestion 9).
   return { mcpConfig: !!help && help.includes('--mcp-config'), pluginDir: !!help && help.includes('--plugin-dir'), version,
     forwardSubagentText: !!help && help.includes('--forward-subagent-text'),
-    agentsFile: !!version && cmpVersions(version, '2.1.281') >= 0 };
+    agentsFile: !!version && cmpVersions(version, '2.1.281') >= 0,
+    // By version: the flag is hidden from --help, and an older CLI refuses it (the spawn would fail).
+    thinkingDisplay: !!version && cmpVersions(version, CLAUDE_THINKING_DISPLAY_MIN) >= 0 };
 }
 
 // ── Is the Claude Code CLI signed in? ─────────────────────────────────────────

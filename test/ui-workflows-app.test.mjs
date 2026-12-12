@@ -1231,6 +1231,36 @@ test('a chat agent draft opens the wizard at step 3 with the draft', async () =>
   } finally { globalThis.fetch = real; }
 });
 
+test('a chat agent draft with a bare-path icon never reaches step 3 or the POST as the raw string', async () => {
+  const { window: w, requests } = await boot();
+  await go(w, 'workflows');
+  const doc = w.document;
+  const BARE = 'M12 2 L2 22 H22 Z';
+  const draft = () => ({ key: 'releaseNotes', meta: { displayName: 'Release Notes', description: 'Writes notes.', runnerType: 'producer', icon: BARE,
+    color: 'green', inputs: [{ id: 'diff', type: 'md' }], outputs: [{ id: 'notes', type: 'md' }] }, markdown: '---\nname: releaseNotes\n---\nWrite notes.' });
+  const d = draft();
+  await w.__wfv.openAgentDraft({ meta: { ...d.meta, key: d.key }, markdown: d.markdown });
+  await tick(6);
+  assert.equal(doc.getElementById('agw-step-3').classList.contains('hidden'), false);
+  assert.equal(doc.querySelector('#agw-step-3 .agent-f-icon').value, '', 'step 3 shows no icon Save would refuse');
+  const real = globalThis.fetch;
+  globalThis.fetch = (u, init) => {
+    if (init && init.method === 'POST' && String(u).split('?')[0].endsWith('/api/agents')) {
+      requests.push({ method: 'POST', url: String(u), body: init.body });
+      const meta = JSON.parse(init.body).meta;
+      return Promise.resolve({ ok: true, status: 201, json: async () => ({ meta }) });
+    }
+    return real(u, init);
+  };
+  try {
+    const r = await w.__wfv.chatActions().saveAgentDraft(draft());
+    assert.equal(r.ok, true);
+  } finally { globalThis.fetch = real; }
+  const post = requests.filter((q) => q.method === 'POST' && q.url.split('?')[0].endsWith('/api/agents')).map((q) => JSON.parse(q.body).meta);
+  assert.equal(post.length, 1);
+  assert.equal('icon' in post[0], false, 'the raw string is never POSTed');
+});
+
 test('a chat script draft opens the script wizard at Build & test with the draft', async () => {
   const { window: w } = await boot();
   await go(w, 'workflows');
@@ -3258,7 +3288,7 @@ async function bootPicker(runEngine) {
 const pickerOpt = (doc, col, key) => [...doc.querySelectorAll(`.mdl-cols-pop [data-col="${col}"] [role="option"]`)].find((b) => b.dataset.key === key);
 
 test('in the real app the run\'s default harness decides an inherit step\'s efforts, and the picker reads /api/engines', async () => {
-  for (const [engine, efforts] of [['codex', ['high', 'low', 'medium', 'minimal']], ['claude', ['high', 'max', 'medium', 'xhigh']]]) {
+  for (const [engine, efforts] of [['codex', ['high', 'low', 'max', 'medium', 'minimal', 'ultra', 'xhigh']], ['claude', ['high', 'max', 'medium', 'xhigh']]]) {
     const w = await bootPicker(engine);
     const doc = w.document;
     doc.querySelector('.wfv-tb [data-tb="effort"]').click(); await tick();

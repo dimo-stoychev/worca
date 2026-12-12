@@ -10,6 +10,8 @@ import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { isVaultRef } from '../src/core/secrets/refs.mjs';
 import { dropItem, readFakeCalls, writeFakeState } from './helpers/os-store-fake.mjs';
+import { MIGRATE_LOCK_FILE } from '../src/core/secrets/files.mjs';
+import { _resetSettingsVaultForTests } from '../src/core/secrets/settings-vault.mjs';
 import { osItemName } from '../src/core/secrets/os-store.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
@@ -30,8 +32,9 @@ before(async () => {
   writeFakeState(state, { state: 'available' });
   Object.assign(process.env, {
     HOME: userHome, USERPROFILE: userHome, WORCA_HOME: worca, WORCA_TEST_ALLOW_HOME_FALLBACK: '1',
-    WORCA_TEST_OS_STORE: state, WORCA_TEST_STORE_TIMEOUT_MS: '300', WORCA_FLAGS: 'secretVault',
+    WORCA_TEST_OS_STORE: state, WORCA_TEST_STORE_TIMEOUT_MS: '300',
   });
+  delete process.env.WORCA_FLAGS;
   delete process.env.WORCA_PROJECTS_ROOT;
   delete process.env.WORCA_CONTAINER;
   _resetForTests();
@@ -101,6 +104,65 @@ test('Reset from Settings: its own route and confirm (no terminal prompt) move a
   assert.equal(body.outcome, 'moved');
   assert.equal(existsSync(join(home, 'worca-vault.enc')), false);
   assert.ok(readdirSync(home).some((f) => f.startsWith('worca-vault.enc.unreadable-')));
+});
+
+const settingsNow = () => JSON.parse(readFileSync(settingsFile(), 'utf8'));
+const exported = () => writeFileSync(settingsFile(), JSON.stringify({ providers: { openai: { apiKey: KEY } }, secretVault: { enabled: false } }), { mode: 0o600 });
+
+test('after an export: status off with no store call; a failed check keeps it off; Turn on turns it on and moves', async () => {
+  _resetSettingsVaultForTests();   // the Reset case above dropped the key item this process had primed
+  exported();
+  const calls = readFakeCalls(state).length;
+  const s = await status();
+  assert.deepEqual([s.state, s.enabled, s.counts.files.settings], ['off', false, 1]);
+  assert.equal(readFakeCalls(state).length, calls, 'the key store was not asked');
+
+  writeFakeState(state, { state: 'available', failProbe: 'set-denied' });
+  const refused = await post('/api/secrets/enable', { confirm: true });
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).code, 'STORE_CHECK');
+  assert.deepEqual(settingsNow().secretVault, { enabled: false }, 'a failed check leaves it off');
+
+  writeFakeState(state, { state: 'available' });
+  const on = await post('/api/secrets/enable', { confirm: true });
+  const body = await on.json();
+  assert.equal(on.status, 200, JSON.stringify(body));
+  assert.deepEqual([body.moved, body.status.enabled, body.status.state], [1, true, 'ready']);
+  assert.equal(settingsNow().secretVault, undefined);
+  assert.ok(isVaultRef(settingsNow().providers.openai.apiKey));
+});
+
+test('Turn on while another process moves the keys: it stays on and says so', async () => {
+  const home = join(userHome, '.worca-cc');
+  rmSync(join(home, 'worca-vault.enc'), { force: true });
+  exported();
+  writeFileSync(join(home, MIGRATE_LOCK_FILE), JSON.stringify({ pid: process.ppid, token: 'foreign', at: new Date().toISOString() }));
+  process.env.WORCA_TEST_MIGRATE_WAIT_MS = '100';
+  try {
+    const r = await post('/api/secrets/enable', { confirm: true });
+    const body = await r.json();
+    assert.equal(r.status, 409, JSON.stringify(body));
+    assert.equal(body.code, 'MOVE_BUSY');
+    assert.equal(body.error, 'The vault is on for new keys. Another Worca process is moving the keys. Try again in a minute.');
+    assert.equal(settingsNow().secretVault, undefined);
+  } finally {
+    delete process.env.WORCA_TEST_MIGRATE_WAIT_MS;
+    rmSync(join(home, MIGRATE_LOCK_FILE), { force: true });
+  }
+});
+
+test('a vault left with the setting off: a failed Turn on is cleared by a passed Check', async () => {
+  assert.equal((await post('/api/secrets/enable', { confirm: true })).status, 200, 'a vault to leave behind');
+  const stored = settingsNow();
+  writeFileSync(settingsFile(), JSON.stringify({ ...stored, secretVault: { enabled: false } }), { mode: 0o600 });
+  const keep = readFileSync(state, 'utf8');
+  writeFileSync(state, JSON.stringify({ ...JSON.parse(keep), failProbe: 'set-denied' }));
+  assert.equal((await post('/api/secrets/enable', { confirm: true })).status, 409);
+  assert.equal((await status()).reason, 'store-check');
+  writeFileSync(state, keep);
+  assert.equal((await (await post('/api/secrets/check', {})).json()).ok, true);
+  const s = await status();
+  assert.deepEqual([s.state, s.reason, s.enabled], ['ready', null, false]);
 });
 
 test('in a container: status says not available with no key store call, and every action answers 409', async () => {

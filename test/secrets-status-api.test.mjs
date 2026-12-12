@@ -1,9 +1,9 @@
-// test/secrets-status-api.test.mjs — GET /api/secrets/status, the startup probe and the refresh on a settings save,
+// test/secrets-status-api.test.mjs — GET /api/secrets/status and the startup probe, with the vault off and on,
 // in process over the file-backed OS-store fake with a 300 ms store time limit.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _resetForTests } from '../src/core/db.mjs';
 import { readServerSource } from '../src/core/read-server-source.mjs';
@@ -31,8 +31,11 @@ before(async () => {
   item = osItemName(home);
   Object.assign(process.env, {
     HOME: join(root, 'home'), USERPROFILE: join(root, 'home'), WORCA_HOME: worca, WORCA_TEST_ALLOW_HOME_FALLBACK: '1',
-    WORCA_TEST_OS_STORE: state, WORCA_TEST_STORE_TIMEOUT_MS: '300', WORCA_FLAGS: '-secretVault',
+    WORCA_TEST_OS_STORE: state, WORCA_TEST_STORE_TIMEOUT_MS: '300',
   });
+  delete process.env.WORCA_FLAGS;
+  mkdirSync(join(root, 'home', '.worca-cc'), { recursive: true });
+  writeFileSync(join(root, 'home', '.worca-cc', 'settings.json'), JSON.stringify({ secretVault: { enabled: false } }), { mode: 0o600 });
   delete process.env.WORCA_PROJECTS_ROOT;
   _resetForTests();
   const { app } = await import('../ui/server.mjs');
@@ -60,23 +63,34 @@ const until = async (cond, ms = 3000) => {
   }
 };
 
-test('flag off: 404, and the startup probe and a settings save make no probe and no store call', async () => {
+const postAction = (path) => fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
+
+test('vault off and no vault file: status off, check and reset answer VAULT_OFF, and nothing asks the store', async () => {
   const r = await get();
-  assert.equal(r.status, 404);
-  assert.deepEqual(await r.json(), { error: 'not found' });
+  assert.equal(r.status, 200);
+  const body = await r.json();
+  assert.deepEqual([body.backend, body.label, body.state, body.vault, body.reason, body.enabled], ['none', null, 'off', 'none', null, false]);
+  assert.ok(body.counts);
+  assert.equal(body.settingsKeys, false, 'this WORCA_HOME does not own settings.json');
+  for (const p of ['/api/secrets/check', '/api/secrets/reset']) {
+    const a = await postAction(p);
+    assert.equal(a.status, 409, p);
+    const j = await a.json();
+    assert.deepEqual([j.code, j.error, j.status.state], ['VAULT_OFF', 'The secret vault is off. Turn it on first.', 'off'], p);
+  }
   let probes = 0;
   const logs = [];
   assert.equal(routes.startSecretsProbe({ log: (m) => logs.push(m), probe: () => { probes++; return {}; } }), undefined);
-  assert.equal(routes.refreshSecretsStatus(), undefined);
   assert.equal((await postSettings()).status, 200);
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(probes, 0);
-  assert.deepEqual(logs, []);
+  assert.deepEqual(logs, ['[worca-ui] secrets: the vault is off']);
   assert.deepEqual(readFakeCalls(state), []);
+  const { setSecretVaultEnabled } = await import('../src/core/settings.mjs');
+  await setSecretVaultEnabled(true);
 });
 
-test('flag on and available: 200 ready; the GET and the probe write nothing', async () => {
-  process.env.WORCA_FLAGS = 'secretVault';
+test('vault on and available: 200 ready; the GET and the probe write nothing', async () => {
   await createVault({ home, store: fileFakeOsStore(state, { item }) }).put({ store: 'settings', field: 'f', value: CANARY });
   const entries = vaultEntries();
   const key = peekKey(state, item);
@@ -97,7 +111,6 @@ test('flag on and available: 200 ready; the GET and the probe write nothing', as
 });
 
 test('a never-answering store: the probe returns before it logs, settles on locked within 1500 ms; then ready', async () => {
-  process.env.WORCA_FLAGS = 'secretVault';
   writeFakeState(state, { state: 'never-answers', items: { [item.account]: peekKey(state, item) } });
   const logs = [];
   const t0 = Date.now();
@@ -111,19 +124,16 @@ test('a never-answering store: the probe returns before it logs, settles on lock
   assert.equal((await r.json()).state, 'ready');
 });
 
-test('a settings save with the flag on leads to 1 more probe', async () => {
-  process.env.WORCA_FLAGS = 'secretVault';
+test('a settings save makes no probe of its own', async () => {
   let probes = 0;
   routes.startSecretsProbe({ log: () => {}, probe: async () => { probes++; return { label: 'x', state: 'ready' }; } });
   await until(() => probes === 1);
   assert.equal((await postSettings()).status, 200);
-  await until(() => probes === 2);
-  await new Promise((r) => setTimeout(r, 50));
-  assert.equal(probes, 2);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(probes, 1);
 });
 
 test('a throwing probe: the log line holds no canary, the GET answers 200 unavailable, the server keeps answering', async () => {
-  process.env.WORCA_FLAGS = 'secretVault';
   const logs = [];
   routes.startSecretsProbe({ log: (m) => logs.push(m), probe: () => { throw new Error(CANARY); } });
   await until(() => logs.length === 1);
@@ -156,7 +166,7 @@ const noticeAck = (body, headers = {}) => fetch(`${base}/api/secrets/notice/ack`
 const record = () => recordMoveNotice({ home, backend: 'fake', label: 'test store', keys: [{ store: 'settings', name: 'Provider key: openai' }] });
 function cli(args) {
   return new Promise((res) => {
-    const env = { ...process.env, NODE_TEST_CONTEXT: 'child-v8', WORCA_FLAGS: 'secretVault' };
+    const env = { ...process.env, NODE_TEST_CONTEXT: 'child-v8' };
     delete env.WORCA_HOST_PID;
     const c = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
@@ -167,17 +177,12 @@ function cli(args) {
   });
 }
 
-test('notice routes: 404 with the flag off; GET and POST /api/secrets/export are 404 with the flag on', async () => {
-  process.env.WORCA_FLAGS = '-secretVault';
-  assert.equal((await noticeGet()).status, 404);
-  assert.equal((await noticeAck({ id: 'a'.repeat(16) })).status, 404);
-  process.env.WORCA_FLAGS = 'secretVault';
+test('there is no export route: GET and POST /api/secrets/export are 404', async () => {
   assert.equal((await fetch(`${base}/api/secrets/export`)).status, 404);
   assert.equal((await fetch(`${base}/api/secrets/export`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 404);
 });
 
 test('notice routes: names only, 400 on a bad body, a foreign origin and an agent are refused, compare-and-delete', async () => {
-  process.env.WORCA_FLAGS = 'secretVault';
   assert.deepEqual(await (await noticeGet()).json(), { notice: null });
   const n = record();
   const body = await (await noticeGet()).json();
@@ -202,7 +207,6 @@ test('notice routes: names only, 400 on a bad body, a foreign origin and an agen
 });
 
 test('notice routes: a failing read answers a fixed 500 and the server keeps answering', async () => {
-  process.env.WORCA_FLAGS = 'secretVault';
   const keep = { WORCA_HOME: process.env.WORCA_HOME, WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
   // worcaHome() throws under the test runner with neither a WORCA_HOME nor the fallback opt-in.
   delete process.env.WORCA_HOME;
@@ -216,14 +220,13 @@ test('notice routes: a failing read answers a fixed 500 and the server keeps ans
 });
 
 test('cross-surface: a CLI ack clears the API notice, and an API ack stops the CLI print', { skip: !ptyAvailable() }, async () => {
-  process.env.WORCA_FLAGS = 'secretVault';
   writeFakeState(state, { state: 'available', items: { [item.account]: peekKey(state, item) } });
   record();
   const shown = await cli(['models', 'list']);
   assert.equal(shown.code, 0, shown.stderr);
   assert.match(shown.stderr, /These keys are now in the vault:\n {2}- Provider key: openai\n/, 'positive control: the CLI prints it');
   // ack runs only in a terminal, with the shown word typed (docs/secrets.md).
-  const termEnv = { ...process.env, NODE_TEST_CONTEXT: 'child-v8', WORCA_FLAGS: 'secretVault' };
+  const termEnv = { ...process.env, NODE_TEST_CONTEXT: 'child-v8' };
   delete termEnv.WORCA_HOST_PID;
   const acked = await runInTerminal(['secrets', 'ack'], { env: termEnv });
   assert.equal(acked.code, 0, acked.output);

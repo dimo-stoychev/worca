@@ -918,7 +918,7 @@ export function buildRunProposalCard(block, ctx, controls = registeredControls) 
     if (kind === 'superseded') {
       if (cur.supersededBy) call(ctx.revealCard, cur.supersededBy);
     } else if (kind === 'scheduled') {
-      call(ctx.openSchedules, cur.scheduleId ? 'repeating' : 'once');
+      call(ctx.openSchedules, { scheduleId: cur.scheduleId || null, ticketId: cur.scheduleId ? null : (cur.runId || null) });
     } else if (kind === 'dismissed') {
       if (ln.undoing) return;
       ln.undoing = true;

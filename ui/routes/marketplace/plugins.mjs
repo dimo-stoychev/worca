@@ -66,7 +66,7 @@ function pluginErrorStatus(code) {
 function sendPluginError(res, err) {
   if (res.headersSent) return;
   const message = err && err.message ? err.message : String(err);
-  // A secret the vault refused (secretVault on): a pasted reference is 400, an unusable vault 503.
+  // A secret the vault refused: a pasted reference is 400, an unusable vault 503.
   if (err?.name === 'SettingsVaultError') return res.status(err.code === 'VAULT_REF_REFUSED' ? 400 : 503).json({ error: message, code: err.code });
   if (err && (err.name === 'ReferencedError' || err.code === 'REFERENCED')) {
     return res.status(409).json({ error: message, references: err.references || [] });

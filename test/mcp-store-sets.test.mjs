@@ -114,7 +114,7 @@ test('a Duplicate that crashed after writing secrets: its orphan secrets never a
   assert.deepEqual(disk('secrets').sets, {});
 });
 
-// ── secretVault on: deleteSet releases its entries; duplicateSet copies into fresh entries ─────────────────────────
+// ── vault on: deleteSet releases its entries; duplicateSet copies into fresh entries ─────────────────────────
 const { vaultOn, vaultOf } = await import('./helpers/mcp-store-fixtures.mjs');
 const { isVaultRef } = await import('../src/core/secrets/refs.mjs');
 const { putMember } = await import('../src/core/mcp/store.mjs');
@@ -123,7 +123,7 @@ const VDEF = validateMcpDefinition({ type: 'http', url: 'https://mcp.x.dev/mcp',
   fields: [{ key: 'token', secret: true, required: true }] }, { name: 'sentry', source: 'plugin' }).def;
 const VS = 'plugin:acme-tools/sentry';
 
-test('flag on: deleteSet leaves no vault entry; duplicateSet gives a different reference to the same value', () => vaultOn(async () => {
+test('vault on: deleteSet leaves no vault entry; duplicateSet gives a different reference to the same value', () => vaultOn(async () => {
   await createSet('Billing');
   await putMember('billing', VS, { secrets: { token: 'tok-dup-0001' } }, { def: VDEF });
   const src = disk('secrets').sets.billing[VS].token.value;

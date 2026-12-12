@@ -5,6 +5,7 @@
 // innerHTML for content anywhere in this file (the markdown renderer owns the
 // only sanitized-HTML path).
 import { browserTimeZone } from './schedule-sheet.mjs';
+import { scheduleHref } from './scheduled-runs/schedule-links.mjs';
 import { chooseSyncRefusal } from './branch-sync.mjs';
 import { formatInstant } from '../../src/shared/schedule/recurrence.mjs';
 import { createThreadModel } from './ask-model.mjs';
@@ -3440,6 +3441,8 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     }
     const fam = (m.id.match(/^claude-(opus|fable|sonnet|haiku)-/) || [])[1];
     if (fam) return `claude:${fam}`;
+    const codexFam = (m.engine || 'claude') === 'codex' && (m.id.match(/^gpt-[\d.]+-([a-z][a-z0-9-]*)$/) || [])[1];
+    if (codexFam) return `codex:${codexFam}`;
     if (m.custom === 'plugin' && m.plugin) return `plugin:${m.plugin}`;
     return 'other';
   }
@@ -5805,7 +5808,7 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     openNewRun: (prefill) => openNewPipeline(prefill),
     // The one line after an answer (plan 05, C10/C11, 05-3).
     revealCard: (cardId) => revealCard(cardId),
-    openSchedules: (tab) => goToPage(`#schedules/${tab === 'repeating' ? 'repeating' : 'once'}`),
+    openSchedules: (ref) => goToPage(scheduleHref(ref || {})),
   };
   /** C11 (05-3): scroll a card of the open chat to the middle and focus its first enabled button. False when the card
    *  is not on screen. A card with no element yet (a widget's press answers before its `ask-message` frame lands) is

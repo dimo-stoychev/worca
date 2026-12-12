@@ -7,12 +7,13 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
-import { vaultModel, kindsLine, secretsAtRestRow } from '../src/shared/secret-vault-view.mjs';
+import { vaultModel, kindsLine, secretsAtRestRow, SETTINGS_KEYS_IN_FILE_TEXT } from '../src/shared/secret-vault-view.mjs';
 import { securityPosture } from '../src/core/security-posture.mjs';
 import { paintSecretVault, loadSecretVaultCard, moveMessage } from '../ui/public/settings/secret-vault-card.mjs';
 import { addVaultNote, forgetVaultNoteStatus, VAULT_NOTE_TEXT } from '../ui/public/settings/secret-vault-note.mjs';
 import { vaultChoiceSection } from '../ui/public/setup-vault-choice.mjs';
 import { buildApplyBody } from '../ui/public/setup-assistant.mjs';
+import { statusLines } from '../src/core/secrets/status.mjs';
 import { sidecarMode, VAULT_LOGIN_NOTE, SIDECAR_NOTE } from '../ui/public/settings-network-proxy.mjs';
 import { keyStoreHint, vaultOffer } from '../src/core/secrets/offer.mjs';
 import { planSetupApply } from '../src/core/setup/apply.mjs';
@@ -23,10 +24,10 @@ const trackDom = useDomRelease(afterEach);
 const counts = (vault = {}, files = {}) => ({ vault: { settings: 0, mcp: 0, plugin: 0, proxy: 0, ...vault }, files: { settings: 0, mcp: 0, plugin: 0, proxy: 0, ...files } });
 const st = (over = {}) => ({ backend: 'fake', label: 'macOS Keychain', state: 'ready', vault: 'readable', checkedAt: '2026-11-26T10:00:00.000Z', counts: counts({ settings: 2, mcp: 1 }), ...over });
 
-function page({ flag = true } = {}) {
+function page() {
   const dom = trackDom(new JSDOM(readIndexHtml(), { url: 'http://localhost:4317/' }));
   const doc = dom.window.document;
-  doc.documentElement.dataset.flags = flag ? 'secretVault' : '';
+  doc.documentElement.dataset.flags = '';
   return { doc, card: doc.getElementById('secret-vault-card') };
 }
 
@@ -47,16 +48,53 @@ test('the model: each state has its words, its tone and at most one primary', ()
   assert.equal(kindsLine(counts({ settings: 2, mcp: 1, proxy: 1 }).vault), '2 provider and model keys, 1 MCP secret, 1 proxy login');
 });
 
-test('Settings card: in the General pane after Security; hidden and never fetched with the flag off', async () => {
-  const off = page({ flag: false });
-  assert.equal(off.card.closest('.settings-pane').dataset.tab, 'general');
-  assert.equal(off.card.previousElementSibling.id, 'security-card');
-  assert.equal(off.card.dataset.flag, 'secretVault');
-  let fetched = 0;
-  await loadSecretVaultCard(off.doc, { json: async () => { fetched++; return {}; } });
-  assert.equal(fetched, 0);
-  assert.equal(off.card.hidden, true);
-  assert.equal(off.doc.getElementById('aboutSecretsRow'), null, 'the About row is gone: the card absorbed it');
+test('Settings card: in the General pane after Security; loads with no flag', async () => {
+  const { doc, card } = page();
+  assert.equal(card.closest('.settings-pane').dataset.tab, 'general');
+  assert.equal(card.previousElementSibling.id, 'security-card');
+  assert.equal(card.dataset.flag, undefined);
+  assert.equal(card.hidden, false);
+  const urls = [];
+  await loadSecretVaultCard(doc, { json: async (u) => { urls.push(u); return u === '/api/secrets/notice' ? { notice: null } : st(); } });
+  assert.deepEqual(urls, ['/api/secrets/status', '/api/secrets/notice']);
+  assert.equal(doc.getElementById('aboutSecretsRow'), null, 'the About row is gone: the card absorbed it');
+});
+
+test('off without a vault: State and Still in files, Turn on only; off with a vault left keeps Check now and Export', () => {
+  const { card } = page();
+  const buttons = () => [...card.querySelectorAll('.sv-actions button')].map((b) => b.textContent);
+  const rows = () => [...card.querySelectorAll('.sv-row')].map((r) => r.dataset.row);
+  const off = { backend: 'none', label: null, state: 'off', vault: 'none', checkedAt: '2026-11-26T10:00:00.000Z', enabled: false, counts: counts({}, { settings: 1 }) };
+  assert.equal(paintSecretVault(card, off).detail, 'Saved keys are in their files, readable only by your user. Turn on keeps them in the vault.');
+  assert.deepEqual(rows(), ['state', 'files']);
+  assert.deepEqual(buttons(), ['Turn on']);
+  paintSecretVault(card, { ...off, counts: counts() });
+  assert.deepEqual(rows(), ['state']);
+  const left = paintSecretVault(card, st({ enabled: false }));
+  assert.deepEqual([left.state, left.value, left.primary], ['off', 'Off', 'turn-on']);
+  assert.equal(left.detail, 'Keys in the vault still work. New keys you save go to their files. Turn on moves them into the vault.');
+  assert.deepEqual(buttons(), ['Turn on', 'Check now', 'Export to files']);
+  assert.match(vaultModel({ state: 'locked', label: 'macOS Keychain' }, counts()).detail, /Keys stay in their files, readable only by your user\.$/);
+  assert.doesNotMatch(vaultModel({ state: 'locked', label: 'macOS Keychain' }, counts({ mcp: 1 })).detail, /Keys stay in their files/);
+  assert.match(moveMessage({ label: 'macOS Keychain', counts: counts() }), /^New keys you save go into the vault\./);
+});
+
+test('a move that failed after Turn on: the alert does not say nothing changed; 0 moved reads Secret vault on', async () => {
+  for (const outcome of ['MOVE_BUSY', 'ok']) {
+    const { doc, card } = page();
+    const toasts = [];
+    const json = async (url) => {
+      if (url === '/api/secrets/status') return { state: 'off', vault: 'none', enabled: false, counts: counts() };
+      if (url === '/api/secrets/notice') return { notice: null };
+      if (outcome === 'ok') return { ok: true, moved: 0, status: st() };
+      throw Object.assign(new Error('x'), { body: { error: 'The vault is on for new keys.', code: outcome } });
+    };
+    await loadSecretVaultCard(doc, { json, confirm: async () => true, notify: (t) => toasts.push(t) });
+    card.querySelector('[data-act="turn-on"]').click();
+    await new Promise((r) => setTimeout(r, 20));
+    if (outcome === 'ok') assert.equal(toasts[0].title, 'Secret vault on');
+    else assert.doesNotMatch(card.querySelector('.card-alert').textContent, /Nothing changed/);
+  }
 });
 
 test('Settings card: rows, one badge each, counts by kind, the time only in a tooltip, one primary', () => {
@@ -116,22 +154,30 @@ test('Export: a danger confirm with the warning, then the command to copy; no re
   assert.deepEqual(urls, ['/api/secrets/status', '/api/secrets/notice'], 'export has no HTTP door');
 });
 
-test('Secrets at rest: Vault (green) natively, Files (0600) without it, files in a container; no row with the flag off', () => {
-  assert.equal(secretsAtRestRow({ where: 'native', flagOn: false, vaultOn: false }), null);
-  assert.deepEqual([secretsAtRestRow({ where: 'native', flagOn: true, vaultOn: true }).value, secretsAtRestRow({ where: 'native', flagOn: true, vaultOn: true }).tone], ['Vault', 'ok']);
-  assert.equal(secretsAtRestRow({ where: 'native', flagOn: true, vaultOn: false }).value, 'Files (0600)');
-  assert.match(secretsAtRestRow({ where: 'hardened', flagOn: true, vaultOn: false }).detail, /not available in a container/);
-  const p = securityPosture({ env: {}, secretVault: { flagOn: true, vaultOn: true } });
+test('Secrets at rest: Vault (green) natively, Files (0600) without it, files in a container; always a row', () => {
+  const on = secretsAtRestRow({ container: false, vaultOn: true });
+  assert.deepEqual([on.value, on.tone], ['Vault', 'ok']);
+  assert.equal(secretsAtRestRow({ container: false, vaultOn: false }).value, 'Files (0600)');
+  assert.match(secretsAtRestRow({ container: true, vaultOn: false }).detail, /not available in a container/);
+  const p = securityPosture({ env: {}, secretVault: { container: false, vaultOn: true } });
   assert.equal(p.rows.at(-1).id, 'secrets');
-  assert.equal(securityPosture({ env: {} }).rows.some((r) => r.id === 'secrets'), false, 'flag off: unchanged');
+  const remote = securityPosture({ env: {}, remoteMode: true, secretVault: { container: false, vaultOn: true } });
+  assert.equal(remote.rows.find((r) => r.id === 'secrets').value, 'Vault', 'a native install with remote access keeps its vault');
+  assert.equal(securityPosture({ env: {} }).rows.some((r) => r.id === 'secrets'), false, 'no facts: no row');
 });
 
-test('detection asks no key store: the hint and the offer read only the place, the flag, the fake state and the files', () => {
+test('detection asks no key store: the hint and the offer read only the place, the setting, the fake state and the files', () => {
   assert.equal(keyStoreHint({ env: { NODE_TEST_CONTEXT: 'child-v8' } }).usable, false, 'a test never reaches the real store');
   assert.equal(keyStoreHint({ env: { WORCA_BOX: 'hardened' } }).reason, 'container');
   assert.equal(keyStoreHint({ env: {}, platform: 'darwin', keyring: () => ({}) }).label, 'macOS Keychain');
   assert.equal(keyStoreHint({ env: {}, platform: 'darwin', keyring: () => null }).usable, false);
   assert.equal(vaultOffer({ env: { WORCA_CONTAINER: '1' } }).state, 'container');
+  const none = counts();
+  const maybe = { kind: 'secret-service', label: 'Secret Service', usable: 'maybe' };
+  assert.equal(vaultOffer({ env: {}, hint: maybe, counts: none, last: null }).state, 'unavailable', 'never says On without a key store');
+  assert.equal(vaultOffer({ env: {}, hint: maybe, counts: none, last: { state: 'ready' } }).state, 'on');
+  assert.equal(vaultOffer({ env: {}, hint: maybe, counts: counts({}, { mcp: 1 }), last: null }).offer, true);
+  assert.equal(vaultOffer({ env: {}, hint: { ...maybe, usable: true }, counts: none, last: { state: 'unavailable' } }).state, 'unavailable');
 });
 
 test('setup assistant: the choice shows only with an offer; Move sends access.vault, which plans the vault-move step', async () => {
@@ -141,9 +187,10 @@ test('setup assistant: the choice shows only with an offer; Move sends access.va
   const seg = (opts, value) => { const d = doc.createElement('div'); d.dataset.value = value; d.textContent = opts.map((o) => o[1]).join('|'); return d; };
   assert.equal(vaultChoiceSection({ doc, vault: null, seg, section }), null);
   assert.equal(vaultChoiceSection({ doc, vault: { state: 'container' }, seg, section }), null);
+  assert.equal(vaultChoiceSection({ doc, vault: { state: 'disabled', offer: false }, seg, section }), null);
   const s = vaultChoiceSection({ doc, vault: { offer: true, state: 'off', label: 'macOS Keychain', inFiles: 3 }, value: undefined, onPick: () => {}, seg, section });
   assert.equal(s.querySelector('div').dataset.value, 'keep', 'skippable: Keep in files is the default');
-  assert.match(s.textContent, /3 saved secrets stay/);
+  assert.match(s.textContent, /3 saved secrets stay in their files for now, readable only by your user\./);
   assert.ok(s.querySelector('a[href*="secrets.md"]'));
   const on = vaultChoiceSection({ doc, vault: { offer: false, state: 'on', label: 'macOS Keychain' }, seg, section });
   assert.match(on.textContent, /^On · /m);
@@ -171,7 +218,7 @@ test('worca setup: asks once when there is something to move; y adds the vault-m
   assert.ok(asked.some((q) => /Move the 2 saved secrets into the secret vault \(key in macOS Keychain\)\? \[y\/N\]/.test(q)), asked.join(''));
 });
 
-test('the field note: shown while the vault takes saves, never in a container or with the flag off', async () => {
+test('the field note: shown while the vault takes saves, never in a container or with the setting off', async () => {
   for (const [state, want] of [['ready', true], ['container', false], ['locked', false]]) {
     forgetVaultNoteStatus();
     const { doc } = page();
@@ -181,12 +228,37 @@ test('the field note: shown while the vault takes saves, never in a container or
     assert.equal(wrap.querySelector('.sv-field-note')?.textContent === VAULT_NOTE_TEXT, want, state);
   }
   forgetVaultNoteStatus();
-  const { doc } = page({ flag: false });
-  const wrap = doc.createElement('div'); const input = doc.createElement('input'); wrap.append(input);
-  addVaultNote(input, { fetchFn: async () => { throw new Error('fetched'); } });
+  const { doc } = page();
+  const wrap = doc.createElement('div'); const input = doc.createElement('input'); wrap.append(input); doc.body.append(wrap);
+  addVaultNote(input, { fetchFn: async () => ({ ok: true, json: async () => ({ state: 'ready', vault: 'readable', enabled: false }) }) });
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(wrap.querySelector('.sv-field-note'), null);
   forgetVaultNoteStatus();
+});
+
+test('a Worca home that keeps settings keys in settings.json: no note on a settings key field, and the words say so', async () => {
+  forgetVaultNoteStatus();
+  const { doc } = page();
+  const field = () => { const w = doc.createElement('div'); const i = doc.createElement('input'); w.append(i); doc.body.append(w); return i; };
+  const status = { state: 'ready', vault: 'readable', enabled: true, settingsKeys: false };
+  const fetchFn = async () => ({ ok: true, json: async () => status });
+  const key = field(); const other = field();
+  addVaultNote(key, { fetchFn, settingsKey: true });
+  addVaultNote(other, { fetchFn });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(key.parentElement.querySelector('.sv-field-note'), null);
+  assert.equal(other.parentElement.querySelector('.sv-field-note')?.textContent, VAULT_NOTE_TEXT);
+  forgetVaultNoteStatus();
+
+  const has = (t) => assert.ok(t.includes(SETTINGS_KEYS_IN_FILE_TEXT), t);
+  for (const s of [status, { ...status, state: 'off' }]) has(vaultModel(s, {}).detail);
+  assert.equal(vaultModel({ ...status, settingsKeys: true }, {}).detail.includes(SETTINGS_KEYS_IN_FILE_TEXT), false);
+  has(moveMessage(status));
+  has(secretsAtRestRow({ container: false, vaultOn: true, settingsKeys: false }).detail);
+  assert.ok(statusLines({ state: 'ready', label: 'K', vault: 'readable' }, { settingsKeys: false }).includes(SETTINGS_KEYS_IN_FILE_TEXT));
+  assert.equal(statusLines({ state: 'ready', label: 'K', vault: 'readable' }).includes(SETTINGS_KEYS_IN_FILE_TEXT), false);
+  const section = (_t, _h, ...kids) => { const n = doc.createElement('div'); n.append(...kids); return n; };
+  has(vaultChoiceSection({ doc, vault: { offer: false, state: 'on', label: 'K', settingsKeys: false }, section }).textContent);
 });
 
 test('proxy card: natively with the login in the vault it says so; in a container it keeps saying the sidecar', () => {

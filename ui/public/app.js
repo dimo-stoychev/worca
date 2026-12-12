@@ -98,7 +98,7 @@ import { paintMarkedSelect } from './models/brand-marks.mjs';
 import { telemetrySlotHtml, paintTelemetry } from './run-telemetry-view.mjs';
 import { copyButton, copyFromButton, flashCopy, writeClipboard } from './copy-button.mjs';
 import { paintSessionsTab, sessionsTabVisible, sessionsBadge, sessionRowLine, sessionRowEl } from './run-sessions-view.mjs';
-import { logLineClass, logLineTime, serializeLog, cycleSeparatorBefore, newCycleState, projectLogRecord } from './log-line.mjs';
+import { logLineClass, logLineTime, serializeLog, cycleSeparatorBefore, newCycleState, projectLogRecord, isThinkingRec, thinkingExcerpt } from './log-line.mjs';
 import { readLogView, writeLogView, paintLogMsg, applyLogView, syncLogViewSeg } from './log-view.mjs';
 import { logLineVisible, logFacets, compileLogFilter } from './log-filter.mjs';
 import { alreadyApplied, noteBoot } from './ws-seq.mjs';
@@ -162,7 +162,7 @@ import {
   memoryRoute, renderHealthCard, renderFileList, renderEditor, collectEditor, renderProposals,
   renderMemoryHistory, MEMORY_NAME_HELP, formatWhen, parseSnapshotId, patchRunRefs,
   MEMORY_TEAM_SUB, renderMemoryViews, renderTeamCard, renderTeamNotes, renderSeedReview, renderClashCompare, teamLoadOf, teamLoadValue,
-  collectSeedDecisions, seedSummary, seedableCount, renderTeamAvailableLine,
+  collectSeedDecisions, seedSummary, seedableCount, renderTeamAvailableLine, NO_HOST_HINT,
 } from './memory-view.mjs';
 import { createScriptsController, nextCopyKey } from './scripts-view.mjs';
 import { editorOpenFor, runFolderOpenFor, firstChangedLine, buildOpenFileButton, buildOpenRunButton, clearOpenError } from './diff-open-editor.mjs';
@@ -303,6 +303,8 @@ import { createThinkingOrb } from './thinking-orb.mjs';
 import { renderAutoProposal, proposalBands } from './auto-proposal.mjs';
 import { portsFnFor } from '../../src/shared/graph/ports.mjs';
 import { indexByKey } from '../../src/shared/graph/agent-meta.mjs';
+import { coerceAgentIcon, coerceDraftIcon } from '../../src/shared/graph/agent-icon.mjs';
+import { createAgentIconPicker } from './agent-icon-picker.mjs';
 import { stepOrder } from '../../src/shared/graph/steps.mjs';
 import { SESSION_DEFAULT_LABEL, sessionStartNotices } from '../../src/shared/graph/sessions.mjs';
 import { isBrowsableKind } from '../../src/shared/artifact-kinds.mjs';
@@ -350,6 +352,8 @@ import { loadSecretVaultCard } from './settings/secret-vault-card.mjs';
 import { createUpdateUi } from './update-view.mjs';
 import { renderReasonOptions, renderOptIns, previewText, reportBlobParts, REPORT_PREVIEW_DEBOUNCE_MS } from './report-run.mjs';
 import { openScheduleSheet, closeScheduleSheet, browserTimeZone } from './schedule-sheet.mjs';
+import { openScheduleDialog, closeScheduleDialog } from './scheduled-runs/schedule-dialog.mjs';
+import { defragRunText, defragSchedulePick } from './scheduled-runs/schedule-words.mjs';
 import {
   freshSyncState, ago, listRowModel, projectBarModel, wsRollupModel, ffRefusalCopy, syncStageLabel, syncStageTitle, fetchedAgo, isSyncableBranchName,
   runOutcomeModel, openSyncDialog, chooseSyncRefusal, NO_COMMITS_HINT,
@@ -363,6 +367,7 @@ import { runCostBreakdown, floorText, auxLabelForSubagent } from '../../src/shar
 import { costBreakdownEl, costSummaryText, awayTotalText } from './cost-breakdown.mjs';
 import { describeRun, describeNewRun, describeAwayRow } from '../../src/shared/away-mode/describe.mjs';
 import { createSchedulesView } from './schedules-view.mjs';
+import { scheduleHref, parseScheduleParam } from './scheduled-runs/schedule-links.mjs';
 import { createRunPrFields, mountWorkspacePrSetting, knownPrExempt, loadRunPrAuto, knownPrAuto, prAutoOutcome } from './pr-auto-view.mjs';
 import { createRequirementsView } from './requirements-view.mjs';
 import { mountDesignView } from './design/view.mjs';
@@ -1915,11 +1920,17 @@ function handleServerMessage(msg) {
       dropParkedRuns((e) => gone.has(e.runId));
     }
     // The Archived feed, once loaded, goes stale on the same change: reloadRunsHistory refetches it while the Runs
-    // page is open; elsewhere it is dropped so the next Archived paint fetches afresh.
+    // page is open; elsewhere it is dropped so the next Archived paint fetches afresh. Neither list is reloaded
+    // there, so neither may decide a remembered run is gone until it is (#1566).
     if (inRunsView()) reloadRunsHistory();
-    else if (state.historyArchived !== null) state.historyArchived = null;
+    else { historyFresh = false; historyArchivedFresh = false; if (state.historyArchived !== null) state.historyArchived = null; }
     gatherRunGroups();
     if (currentView() === 'stats') loadStatsView();
+    // The Schedules page's Done follows a run that finishes (its outcome): one reload a second at most.
+    if (currentView() === 'schedules') {
+      clearTimeout(schedulesPipelinesTimer);
+      schedulesPipelinesTimer = setTimeout(() => { if (currentView() === 'schedules') void schedulesView.load(); }, 1000);
+    }
     if (askPanel) chatWidgetsHost.onFrame(msg);   // chat widgets fixes C2: a settled run's card reads it again (after `settled`)
     return;
   }
@@ -3705,7 +3716,7 @@ function wfvChatActions() {
     saveAgentDraft: async (d) => {
       try {
         const res = await fetch('/api/agents', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ meta: { ...(d.meta || {}), key: d.key }, markdown: d.markdown || '' }) });
+          body: JSON.stringify({ meta: coerceDraftIcon({ ...(d.meta || {}), key: d.key }), markdown: d.markdown || '' }) });
         const data = await safeJson(res);
         if (!res.ok) return { ok: false, error: data.error || `HTTP ${res.status}` };
         await invalidateAgentCaches();             // the Library row exists before it is shown
@@ -3953,7 +3964,7 @@ function wfvGoCanvas() {
 // The headless-Chrome probe seam (tools/verify-composer-cdp.mjs): the live engine and its view.
 if (typeof window !== 'undefined') window.__gv = () => (gvComposer ? { c: gvComposer, v: gvComposer.view } : null);
 if (typeof window !== 'undefined') window.__gvImport = (obj) => gvImportWorkflowObject(obj);   // test seam for the Import dialog
-if (typeof window !== 'undefined') window.__wfv = { routeWorkflows, wfvOpenSheet, wfvCloseSheet, openAgentDraft, openScriptDraft, openBuildFromAsk, sheet: () => wfvSheet, library: () => wfvLibrary, chat: () => wfvChat, session: WFV_SESSION };
+if (typeof window !== 'undefined') window.__wfv = { chatActions: () => wfvChatActions(), routeWorkflows, wfvOpenSheet, wfvCloseSheet, openAgentDraft, openScriptDraft, openBuildFromAsk, sheet: () => wfvSheet, library: () => wfvLibrary, chat: () => wfvChat, session: WFV_SESSION };
 
 // Leave-guard: the engine stays MOUNTED (DOM + undo ring), its document listeners go, the sheet closes.
 function workflowsExit() {
@@ -4428,6 +4439,29 @@ async function loadEnabledPluginNames() {
   enabledPluginNames = null;
 }
 
+/**
+ * The workflow picker's rows: Auto first (a client-side constant, D24: /api/workflows never lists wf_auto), then Default
+ * or the saved list. Simple mode (docs/ui-levels.md) offers Auto, Default and the workflows Chat saved (origin 'auto',
+ * #1126); the workflow already wanted stays listed whatever it is, so a non-default value is never hidden from the run
+ * it applies to. Memory defragment holds exactly one scope, and a workspace run has no single project to resolve
+ * `project` against (the server 400s), so it is disabled on a workspace target. Pure.
+ * @returns {Array<{ id: string, label: string, disabled: boolean, needsRepo: boolean }>}
+ */
+function workflowChoices(workflows, { simple = false, want = '', workspace = false } = {}) {
+  const list = [AUTO_WORKFLOW, ...(workflows.length ? workflows : [{ id: 'wf_default', name: 'Default' }])];
+  const out = [];
+  for (const wf of list) {
+    if (simple && wf.id !== AUTO_WORKFLOW_ID && wf.id !== 'wf_default' && wf.origin !== 'auto' && wf.id !== want) continue;
+    out.push({
+      id: wf.id,
+      label: wf.id === AUTO_WORKFLOW_ID ? wf.name : (workflowPickerLabel(wf, enabledPluginNames) || wf.id),
+      disabled: wf.id === MEMORY_DEFRAG_WORKFLOW_ID && workspace,
+      needsRepo: !!wf.needsRepo,
+    });
+  }
+  return out;
+}
+
 // Fill #workflowSelect with Default + saved names, preserving/falling back to
 // the active selection (state.workflowId), then render that workflow's config.
 async function loadWorkflowsInto(selectId) {
@@ -4446,26 +4480,19 @@ async function loadWorkflowsInto(selectId) {
     return;
   }
   const isWorkspace = state.runTarget === 'workspace';
-  // Auto is a client-side constant (D24): /api/workflows never lists wf_auto and the row stub has no graph.
-  const list = [AUTO_WORKFLOW, ...(workflows.length ? workflows : [{ id: 'wf_default', name: 'Default' }])];
   const want = selectId || state.workflowId || AUTO_WORKFLOW_ID;
   sel.innerHTML = '';
-  // Simple mode (docs/ui-levels.md) offers Auto, Default and the workflows Chat saved (origin 'auto', #1126).
-  // The workflow already selected stays listed whatever it is: a non-default value is never hidden from the
-  // run it applies to.
-  const simplePicker = !levelAtLeast('advanced');
-  list.forEach((wf) => {
-    if (simplePicker && wf.id !== AUTO_WORKFLOW_ID && wf.id !== 'wf_default' && wf.origin !== 'auto' && wf.id !== want) return;
-    const o = option(wf.id, wf.id === AUTO_WORKFLOW_ID ? wf.name : (workflowPickerLabel(wf, enabledPluginNames) || wf.id));
-    // Memory defragment holds exactly one scope, and a workspace run has no single project to
-    // resolve `project` against (the server 400s) — so it is disabled on a workspace target.
-    if (wf.id === MEMORY_DEFRAG_WORKFLOW_ID && isWorkspace) { o.disabled = true; o.title = 'Memory defragment runs on one project'; }
-    o.dataset.needsRepo = wf.needsRepo ? '1' : '';
+  const choices = workflowChoices(workflows, { simple: !levelAtLeast('advanced'), want, workspace: isWorkspace });
+  for (const c of choices) {
+    const o = option(c.id, c.label);
+    if (c.disabled) { o.disabled = true; o.title = 'Memory defragment runs on one project'; }
+    o.dataset.needsRepo = c.needsRepo ? '1' : '';
     sel.appendChild(o);
-  });
+  }
   // Fall back to Default if the wanted id is gone (a deleted workflow). Memory defragment holds one
-  // project scope, so a workspace target SHOWS Default in its place but never persists it.
-  const known = list.some((wf) => wf.id === want);
+  // project scope, so a workspace target SHOWS Default in its place but never persists it. The Simple
+  // filter never drops the wanted id, so the rows know it exactly when the whole list does.
+  const known = choices.some((c) => c.id === want);
   if (!known) state.pinWorkflowId = null;   // U-T9: a pinned workflow that is gone leaves no stale pin
   state.workflowId = !known || (isWorkspace && want === MEMORY_DEFRAG_WORKFLOW_ID) ? 'wf_default' : want;
   sel.value = state.workflowId;
@@ -5712,7 +5739,56 @@ const cloneLogViewSeg = () => {
 
 // Build one .log-line node from a normalized log record. (Same DOM shape the
 // old global appendLog produced: ts/src/msg spans + lvl class.)
-function buildLogLine({ source, level, text, ts, sub, path, kind, desc }) {
+// Open "Thinking" rows, keyed by the record object: the filter/search repaints reuse the same records, so a row
+// the person opened stays open. Per row; a History refetch re-projects its records and collapses them again.
+const expandedThinking = new WeakSet();
+
+function buildThinkingBody(rec) {
+  const body = document.createElement('div');
+  body.className = 'log-thinking-body';
+  // The head's tooltip caution, repeated here: touch screens never show a title.
+  const note = document.createElement('div');
+  note.className = 'log-thinking-note';
+  note.textContent = "The model's own account of its reasoning, sometimes a summary.";
+  const text = document.createElement('div');
+  text.className = 'log-thinking-text';
+  text.textContent = String(rec.text ?? '');
+  body.append(note, text);
+  body.hidden = !expandedThinking.has(rec);
+  return body;
+}
+
+// The model's reasoning: one collapsed row (head button + hidden full text). Not an artifact link, not a Summaries row.
+function buildThinkingMsg(rec) {
+  const msg = document.createElement('div');
+  msg.className = 'log-msg log-thinking-msg';
+  const head = document.createElement('button');
+  head.type = 'button';
+  head.className = 'log-thinking-head';
+  head.title = "How the model describes its reasoning. Some harnesses send a summary rather than the full text, and it isn't a verified record of how the answer was reached.";
+  const label = document.createElement('span');
+  label.className = 'log-thinking-label';
+  label.textContent = 'Thinking';
+  const excerpt = document.createElement('span');
+  excerpt.className = 'log-thinking-excerpt';
+  const ex = thinkingExcerpt(rec.text);
+  excerpt.textContent = ex ? ` — ${ex}` : '';
+  head.append(icon(document, 'chevron', 12, 'ic log-thinking-chev'), label, excerpt);
+  const body = buildThinkingBody(rec);
+  head.setAttribute('aria-expanded', String(!body.hidden));
+  head.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = body.hidden;
+    body.hidden = !open;
+    head.setAttribute('aria-expanded', String(open));
+    if (open) expandedThinking.add(rec); else expandedThinking.delete(rec);
+  });
+  msg.append(head, body);
+  return msg;
+}
+
+function buildLogLine(rec) {
+  const { source, level, text, ts, sub, path, kind, desc } = rec;
   const line = document.createElement('div');
   line.className = logLineClass(level, sub);
 
@@ -5727,7 +5803,10 @@ function buildLogLine({ source, level, text, ts, sub, path, kind, desc }) {
   // An artifact line with a path becomes a link: the delegated handler on the log
   // pane opens it in the viewer (resolving the run from the pane's _artifactCtx).
   let m;
-  if (level === 'artifact' && path) {
+  if (isThinkingRec(rec)) {
+    line.className += ' log-thinking';
+    m = buildThinkingMsg(rec);
+  } else if (level === 'artifact' && path) {
     m = document.createElement('a');
     m.className = 'log-msg log-artifact';
     m.href = '#';
@@ -11892,6 +11971,9 @@ async function duplicateAgentCard(a) {
   const { key, origin, agentFile, agentPath, descriptionDerived, ...rest } = full.meta || {};
   const meta = { ...rest, displayName: `${full.meta.displayName || a.key} (copy)` };
   if (descriptionDerived) meta.description = '';
+  // A legacy or hand-edited icon is coerced, never refused: Duplicate is not a place a person picked it.
+  meta.icon = coerceAgentIcon(rest.icon);
+  if (!meta.icon) delete meta.icon;
   try {
     const res = await fetch('/api/agents', {
       method: 'POST',
@@ -11950,7 +12032,7 @@ const PORT_OWN_KEYS = ['id', 'type', 'required', 'loop', 'expands', 'as', 'direc
  * worca's field survives an edit by an older one.
  */
 const AGENT_OWN_KEYS = [
-  'key', 'displayName', 'description', 'color', 'runnerType', 'order', 'domain', 'scope', 'icon',
+  'key', 'displayName', 'description', 'color', 'runnerType', 'order', 'domain', 'scope', 'icon', 'iconImage',
   'fanOut', 'asksQuestions', 'questionsLocked', 'questionsDefault', 'inputs', 'outputs', 'verdict',
   'sideEffect', 'mockRole', 'wantsRequest', 'workspaceFanOut', 'workspaceStrategy',
   'workspaceVariantOf', 'placeable', 'requiresSkills', 'promptHints', 'metaVersion', 'ask',
@@ -12316,6 +12398,9 @@ function disposeAgentForm(root) {
     try { row.__editor?.destroy(); } catch { /* already gone */ }
     try { row.__preview?.dispose(); } catch { /* Task 7; absent until then */ }
   }
+  for (const el of root.querySelectorAll('.aip-root')) {
+    try { el.__picker?.destroy(); } catch { /* already gone */ }
+  }
 }
 
 /** One ports section (head + list + the section-level hint). */
@@ -12482,12 +12567,20 @@ function agentFormRender(host, meta, opts = {}) {
       placeholder: 'required for verifiers, e.g. review-cycle{cycle}.json',
     })),
   );
+  const iconPicker = createAgentIconPicker({
+    doc: document,
+    value: { icon: m.icon || '', iconImage: m.iconImage || '' },
+    getColor: () => m.color || 'amber',
+    agents: state.agentsList,
+    fetchImpl: (...a) => fetch(...a),
+    confirm: confirmModal,
+  });
   const row3 = document.createElement('div');
   row3.className = 'row-3';
   row3.append(
     fmField('Domain', fmInput('agent-f-domain', m.domain || '', { placeholder: 'general' })),
     fmField('Scope', fmSelect('agent-f-scope', AGENT_SCOPES, m.scope || 'project')),
-    fmField('Icon (SVG path)', fmInput('agent-f-icon', m.icon || '', { placeholder: '<path d="…"/>' })),
+    fmField('Icon', iconPicker.el, 'agent-icon-field'),
   );
   frag.append(row1, row2, row3, fmHint('pf-hint-agent'));
   frag.append(buildPortsSection('in', m.inputs), buildPortsSection('out', m.outputs));
@@ -12613,7 +12706,12 @@ function bindAgentForm(host) {
     }
   });
   // One handler for every field: the hint set is a pure function of the form.
-  host.addEventListener('change', () => refreshAgentForm(host));
+  host.addEventListener('change', (ev) => {
+    if (ev.target && ev.target.matches && ev.target.matches('.agent-f-color')) {
+      for (const p of host.querySelectorAll('.aip-root')) p.__picker?.setColor(ev.target.value);
+    }
+    refreshAgentForm(host);
+  });
   // `change` on a text input only fires on blur; the id/filename/verdict hints
   // must track typing, so mirror it on input.
   host.addEventListener('input', (ev) => {
@@ -12692,6 +12790,8 @@ function agentFormRead(host) {
   if (val('agent-f-scope') === 'workspace-only') meta.scope = 'workspace-only';
   const icon = val('agent-f-icon').trim();
   if (icon) meta.icon = icon;
+  const iconImage = val('agent-f-iconimage').trim();
+  if (iconImage) meta.iconImage = iconImage;
   const sideEffect = val('agent-f-sideeffect');
   if (sideEffect) meta.sideEffect = sideEffect;
   const mockRole = val('agent-f-mockrole');
@@ -12765,7 +12865,7 @@ async function openAgentSheet(key, { edit = false } = {}) {
  *  form row Save would refuse included — against what openAgentEdit painted. A hidden pane (never opened, Cancelled,
  *  saved) holds none. A form's live preview is not in it: trying the form there changes nothing Save writes. */
 function agentEditSnap(pane) {
-  return JSON.stringify([...pane.querySelectorAll('input, select, textarea')].filter((n) => !n.closest('.afm-preview'))
+  return JSON.stringify([...pane.querySelectorAll('input, select, textarea')].filter((n) => !n.closest('.afm-preview') && !n.closest('.aip-transient'))
     .map((n) => (n.type === 'checkbox' ? n.checked : n.value)));
 }
 function agentEditDirty(pane) {
@@ -12802,10 +12902,15 @@ async function openAgentEdit(card, a) {
 
 // #555: Save shows busy → "Saved"; a client rule is a field error on the offending input, a
 // server refusal a card alert above the buttons; success closes the pane and raises a toast.
+const ICON_STAGED_MSG = 'Add this icon to the gallery or cancel it before saving.';
 async function saveAgentEdit(card, a, pane) {
   clearFieldErrors(pane);
   cardAlert(pane, null);
   const { problems, problemFields, ...body } = agentFormRead(pane);
+  if (pane.querySelector('.agent-f-iconstaged')?.value === '1') {   // D8: a staged icon is neither saved nor dropped
+    fieldError(pane.querySelector('.aip-root'), ICON_STAGED_MSG, { focus: true });
+    return;
+  }
   // The rules the store cannot see (decisions P20, P21): two rows with one form id, a row with none.
   if (problems.length) {
     problemFields.forEach(([input, rule], i) => fieldError(input, rule, { focus: i === 0 }));
@@ -15932,7 +16037,7 @@ async function enterAgentWizard({ draft = null } = {}) {
 
 /** The chat's agent card → Edit…: the wizard's review step with the draft (#workflows/agents/new, so Back works). */
 async function openAgentDraft(draft) {
-  wfvPendingDraft.agent = draft;
+  wfvPendingDraft.agent = draft && draft.meta ? { ...draft, meta: coerceDraftIcon(draft.meta) } : draft;
   if (location.hash.slice(1) === 'workflows/agents/new') await routeWorkflows('agents/new');
   else location.hash = 'workflows/agents/new';
 }
@@ -16052,6 +16157,10 @@ async function saveGeneratedAgent() {
   // derived key left the card offering to save, and to place, the unedited draft as a second agent).
   if (state.agentWizard.chatKey) meta.key = state.agentWizard.chatKey;
   else delete meta.key;
+  if (root.querySelector('.agent-f-iconstaged')?.value === '1') {   // D8: no fieldError surface here (m2)
+    if (el.agwMsg) { el.agwMsg.textContent = ICON_STAGED_MSG; el.agwMsg.className = 'form-msg err'; }
+    return;
+  }
   if (problems.length) {   // decision P20: two rows with one form id never reach the store
     if (el.agwMsg) { el.agwMsg.textContent = problems.join(' · '); el.agwMsg.className = 'form-msg err'; }
     return;
@@ -16256,10 +16365,9 @@ el.form.addEventListener('submit', async (e) => {
   if (isDefragRun) {
     // A defragment run needs no task text: synthesise the same brief and title the API wrapper
     // sends, whatever the shared source switch says (the markdown / plugin panes are skipped).
-    const pn = selectedProjectName();
-    body.prompt = promptText || (state.memoryScope === 'project'
-      ? `Defragment the memory of project ${pn}.` : 'Defragment global memory.');
-    if (!title) body.title = state.memoryScope === 'project' ? `Memory defragment: ${pn}` : 'Memory defragment (global)';
+    const { prompt: dp, title: dt } = defragRunText(state.memoryScope, selectedProjectName());
+    body.prompt = promptText || dp;
+    if (!title) body.title = dt;
   } else if (psrc) {
     const picked = collectSourcePane(el.pluginSourcePane);
     if (picked.error) return cardAlert(newFormCard(), { title: 'Run not started', detail: picked.error });
@@ -16476,7 +16584,7 @@ el.form.addEventListener('submit', async (e) => {
         // Keep the warn tone when the server attached a budget warning. The Schedules page already
         // shows the ticket, so the toast needs no Open action.
         notify({ tone: data.budgetWarning ? 'warn' : 'ok', title: 'Scheduled', detail: data.budgetWarning ? `${line} · ${data.budgetWarning}` : line });
-        location.hash = picked && picked.repeat ? 'schedules/repeating' : 'schedules/once';   // a hash route: Back and reload keep the tab
+        location.hash = scheduleHref(data.scheduleId ? { scheduleId: data.scheduleId } : { ticketId: data.runId });   // lands on its row, opened
         return { ok: true };
       }
 
@@ -16526,20 +16634,25 @@ el.form.addEventListener('submit', async (e) => {
 // the hidden inline add-project panel's .add-project-actions.
 function newFormCard() { return el.form; }
 
-// The split Start button's menu. "Schedule…" is a MODE, not a submit: it opens the sheet at
-// once, before any prompt is typed, exactly like Schedules › Schedule a run (#new/schedule).
-// A time picked before the task waits on the form; Change… on the line re-opens the sheet.
-// The sheet's answer waits on the
-// form ({scheduledFor}|{repeat}, ifMissed, graceMin) and Start run reads as Schedule until it
-// is used or dropped. Never persisted: a reload is a plain form.
+// The split Start button's menu. "Schedule…" is a MODE, not a submit: it opens the New schedule
+// dialog in its `when` mode at once, before any prompt is typed. A time picked before the task
+// waits on the form; Change… on the line re-opens the dialog. The dialog's answer waits on the
+// form ({scheduledFor}|{repeat}|{after}, ifMissed, graceMin) and Start run reads as Schedule until
+// it is used or dropped. Never persisted: a reload is a plain form.
 let pendingSchedule = null;
-const newScheduleSheetOpts = (runTitle = '') => ({
-  mode: 'create', runTitle, defaults: schedulesView.defaults, candidates: fetchAfterCandidates,
-  confirmLabel: 'Set time',   // the form's Schedule button schedules; this one only sets the time
+/** The New run form's target as the dialog's After a run options read it: its workspace, else its project. */
+const formScheduleTarget = () => (state.runTarget === 'workspace'
+  ? { kind: 'workspace', workspaceId: state.selectedWorkspaceId || '' }
+  : { kind: 'project', projectDir: selectedProjectPath() });
+/** The `when` dialog for the New run form (Schedule…, Change…): no task step, the form holds the task. No `gitOn`: the
+ *  form's own source branch picker already offers the branch of the run before it (PREVIOUS_BRANCH). */
+const newScheduleDialogOpts = () => ({
+  mode: 'when',   // confirms as Set time: the form's Schedule button schedules
+  loadOptions: () => fetchAfterOptions(formScheduleTarget()),
   warning: 'A scheduled run is unattended. If this workflow asks questions, the run waits for your answer. Chat notifications can reach you.',
   sync: scheduleSyncOpt(),
 });
-/** The sheet's opt-in Sync block (#527, D16): form state, not server defaults. A scheduled run
+/** The dialog's opt-in Sync block (#527, D16): form state, not server defaults. A scheduled run
  *  cannot ask, so the project's 'ask' reads as 'origin' (D2); workspace = each member's own. */
 function scheduleSyncOpt() {
   const od = state.sync.block?.settings?.onDiverged;
@@ -16551,17 +16664,19 @@ function scheduleSyncOpt() {
     onDiverged: state.runTarget === 'workspace' ? null : projectOnDiverged,
   };
 }
-const pendingScheduleInitial = () => (pendingSchedule
+/** What the dialog starts with for the pick waiting on the form. */
+const scheduleInitialOf = (p) => (p
   ? {
-    ...(pendingSchedule.after
-      ? { after: pendingSchedule.after, afterPolicy: pendingSchedule.afterPolicy }
-      : pendingSchedule.repeat
-        ? { rule: pendingSchedule.repeat.rule, overlap: pendingSchedule.repeat.overlap, maxFailures: pendingSchedule.repeat.maxFailures, ifMissed: pendingSchedule.ifMissed, graceMin: pendingSchedule.graceMin }
-        : { scheduledFor: pendingSchedule.scheduledFor, ifMissed: pendingSchedule.ifMissed, graceMin: pendingSchedule.graceMin }),
+    ...(p.after
+      ? { after: p.after, afterPolicy: p.afterPolicy }
+      : p.repeat
+        ? { rule: p.repeat.rule, overlap: p.repeat.overlap, maxFailures: p.repeat.maxFailures, ifMissed: p.ifMissed, graceMin: p.graceMin }
+        : { scheduledFor: p.scheduledFor, ifMissed: p.ifMissed, graceMin: p.graceMin }),
     // #527: reopening shows the previous Sync choice rather than the form's switch.
-    ...(pendingSchedule.sync ? { sync: pendingSchedule.sync } : {}),
+    ...(p.sync ? { sync: p.sync } : {}),
   }
   : {});
+const pendingScheduleInitial = () => scheduleInitialOf(pendingSchedule);
 /** The schedule line the form and the toast share: "Starts Tue, 02:00", the rule in words, or the predecessor. */
 function scheduleWhenText(pick) {
   if (pick.after) return `Starts when ‘${pick.after.title || 'the run before it'}’ finishes`;
@@ -16594,21 +16709,82 @@ function setPendingSchedule(pick) {
   if (el.wsSourcePrevious) delete el.wsSourcePrevious.dataset.off;   // a NEW pick starts with the switch ON
   syncPreviousBranchEverywhere();
 }
-/** Schedules › Schedule a run (#new/schedule): pick the time first, then describe the task. */
+/** New run's Schedule… and Change…: the `when` dialog seeded with the pick waiting on the form; only a set time waits
+ *  on the form, so Cancel leaves it as it was. The form's target never changes here. A second press while the defaults
+ *  are read owns the dialog: the first one opens nothing (else its dialog, closed by the second, focuses the form). */
+let scheduleForNewSeq = 0;
 async function openScheduleForNew() {
-  if (state.runTarget === 'none') setRunTarget('project', { persist: false });   // P3 (L7): a run without a project cannot be scheduled; the stored choice stays
+  const my = ++scheduleForNewSeq;
   const el0 = el.prompt;
-  const titleEl = document.getElementById('title');
-  const runTitle = titleEl && typeof titleEl.value === 'string' ? titleEl.value.trim() : '';
   const view = document.querySelector('.view[data-view="new"]');
   try {
-    const picked = await openScheduleSheet({ ...newScheduleSheetOpts(runTitle), initial: pendingScheduleInitial() });
-    if (picked) setPendingSchedule(picked);
+    const opts = { ...newScheduleDialogOpts(), defaults: await newScheduleDefaults() };
+    if (my !== scheduleForNewSeq) return;     // a newer press owns the dialog
+    if (currentShownView !== 'new') return;   // left New run while the defaults were read
+    // The options the dialog listed: a run picked from them carries whether its branch is gone (a form hint).
+    let listed = [];
+    const loadOptions = async () => { listed = await opts.loadOptions(); return listed; };
+    const picked = await openScheduleDialog({ ...opts, loadOptions, initial: pendingScheduleInitial() });
+    if (picked) {
+      if (picked.after) {
+        const same = (o) => o && o.kind === picked.after.kind && o.id === picked.after.id;
+        const was = pendingSchedule && same(pendingSchedule.after) ? pendingSchedule.after : null;
+        const opt = listed.find(same);
+        picked.after = { ...picked.after, branchGone: !!(opt ? opt.branchGone : was?.branchGone) };
+      }
+      setPendingSchedule(picked);
+    }
   } finally {
     view?.classList.remove('sched-first');
   }
   try { el0?.focus(); } catch { /* jsdom */ }
 }
+/** A Schedules page change: the PATCH, the toast ('Schedule changed', or the server's reason), then the page reloads. */
+async function patchSchedule(id, body) {
+  try {
+    await sendJson('PATCH', `/api/schedules/${id}`, body);
+    notify({ tone: 'ok', ...splitMessage('Schedule changed') });
+  } catch (err) { notify({ tone: 'err', ...splitMessage(err.message) }); }
+  await schedulesView.load();
+}
+/** The Schedules page's series Edit: the dialog in edit mode, seeded with every stored run rule (a seed with less would
+ *  PATCH defaults over them). Its Save PATCHes the rule and its run rules; a refusal stays in the dialog. */
+async function editSeries(s) {
+  const res = await openScheduleDialog({
+    mode: 'edit', task: s.title || 'Untitled run', targetLabel: projectLabel(s),
+    initial: { rule: s.rule, overlap: s.overlap, maxFailures: s.maxFailures, ifMissed: s.ifMissed, graceMin: s.graceMin, runsCount: s.runsCount },
+    defaults: schedulesView.defaults,
+    submit: async (r) => {
+      try {
+        await sendJson('PATCH', `/api/schedules/${s.id}`, { rule: r.repeat.rule, overlap: r.repeat.overlap, maxFailures: r.repeat.maxFailures, ifMissed: r.ifMissed, graceMin: r.graceMin });
+        return { ok: true };
+      } catch (err) { return { error: err.message }; }
+    },
+  });
+  if (!res) return;
+  notify({ tone: 'ok', ...splitMessage('Schedule changed') });
+  await schedulesView.load();
+}
+/** A ticket's Change time / Change… / Reschedule: the schedule sheet, with the after-candidates of the ticket's
+ *  own target (a chained ticket keeps its After side), then the PATCH. */
+async function changeTicket(t) {
+  const chained = !!t.after;
+  const res = await openScheduleSheet({
+    runTitle: t.title || '', defaults: schedulesView.defaults,
+    initial: chained ? { after: t.after, afterPolicy: t.after.policy } : { scheduledFor: t.runAt, ifMissed: t.ifMissed, graceMin: t.graceMin },
+    candidates: async () => {
+      const r = await fetch(`/api/schedules/after-candidates?${t.workspaceId ? `workspaceId=${encodeURIComponent(t.workspaceId)}` : `projectDir=${encodeURIComponent(t.projectDir || '')}`}`);
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) throw httpError(r, out);
+      return out;
+    },
+  });
+  if (res) await patchSchedule(t.id, res);
+}
+// The Schedules page's "Start from an example": the card's example waits here until the #new/schedule route takes it.
+let pendingScheduleExample = null;
+function openScheduleExample(ex) { pendingScheduleExample = ex; location.hash = 'new/schedule'; }
+function takeScheduleExample() { const ex = pendingScheduleExample; pendingScheduleExample = null; return ex; }
 el.newSchedChange?.addEventListener('click', () => { void openScheduleForNew(); });
 el.newSchedClear?.addEventListener('click', () => setPendingSchedule(null));
 // Run chains: with a predecessor picked, the project-mode Source branch select leads with
@@ -16666,14 +16842,144 @@ const flipWsSourcePrevious = () => {
 el.wsSourcePrevious?.addEventListener('click', flipWsSourcePrevious);
 el.wsSourcePrevious?.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); flipWsSourcePrevious(); } });
 
-async function fetchAfterCandidates() {
-  const q = state.runTarget === 'workspace'
-    ? (state.selectedWorkspaceId ? `workspaceId=${encodeURIComponent(state.selectedWorkspaceId)}` : '')
-    : (selectedProjectPath() ? `projectDir=${encodeURIComponent(selectedProjectPath())}` : '');
-  if (!q) return { runs: [], tickets: [] };
+/** The New schedule dialog's After a run options for a target (`{ kind, projectDir? | workspaceId? }`); none without a
+ *  target. A failed read throws, and the dialog offers Try again. */
+async function fetchAfterOptions(target) {
+  const q = target?.kind === 'workspace'
+    ? (target.workspaceId ? `workspaceId=${encodeURIComponent(target.workspaceId)}` : '')
+    : (target?.projectDir ? `projectDir=${encodeURIComponent(target.projectDir)}` : '');
+  if (!q) return [];
   const res = await fetch(`/api/schedules/after-candidates?${q}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  const data = await safeJson(res);
+  return Array.isArray(data?.options) ? data.options : [];
+}
+
+/** The New schedule dialog's targets: every project, and at Advanced and up every workspace. It starts on the New run
+ *  form's target; with No project, on the last project used (`worca-cc.lastProject` holds its name), else the first.
+ *  The form's own target is never changed. */
+function scheduleTargets() {
+  const targets = (state.projects || []).filter((p) => p && p.path)
+    .map((p) => ({ value: `p:${p.path}`, label: p.name || p.path, kind: 'project', projectDir: p.path, ...(projectKind(p) === 'folder' ? { folder: true } : {}) }));   // a Folder target has no branch to carry
+  if (levelAtLeast('advanced')) {
+    for (const w of state.workspaces || []) if (w && w.id) targets.push({ value: `w:${w.id}`, label: w.name || w.id, kind: 'workspace', workspaceId: w.id, ...(Array.isArray(w.vcs) && w.vcs.length && w.vcs.every((v) => v === 'none') ? { folder: true } : {}) });
+  }
+  const has = (v) => targets.some((t) => t.value === v);
+  let target = '';
+  if (state.runTarget === 'workspace') target = state.selectedWorkspaceId ? `w:${state.selectedWorkspaceId}` : '';
+  else if (state.runTarget === 'project') target = selectedProjectPath() ? `p:${selectedProjectPath()}` : '';
+  if (!has(target)) {
+    const last = localStorage.getItem(LAST_PROJECT_KEY) || '';
+    const byName = last ? (state.projects || []).find((p) => p && p.path && p.name === last) : null;
+    target = byName ? `p:${byName.path}` : (targets.find((t) => t.kind === 'project')?.value || '');
+  }
+  return { targets, target };
+}
+
+/** The dialog's workflows: the New run picker's rows (its Simple filter, its labels; `want` stays listed whatever the
+ *  level) with Auto read as "Auto, Worca picks". Memory defragment carries `memoryScope: true`: the dialog then asks for
+ *  its scope instead of a task and refuses a workspace target. A failed list gives Auto and Default. */
+async function newScheduleWorkflows(target, { want = state.workflowId } = {}) {
+  const workflows = await listWorkflowsApi();
+  const auto = 'Auto, Worca picks';
+  if (workflows === null) return [{ id: AUTO_WORKFLOW_ID, label: auto, disabled: false }, { id: 'wf_default', label: 'Default', disabled: false }];
+  // workspace: false: the dialog's own target select never re-reads this list, so the dialog refuses a workspace itself.
+  return workflowChoices(workflows, { simple: !levelAtLeast('advanced'), want, workspace: false })
+    .map((w) => ({ id: w.id, label: w.id === AUTO_WORKFLOW_ID ? auto : w.label, disabled: w.disabled,
+      ...(w.id === MEMORY_DEFRAG_WORKFLOW_ID ? { memoryScope: true } : {}) }));
+}
+
+/** Post the New schedule dialog's result: the task, the workflow, the target and the When fields, nothing else (the run
+ *  takes the project's settings, as a schedule made from Chat does). A Memory defragment posts its scope with the brief
+ *  and title the Memory page's run uses, and the Normal guardrails. A team cap asks once and posts again, as the form
+ *  does. Answers the dialog's `{ ok: true, answer }` or `{ error }`. */
+async function submitNewSchedule(result) {
+  const { task, target, workflowId, memoryScope, sync: _sync, ...when } = result;
+  let body;
+  if (memoryScope) {
+    const name = (state.projects || []).find((p) => p && p.path === target.projectDir)?.name || target.projectDir;
+    const { prompt, title } = defragRunText(memoryScope, name);
+    body = { prompt, title, workflowId, projectDir: target.projectDir, memoryScope, guardrailsId: 'normal', ...when };
+  } else {
+    body = {
+      prompt: task, workflowId,
+      ...(target.kind === 'workspace' ? { workspaceId: target.workspaceId } : { projectDir: target.projectDir }),
+      ...when,
+    };
+  }
+  // branchGone is a form hint, never part of the wire's { kind, id, title }.
+  if (body.after && 'branchGone' in body.after) { const { branchGone: _bg, ...a } = body.after; body.after = a; }
+  try {
+    const post = (b) => fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+    let res = await post(body);
+    let data = await safeJson(res);
+    if (!res.ok && data && (data.needsPolicyAck || data.code === 'reason_required')) {
+      const choice = await policyRefusalRetry(data, res.status);
+      if (choice) {
+        res = await post({ ...body, pastTeamCap: true, ...(choice.reason ? { policyReason: choice.reason } : {}) });
+        data = await safeJson(res);
+      }
+    }
+    if (res.status === 202 && data && data.runId) {
+      notify({ tone: 'ok', title: 'Scheduled', detail: scheduleWhenText(result) });
+      return { ok: true, answer: data };
+    }
+    return { error: (data && data.error) || 'The schedule could not be saved.' };
+  } catch {
+    return { error: 'Worca could not be reached. Try again.' };
+  }
+}
+
+/** Schedules › New schedule (#new/schedule) and the page's example cards: the New schedule dialog over New run. Schedule
+ *  lands on the new item; Cancel, Close and Escape land on the Schedules page. Leaving New run closes it and stays; a
+ *  newer #new/schedule (a second click) owns the dialog, so the one it replaced lands nowhere. `ex` may also carry
+ *  `workflowId`, `memoryScope` and `target` (a target value, `p:<path>`). `stay`: opened over the page shown now
+ *  (Settings › Memory's Schedule…): Cancel leaves that page as it is. */
+let newScheduleSeq = 0;
+/** The defaults a new schedule inherits (Settings › Runs › Scheduled runs), read from the settings at every open: the
+ *  Schedules page's copy is only as fresh as its last load (a Settings save or another tab changes them). If the read
+ *  fails, that copy, else the built-in ones. */
+async function newScheduleDefaults() {
+  try {
+    const res = await fetch('/api/settings');
+    const d = res.ok ? (await safeJson(res))?.schedule : null;
+    if (d && typeof d === 'object') return { ...schedulesView.defaults, ...d };
+  } catch { /* the built-in defaults */ }
+  return schedulesView.defaults;
+}
+async function openNewScheduleDialog(ex = null, { stay = false } = {}) {
+  const my = ++newScheduleSeq;
+  const view = document.querySelector('.view[data-view="new"]');
+  const where = stay ? currentShownView : 'new';
+  const here = () => my === newScheduleSeq && currentShownView === where;
+  try {
+    try { await bootProjects; } catch { /* not loaded yet: the list as it is */ }
+    if (levelAtLeast('advanced')) { try { await withWorkspaces(); } catch { /* projects only */ } }
+    const { targets, target } = scheduleTargets();
+    // A preset target that is gone (removed while the lists loaded) opens nothing: the form's project never stands in.
+    if (ex?.target && !targets.some((t) => t.value === ex.target)) return;
+    const start = ex?.target || target;
+    const workflows = await newScheduleWorkflows(targets.find((t) => t.value === start) || null, { want: ex?.workflowId || state.workflowId });
+    const defaults = await newScheduleDefaults();
+    if (!here()) return;
+    let answer = null;
+    const result = await openScheduleDialog({
+      mode: 'new', task: ex?.task || '', targets, target: start, workflows, workflowId: ex?.workflowId || state.workflowId,
+      ...(ex?.memoryScope ? { memoryScope: ex.memoryScope } : {}),
+      initial: ex ? ex.pick(Date.now(), browserTimeZone(), defaults) : null,
+      defaults,
+      loadOptions: fetchAfterOptions, gitOn: gitOn(),
+      submit: async (r) => {
+        const out = await submitNewSchedule(r);
+        if (out.ok) answer = out.answer;
+        return out;
+      },
+    });
+    if (result && answer) location.hash = scheduleHref(answer.scheduleId ? { scheduleId: answer.scheduleId } : { ticketId: answer.runId });
+    else if (!result && here() && !stay) location.hash = 'schedules';
+  } finally {
+    if (my === newScheduleSeq) view?.classList.remove('sched-first');
+  }
 }
 
 /** #new/after/<pipelineId> | #new/after/t:<ticketId>: pick the predecessor first, then describe the task. */
@@ -19017,6 +19323,7 @@ function createMemoryController({ host, msgEl, scopeKey, hostProject = null, nav
   const say = (text, kind) => reportStatus(msgEl, 'form-msg', text, kind);
   const route = (name) => { if (navigate) location.hash = memoryRoute(scopeKey, name); };
   const hostRef = () => (typeof hostProject === 'function' ? hostProject() : hostProject);
+  let defragMenu = null;   // the open Defragment ▾ menu's handle
 
   function paint() {
     const active = document.activeElement;
@@ -19026,6 +19333,10 @@ function createMemoryController({ host, msgEl, scopeKey, hostProject = null, nav
     // instead would swallow the typing, and the next Space/Enter would reload the file over the draft.
     const field = hadFocus && active.classList ? ['mem-text', 'mem-name'].find((c) => active.classList.contains(c)) : null;
     const caret = field ? { start: active.selectionStart, end: active.selectionEnd, dir: active.selectionDirection, top: active.scrollTop } : null;
+    // The Defragment │ ▾ split (or its open menu) held the focus: the rebuilt split takes it back.
+    const onSplit = hadFocus && !!active.closest?.('.mem-defrag-split');
+    const splitCls = onSplit && active.classList.contains('mem-defrag') ? 'mem-defrag' : 'mem-defrag-more';
+    if (defragMenu) { defragMenu.close(); defragMenu = null; }
     host.replaceChildren();
     if (!st.report) return;
     // A live defragment run owns the scope: Save / Delete / Restore resume when it finishes (B23).
@@ -19041,6 +19352,7 @@ function createMemoryController({ host, msgEl, scopeKey, hostProject = null, nav
     host.appendChild(right);
     // replaceChildren drops focus to <body>; put it back where the user was.
     if (!hadFocus) return;
+    if (onSplit) { host.querySelector(`.mem-defrag-split .${splitCls}`)?.focus({ preventScroll: true }); return; }
     const same = field ? host.querySelector(`.mem-editor .${field}`) : null;
     if (same && typeof same.focus === 'function') {
       same.focus({ preventScroll: true });
@@ -19183,6 +19495,26 @@ function createMemoryController({ host, msgEl, scopeKey, hostProject = null, nav
     await load(st.selected, { keepDraft: true });
   }
 
+  /** Defragment ▾: one item, Schedule… (menu.mjs owns Escape, an outside press, the pick's focus and aria-expanded). */
+  function openDefragMenu(anchor) {
+    defragMenu = toggleMenu({
+      doc: document, anchor, host: anchor.closest('.btn-split'), className: 'btn-split-menu mem-defrag-menu', align: 'end',
+      label: 'Defragment options',
+      items: [{ label: 'Schedule…', hint: 'Pick when it runs, once or on repeat', onSelect: () => { void scheduleDefrag(); } }],
+    });
+  }
+  /** Schedule…: the New schedule dialog over this page, preset to Memory defragment, this card's scope, the host project
+   *  for global (the scope's own project otherwise), weekly on Monday at 09:00. Cancel stays here. */
+  async function scheduleDefrag() {
+    const scope = scopeKey === 'global' ? 'global' : 'project';
+    const key = scope === 'global' ? hostRef()?.key : scopeKey.slice('projects/'.length);
+    const p = key ? (state.projects || []).find((x) => x && x.key === key) : null;
+    if (!p || !p.path) { say(NO_HOST_HINT, 'err'); return; }   // the caret is disabled with no host: a fallback
+    await openNewScheduleDialog({ workflowId: MEMORY_DEFRAG_WORKFLOW_ID, memoryScope: scope, target: `p:${p.path}`, pick: defragSchedulePick }, { stay: true });
+    // The card repaints on memory frames, so the dialog's own opener can be detached by now: the current caret.
+    if (!document.activeElement || document.activeElement === document.body) host.querySelector('.mem-defrag-more')?.focus({ preventScroll: true });
+  }
+
   const open = (name) => {
     if (navigate && location.hash.slice(1) !== memoryRoute(scopeKey, name)) route(name);
     else void load(name);
@@ -19200,6 +19532,8 @@ function createMemoryController({ host, msgEl, scopeKey, hostProject = null, nav
     if (hit('mem-save')) { void save(); return; }
     if (hit('mem-delete')) { void remove(); return; }
     if (hit('mem-restore')) { void restore(hit('mem-restore').dataset.id); return; }
+    // The caret is a sibling of .mem-defrag, never inside it.
+    if (hit('mem-defrag-more')) { openDefragMenu(hit('mem-defrag-more')); return; }
     if (hit('mem-defrag')) { void defragment(hit('mem-defrag').dataset.runId || ''); return; }
     if (hit('mem-prop-approve')) { void decide(hit('mem-prop-approve').dataset.id, 'approve', hit('mem-prop-approve')); return; }
     if (hit('mem-prop-reject')) { void decide(hit('mem-prop-reject').dataset.id, 'reject', hit('mem-prop-reject')); return; }
@@ -19222,7 +19556,10 @@ function createMemoryController({ host, msgEl, scopeKey, hostProject = null, nav
     selectedName: () => st.selected,
     loaded: () => !!st.report,
     dirty: isDirty,
-    destroy() { memoryHosts.delete(host); host.removeEventListener('click', onClick); host.removeEventListener('keydown', onKey); host.replaceChildren(); },
+    destroy() {
+      if (defragMenu) { defragMenu.close(); defragMenu = null; }
+      memoryHosts.delete(host); host.removeEventListener('click', onClick); host.removeEventListener('keydown', onKey); host.replaceChildren();
+    },
   };
 }
 
@@ -21175,7 +21512,8 @@ async function reloadProviders() {
     const res = await fetch('/api/providers');
     const data = await safeJson(res);
     if (res.ok) mvState.providers = data;
-  } catch { /* keep what we have */ }
+    return res.ok;
+  } catch { return false; /* keep what we have */ }
 }
 
 let copilotPollTimer = null;
@@ -21254,14 +21592,14 @@ async function copilotSignOutFlow() {
 }
 
 // #555: the row's Save button shows busy → "Saved"; the row's line carries only errors.
-// `onError(message)`, when given, shows a refused Save in the row's own place instead of the card's alert.
+// `onError(message, code)`, when given, shows a refused Save in the row's own place instead of the card's alert.
 async function patchProviderFlow(name, body, { btn = null, onError = null } = {}) {
   setProviderMsg(name, '');
   const wasConnected = name === 'copilot' && !!(mvState.providers && mvState.providers.copilot && mvState.providers.copilot.connected);
   const r = await withButton(btn, async () => {
     const res = await fetch(`/api/providers/${encodeURIComponent(name)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const data = await safeJson(res);
-    if (!res.ok) return { ok: false, error: data.error || `HTTP ${res.status}` };
+    if (!res.ok) return { ok: false, error: data.error || `HTTP ${res.status}`, code: data.code };
     mvState.providers = data;
     // The row just saved shows what the server keeps (a typed key gives way to its masked echo): its fields count as
     // drawn, so neither redraw below carries them over. Other rows keep what was typed in them.
@@ -21274,7 +21612,7 @@ async function patchProviderFlow(name, body, { btn = null, onError = null } = {}
   }, { done: 'Saved' });
   if (r.skipped) return false;
   if (!r.ok) {
-    if (onError) onError(r.error);
+    if (onError) onError(r.error, r.code);
     else setProviderMsg(name, r.error, true, 'Not saved');
     return false;
   }
@@ -21309,8 +21647,10 @@ function confirmCopilotHostSwitch(c, toLabel) {
 
 /** The Copilot row's Save: the account, the GHE.com host (with a GHE.com account) and the cap go together. A change that
  *  moves the GitHub host while signed in asks first: the server signs the account out (a sign-in belongs to one host).
- *  Sign in runs it too, for a row not saved yet. Resolves true once the server kept it, false when nothing was saved. */
-async function copilotSaveFlow(btn) {
+ *  The save names the account the question named (agreedSignOut): the server refuses to sign out any other, and then
+ *  the row is read again, once. Sign in runs it too, for a row not saved yet. Resolves true once the server kept it,
+ *  false when nothing was saved. */
+async function copilotSaveFlow(btn, again = false) {
   const body = collectProviderRow(providerRoot(), 'copilot');
   if (!body) return false;
   const c = (mvState.providers && mvState.providers.copilot) || {};
@@ -21318,14 +21658,28 @@ async function copilotSaveFlow(btn) {
   const toHost = body.accountType === 'ghe-com'
     ? String(body.enterpriseHost || '').toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '')
     : 'github.com';
-  // Where the sign-in lives now: githubHost, else github.com for the non-GHE.com types. Null (a GHE.com setting
+  // Where a sign-in lives: githubHost, else github.com for the non-GHE.com types. Null (a GHE.com setting
   // without a usable host) never equals the new host: the save moves the sign-in.
-  const fromHost = c.githubHost || (c.accountType === 'ghe-com' ? null : 'github.com');
-  if (c.connected && toHost !== fromHost) {
-    const label = body.accountType === 'ghe-com' ? (toHost || 'the new host') : (COPILOT_ACCOUNT_LABELS[body.accountType] || body.accountType);
-    if (!(await confirmCopilotHostSwitch(c, label))) return false;
+  const hostOf = (p) => p.githubHost || (p.accountType === 'ghe-com' ? null : 'github.com');
+  const label = body.accountType === 'ghe-com' ? (toHost || 'the new host') : (COPILOT_ACCOUNT_LABELS[body.accountType] || body.accountType);
+  const unchecked = () => { setProviderMsg('copilot', "Couldn't check the GitHub Copilot sign-in.", true, 'Not saved'); return false; };
+  let agreedSignOut = null;
+  // The yes covers only the account and host the question named: read again, and ask about any other.
+  for (let asked = c; asked.connected && toHost !== hostOf(asked);) {
+    if (!(await confirmCopilotHostSwitch(asked, label))) return false;
+    agreedSignOut = { host: hostOf(asked), login: asked.login || '' };
+    if (!(await reloadProviders())) return unchecked();
+    const now = (mvState.providers && mvState.providers.copilot) || {};
+    if (now.login === asked.login && hostOf(now) === hostOf(asked)) break;
+    asked = now;
   }
-  return patchProviderFlow('copilot', body, { btn });
+  let changed = false;
+  const saved = await patchProviderFlow('copilot', { ...body, agreedSignOut }, { btn, onError: (message, code) => {
+    if (code === 'COPILOT_SIGN_IN_CHANGED' && !again) changed = true;
+    else setProviderMsg('copilot', message, true, 'Not saved');
+  } });
+  if (!changed) return saved;
+  return (await reloadProviders()) ? copilotSaveFlow(btn, true) : unchecked();
 }
 
 /** "Remove speech models": frees the built-in engines' downloads; the next mic use fetches them again. */
@@ -24931,6 +25285,11 @@ function writeHistoryCache(pipelines, ghAvailable, adoAvailable) {
       { v: HISTORY_CACHE_VER, ts: Date.now(), ghAvailable: !!ghAvailable, adoAvailable: !!adoAvailable, pipelines: slim }));
   } catch { /* quota / serialization: skip cache, never throw */ }
 }
+// A successful EMPTY History removes the cache rather than persisting `{pipelines: []}`: the deleted rows must not
+// paint on the next boot, and a boot without a cache paints nothing until the network answers (like a first boot).
+function clearHistoryCache() {
+  try { localStorage.removeItem(HISTORY_CACHE_KEY); } catch { /* private mode: never throw */ }
+}
 
 // A reload's rows carry no `pr` (Phase 2 pushes it over the WS; the cache strips it). Keep the
 // last known state per row until that lands, so the Runs list's "Merged" / "In review" /
@@ -24951,9 +25310,14 @@ function carryHistoryPr(next) {
 let historyLoadToken = 0;                 // monotonically increasing; newest wins (per-tab)
 let historyInFlight = null;               // AbortController for the current skeleton fetch
 let historyBooted = false;                // first-connect guard: background-load history once
+// #1566: state.historyAll holds the last /api/history answer, that answer was a run list, no newer load has started,
+// and no change has arrived that this tab did not reload (not the cache paint, not an error's leftovers). Unlike
+// historySeen (an error sets it too), only this may decide that a remembered run is gone.
+let historyFresh = false;
 
 async function loadHistoryView({ force = false } = {}) {
   const token = ++historyLoadToken;       // any earlier resolved fetch/push is now stale
+  historyFresh = false;                   // a load is on its way: the rows in hand decide nothing until it answers
   if (historyInFlight) { try { historyInFlight.abort(); } catch {} }
   const ac = new AbortController();
   historyInFlight = ac;
@@ -24989,16 +25353,22 @@ async function loadHistoryView({ force = false } = {}) {
     historySeen = true;                                  // History answered (with an error): the list says so
     return;
   }
-  const pipelines = carryHistoryPr(Array.isArray(data.pipelines) ? data.pipelines : []);
+  // A 200 without a `pipelines` array (a proxy's page) paints as an empty History, as it always did, and decides nothing.
+  const listed = Array.isArray(data && data.pipelines);
+  const pipelines = carryHistoryPr(listed ? data.pipelines : []);
   state.historyAll = pipelines;
   state.historyError = '';
+  historyFresh = listed;                                 // #1566: only a run list may decide a remembered run is gone
   historySeen = true;       // History answered: an empty list now reads as no runs, never as loading
   state.ghAvailable = !!data.ghAvailable;
   state.adoAvailable = !!(data.prHosts && (data.prHosts.azure || data.prHosts.bitbucket || data.prHosts['bitbucket-server']));
   paintHistory();                                        // fresh skeleton repaint
+  reconcileLastRun();                                    // #1566: a remembered run History no longer lists is gone
   rdRepaintOpenGlance();                                 // an open finished run reads its PR from these rows
   pokeAskRuns(null, 'history');                          // Chat P3: a finished run card's Create pull request reads prHostAvailable()
-  if (pipelines.length) writeHistoryCache(pipelines, data.ghAvailable, state.adoAvailable);  // never cache empty/error
+  // Never cache empty or error: an empty answer clears the cache, so the last run's deleted rows never paint again.
+  if (pipelines.length) writeHistoryCache(pipelines, data.ghAvailable, state.adoAvailable);
+  else if (listed) clearHistoryCache();
   requestHistoryPr(token);                               // Phase 2: ask server to push gh enrichment
   // NOTE: the spinner intentionally stays ON here; onHistoryPr (or the watchdog) clears it.
 }
@@ -26244,7 +26614,9 @@ async function loadHistDetailScreen(screen, record, parsed, ship = null) {
   // A deep-linked ARCHIVED run on a cold feed: the payload's stamp says the row
   // lives in the archived feed, so fetch that feed now (its lazy load runs
   // refreshHdFromRow at the end, which repairs the stub record and repaints).
-  if (!row && data.state.archivedAt) loadHistoryArchived();
+  // Not while a load of it is on its way (savedRunStanding asks for the feed too,
+  // #1566): that answer repairs the record, and a second call would queue a refetch.
+  if (!row && data.state.archivedAt && !historyArchivedLoading) loadHistoryArchived();
   const rec = histDetailState.record;
 
   // (3) PAINT — deliberately OUTSIDE the fetch try. A painter bug must not be
@@ -26809,8 +27181,8 @@ function openShipItModal(record, data, { link = null, onClose = null } = {}) {
     const payload = { projectDir: record.projectDir || null, projectKey: record.projectKey, id: record.id };
     if (!q('.shipit-base-wrap').hidden) payload.baseBranch = q('.shipit-base-branch').value;
     if (!q('.shipit-remotes').hidden) {
-      payload.baseRemote = q('.shipit-base-remote').value;   // with the branch: the target whose diff is described
-      const baseRemote = (modal._remotes || []).find((r) => r.name === payload.baseRemote);
+      const baseRemote = (modal._remotes || []).find((r) => r.name === q('.shipit-base-remote').value);
+      if (baseRemote) payload.baseRemote = baseRemote.name;   // with the branch: the target whose diff is described
       if (baseRemote && (baseRemote.forge === 'azure' || baseRemote.forge === 'bitbucket' || baseRemote.forge === 'bitbucket-server')) payload.forge = baseRemote.forge;
     }
     const target = shipTarget();
@@ -28541,7 +28913,7 @@ function paintHdHeaderMeta(screen, record, data) {
     meta.appendChild(hdDot());
     const a = document.createElement('a');
     a.className = 'hd-sched';
-    a.href = '#schedules';
+    a.href = st.scheduleId ? scheduleHref({ scheduleId: st.scheduleId }) : '#schedules';
     a.textContent = st.scheduleId ? 'Started by a repeating schedule' : 'Started by schedule';
     a.title = `Scheduled for ${fmtDate(st.scheduledFor)}`;
     meta.appendChild(a);
@@ -28797,7 +29169,6 @@ async function scheduleResumeAt({ pipelineId, title, projectDir = null, workspac
   } : null;
   const res = await openScheduleSheet({
     engine: others.length ? { choices: [saved, ...others].map((e) => [e, engineLabel(e)]), value: saved } : null,
-    mode: 'ticket',
     candidates,
     initial: { ifMissed: 'skip' },        // pre-selected, not locked — "Start it late" stays available
     runTitle: `Resume ‘${title || pipelineId}’`,
@@ -28822,7 +29193,7 @@ async function scheduleResumeAt({ pipelineId, title, projectDir = null, workspac
     const data = await safeJson(r);
     if (!r.ok) throw new Error((data && data.error) || `HTTP ${r.status}`);
     if (btn) btn.disabled = false;
-    location.hash = 'schedules/once';   // where the new one-off ticket lives
+    location.hash = scheduleHref({ ticketId: data.runId });   // the new one-off ticket, opened
   } catch (err) {
     if (btn) btn.disabled = false;
     // The menu has closed by now, so the reason needs a surface of its own.
@@ -29016,11 +29387,11 @@ async function archiveRunFlow({ btn, rec: r, run, screen, onGone }) {
       state.historyArchived = state.historyArchived.filter((x) => !(x && x.id === r.id && x.projectKey === r.projectKey));
       paintRunsList();
     }
-    // The same guard loadHistoryView uses ("never cache empty/error"):
-    // archiving the LAST pipeline would otherwise persist `{pipelines: []}`
-    // and the next boot would paint an empty History from cache before the
-    // network answers.
+    // The same guard loadHistoryView uses ("never cache empty/error"): archiving the LAST pipeline clears the cache
+    // instead of persisting `{pipelines: []}`, so the next boot paints neither an empty History nor the archived row
+    // from cache before the network answers.
     if (state.historyAll.length) writeHistoryCache(state.historyAll, state.ghAvailable, state.adoAvailable);
+    else clearHistoryCache();
     const m = readLastRun();
     if (m && m.pipelineId === r.id && (!m.projectKey || m.projectKey === r.projectKey)) forgetLastRun();
     paintHistory();
@@ -36059,12 +36430,23 @@ function renderRunningView({ skipDetail = false } = {}) {
 // AND the Runs list's scheduled rows (next 24 hours); both read GET /api/schedules.
 // ---------------------------------------------------------------------------
 const SCHEDULED_GROUP_WINDOW_MS = 24 * 3600 * 1000;
+let schedulesPipelinesTimer = null;   // pipelines-changed: the debounced Schedules page reload
+/** What a scheduled item runs against, by name only: the workspace, 'No project', else the project (or its folder's
+ *  last part). targetLabel's words without the "Project · " / "Workspace · " kind (the Schedules page rows). */
+function projectLabel(item) {
+  if (!item) return '';
+  if (item.workspaceId) {
+    const ws = (state.workspaces || []).find((w) => w && w.id === item.workspaceId);
+    return ws ? ws.name : item.workspaceId;
+  }
+  if (item.projectKey === NO_PROJECT_KEY) return 'No project';
+  const proj = (state.projects || []).find((x) => x && x.path === item.projectDir);
+  return proj ? proj.name : String(item.projectDir || '').split(/[\\/]/).filter(Boolean).pop() || 'project';
+}
 const schedulesView = createSchedulesView({
-  tabsHost: $('#schedules-tabs'),
-  feedHost: $('#schedules-feed'),
-  onceHost: $('#schedules-once'),
-  repeatingHost: $('#schedules-repeating'),
-  subEl: $('#schedules-sub'),
+  host: $('#schedules-page'),
+  headlineEl: $('#schedules-headline'),
+  dayBtn: $('#schedules-day'),
   msgEl: $('#schedules-msg'),
   deps: {
     confirmModal: (opts) => confirmModal(opts),
@@ -36080,8 +36462,14 @@ const schedulesView = createSchedulesView({
       const proj = (state.projects || []).find((x) => x && x.path === item.projectDir);
       return `Project · ${proj ? proj.name : String(item.projectDir || '').split(/[\\/]/).filter(Boolean).pop() || 'project'}`;
     },
-    // A tab click is a route (#schedules/<tab>), so Back and a reload land on the same tab.
-    route: (tab) => { location.hash = tab === 'activity' ? 'schedules' : `schedules/${tab}`; },
+    projectLabel: (item) => projectLabel(item),
+    // The run sequences (plan 04) the page draws under One after another; a run-groups load repaints the page.
+    runGroups: () => state.runGroups || [],
+    // The empty state's example cards and the series Edit open the New schedule dialog; a ticket's Change time /
+    // Change… / Reschedule open the schedule sheet.
+    openExample: (ex) => openScheduleExample(ex),
+    editSeries: (s) => editSeries(s),
+    changeTicket: (t) => changeTicket(t),
     workflowLabel: (id) => {
       const opt = el.workflowSelect ? [...el.workflowSelect.options].find((o) => o.value === id) : null;
       if (opt) return opt.textContent.trim();
@@ -36094,12 +36482,18 @@ const schedulesView = createSchedulesView({
     personIni: (name, title) => personIni(name, title),
     // A started run opens its live monitor (the ticket id IS the runId); a finished one opens
     // its saved page, or the Runs list when its project is unknown here.
-    openRun: ({ runId, pipelineId, projectDir }) => {
+    openRun: ({ runId, pipelineId, projectDir, projectKey }) => {
+      // The live run of the pipeline first (as the chat's openRun): a run started by hand, or a resumed copy, carries no
+      // ticket id, and a ticket id that names an older copy must not win over the live one.
+      const live = pipelineId ? latestPipelineRun(pipelineId, { currentBoot: true }) : null;
+      if (live && !RD_TERMINAL.includes(live.status)) { location.hash = `running/${live.runId}`; return; }
       // A resume ticket's runId is the TICKET id — no live run carries it, so fall
       // through to the resumed pipeline's History detail instead of a bogus card.
       if (runId && runs.has(runId)) { location.hash = `running/${runId}`; return; }
       const proj = (state.projects || []).find((x) => x && x.path === projectDir);
-      if (proj && pipelineId) location.hash = `history/${histDetailParam({ id: pipelineId, projectKey: proj.key })}`;
+      // No folder known here: a run sequence names only its project's key, a workspace chain member its history key.
+      const key = proj ? proj.key : projectKey || null;
+      if (key && pipelineId) location.hash = `history/${histDetailParam({ id: pipelineId, projectKey: key })}`;
       else goRunsList();
     },
     // Plan 04 C10: a stopped run sequence's feed item opens its group page: the group one of whose members has the notice's
@@ -36261,10 +36655,12 @@ const RUNS_COLLAPSED_KEY = 'worca-cc.runs.collapsed';   // project / date sectio
 // view: the View menu's {show, groupBy, person}, per browser (runs-view-menu.mjs, D3).
 // reveal: a section to scroll to once the list is on screen ("Show in Runs").
 // skipRestore: bare #runs shows the list, not the remembered run, until another route (goRunsList).
+// restored: the route the D6 restore opened ('' once another route or the list itself shows), so reconcileLastRun can
+// leave it (#1566).
 // groupsToggled: a person's ⌄ per group key for this session (D29); sel / selecting: the ticked rows (D20).
 // rowsByKey: every top-level and member row of the last paint; memos: runProgress / cost memos per run and group.
 // groupsToggled also holds a stack's open state, `rounds:<run id>` (closed by default); roundsAll: the stacks showing every round.
-const runsUi = { view: loadRunsView(localStorage), collapsed: loadIdSet(RUNS_COLLAPSED_KEY), reveal: '', skipRestore: false,
+const runsUi = { view: loadRunsView(localStorage), collapsed: loadIdSet(RUNS_COLLAPSED_KEY), reveal: '', skipRestore: false, restored: '',
   groupsToggled: new Map(), roundsAll: new Set(), recentShown: RECENT_PAGE, selecting: false, anchorKey: null,
   sel: createRunsSelection(), rowsByKey: new Map(), memos: new Map(), lastModel: null, listCounts: null,
   pendingSelect: null, focusKey: null,   // pendingSelect: the pipeline ids "Tag N runs" (Statistics › Cost) asked to tick
@@ -36465,7 +36861,7 @@ function runsGroupItem({ id, groupKind, title, members, cost = null, stop = null
     const pk = m.historyKey || m.projectKey || histPk(m.pipelineId);
     const href = r ? `#running/${r.runId}` : m.pipelineId && pk ? `#history/${pk}/${m.pipelineId}`
       // Plan 04 C10: a run sequence's waiting member opens the sequence's page, where its tickets are handled.
-      : groupKind === 'sequence' ? `#group/${encodeURIComponent(id)}` : m.ticketId ? '#schedules/once' : '#runs';
+      : groupKind === 'sequence' ? `#group/${encodeURIComponent(id)}` : m.ticketId ? scheduleHref({ ticketId: m.ticketId }) : '#runs';
     return { position: m.position || i + 1, title: m.title, adhoc: !!m.adhoc, href, pipelineId: m.pipelineId || (r && r.pipelineId) || null,
       ...(m.plans ? { plans: true } : {}),       // chat flow C15: a growing sequence's planning run, counted by no reader
       projectKey: m.projectKey || pk || null,   // one ship flow: the chain dialog's GET /api/pr/remotes
@@ -36523,6 +36919,7 @@ async function loadRunGroupsOnce() {
   scheduleRunsPaint();
   paintGroupPageNow();
   repaintOpenRunGroupLine();                       // the Group row changes at once after Add to group
+  if (currentView() === 'schedules') schedulesView.repaint();   // the page's run sequences
   pokeAskRuns(null, 'run-groups');                 // Chat cards (a finished one gets no frame) become group cards now
 }
 // ── The group page (runs redesign slice 4, D13 to D17): #group/ID[/tab] ──
@@ -37327,6 +37724,9 @@ async function runBulkAction(action, targets = selectedTargets()) {
       const gone = new Set(out.done.map((d) => d.id));
       dropParkedRuns((e) => gone.has(e.pipelineId));
       for (const id of gone) toolPanel?.closeScope({ type: 'run', id });
+      // #1566: a bare #runs must not reopen a removed run, and the Runs page leaves a removed run it shows.
+      forgetRemovedRuns(gone);
+      if (histDetailState && gone.has(histDetailState.id)) goRunsList();
     }
     reloadRunsHistory();
   } catch (e) {
@@ -37487,7 +37887,10 @@ async function groupCall(url, method, body, ok, what) {
 // exactly one re-fetch, so the last change is never dropped.
 let historyArchivedLoading = false;
 let historyArchivedAgain = false;
+// #1566: state.historyArchived holds the feed's last answer, that answer was a run list, and no newer load has started.
+let historyArchivedFresh = false;
 async function loadHistoryArchived() {
+  historyArchivedFresh = false;
   if (historyArchivedLoading) { historyArchivedAgain = true; return; }
   historyArchivedLoading = true;
   setArchivedLoading(true);
@@ -37495,8 +37898,10 @@ async function loadHistoryArchived() {
     const res = await fetch('/api/history?archived=1');
     const data = await safeJson(res);
     if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
-    state.historyArchived = Array.isArray(data.pipelines) ? data.pipelines.filter(Boolean) : [];
+    const listed = Array.isArray(data && data.pipelines);
+    state.historyArchived = listed ? data.pipelines.filter(Boolean) : [];
     state.historyArchivedError = '';
+    historyArchivedFresh = listed;
   } catch (e) {
     state.historyArchived = state.historyArchived || [];
     state.historyArchivedError = e.message;
@@ -37506,6 +37911,7 @@ async function loadHistoryArchived() {
   }
   if (historyArchivedAgain) { historyArchivedAgain = false; void loadHistoryArchived(); return; }
   paintRunsList();
+  reconcileLastRun();                                    // #1566: an archived memory is decided once both lists are fresh
   // An archived run opened by deep link (before the feed loaded) carries a stub
   // record — no projectDir, no title. Now that the feed landed, repair it.
   refreshHdFromRow();
@@ -37687,6 +38093,48 @@ function readLastRun() {
 function forgetLastRun() {
   try { localStorage.removeItem(RUNS_LAST_KEY); } catch { /* private mode */ }
 }
+// A bulk Archive / Delete removed these pipelines: forget the memory when it holds one of them (a saved or live
+// memory; a group memory is reconciled by loadRunGroups). By pipeline id only: the bulk answer carries no project key.
+function forgetRemovedRuns(pipelineIds) {
+  const m = readLastRun();
+  if (m && m.pipelineId && new Set(pipelineIds).has(m.pipelineId)) forgetLastRun();
+}
+// Where a saved run stands: 'listed' (History or the Archived feed holds it), 'gone' (both lists are fresh and neither
+// holds it: deleted), or 'unknown' while a list cannot say (the cache paint, a load on its way, a failed or unreadable
+// answer, a change this tab did not reload). Asks for the Archived feed when only it can tell, whatever Show is.
+// Never call it from a painter: it can start a request.
+function savedRunStanding(pipelineId, projectKey) {
+  if (!historyFresh) return 'unknown';
+  const same = (r) => !!r && r.id === pipelineId && (!projectKey || r.projectKey === projectKey);
+  if ((state.historyAll || []).some(same)) return 'listed';
+  if (!historyArchivedFresh) {
+    // null: never loaded, or dropped as stale. A feed that failed stays as it is until the next change reloads it.
+    if (state.historyArchived === null && !historyArchivedLoading) void loadHistoryArchived();
+    return 'unknown';
+  }
+  return (state.historyArchived || []).some(same) ? 'listed' : 'gone';
+}
+// A saved-run memory whose run is gone (deleted elsewhere: another tab, the CLI). False whenever undecided, and for a
+// live run this tab still knows (or before `hello`).
+function savedMemoryGone(m) {
+  if (!m || !m.pipelineId) return false;
+  if (m.runId && !(helloSeeded && !runs.has(m.runId))) return false;
+  return savedRunStanding(m.pipelineId, m.projectKey) === 'gone';
+}
+// After a History (or Archived feed) answer: forget a gone saved memory, and leave the saved-run page the D6 restore
+// opened once ITS run is gone. The memory does not decide the bounce (another tab shares it, and a failed load empties
+// it); a live or group page has its own handling; a route the person typed or clicked is never bounced. Replaces.
+function reconcileLastRun() {
+  if (savedMemoryGone(readLastRun())) forgetLastRun();
+  const want = runsUi.restored;
+  const here = location.hash.slice(1);
+  if (!want || (here !== want && !here.startsWith(want + '/'))) return;
+  const run = want.startsWith('history/') ? parseHistDetailParam(want.slice('history/'.length)) : null;
+  if (!run || savedRunStanding(run.id, run.projectKey) !== 'gone') return;
+  runsUi.restored = '';
+  runsUi.skipRestore = true;
+  replaceRoute('runs');
+}
 // The hash that reopens the remembered run: its live page while this tab knows the run
 // (or before `hello` could say otherwise), else its saved page, else nothing.
 function rememberedRunHash() {
@@ -37694,6 +38142,7 @@ function rememberedRunHash() {
   if (!m) return '';
   if (typeof m.group === 'string' && /^group\/[^/]+$/.test(m.group)) return m.group;   // run 3 (D5)
   if (m.runId && (runs.has(m.runId) || !helloSeeded)) return `running/${m.runId}`;
+  if (savedMemoryGone(m)) { forgetLastRun(); return ''; }   // #1566: neither fresh list holds it
   if (m.pipelineId && m.projectKey) return `history/${m.projectKey}/${m.pipelineId}`;
   forgetLastRun();
   return '';
@@ -37750,7 +38199,12 @@ function leaveSavedRun() {
 function bounceUnknownRun(runId) {
   const m = readLastRun();
   if (m && m.runId === runId) {
-    if (m.pipelineId && m.projectKey) { replaceRoute(`history/${m.projectKey}/${m.pipelineId}`); return; }
+    if (m.pipelineId && m.projectKey) {
+      const saved = `history/${m.projectKey}/${m.pipelineId}`;
+      if (runsUi.restored === `running/${runId}`) runsUi.restored = saved;   // still the restore's page: History may leave it
+      replaceRoute(saved);
+      return;
+    }
     forgetLastRun();
   }
   // §5a.1: an old link in chat history. The server still knows which saved run a chat-started run became.
@@ -41880,13 +42334,16 @@ function showView(name, param = '') {
     if (!runsUi.skipRestore && (!RUNS_VIEWS.has(currentShownView) || runsLayout() === 'split')) {
       const want = rememberedRunHash();
       if (want) {
+        runsUi.restored = want;   // reconcileLastRun leaves this page if both lists say its run is gone
         try { window.history.replaceState(null, '', `#${want}`); } catch { /* sandboxed */ }
         const i = want.indexOf('/');
         return showView(want.slice(0, i), want.slice(i + 1));
       }
     }
+    runsUi.restored = '';   // the list itself shows: a run opened from it is the person's own route
   } else {
     runsUi.skipRestore = false;
+    if ((param ? `${name}/${param}` : name) !== runsUi.restored) runsUi.restored = '';   // the restore's own re-entry keeps it
   }
   if (name === 'projects' || name === 'new') void refreshGit();
   // #report-modal is a top-level `position:fixed;inset:0` overlay that owns Escape while
@@ -41963,8 +42420,8 @@ function showView(name, param = '') {
   const prevView = currentShownView;
   if (prevView === 'new' && name !== 'new') { setFormMsg(''); clearRerun(); state.askLink = null; newFormVisit++; }
   if (name !== 'new') newPipelinePrefill = null;   // a prefill (a Rerun, an Ask handoff) is for the New run it opened, not a later visit
-  // The schedule sheet and the Start menu are body-level overlays of the view that opened them.
-  if (prevView !== name) { closeScheduleSheet(); closeStartMenu(); }
+  // The schedule sheet, the schedule dialog and the Start menu are body-level overlays of the view that opened them.
+  if (prevView !== name) { closeScheduleSheet(); closeScheduleDialog(); closeStartMenu(); }
   currentShownView = name;
   searchUnlock.routed(name, param);
   paintLevelBanner();
@@ -42041,7 +42498,14 @@ function showView(name, param = '') {
   else requirementsView.leave();   // the Feature chat phone sheet and an export dialog make the page inert; leaving the view puts it back
   if (name === 'design') void designView.show(param);
   else designView.leave();
-  if (name === 'schedules') { schedulesView.showTab(param); void withWorkspaces().then(() => schedulesView.load()); }
+  if (name === 'schedules') {
+    // #schedules/t:<id> and /s:<id> open one row; the old tab links (once, repeating, activity) land on the page, and
+    // activity goes to Done. Run groups too: the page draws run sequences from state.runGroups.
+    const r = parseScheduleParam(param);
+    if (r.legacy) window.history.replaceState(null, '', '#schedules');
+    schedulesView.show(r);
+    void Promise.all([withWorkspaces(), loadRunGroups()]).then(() => schedulesView.load());
+  }
   if (name === 'team-metrics') {
     // #team-metrics/timeline opens the Timeline tab. Switching tabs inside the page only repaints:
     // the records are the same, so there is nothing to fetch again.
@@ -42119,12 +42583,14 @@ function showView(name, param = '') {
     // Drop the per-id workflow memo on every (re-)entry so a workflow re-saved
     // in the Workflows view repaints with its new topology rather than the cached one.
     state.workflowCache = {};
-    // #new/schedule (Schedules › Schedule a run): the sheet opens first, the task comes after.
-    // The hash is then plain #new, so Back and a reload never re-open it.
+    // #new/schedule (Schedules › New schedule): the New schedule dialog over New run. The hash is then plain #new,
+    // so Back and a reload never re-open it.
     if (param === 'schedule') {
       try { window.history.replaceState(null, '', '#new'); } catch { /* ignore */ }
-      document.querySelector('.view[data-view="new"]')?.classList.add('sched-first');   // no empty form behind the sheet
-      setTimeout(() => { void openScheduleForNew(); }, 0);
+      document.querySelector('.view[data-view="new"]')?.classList.add('sched-first');   // no empty form behind the dialog
+      // A Schedules page example card: its task and its time seed the dialog; the New run form is left alone.
+      const ex = takeScheduleExample();
+      setTimeout(() => { void openNewScheduleDialog(ex); }, 0);
     }
     if (param.startsWith('after/')) {
       const ref = param.slice('after/'.length);

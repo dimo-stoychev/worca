@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -1347,7 +1347,7 @@ test('toE2bAllow: .x is x and *.x; names, IPs and CIDRs pass through once', asyn
   assert.deepEqual(toE2bAllow([]), []);
 });
 
-test('secretVault on: the connector gets the vaulted NT hash through the real readers, and a new save swaps in within a poll', async (t) => {
+test('vault on: the connector gets the vaulted NT hash through the real readers, and a new save swaps in within a poll', async (t) => {
   const { fakeVault } = await import('./helpers/vault-on.mjs');
   const { watchProxyLogin } = await import('../src/core/proxy-credentials.mjs');
   const { isVaultRef } = await import('../src/core/secrets/refs.mjs');
@@ -1381,4 +1381,30 @@ test('secretVault on: the connector gets the vaulted NT hash through the real re
     await untilTrue(() => r.connector.status().loginId === next.id, 1000, 10);
     assert.match(await rawRequest(port, CONNECT_GH), /origin saw \/t/);
   });
+});
+
+test('vaultSettled starts with no vault prime; without it the prime is bounded and the start goes on', async (t) => {
+  const { writeFakeState, readFakeCalls } = await import('./helpers/os-store-fake.mjs');
+  const dir = tmpDir('worca-egress-settled-');
+  const state = join(dir, 'fake', 'state.json');
+  writeFakeState(state, { state: 'never-answers' });
+  const keys = ['WORCA_HOME', 'WORCA_TEST_OS_STORE', 'WORCA_TEST_STORE_TIMEOUT_MS'];
+  const keep = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  t.after(() => { for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } rmSync(dir, { recursive: true, force: true }); });
+  const start = async (name, extra) => {
+    const home = join(dir, name);
+    mkdirSync(join(home, '.worca-cc'), { recursive: true });
+    writeFileSync(join(home, '.worca-cc', 'worca-vault.enc'), '{}');   // a vault file: the prime has something to ask for
+    Object.assign(process.env, { WORCA_HOME: home, WORCA_TEST_OS_STORE: state, WORCA_TEST_STORE_TIMEOUT_MS: '200' });
+    const t0 = Date.now();
+    const r = await startEgressPolicy({ env: {}, unref: true, proxyOn: () => true, login: () => null, watchLogin: () => () => {},
+      settings: () => ({ networkProxy: { enabled: true, upstream: 'http://proxy.acme.example:8080' } }), ...extra });
+    await r.close();
+    return Date.now() - t0;
+  };
+  await start('settled', { vaultSettled: true });
+  assert.deepEqual(readFakeCalls(state), [], 'no prime');
+  const ms = await start('unsettled', {});
+  assert.ok(readFakeCalls(state).some((c) => c.op === 'getKey'));
+  assert.ok(ms < 3000, `${ms} ms`);
 });

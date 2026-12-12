@@ -226,7 +226,7 @@ project's working tree, so nothing is ever committed to your repo.
                                          skills, with consent), project assignments
     secrets.json                         set secrets — the only place a registry secret value is stored;
                                          runs and chats get them as spawn env, never in a file. With the
-                                         secretVault flag on (Labs) a typed secret is a worca:vault:v1:…
+                                         secret vault on, a typed secret is a worca:vault:v1:…
                                          reference instead, its value in the vault; deleting the set, the
                                          server or the secret removes its vault entry
     tests.json                           the last Test per set and server (tools, stale fingerprint)
@@ -243,8 +243,8 @@ project's working tree, so nothing is ever committed to your repo.
   plugins/                              installed plugin checkouts
     .cache/<slug>.tree/<sha>/            without git: a GitHub commit's plugin folders and marketplace file
                                          (the newest three and every installed pin kept; <sha>.meta.json beside it)
-    <name>/data/secrets.json             the plugin's secret settings per profile (0600); with the secretVault flag on
-                                         (Labs) a typed secret is a worca:vault:v1:… reference, its value in the vault.
+    <name>/data/secrets.json             the plugin's secret settings per profile (0600); with the secret vault on
+                                         a typed secret is a worca:vault:v1:… reference, its value in the vault.
                                          Dropped with its profile; kept by uninstall with its vault entries (a reinstall
                                          of the same name reads them; purge removes the plugin's saved secrets); removed
                                          with its vault entries by purge and by the purge of a removed plugin's data
@@ -265,9 +265,9 @@ project's working tree, so nothing is ever committed to your repo.
                                         from elsewhere and a custom projects root are only unregistered
   projects.json                         registered project index
   proxy-login.json                      the saved corporate proxy login (domain, user, NT hash; 0600); with the
-                                        secretVault flag on (Labs) the NT hash is a worca:vault:v1:… reference, and
+                                        secret vault on, the NT hash is a worca:vault:v1:… reference, and
                                         logout removes its vault entry
-  worca-vault.enc                       the encrypted secret vault (secretVault flag; AES-256-GCM, 0600); its key is
+  worca-vault.enc                       the encrypted secret vault (AES-256-GCM, 0600; docs/secrets.md); its key is
                                         in the OS key store
   worca-vault.key                       WSL2 without a Secret Service: the vault key, wrapped by Windows DPAPI (0600)
   worca-vault.lock                      the cross-process vault lock (transient)

@@ -69,7 +69,8 @@ test('the feature block mounts in [data-chat-home]: four tabs, four Build cards;
   assert.ok(home, 'P1 page');
   assert.equal(home.querySelector('.chat-home-title').getAttribute('aria-label'), 'What should worca do?');
   assert.deepEqual([...home.querySelectorAll('[role=tab]:not([hidden])')].map((t) => t.textContent), ['Build', 'Review', 'Design', 'Automate']);
-  assert.equal(home.querySelectorAll('.chat-feat-card').length, 4, 'four Build cards');
+  assert.equal(home.querySelectorAll('.chat-feat-card').length, 4, 'four Build cards (scripts off)');
+  assert.equal(home.querySelector('[data-card="script"]'), null);
   assert.equal(home.querySelector('.chat-home-promos, .chat-home-actions, .chat-home-tabs'), null);
   assert.equal(composerAddons().filter((a) => a.id === 'intent').length, 1);
   assert.equal(composerAddons().filter((a) => a.id === 'design-format').length, 1);
@@ -85,6 +86,15 @@ test('the feature block mounts in [data-chat-home]: four tabs, four Build cards;
   assert.equal(home.querySelector('[data-card="shape"]'), null, 'no Shape a plan card (plan 08, 08-4)');
   assert.ok(!/Shaper/.test(home.textContent + lead.textContent), 'no "Shaper" on the home');
   assert.ok(!home.classList.contains('is-centred'));
+});
+
+test('scripts on: five Build cards, Write a script last, and the menu does not repeat it', async () => {
+  const ctx = await bootChat({ settings: { chat: { scriptTools: true } } });
+  const doc = ctx.window.document;
+  const ids = [...doc.querySelectorAll('[data-chat-home] .chat-feat-card')].map((c) => c.dataset.card);
+  assert.equal(ids.length, 5);
+  assert.equal(ids.at(-1), 'script');
+  assert.ok(!moreLabels(doc).includes('Write a script'));
 });
 
 test('a prefill card fills and focuses the real composer; a draft is kept', async () => {

@@ -323,23 +323,46 @@ app.post('/api/pr/resolve', async (req, res) => {
 // Without one, or when that diff cannot be read, it is the run's stored patch.
 // Never cached and never submitted — the text only fills the modal's textarea.
 // No gh needed. A request the client abandons (Cancel, the modal closing) aborts
-// the call. `forge` ('azure' | 'bitbucket', else GitHub) picks the host's system prompt.
+// the call. `forge` ('azure' | 'bitbucket', else GitHub) picks the host's system prompt. `baseRemote`, trimmed, when
+// it is one of the repo's remotes (any name git accepts), else the dialog's default, is resolved once and used for
+// both the PR template (read at that remote's default branch first) and the diff; a remote name reaches git only
+// inside a full ref name (`refs/remotes/<name>/…`). On GitHub, the run's source issue fills the template's empty
+// `Closes #` as Create PR would name it (#N in the issue's repo, else owner/repo#N).
 // body: { id, projectKey | projectDir, baseBranch?, baseRemote?, forge? } -> 200 { ok, body }
 // | 400 | 404 | 500, or 409 code 'claude-signed-out' (mapped like the overview route).
 // ---------------------------------------------------------------------------
+/** The describe route's base remote (the named one, trimmed, when the repo has it, else the dialog's default) and, on
+ *  GitHub, the run's issue as its PR would reference it. A git failure gives neither; a workspace run has no template. */
+async function describeTarget(state, id, namedRemote, forge) {
+  const named = typeof namedRemote === 'string' ? namedRemote.trim() : namedRemote;
+  const target = state.target === 'workspace' ? null : prTargetFor(state);
+  if (!target?.repoDir) return { baseRemote: undefined, issueRef: null };
+  const rl = await listRemotes(target.repoDir).catch(() => null);
+  if (!rl?.ok) return { baseRemote: undefined, issueRef: null };
+  const name = rl.remotes.some((r) => r.name === named) ? named : defaultPrRemotes(rl.remotes, readPrRemotePrefs(target.repoDir)).baseRemote;
+  const remote = rl.remotes.find((r) => r.name === name) || null;
+  const issue = forge === 'github' ? runSourceIssue(state.id || id, { baseRemote: remote }) : null;
+  const inBase = issue && String(remote?.slug || '').toLowerCase() === issue.slug.toLowerCase();
+  return { baseRemote: name || undefined, issueRef: issue ? (inBase ? `#${issue.number}` : `${issue.slug}#${issue.number}`) : null };
+}
+
 // The diff a PR of this run into `baseBranch` shows (readPrTargetDiff), against the base remote's copy of the branch
-// after a fetch within the dialog's TTL (the one GET /api/pr/remotes just did is reused). The remote is the dialog's
-// pick when the repo has it, else the default base remote. null, so the stored patch stands, for a workspace run (its
-// dialog drafts nothing), a run with no branch left and any git failure: a draft never fails on this.
-async function prTargetDiffOf(state, baseBranch, namedRemote) {
+// after a fetch within the dialog's TTL (the one GET /api/pr/remotes just did is reused). The remote is
+// `resolvedRemote` when given (describeTarget's), else the dialog's pick when the repo has it, else the default base
+// remote. null, so the stored patch stands, for a workspace run (its dialog drafts nothing), a run with no branch left
+// and any git failure: a draft never fails on this.
+async function prTargetDiffOf(state, baseBranch, namedRemote, resolvedRemote) {
   try {
     const target = prTargetFor(state);
     if (target.error || !target.repoDir || !target.feature) return null;
-    const rl = await listRemotes(target.repoDir);
-    const remotes = rl.ok ? rl.remotes : [];
-    const named = typeof namedRemote === 'string' ? namedRemote.trim() : '';
-    const baseRemote = remotes.some((r) => r.name === named) ? named
-      : defaultPrRemotes(remotes, readPrRemotePrefs(target.repoDir)).baseRemote;
+    let baseRemote = resolvedRemote;
+    if (!baseRemote) {
+      const rl = await listRemotes(target.repoDir);
+      const remotes = rl.ok ? rl.remotes : [];
+      const named = typeof namedRemote === 'string' ? namedRemote.trim() : '';
+      baseRemote = remotes.some((r) => r.name === named) ? named
+        : defaultPrRemotes(remotes, readPrRemotePrefs(target.repoDir)).baseRemote;
+    }
     if (isSafeRemoteName(baseRemote)) await fetchRemote(target.repoDir, { remote: baseRemote, maxAgeMs: INTERACTIVE_TTL_MS });
     return await readPrTargetDiff({ repoDir: target.repoDir, feature: target.feature, baseBranch, baseRemote });
   } catch { return null; }
@@ -351,7 +374,9 @@ app.post('/api/pr/describe', async (req, res) => {
     baseBranch = typeof body.baseBranch === 'string' ? body.baseBranch.trim() : '';
     if (!isSyntacticRef(baseBranch)) return badRequest(res, `invalid base branch: ${String(body.baseBranch).slice(0, 80)}`);
   }
-  if (!(body.baseRemote === undefined || body.baseRemote === null || typeof body.baseRemote === 'string')) return badRequest(res, 'baseRemote must be a string');
+  if (body.baseRemote !== undefined && body.baseRemote !== null && typeof body.baseRemote !== 'string') {
+    return badRequest(res, 'baseRemote must be a string');
+  }
   const resolved = await resolvePrPipeline(body, res);
   if (!resolved) return;
   const { id, state } = resolved;
@@ -361,8 +386,9 @@ app.post('/api/pr/describe', async (req, res) => {
   res.on('close', () => { if (!res.writableEnded) life.abort(); });
   try {
     const forge = body.forge === 'azure' || body.forge === 'bitbucket' || body.forge === 'bitbucket-server' ? body.forge : 'github';
-    const diff = baseBranch ? await prTargetDiffOf(state, baseBranch, body.baseRemote) : null;
-    const text = await generatePrDescription(key, state.id || id, { baseBranch, signal: life.signal, forge, diff });
+    const { baseRemote, issueRef } = await describeTarget(state, id, body.baseRemote, forge).catch(() => ({ issueRef: null }));
+    const diff = baseBranch ? await prTargetDiffOf(state, baseBranch, body.baseRemote, baseRemote) : null;
+    const text = await generatePrDescription(key, state.id || id, { baseBranch, baseRemote, issueRef, signal: life.signal, forge, diff });
     res.json({ ok: true, body: text });
   } catch (err) {
     if (life.signal.aborted) return;                 // the client is gone; nobody to answer

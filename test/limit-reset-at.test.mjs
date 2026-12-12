@@ -25,6 +25,12 @@ test('clock times: today when still ahead, tomorrow when past', () => {
 test('weekday and month-day forms', () => {
   assert.equal(at("You've hit your weekly limit · resets Mon 9am"), iso('2026-10-12T06:00Z'));
   assert.equal(at("You've hit your weekly limit · resets Oct 12, 3pm"), iso('2026-10-12T12:00Z'));
+  assert.equal(at('Try again at Oct 14th, 2026 3:47 PM.'), iso('2026-10-14T12:47Z'));
+  const decNow = iso('2026-12-12T19:13:43Z'); // 20:13 Europe/Berlin (CET, UTC+1)
+  assert.equal(
+    at("You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 13th, 2026 12:08 AM.", decNow, 'Europe/Berlin'),
+    iso('2026-12-12T23:08Z'),
+  );
 });
 
 test('phrasings: "resets at", "try again at", 24h, "it resets"', () => {
@@ -50,7 +56,7 @@ test('OpenRouter free-daily: the reset it names', () => {
 test('no readable time → null', () => {
   assert.equal(at('usage limit reached'), null);
   assert.equal(at("You've hit your session limit."), null);
-  assert.equal(at('Try again at Oct 14th, 2026 3:47 PM.'), null);
+  assert.equal(at('Try again at Oct 14th, 2027 3:47 PM.'), null);
 });
 
 test('an unknown zone falls back to tz', () => {

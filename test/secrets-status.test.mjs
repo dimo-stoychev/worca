@@ -10,7 +10,7 @@ import { VAULT_FILE, VAULT_LOCK_FILE } from '../src/core/secrets/files.mjs';
 import { unavailableOsStore } from '../src/core/secrets/os-store.mjs';
 import { createVault, vaultFile } from '../src/core/secrets/vault.mjs';
 import {
-  secretsStatus, resetVault, statusLines, doctorLine, createStatusCache, unavailableStatus,
+  secretsStatus, resetVault, statusLines, doctorLine, createStatusCache, unavailableStatus, offStatus,
 } from '../src/core/secrets/status.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
@@ -183,11 +183,17 @@ test('wording: status lines and doctor lines, each fact once', () => {
   const base = { backend: 'keychain', label: 'macOS Keychain', checkedAt: NOW.toISOString() };
   assert.deepEqual(statusLines({ ...base, state: 'ready', vault: 'readable' }), ['Secrets backend: macOS Keychain (ready)', 'Vault: readable']);
   assert.deepEqual(statusLines({ ...base, state: 'ready', vault: 'readable', entries: 9 }), ['Secrets backend: macOS Keychain (ready)', 'Vault: readable (9 entries)']);
-  assert.deepEqual(statusLines({ ...base, state: 'ready', vault: 'readable', entries: 2 }, { flagOff: true }), [
+  assert.deepEqual(statusLines({ ...base, state: 'ready', vault: 'readable', entries: 2 }, { enabled: false }), [
     'Secrets backend: macOS Keychain (ready)', 'Vault: readable (2 entries)',
-    'The secretVault flag is off: saved secrets are still read from the vault and new keys are saved in the config file. Run `worca secrets export` to move the vaulted ones back to their config files.',
+    'The secret vault is off: saved secrets are still read from the vault and new keys are saved in the config file. Run `worca secrets export` to move the vaulted ones back to their config files.',
   ]);
-  assert.equal(statusLines({ ...base, state: 'ready', vault: 'none' }, { flagOff: true }).length, 2, 'no vault: no flag-off line');
+  assert.equal(statusLines({ ...base, state: 'ready', vault: 'none' }, { enabled: false }).length, 2, 'no vault: no vault-off line');
+  assert.deepEqual(statusLines({ ...base, state: 'ready', vault: 'none' }, { enabled: true, inFiles: 2 }), [
+    'Secrets backend: macOS Keychain (ready)', 'Vault: none',
+    'Saved keys are in their config files, readable only by your user. Worca moves them into the vault at the next start.',
+  ]);
+  assert.equal(statusLines({ ...base, state: 'ready', vault: 'none' }, { enabled: false, inFiles: 2 }).length, 2);
+  assert.equal(statusLines({ ...base, state: 'ready', vault: 'readable', entries: 1 }, { inFiles: 2 }).length, 2);
   assert.deepEqual(statusLines({ ...base, state: 'ready', vault: 'unreadable', reason: 'item-missing', message: 'the vault key is missing from the OS key store; the vault cannot be read' }), [
     'Secrets backend: macOS Keychain (ready)',
     'Vault: unreadable: the vault key is missing from the OS key store; the vault cannot be read',
@@ -196,7 +202,9 @@ test('wording: status lines and doctor lines, each fact once', () => {
   const locked = statusLines({ ...base, label: 'Secret Service', state: 'locked', vault: 'unknown' });
   assert.deepEqual(locked, ['Secrets backend: Secret Service (locked)', 'Vault: not checked', 'Unlock the OS key store, then run `worca secrets status` again.']);
   assert.equal(locked.join('\n').match(/locked/g).length, 1);
-  assert.deepEqual(statusLines({ backend: 'none', label: 'No OS key store', state: 'unavailable', vault: 'none' }), ['Secrets backend: No OS key store (unavailable)', 'Vault: not checked']);
+  assert.deepEqual(statusLines({ backend: 'none', label: 'No OS key store', state: 'unavailable', vault: 'none' }, { enabled: false }), ['Secrets backend: No OS key store (unavailable)', 'Vault: not checked']);
+  const off = offStatus();
+  assert.deepEqual([off.backend, off.label, off.state, off.vault, off.reason, off.message], ['none', null, 'off', 'none', null, null]);
   assert.deepEqual(doctorLine({ ...base, state: 'ready', vault: 'none' }), { text: 'secrets: macOS Keychain (ready)', warn: false });
   for (const st of [{ state: 'locked' }, { state: 'unavailable' }, { state: 'ready', vault: 'unreadable' }]) {
     const d = doctorLine({ ...base, ...st });
@@ -205,18 +213,18 @@ test('wording: status lines and doctor lines, each fact once', () => {
   }
 });
 
-test('flagOn, not ready, vault none adds: The vault is not active', () => {
+test('enabled, not ready, vault none adds: The vault is not active', () => {
   const NOTE = 'The vault is not active: keys are saved in settings.json, protected by its file permissions.';
-  assert.deepEqual(statusLines({ backend: 'none', label: 'No OS key store', state: 'unavailable', vault: 'none' }, { flagOn: true }),
+  assert.deepEqual(statusLines({ backend: 'none', label: 'No OS key store', state: 'unavailable', vault: 'none' }, { enabled: true }),
     ['Secrets backend: No OS key store (unavailable)', 'Vault: not checked', NOTE]);
-  const locked = statusLines({ backend: 'keychain', label: 'macOS Keychain', state: 'locked', vault: 'none' }, { flagOn: true });
+  const locked = statusLines({ backend: 'keychain', label: 'macOS Keychain', state: 'locked', vault: 'none' }, { enabled: true });
   assert.deepEqual(locked, ['Secrets backend: macOS Keychain (locked)', 'Vault: not checked', 'Unlock the OS key store, then run `worca secrets status` again.', NOTE]);
-  assert.ok(!statusLines({ backend: 'none', label: 'No OS key store', state: 'unavailable', vault: 'none' }).includes(NOTE), 'flag off: no notice');
-  assert.ok(!statusLines({ backend: 'keychain', label: 'macOS Keychain', state: 'ready', vault: 'none' }, { flagOn: true }).includes(NOTE), 'ready: no notice');
+  assert.ok(!statusLines({ backend: 'none', label: 'No OS key store', state: 'unavailable', vault: 'none' }, { enabled: false }).includes(NOTE), 'vault off: no notice');
+  assert.ok(!statusLines({ backend: 'keychain', label: 'macOS Keychain', state: 'ready', vault: 'none' }, { enabled: true }).includes(NOTE), 'ready: no notice');
 });
 
 test('flagOn, locked, vault unknown does not', () => {
-  const lines = statusLines({ backend: 'keychain', label: 'macOS Keychain', state: 'locked', vault: 'unknown' }, { flagOn: true });
+  const lines = statusLines({ backend: 'keychain', label: 'macOS Keychain', state: 'locked', vault: 'unknown' }, { enabled: true });
   assert.deepEqual(lines, ['Secrets backend: macOS Keychain (locked)', 'Vault: not checked', 'Unlock the OS key store, then run `worca secrets status` again.']);
 });
 

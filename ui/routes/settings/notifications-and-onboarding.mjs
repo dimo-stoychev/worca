@@ -5,7 +5,8 @@ import { buildJobLog } from '../../../src/core/exec-env/build.mjs';
 import { execEnvStatuses } from '../../../src/core/exec-env/status.mjs';
 import { resolveNightConfig } from '../../../src/core/night/config.mjs';
 import { nightLayers } from '../../../src/core/night/effective.mjs';
-import { listNotifications, markAllRead, markRead, unreadCount } from '../../../src/core/notifications.mjs';
+import { getDb } from '../../../src/core/db.mjs';
+import { listNotifications, markAllRead, markRead, resolveNotificationById, resolveNotificationsByIds, unreadCount } from '../../../src/core/notifications.mjs';
 import { onboardingStatus } from '../../../src/core/onboarding.mjs';
 import { assertOnboardingPrefsInput, isSeenOnlyPatch, nightModeHereSince, nightModeHereSinceFor, nightModeSettings, nightModeToggle, nightModeToggleFor, onboardingPrefs, setOnboardingPrefs } from '../../../src/core/settings.mjs';
 import { awayPersonOf, badRequest, emitChanged, isFreshInstall, isTruthy, notifReader, pinUiLevel, resolveProjectDir, serverMockMode } from '../../server.mjs';
@@ -40,6 +41,35 @@ app.post('/api/notifications/:id/read', (req, res) => {
   if (!markRead(id, { read, reader: notifReader(req) })) return res.status(404).json({ error: 'notification not found' });
   emitChanged('notifications-changed');
   res.json({ unread: unreadCount('schedule', { reader: notifReader(req) }) });
+});
+
+// POST /api/notifications/resolve { ids } -> { ok, resolved } — the Schedules page's Dismiss all. `ids`: 1 to 500 safe
+// integers, and nothing else in the body (else 400, nothing written). An id with no row is no 404 here: a notice purged
+// while the page was open must not fail the others. On a shared deployment each id that has a row is read for the person.
+const RESOLVE_IDS_MAX = 500;
+app.post('/api/notifications/resolve', (req, res) => {
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
+  const ids = body && body.ids;
+  if (!body || Object.keys(body).some((k) => k !== 'ids') || !Array.isArray(ids) || !ids.length || ids.length > RESOLVE_IDS_MAX
+    || !ids.every((id) => Number.isSafeInteger(id))) return badRequest(res, 'invalid ids');
+  const resolved = resolveNotificationsByIds(ids);
+  const reader = notifReader(req);
+  if (reader) for (const id of new Set(ids)) markRead(id, { reader });
+  emitChanged('notifications-changed');
+  res.json({ ok: true, resolved });
+});
+
+// POST /api/notifications/:id/resolve -> { ok, resolved: 0|1 } — the Schedules page's Dismiss (and what it sends after
+// acting on a card): an open problem is resolved and read. On a shared deployment the person's own read is kept too.
+app.post('/api/notifications/:id/resolve', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id)) return badRequest(res, 'invalid notification id');
+  if (!getDb().prepare('SELECT 1 FROM notifications WHERE id = ?').get(id)) return res.status(404).json({ error: 'No such notice.' });
+  const resolved = resolveNotificationById(id);
+  const reader = notifReader(req);
+  if (reader) markRead(id, { reader });
+  emitChanged('notifications-changed');
+  res.json({ ok: true, resolved });
 });
 
 app.get('/api/engines', async (req, res) => {

@@ -100,20 +100,7 @@
    "payload": {
     "source": "planner",
     "level": "debug",
-    "text": "← result ok toolu_00",
-    "ts": "<T>",
-    "nodeId": "n1",
-    "executionId": "x:n1:1",
-    "stepIndex": 0,
-    "cycle": 1
-   }
-  },
-  {
-   "name": "log",
-   "payload": {
-    "source": "planner",
-    "level": "info",
-    "text": "The agent returned: **pong**",
+    "text": "← Agent Test agent response ok",
     "ts": "<T>",
     "nodeId": "n1",
     "executionId": "x:n1:1",

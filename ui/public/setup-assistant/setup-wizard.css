@@ -28,6 +28,9 @@
 .setup-card .sa-section > .seg{align-self:flex-start;}
 /* Buttons in the step column keep their own width instead of stretching across it. */
 .setup-card .sa-step > .btn,.setup-card .sa-step > .link-btn{align-self:flex-start;}
+/* Copilot's Plan has four choices: at a narrow width they wrap, each label whole. */
+.setup-card .sa-copilot .seg{flex-wrap:wrap;align-self:flex-start;max-width:100%;}
+.setup-card .sa-copilot .seg button{white-space:nowrap;}
 /* Review: group + value | badges | Change, top-aligned, a rule between groups. */
 .setup-card .sa-review{width:100%;border-collapse:collapse;}
 .setup-card .sa-review td{padding:10px 0;vertical-align:top;}

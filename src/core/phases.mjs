@@ -1023,6 +1023,8 @@ export function runOpts(ctx, { role, prompt, systemPrompt, allowedTools }) {
     ...(ctx.mcpStrict === true ? { strictMcpConfig: true } : {}),
     // Workflow tests 3a (D56): a try's outward guard. Absent on every other spawn, so its argv and env stay byte-identical.
     ...(ctx.tryGuard ? { tryGuard: ctx.tryGuard } : {}),
+    // The run log's Thinking rows: --thinking-display on a pipeline spawn only. Absent elsewhere, so its argv stays byte-identical.
+    ...(ctx.thinkingDisplay ? { thinkingDisplay: ctx.thinkingDisplay } : {}),
     // Workflow tests 3b (D70, D71): a Pretend try loads no user settings, and the runner carries over only the sign-in kept
     // there. Absent on every other spawn, so its argv and env stay byte-identical.
     // Task 5 (M11): `runLoadsUserSettings` tells the carry whether the person's sandbox applies to a normal run of it.

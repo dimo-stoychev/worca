@@ -11,7 +11,7 @@ import { useTempHome } from './helpers/temp-home.mjs';
 import {
   geminiGoogleSignIn, noteGeminiModel, pickBucket, quotaReading, fetchGeminiQuota, createGeminiQuotaPoller, _resetGeminiQuotaForTests,
 } from '../src/core/gemini-quota.mjs';
-import { recordUsageReading, usageLimits, usageLimitsAnswer, _resetUsageLimitsForTests } from '../src/core/usage-limits.mjs';
+import { recordUsageReading, usageLimits, usageLimitsAnswer, createUsagePoller, _resetUsageLimitsForTests } from '../src/core/usage-limits.mjs';
 import { worcaHome } from '../src/core/projects.mjs';
 
 useTempHome(after, 'worca-gemini-quota-');
@@ -396,5 +396,22 @@ test('poller: one call in flight', async () => {
   await fake.settle();
   await fake.advance(60_000);
   assert.equal(c.n, 2);
+  p.stop();
+});
+
+// Review of PR 1933, finding 4: the Codex rollout read is the same poller, under its own engine and label.
+test('createUsagePoller: records under its own engine, logs with its own label, and a null run does nothing', async () => {
+  const fake = fakeTimers();
+  const results = [{ ok: true, reading: { observedAt: NOW, windows: [] } }, null, { ok: false, why: 'unreadable' }];
+  const c = counted(() => results.shift() ?? null);
+  const recorded = [];
+  const lines = [];
+  const p = createUsagePoller({ engine: 'codex', label: 'Codex limits', run: c.run, record: (e) => recorded.push(e), log: (l) => lines.push(l), now: () => fake.t, timers: fake });
+  p.setPagePresent(true);
+  await fake.settle();
+  await fake.advance(2 * 60_000);
+  assert.equal(c.n, 3);
+  assert.deepEqual(recorded, ['codex']);
+  assert.deepEqual(lines, ['[usage] Codex limits: no reading (unreadable)']);
   p.stop();
 });

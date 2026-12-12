@@ -9,6 +9,7 @@ import {
   renderMemoryHistory, MEMORY_NAME_HELP, parseSnapshotId, memorySource, patchRunRefs,
   MEMORY_TEAM_SUB, teamStateBadge, renderMemoryViews, renderTeamCard, renderTeamNotes, renderSeedReview,
   renderClashCompare, collectSeedDecisions, seedSummary, seedableCount, renderTeamAvailableLine, TEAM_AVAILABLE_TEXT,
+  NO_HOST_HINT,
 } from '../ui/public/memory-view.mjs';
 
 const doc = new JSDOM('<!doctype html><body></body>').window.document;
@@ -59,6 +60,33 @@ test('renderHealthCard: the global scope needs a host project; a project scope n
   const proj = renderHealthCard(PROJECT_REPORT, { doc, host: null });
   assert.equal(proj.querySelector('.mem-defrag').disabled, false, 'a project defragment runs on that project');
   assert.equal(proj.querySelector('.mem-host-hint'), null, 'no host line for a project scope');
+});
+
+test('renderHealthCard: the Defragment control is a split: the main half as before and a ▾ caret', () => {
+  const ok = renderHealthCard(REPORT, { doc, host: HOST });
+  const split = ok.querySelector('.mem-health-head > .btn-split.mini.mem-defrag-split');
+  assert.ok(split, 'the split sits in the head');
+  assert.deepEqual([...split.children].map((b) => b.className), ['btn btn-sm mem-defrag', 'btn btn-sm btn-icon mem-defrag-more']);
+  const more = split.querySelector('.mem-defrag + .mem-defrag-more');
+  assert.equal(more.getAttribute('type'), 'button');
+  assert.equal(more.getAttribute('aria-haspopup'), 'menu');
+  assert.equal(more.getAttribute('aria-expanded'), 'false');
+  assert.equal(more.getAttribute('aria-label'), 'Defragment options');
+  assert.equal(more.title, 'Defragment options');
+  assert.equal(more.querySelectorAll('svg').length, 1, 'the chevron');
+  assert.equal(more.disabled, false);
+  // A live run: Open run │ ▾, the caret still enabled (a schedule can be stored while a run is live).
+  const live = renderHealthCard({ ...REPORT, defragRunId: 'abc-123' }, { doc, host: HOST });
+  assert.equal(live.querySelector('.mem-defrag-split .mem-defrag').textContent, 'Open run');
+  assert.equal(live.querySelector('.mem-defrag-more').disabled, false);
+  // No host on the global scope: the caret is disabled with the main half's words.
+  const noHost = renderHealthCard(REPORT, { doc, host: null });
+  const caret = noHost.querySelector('.mem-defrag-more');
+  assert.equal(caret.disabled, true);
+  assert.equal(caret.title, NO_HOST_HINT);
+  assert.equal(NO_HOST_HINT, 'Register a project on the Projects page to host the global defragment run.');
+  // A project scope runs on its own project.
+  assert.equal(renderHealthCard(PROJECT_REPORT, { doc, host: null }).querySelector('.mem-defrag-more').disabled, false);
 });
 
 test('renderFileList: the main block of a row is the control; name, hook and meta; the selected row is .on; empty ⇒ hist-empty', () => {

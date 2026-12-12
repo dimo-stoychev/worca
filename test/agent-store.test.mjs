@@ -422,3 +422,65 @@ test('a variant whose sidecar cannot be written is warned about, not thrown', {
   assert.equal(JSON.parse(await readFile(join(userAgentsDir(), 'lockBase.meta.json'), 'utf8')).inputs.length, 2,
     'the base save STANDS: a variant write failure never rolls it back');
 });
+
+// ── icon write validation (D11): only what CHANGED is judged ────────────────────
+const ICON_OK = '<circle cx="12" cy="12" r="6" fill="currentColor"/>';
+const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const b64 = (bytes) => Buffer.from(bytes).toString('base64');
+const ICON_META = { ...META, displayName: 'Icon Guy' };
+const sidecarOf = async (key) => JSON.parse(await readFile(join(userAgentsDir(), `${key}.meta.json`), 'utf8'));
+
+test('createAgent refuses an unsafe icon with a 400-coded error and writes nothing', async () => {
+  for (const icon of ['<script>alert(1)</script>', 'M0 0h24v24H0z', '<circle onload="x()" r="3"/>']) {
+    await assert.rejects(() => createAgent({ meta: { ...ICON_META, icon }, markdown: MD }),
+      (e) => e.code === 'BAD_REQUEST' && /not allowed|could not be read/.test(e.message), icon);
+    assert.equal(await readAgent('iconGuy'), null, 'nothing is written on a refusal');
+  }
+});
+
+test('createAgent refuses a bad iconImage with the specific message and writes nothing', async () => {
+  const apng = Uint8Array.from(Buffer.from(PNG_1PX.split(',')[1], 'base64'));
+  const withActl = Buffer.concat([apng.subarray(0, 33), Buffer.from([0, 0, 0, 8, 0x61, 0x63, 0x54, 0x4c, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]), apng.subarray(33)]);
+  const cases = [
+    [`data:image/png;base64,${b64(withActl)}`, /animated/],
+    ['data:text/html;base64,PGI+aGk8L2I+', /Only PNG and SVG/],
+    [`data:image/png;base64,${b64(new Uint8Array(110000))}`, /larger than 100 KB/],
+  ];
+  for (const [iconImage, re] of cases) {
+    await assert.rejects(() => createAgent({ meta: { ...ICON_META, iconImage }, markdown: MD }),
+      (e) => e.code === 'BAD_REQUEST' && re.test(e.message), String(re));
+    assert.equal(await readAgent('iconGuy'), null, 'nothing is written on a refusal');
+  }
+});
+
+test('createAgent accepts a clean glyph, and a Duplicate payload whose legacy icon was coerced away', async () => {
+  await createAgent({ meta: { ...ICON_META, icon: ICON_OK }, markdown: MD });
+  assert.equal((await readAgent('iconGuy')).meta.icon, ICON_OK);
+  await createAgent({ meta: { ...ICON_META, displayName: 'Icon Copy' }, markdown: MD });
+  assert.equal((await readAgent('iconCopy')).meta.icon, '');
+});
+
+test('updateAgent re-saves an UNCHANGED legacy icon, but refuses a CHANGE to an unsafe one', async () => {
+  const legacy = 'M12 2l3 7h7l-5.5 4.5 2 7.5-6.5-4.5L5.5 21l2-7.5L2 9h7z';
+  const { writeFile } = await import('node:fs/promises');
+  await writeFile(join(userAgentsDir(), 'legacyIcon.md'), MD, 'utf8');
+  await writeFile(join(userAgentsDir(), 'legacyIcon.meta.json'),
+    JSON.stringify({ ...META, key: 'legacyIcon', displayName: 'Legacy Icon', agentFile: 'legacyIcon.md', icon: legacy }), 'utf8');
+  const meta = { ...META, displayName: 'Legacy Icon' };
+  const kept = await updateAgent('legacyIcon', { meta: { ...meta, icon: legacy, description: 'renamed blurb' } });
+  assert.equal(kept.meta.icon, legacy, 'a hand-typed icon is never touched by an unrelated edit');
+  await assert.rejects(() => updateAgent('legacyIcon', { meta: { ...meta, icon: '<script>x</script>' } }),
+    (e) => e.code === 'BAD_REQUEST' && /not allowed/.test(e.message));
+  assert.equal((await sidecarOf('legacyIcon')).icon, legacy, 'a refusal changes nothing');
+  await assert.rejects(() => updateAgent('legacyIcon', { meta: { ...meta, icon: legacy, iconImage: 'data:text/html;base64,AAAA' } }),
+    (e) => e.code === 'BAD_REQUEST' && /Only PNG and SVG/.test(e.message));
+});
+
+test('a complete v2 PUT that omits icon and iconImage clears both', async () => {
+  await updateAgent('iconGuy', { meta: { ...ICON_META, icon: ICON_OK, iconImage: PNG_1PX } });
+  const cleared = await updateAgent('iconGuy', { meta: ICON_META });
+  assert.equal(cleared.meta.icon, '');
+  assert.equal(cleared.meta.iconImage || '', '');
+  const onDisk = await sidecarOf('iconGuy');
+  assert.ok(!onDisk.icon && !onDisk.iconImage, 'neither survives on disk');
+});

@@ -50,7 +50,8 @@ export function progressNums(o, fmt) {
   return out;
 }
 
-/** Paint `text` into `dd` as number and unit spans; nothing when it already shows that text. */
+/** Paint `text` into `dd` as number and unit spans, each digit its own `span.rov-num-d` (the ticking Time gives every
+ *  digit the same width, so a new second never moves it); nothing when it already shows that text. */
 export function setNumeral(dd, text) {
   if (!dd) return;
   const t = String(text ?? '');
@@ -60,7 +61,14 @@ export function setNumeral(dd, text) {
   dd.replaceChildren(...numeralParts(t).map((p) => {
     const s = doc.createElement('span');
     s.className = p.n != null ? 'rov-num-n' : 'rov-num-u';
-    s.textContent = p.n != null ? p.n : p.u;
+    if (p.u != null) s.textContent = p.u;
+    else s.append(...[...p.n].map((c) => {
+      if (!/\d/.test(c)) return c;
+      const d = doc.createElement('span');
+      d.className = 'rov-num-d';
+      d.textContent = c;
+      return d;
+    }));
     return s;
   }));
 }

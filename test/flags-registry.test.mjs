@@ -25,7 +25,7 @@ test('the real registry has no problems today, is frozen and every docs page exi
   assert.equal(flagByKey('nope'), null);
   // Graduated: these features are always on (Keep awake is a setting now; Chat replies to runs keeps its Settings › Chat
   // switch), so their flags are gone.
-  for (const key of ['shapeFirst', 'runPresets', 'runTags', 'keepAwake', 'chatWidgets', 'chatRunReplies']) assert.equal(flagByKey(key), null, key);
+  for (const key of ['shapeFirst', 'runPresets', 'runTags', 'keepAwake', 'chatWidgets', 'chatRunReplies', 'secretVault']) assert.equal(flagByKey(key), null, key);
 });
 
 test('registryProblems flags every rule', async () => {

@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import { loadAgentRegistry, normalizeMeta, userAgentsDir } from './agent-registry.mjs';
 import { listWorkflows } from './workflows.mjs';
 import { validateMetaV2 } from '../shared/graph/agent-meta.mjs';
+import { sanitizeIcon } from '../shared/graph/manifest.mjs';
+import { checkIconFile, checkPastedMarkup, sanitizeIconImage } from '../shared/graph/agent-icon.mjs';
 import { AWAIT_PORT } from '../shared/graph/constants.mjs';   // the synthesized gate port is wirable
 
 import { normalizeAskBlock, validateFormDef } from '../shared/forms/form-def.mjs';
@@ -27,7 +29,7 @@ function err(message, code) { return Object.assign(new Error(message), { code })
  *  `scope:'workspace-only'` can never be undone from the editor. Everything else
  *  (including the v1 wiring the registry still derives, which P8 owns) MERGES. */
 const V2_CLEARABLE = ['verdict', 'sideEffect', 'mockRole', 'wantsRequest', 'workspaceFanOut',
-  'workspaceStrategy', 'workspaceVariantOf', 'placeable', 'scope', 'domain', 'icon', 'ask',
+  'workspaceStrategy', 'workspaceVariantOf', 'placeable', 'scope', 'domain', 'icon', 'iconImage', 'ask',
   'promptHints', 'requiresSkills', 'humanEffort', 'requiresAssets', 'progressStage', 'writesProject'];
 
 /**
@@ -68,6 +70,45 @@ function askFormIssues(raw) {
 function askFormError(issues) {
   return Object.assign(new Error(issues.map((i) => `${i.path}: ${i.message}`).join('; ')),
     { code: 'ASK_FORM', errors: issues });
+}
+
+const IMAGE_PREFIX_RE = /^data:image\/(png|svg\+xml);base64,/;
+
+/** Why an `iconImage` that failed `sanitizeIconImage` was refused, in the shared checkers' own words. */
+function iconImageRefusal(value) {
+  const prefix = IMAGE_PREFIX_RE.exec(value);
+  // An empty file is "could not be read" and a non-PNG/SVG file is "only PNG and SVG": both texts come from checkIconFile.
+  if (!prefix) return checkIconFile({ bytes: Uint8Array.of(0) }).message;
+  const payload = value.slice(prefix[0].length);
+  let bytes = null;
+  if (/^[A-Za-z0-9+/]*={0,2}$/.test(payload) && payload.length % 4 === 0) {
+    bytes = Uint8Array.from(atob(payload), (c) => c.charCodeAt(0));
+  }
+  const checked = checkIconFile({ bytes });
+  // Decodes to a valid file of the other type than the prefix claims: the type message.
+  return checked.ok ? checkIconFile({ bytes: Uint8Array.of(1) }).message : checked.message;
+}
+
+/**
+ * The write-time gate for `icon` and `iconImage` (decision D11): only a value that
+ * DIFFERS from the stored one is judged, so a hand-typed legacy icon survives an
+ * unrelated edit. Runs on the RAW input: normalizeMeta silently drops a bad
+ * `iconImage`, which would hide the refusal. Empty values are never refused.
+ * @param {object} raw a raw sidecar (pre-normalizeMeta)
+ * @param {object} [existing] the stored agent, absent on create
+ * @returns {string[]} one user-visible message per refused field
+ */
+function iconIssues(raw, existing) {
+  const out = [];
+  const { icon, iconImage } = raw;
+  if (typeof icon === 'string' && icon && icon !== existing?.icon && !sanitizeIcon(icon)) {
+    const r = checkPastedMarkup(icon);
+    out.push(r.ok ? checkPastedMarkup('').message : r.message);
+  }
+  if (typeof iconImage === 'string' && iconImage && iconImage !== existing?.iconImage && !sanitizeIconImage(iconImage)) {
+    out.push(iconImageRefusal(iconImage));
+  }
+  return out;
 }
 
 /** The writable user layer dir. userAgentsDir() returns null only when the home
@@ -125,6 +166,8 @@ export async function createAgent({ meta: rawMeta, markdown } = {}) {
   // lossy by design, so a form must be judged as the author wrote it.
   const formIssues = askFormIssues(raw);
   if (formIssues.length) throw askFormError(formIssues);
+  const iconProblems = iconIssues(raw);
+  if (iconProblems.length) throw err(iconProblems.join(' '), 'BAD_REQUEST');
   const meta = normalizeMeta(raw);
   if (!meta) throw err('invalid agent metadata', 'BAD_REQUEST');
   const all = loadAgentRegistry();
@@ -299,6 +342,8 @@ export async function updateAgent(key, { meta: rawMeta, markdown } = {}) {
   if (updIssues.length) throw err(updIssues.join('; '), 'BAD_REQUEST');
   const updFormIssues = askFormIssues(raw);
   if (updFormIssues.length) throw askFormError(updFormIssues);
+  const updIconProblems = iconIssues(raw, existing);
+  if (updIconProblems.length) throw err(updIconProblems.join(' '), 'BAD_REQUEST');
   const meta = normalizeMeta(raw);
   if (!meta) throw err('invalid agent metadata', 'BAD_REQUEST');
   const dir = requireUserDir();

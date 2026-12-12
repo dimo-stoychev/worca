@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildGraphManifest, manifestPortsFn, manifestTemplate, manifestEngines, manifestWithoutEngines } from '../src/shared/graph/manifest.mjs';
 import { validateGraph } from '../src/shared/graph/validate.mjs';
+import { normalizeAgentMeta } from '../src/shared/graph/agent-meta.mjs';
+import { imageDataUrl } from '../src/shared/graph/agent-icon.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
 const AGENTS = {
@@ -319,4 +321,49 @@ test('manifestEngines lists every pinned harness; manifestWithoutEngines is a co
   assert.deepEqual(manifestEngines(m), ['codex', 'cursor'], 'the input is not changed');
   assert.deepEqual(bare.graph.nodes.find((n) => n.id === 'n_plan').roles.qa, { model: 'claude-haiku-4-5', source: 'run' });
   assert.deepEqual(manifestEngines(null), []);
+});
+
+// ── iconImage: an uploaded image icon rides the sidecar, the manifest cell and the ports fn ──
+const PNG_1X1 = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+const IMG = imageDataUrl('image/png', PNG_1X1);
+const planCell = (planner) => buildGraphManifest(TPL, { ...AGENTS, planner: { ...AGENTS.planner, ...planner } })
+  .graph.nodes.find((n) => n.id === 'n_plan');
+const SIDECAR = { metaVersion: 2, key: 'iconic', runnerType: 'producer', inputs: [],
+  outputs: [{ id: 'out', type: 'md', filename: 'out.md' }] };
+
+test('a valid iconImage lands on the agent cell and in manifestPortsFn', () => {
+  const m = buildGraphManifest(TPL, { ...AGENTS, planner: { ...AGENTS.planner, icon: '', iconImage: IMG } });
+  assert.equal(m.graph.nodes.find((n) => n.id === 'n_plan').iconImage, IMG);
+  assert.equal(manifestPortsFn(m)({ id: 'n_plan' }).iconImage, IMG);
+});
+
+test('an invalid iconImage never reaches the cell', () => {
+  for (const bad of ['javascript:alert(1)', 'http://x/y.png', 'data:text/html;base64,PGI+', `${IMG}${'A'.repeat(200000)}`, 42, null, '']) {
+    assert.equal('iconImage' in planCell({ iconImage: bad }), false, String(bad).slice(0, 30));
+  }
+});
+
+test('a cell without an image icon has no iconImage key at all (byte-equal to before)', () => {
+  assert.equal('iconImage' in planCell({}), false);
+  assert.equal('iconImage' in manifestPortsFn(build())({ id: 'n_plan' }), false);
+  assert.equal('iconImage' in planCell({ iconImage: undefined }), false);
+});
+
+test('normalizeAgentMeta keeps a valid iconImage, drops a bad one with a warning, never an error', () => {
+  const ok = normalizeAgentMeta({ ...SIDECAR, iconImage: IMG });
+  assert.deepEqual(ok.errors, []);
+  assert.equal(ok.meta.iconImage, IMG);
+
+  const warnings = [];
+  const bad = normalizeAgentMeta({ ...SIDECAR, iconImage: 'javascript:alert(1)' }, { warn: (m) => warnings.push(m) });
+  assert.deepEqual(bad.errors, [], 'a sidecar is never skipped for a bad image');
+  assert.equal('iconImage' in bad.meta, false);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /iconImage/);
+});
+
+test('a sidecar without iconImage normalizes byte-identically', () => {
+  const plain = normalizeAgentMeta(SIDECAR).meta;
+  assert.equal('iconImage' in plain, false);
+  assert.equal(JSON.stringify(normalizeAgentMeta({ ...SIDECAR, iconImage: undefined }).meta), JSON.stringify(plain));
 });

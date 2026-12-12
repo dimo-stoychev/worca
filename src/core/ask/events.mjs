@@ -1106,7 +1106,7 @@ export function createTurnReducer({
   function handle(evt) {
     if (!evt || typeof evt !== 'object') return;
     if (!isNormalized(evt)) { for (const n of normalize(evt)) handle(n); return; }
-    if (evt.type === 'compact' || evt.type === 'toolInput') return;       // Run telemetry's and Design's, never a chat's
+    if (evt.type === 'compact' || evt.type === 'toolInput' || evt.type === 'thinking') return; // Run telemetry's, Design's and the run log's, never a chat's
     if (evt.type === 'limit') { if (onLimit) onLimit(evt); return; }      // the usage rings' reading, never a chat line
     if (!labels.length) label('Thinking');
     const isMain = (evt.parentId ?? null) === null;

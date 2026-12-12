@@ -137,6 +137,27 @@ test('a run sequence lists as kind sequence: four members, the first with its ru
   assert.deepEqual(Object.keys(g.cost).sort(), ['byPipeline', 'usd'].sort());
 });
 
+test('a run sequence member that works carries its run clock (runningSince); a waiting one and a done one carry no key', async () => {
+  const s = await teamAccounts();
+  getDb().prepare('UPDATE pipelines SET elapsed_ms = ?, elapsed_since = ? WHERE id = ?').run(60_000, NOW - 11 * 60_000, s.run1);
+  let g = seqGroup(s.id);
+  assert.equal(g.members[0].runningSince, NOW - 12 * 60_000);
+  assert.equal('runningSince' in g.members[1], false, 'a waiting member has no run');
+  getDb().prepare("UPDATE pipelines SET status = 'done' WHERE id = ?").run(s.run1);
+  g = seqGroup(s.id);
+  assert.equal('runningSince' in g.members[0], false, 'a done member');
+});
+
+test('a skipped run sequence member says so (skipped: true); every other member carries no key', async () => {
+  const s = await teamAccounts();
+  // "Start the next anyway" marks the skipped members and cancels their tickets (run-sequence-verbs.mjs skipMember).
+  getDb().prepare('UPDATE run_sequence_members SET skipped_at = ? WHERE sequence_id = ? AND position = 2').run(new Date(NOW).toISOString(), s.id);
+  getDb().prepare("UPDATE scheduled_runs SET status = 'canceled' WHERE id = ?").run(s.members[1].ticketId);
+  const g = seqGroup(s.id);
+  assert.equal(g.members[1].skipped, true);
+  assert.deepEqual(g.members.filter((m) => m.position !== 2).map((m) => 'skipped' in m), [false, false, false]);
+});
+
 test('a run sequence\'s group carries sourceBranch, pr {open, mode} and createdAt (the group page\'s facts footer)', async () => {
   const s = await teamAccounts();
   const g = seqGroup(s.id);

@@ -2,7 +2,7 @@
 // the body of register() was moved verbatim from ui/server.mjs. Edit it here from now on.
 import { beginCopilotLogin, copilotLogout, copilotModelsForImport, endpointModelsForImport, importCopilotModels, importEndpointModels, importOpencodeModels, opencodeModelsForImport, patchOpenRouter, patchProvider, patchSpeech, pollCopilotLogin, providersState } from '../../../src/core/bridge/provider-ops.mjs';
 import { providerReadiness } from '../../../src/core/bridge/registry.mjs';
-import { CODEX_BUILTIN_MODELS, COPILOT_BUILTIN_MODELS, EFFORTS, PREDEFINED_MODELS, builtinsHidden, costUnreliableModelIds, globalModelRefs, promoteCustomModel, removeGlobalModelAndRefs } from '../../../src/core/config.mjs';
+import { COPILOT_BUILTIN_MODELS, EFFORTS, PREDEFINED_MODELS, builtinsHidden, codexBuiltinModels, costUnreliableModelIds, globalModelRefs, promoteCustomModel, removeGlobalModelAndRefs } from '../../../src/core/config.mjs';
 import { CODEX_EFFORTS, COPILOT_EFFORTS, GOOSE_EFFORTS, OPENCODE_EFFORTS, UPSTREAM_PROVIDERS, modelEnvRef } from '../../../src/core/model-env.mjs';
 import { canTestModel, testModel } from '../../../src/core/model-test.mjs';
 import { clearModelUses, modelUses } from '../../../src/core/model-uses.mjs';
@@ -135,7 +135,7 @@ app.get('/api/models', (req, res) => {
   res.json({
     models: maskedGlobalModels().map(withTestable), plugin: pluginModelsPayload().map(withTestable),
     predefined: PREDEFINED_MODELS.map(withTestable), efforts: EFFORTS,
-    codex: CODEX_BUILTIN_MODELS.map(withTestable), codexEfforts: CODEX_EFFORTS,   // §3.1a: the Codex built-ins group + the editor's Codex efforts
+    codex: codexBuiltinModels().filter((m) => !m.cacheHidden).map(withTestable), codexEfforts: CODEX_EFFORTS,   // §3.1a: the Codex built-ins group (live models_cache.json when present) + the editor's Codex efforts
     copilot: COPILOT_BUILTIN_MODELS.map(withTestable), copilotEfforts: COPILOT_EFFORTS,   // the Copilot built-ins group + the editor's Copilot efforts
     gooseEfforts: GOOSE_EFFORTS,                                 // GOOSE_THINKING_EFFORT values (no Goose built-ins)
     opencodeEfforts: OPENCODE_EFFORTS,                           // OpenCode's --variant values (no OpenCode built-ins)
@@ -170,7 +170,7 @@ app.post('/api/models', async (req, res) => {
 // ---------------------------------------------------------------------------
 const providerError = (res, err) => {
   const msg = err && err.message ? err.message : String(err);
-  if (err && err.code === 'NOT_SIGNED_IN') return res.status(409).json({ error: msg, code: err.code });
+  if (err && (err.code === 'NOT_SIGNED_IN' || err.code === 'COPILOT_SIGN_IN_CHANGED')) return res.status(409).json({ error: msg, code: err.code });
   return badRequest(res, msg);
 };
 
@@ -227,7 +227,7 @@ app.post('/api/providers/copilot/login/:deviceCode', async (req, res) => {
 
 app.post('/api/providers/copilot/logout', async (req, res) => {
   try {
-    await copilotLogout();
+    await copilotLogout({ agreedSignOut: req.body?.agreedSignOut });
     emitChanged('settings-changed');
     res.json(await providersState());
   } catch (err) {

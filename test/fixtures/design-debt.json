@@ -8,7 +8,6 @@
   ],
   "solidPressed": [
     ".pp-chip[aria-pressed=\"true\"]",
-    ".sched-day.on",
     ".wd-rescan-phases [data-phase].active",
     ".wz-step-pill.on"
   ],

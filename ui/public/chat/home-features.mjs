@@ -1,6 +1,6 @@
 // ui/public/chat/home-features.mjs — the Chat home's feature block under the composer: tabs Build · Review · Design ·
-// Automate, a row of cards per tab, and a foot: "More actions" (a menu) on Build, Review and Automate, "Your designs"
-// on Design, which opens the person's designs under the cards (design/designs-grid.mjs) and closes them again. A card
+// Automate, a row of cards per tab, "More actions" (a ⋯ menu button at the right end of the tab row, hidden on Design)
+// and a foot only on Design: "Your designs", which opens the person's designs under the cards (design/designs-grid.mjs) and closes them again. A card
 // only ARMS the composer (an intent chip, a starter prompt, a design-format chip) — nothing is sent until the person
 // sends. Track a run and Explain a diff also open a run picker whose pick prefills a mention of that run. The
 // remembered tab lives in localStorage (`worca-cc.chat.featureTab`); a stored `design` while the design flag is off
@@ -43,6 +43,7 @@ export const FEATURE_CARDS = Object.freeze({
     card('workflow', 'Build workflow', 'Describe it, get the graph', 'workflow', { intent: 'workflow' }),
     card('fix', 'Fix an issue', 'From GitHub or Jira', 'target', { prefill: 'fix' }),
     card('research', 'Research', 'Dig in, get a report', 'book-open', { prefill: 'research' }),
+    card('script', INTENTS.script.label, 'Automate a check', 'script', { intent: 'script' }, 'simple', { flag: 'scripts' }),
   ]),
   review: Object.freeze([
     card('review-pr', 'Review a PR', 'Ready or changes', 'pull-request', { prefill: 'reviewPr' }),
@@ -66,6 +67,9 @@ export const FEATURE_CARDS = Object.freeze({
   ]),
 });
 
+/** Build never shows more than this many cards. */
+export const BUILD_MAX = 5;
+
 const PICKERS = Object.freeze({
   live: Object.freeze({ header: 'Live', empty: 'Nothing running' }),
   finished: Object.freeze({ header: 'Finished', empty: 'No finished runs' }),
@@ -75,6 +79,17 @@ const PICKERS = Object.freeze({
 const MORE_LEVEL = Object.freeze({ metrics: 'expert', model: 'expert', workspace: 'advanced', remember: 'advanced', tasks: 'advanced' });
 const MORE_FLAG = Object.freeze({ tasks: 'tasks' });
 const DEFAULT_FLAGS = Object.freeze({ scripts: true, tasks: false });
+
+/** The cards a tab shows: a card whose flag is not on is left out; Build is capped at BUILD_MAX, dropping `script` first. */
+export function shownCards(tab, { flags = {} } = {}, cards = FEATURE_CARDS) {
+  const f = { ...DEFAULT_FLAGS, ...(flags || {}) };
+  let list = (cards[tab] || []).filter((c) => !c.flag || f[c.flag] === true);
+  if (tab === 'build' && list.length > BUILD_MAX) {
+    const without = list.filter((c) => c.id !== 'script');
+    list = without.length <= BUILD_MAX ? without : without.slice(0, BUILD_MAX);
+  }
+  return list;
+}
 
 /** The prefill a picked run leaves in the composer: “<title>” (#<pipeline or run id>). */
 export function runMention(r) {
@@ -93,11 +108,11 @@ export function readFeatureTab(storage, { designOn = true } = {}) {
 }
 
 /** The More actions menu's items (D11), in order. Pure apart from the closures that call deps. */
-export function moreActionItems({ level = 'expert', flags = {}, pins = [...DEFAULT_HOME_PINS], workflows = null, project = '', deps }) {
+export function moreActionItems({ level = 'expert', flags = {}, pins = [...DEFAULT_HOME_PINS], workflows = null, project = '', scriptCard = false, deps }) {
   const f = { ...DEFAULT_FLAGS, ...(flags || {}) };
   const arm = (id) => () => deps.setIntent(id);
   const items = [];
-  if (f.scripts === true) items.push({ label: INTENTS.script.label, onSelect: arm('script') });
+  if (f.scripts === true && !scriptCard) items.push({ label: INTENTS.script.label, onSelect: arm('script') });
   items.push({ label: 'Add project', onSelect: () => { if (deps.addProject) deps.addProject(); } });
   items.push({ label: 'Readiness check', onSelect: () => { if (deps.readinessCheck) deps.readinessCheck(); } });
   items.push({ label: 'Tidy memory', onSelect: () => {
@@ -140,6 +155,7 @@ export function createFeatureBlock({ doc, deps, getRuns = () => ({ live: [], fin
 
   const el = h('section', 'chat-feat');
   el.setAttribute('aria-label', 'Start something');
+  const head = h('div', 'chat-feat-head');
   const tablist = h('div', 'chat-feat-tabs tabs');
   tablist.setAttribute('role', 'tablist');
   tablist.setAttribute('aria-label', 'Start something');
@@ -159,8 +175,11 @@ export function createFeatureBlock({ doc, deps, getRuns = () => ({ live: [], fin
   panel.id = 'chat-feat-panel';
   panel.setAttribute('role', 'tabpanel');
   const foot = h('div', 'chat-feat-foot');
-  const more = h('button', 'link-btn chat-feat-more', 'More actions');
+  const more = h('button', 'btn btn-quiet btn-icon chat-feat-more');
   more.type = 'button';
+  more.title = 'More actions';
+  more.setAttribute('aria-label', 'More actions');
+  more.append(homeIcon(doc, 'more', 16));
   more.setAttribute('aria-haspopup', 'menu');
   more.setAttribute('aria-expanded', 'false');
   // Your designs (the Design tab's foot): the icon, the words in their own span (textContent would wipe a glyph), a
@@ -174,10 +193,11 @@ export function createFeatureBlock({ doc, deps, getRuns = () => ({ live: [], fin
   // Search designs at the foot's right end: the grid makes and drives the field, this holds it beside its glyph.
   const findHold = h('span', 'chat-feat-find');
   findHold.append(homeIcon(doc, 'search', 14));
-  foot.append(more, designsBtn, findHold);
+  foot.append(designsBtn, findHold);
   const region = h('div', 'chat-feat-designs');
   region.id = 'chat-feat-designs';
-  el.append(tablist, panel, foot, region);
+  head.append(tablist, more);
+  el.append(head, panel, foot, region);
 
   const visibleTabs = () => FEATURE_TABS.filter((t) => t !== 'design' || designOn);
 
@@ -231,7 +251,7 @@ export function createFeatureBlock({ doc, deps, getRuns = () => ({ live: [], fin
       b.classList.toggle('is-on', on);
     }
     panel.setAttribute('aria-labelledby', `chat-feat-tab-${tab}`);
-    panel.replaceChildren(...FEATURE_CARDS[tab].map(buildCard));
+    panel.replaceChildren(...shownCards(tab, { flags }).map(buildCard));
     paintFoot();
     if (focus) tabBtns.get(tab).focus({ preventScroll: true });
   }
@@ -242,6 +262,7 @@ export function createFeatureBlock({ doc, deps, getRuns = () => ({ live: [], fin
   function paintFoot() {
     const onDesign = designOn && tab === 'design';
     more.hidden = onDesign;
+    foot.hidden = !onDesign;
     designsBtn.hidden = !onDesign;
     designsBtn.setAttribute('aria-expanded', designsOpen ? 'true' : 'false');
     if (chevronUp !== designsOpen) {
@@ -300,8 +321,9 @@ export function createFeatureBlock({ doc, deps, getRuns = () => ({ live: [], fin
   });
 
   more.addEventListener('click', () => {
-    menu = toggleMenu({ doc, anchor: more, label: 'More actions',
-      items: moreActionItems({ level: level(), flags, pins, workflows, project: typeof deps.project === 'function' ? deps.project() || '' : '', deps }) });
+    const scriptCard = tab === 'build' && shownCards('build', { flags }).some((c) => c.id === 'script');
+    menu = toggleMenu({ doc, anchor: more, align: 'end', label: 'More actions',
+      items: moreActionItems({ level: level(), flags, pins, workflows, scriptCard, project: typeof deps.project === 'function' ? deps.project() || '' : '', deps }) });
   });
   designsBtn.addEventListener('click', () => {
     designsOpen = !designsOpen;
@@ -334,7 +356,19 @@ export function createFeatureBlock({ doc, deps, getRuns = () => ({ live: [], fin
     el,
     select,
     tab: () => tab,
-    setFlags(next) { flags = { ...DEFAULT_FLAGS, ...(next || {}) }; },
+    setFlags(next) {
+      const was = flags.scripts;
+      flags = { ...DEFAULT_FLAGS, ...(next || {}) };
+      if (tab !== 'build' || flags.scripts === was) return;
+      closeMenu();
+      const a = doc.activeElement;
+      const inPanel = !!a && panel.contains(a);
+      const id = inPanel ? a.dataset.card : null;
+      paintTabs();
+      if (!inPanel) return;
+      const back = (id && panel.querySelector(`[data-card="${id}"]`)) || tabBtns.get(tab);
+      back.focus({ preventScroll: true });
+    },
     setPins(next = {}) {
       if (Array.isArray(next.pins)) pins = [...next.pins];
       if (Array.isArray(next.workflows)) workflows = next.workflows;

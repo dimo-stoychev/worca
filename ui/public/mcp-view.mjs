@@ -111,7 +111,7 @@ function fieldInputs(doc, fields) {
     inp.value = '';   // empty keeps the definition's default, so a later default change still reaches this set
     inp.placeholder = f.secret ? '' : (f.default || '');
     inp.autocomplete = 'off';
-    if (f.secret) addVaultNote(inp);   // "Stored in the secret vault." while it takes saves (secretVault)
+    if (f.secret) addVaultNote(inp);   // "Stored in the secret vault." while it takes saves
     inp.setAttribute('aria-label', f.label);
     row.appendChild(inp);
     if (f.secret) {

@@ -146,7 +146,9 @@ const JS_CHECKBOX_OK = [
   ['bridge-view.mjs', 'mvi-chip', 'opt-in filters next to the list'], ['bridge-view.mjs', 'mv-conn-cap-cb', 'opt-out next to a field'],
   ['night-mode-form.mjs', 'offBox', 'No away hours opt-out'], ['night-mode-form.mjs', 'night-never', 'Never opt-out'],
   ['team-policy-view.mjs', 'tp-null', 'No cap opt-out'], ['team-policy-view.mjs', 'tp-cat-effort', 'picks efforts'],
-  ['schedule-sheet.mjs', 'sched-between', 'Only between opt-in'], ['report-run.mjs', 'input.dataset.optin', 'consent rows: what the report may include'],
+  ['report-run.mjs', 'input.dataset.optin', 'consent rows: what the report may include'],
+  ['scheduled-runs/schedule-dialog.mjs', 'sx-ns-between', 'Only between opt-in'],
+  ['scheduled-runs/schedule-dialog.mjs', 'sx-ns-branch', 'opt-in next to the run list: start on the branch that run leaves (board 7)'],
   ['actions-view.mjs', 'act-cb', 'picks projects in the checkout table'], ['actions-config-view.mjs', 'ac-builtin', 'picks built-ins'],
   ['script-bench-view.mjs', 'expect:fired', 'picks expectations'], ['ask/widgets-input.mjs', "multi ? 'checkbox'", 'a question\'s multi-choice list'], ['app.js', 'folder-pick', 'picks folders'],
   ['app.js', 'wiz-proj-cb', 'picks projects'], ['app.js', 'wiz-import-cb', 'picks imports'], ['app.js', 'wd-add-row', 'picks rows'],
@@ -456,7 +458,7 @@ test('headings: section titles and sub-heads use the shared classes, with no siz
   }
 });
 
-const PAGE_CARDS = ['.chart-card', '.sched-feed', '.tp-ov-card', '.rd-sheet', '.hd-ov-card', '.pd-ov-card', '.hd-cl-card', '.run-task', '.run-setup',
+const PAGE_CARDS = ['.chart-card', '.tp-ov-card', '.rd-sheet', '.hd-ov-card', '.pd-ov-card', '.hd-cl-card', '.run-task', '.run-setup',
   '.tp-editor .card.tp-group-card', '.tp-editor details.card', '.tm-empty .card', '.mv-providers', '.settings-card'];
 const TILES = ['.stat-tile'];
 test('cards: every page card pads --pad-card, every tile --pad-tile', () => {

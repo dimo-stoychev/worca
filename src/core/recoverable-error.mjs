@@ -107,11 +107,12 @@ const LIMIT_RESET_MAX_AHEAD_MS = 8 * 24 * 3_600_000;
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];   // Monday = 0, as recurrence.mjs
 // "resets 6pm", "resets at 5pm", "it resets 6pm", "resets Mon 9am", "resets Oct 12, 3pm",
-// "Try again at 6pm", "try again at 3:05 PM", "try again at 15:47" — each with an optional "(Area/City)".
+// "Try again at 6pm", "try again at 3:05 PM", "try again at 15:47", "try again at Dec 13th, 2026 12:08 AM"
+// — each with an optional "(Area/City)".
 const LIMIT_AT_RE = new RegExp(
   String.raw`\b(?:resets?|try again)\s+(?:at\s+)?`
   + String.raw`(?:(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+(?:at\s+)?`
-  + String.raw`|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(?:at\s+)?)?`
+  + String.raw`|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(?:(\d{4}),?\s+)?(?:at\s+)?)?`
   + String.raw`(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?(?:m\b\.?)?(?![\d:])`
   + String.raw`(?:\s*\(([A-Za-z_]+(?:\/[A-Za-z0-9_+\-]+)+)\))?`,
   'i');
@@ -150,7 +151,7 @@ export function limitResetAt(err, { now = Date.now(), tz = serverTimeZone() } = 
     }
     const m = LIMIT_AT_RE.exec(msg);
     if (!m) return null;
-    const [, wd, mon, dayStr, hStr, minStr, ap, zone] = m;
+    const [, wd, mon, dayStr, yearStr, hStr, minStr, ap, zone] = m;
     let hh = Number(hStr);
     const mm = minStr == null ? 0 : Number(minStr);
     if (mm > 59) return null;
@@ -165,7 +166,8 @@ export function limitResetAt(err, { now = Date.now(), tz = serverTimeZone() } = 
     if (mon) {
       const mo = MONTHS.indexOf(mon.toLowerCase()) + 1;
       const d = Number(dayStr);
-      for (const y of [today.y, today.y + 1]) {
+      const years = yearStr ? [Number(yearStr)] : [today.y, today.y + 1];
+      for (const y of years) {
         const t = zonedToUtc({ y, m: mo, d, hh, mm }, zoneTz);
         if (zonedParts(t, zoneTz).d !== d) return null;          // "Feb 30"
         if (t > now) return within(t);

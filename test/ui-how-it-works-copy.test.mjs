@@ -119,8 +119,8 @@ test('the room a row leaves the button fits a touch screen\'s 40px icon button t
 });
 
 test('Schedules on a narrow phone: the intro takes a line of its own, the pair wraps under it and keeps to the right', () => {
-  // At 290px the row holds 258px; the intro's longest word, the 24px gap, Schedule a run and the button need 275px
-  // (tools/verify-theme-cdp.mjs measures it: "no sideways scroll: #schedules at 290px").
+  // At 290px the row holds 258px; Any day, New schedule and the button need 315px, so they also wrap among themselves
+  // (scheduled-runs/schedules-page.css; tools/verify-theme-cdp.mjs and npm run verify:schedules measure it at 290px).
   const css = read('ui/public/how-it-works/how-it-works.css');
   const at = css.indexOf('@media (max-width:360px){');
   assert.ok(at >= 0, 'the narrow tier (the same 360px as chat-shell.css)');

@@ -373,9 +373,9 @@ in the rule list). What changes:
 
 ## Activity and chat
 
-Every start, skip, queue, approval request, finish and failure goes to the Activity feed (Schedules ›
-Activity) and to your chat channels, with its reason. A run started by an automation names who triggered
-it ("issue #42, opened by @alice") in its started-by field and its audit log.
+Every start, skip, queue, approval request, finish and failure goes to the activity feed (Schedules ›
+Earlier, and Needs you when it is a problem) and to your chat channels, with its reason. A run started by
+an automation names who triggered it ("issue #42, opened by @alice") in its started-by field and its audit log.
 
 ## Credentials
 

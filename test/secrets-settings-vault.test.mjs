@@ -1,4 +1,4 @@
-// test/secrets-settings-vault.test.mjs — provider and model keys saved to and read from the vault (secretVault on), in
+// test/secrets-settings-vault.test.mjs — provider and model keys saved to and read from the vault (the vault on), in
 // process over the file-backed OS-store fake: every setter stores references, the bridged request carries the value,
 // the primed store makes no more store calls, references are bound to their field, the plain fallback before any
 // vaulting, and the typed-reference and readiness rules.
@@ -18,9 +18,10 @@ writeFakeState(STATE, { state: 'available' });
 const HOME = join(ROOT, 'home');
 mkdirSync(HOME, { recursive: true });
 Object.assign(process.env, {
-  HOME, USERPROFILE: HOME, WORCA_HOME: join(ROOT, 'worca'), WORCA_TEST_ALLOW_HOME_FALLBACK: '1',
-  WORCA_FLAGS: 'secretVault', WORCA_TEST_OS_STORE: STATE, MY_KEY: 'sk-from-env',
+  HOME, USERPROFILE: HOME, WORCA_HOME: HOME, WORCA_TEST_ALLOW_HOME_FALLBACK: '1',   // the home that owns settings.json
+  WORCA_TEST_OS_STORE: STATE, MY_KEY: 'sk-from-env',
 });
+delete process.env.WORCA_FLAGS;
 
 const { _resetForTests } = await import('../src/core/db.mjs');
 _resetForTests();
@@ -71,8 +72,10 @@ const vaultEntries = async () => (await createVault({ home: worcaHome(), store: 
 const OPENAI = 'providers.openai.apiKey';
 const UP = 'models.upstream.apiKey';
 
-test('flag on: an OpenAI key saved through updateProvider is a vault reference and the bridged request carries the value', async () => {
-  assert.deepEqual(await settings.primeSettingsVaultIfEnabled(), { state: 'no-key' });
+test('vault on: an OpenAI key saved through updateProvider is a vault reference and the bridged request carries the value', async () => {
+  assert.equal(await settings.primeSettingsVaultIfEnabled(), null, 'no vault file: nothing to prime');
+  assert.equal(calls(), 0, 'and no store call');
+  assert.deepEqual(await primeSettingsVault(), { state: 'no-key' });
   await updateProvider('openai', { apiKey: 'sk-live-abcdef1234', baseUrl: base });
   const stored = readSettings().providers.openai.apiKey;
   assert.ok(isVaultRef(stored), stored);
@@ -287,7 +290,7 @@ test('deletes release (mark dropped) their entries: a cleared key, a deleted mod
   assert.deepEqual(await entriesFor((e) => gone.includes(e.ref)), [], 'no entry left for a cleared key, a deleted model, a removed env key or a key replaced by ${VAR}, marked ones included');
 });
 
-test('two setters started in the same tick both survive with the flag on', async () => {
+test('two setters started in the same tick both survive with the vault on', async () => {
   await Promise.all([updateProvider('openai', { apiKey: 'sk-tick-0001' }), updateOpenRouter({ apiKey: 'sk-or-tick-0002' })]);
   const p = readSettings().providers;
   assert.equal(resolveProviderSecret(p.openai.apiKey, process.env, OPENAI), 'sk-tick-0001');

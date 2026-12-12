@@ -71,6 +71,14 @@ test('plain text turn: label, batched deltas, usage frames, the assistant block 
   assert.equal(h.r.finish(), s, 'idempotent');
 });
 
+test('a thinking event alone produces no frame and no label; the answer text excludes reasoning', () => {
+  const h = harness();
+  h.push({ type: 'thinking', text: 'secret musings', parentId: null });
+  assert.deepEqual(h.frames, []);
+  h.push(session(), init(), atext('msg_1', 'Hello!'), result());
+  assert.equal(JSON.stringify(h.frames).includes('secret musings'), false);
+});
+
 test('delta batching: 256-char flush, flush(), per-batch redaction, blank-line joins; a tool call flushes the text before its block', async () => {
   await checkRows([
     { name: 'delta batching: 256 chars flush immediately, flush() forces, redaction per batch, messages join with a blank line', run: async () => {

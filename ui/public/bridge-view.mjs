@@ -667,7 +667,7 @@ export function renderEndpointRow(providers, name, { doc = globalThis.document }
   if (keyIn.value) keyIn.dataset.original = keyIn.value;
   keyIn.placeholder = 'sk-…, or ${VAR} to read your shell env';
   ctl.appendChild(tippedField(doc, 'API key', keyIn, 'Stored masked; leave masked to keep. A model can override this key on its Connection.'));
-  addVaultNote(keyIn);
+  addVaultNote(keyIn, { settingsKey: true });
   ctl.appendChild(numberField(doc, 'mv-pv-conc', 'Max concurrent requests', k.maxConcurrent, { provider: name }));
   row.appendChild(ctl);
 
@@ -906,7 +906,8 @@ function copyCodeButton(doc, code, status) {
 // while it lasts) with Cancel on the same line.
 export function renderCopilotSignIn(flow, { doc = globalThis.document } = {}) {
   const box = h(doc, 'div', 'mv-cp-signin-box');
-  box.appendChild(h(doc, 'small', 'hint', 'Copy this code, then enter it on GitHub to connect your Copilot account.'));
+  const tenant = flow.host && flow.host !== 'github.com' ? flow.host : null;   // a GHE.com sign-in names its own host
+  box.appendChild(h(doc, 'small', 'hint', `Copy this code, then enter it on ${tenant || 'GitHub'} to connect your Copilot account.`));
   const status = h(doc, 'small', `hint mv-cp-status${flow.error ? ' err' : ''}`, flow.error || flow.status || 'Waiting for approval…');
   status.setAttribute('role', 'status');
   const codeRow = h(doc, 'div', 'mv-cp-code-row');
@@ -1654,7 +1655,8 @@ export function applyConnectionMode(connEl) {
       ? 'This model has no reasoning control, so only medium is offered.'
       : levels ? `Maps to this model's levels: ${levels.join(', ')}.`   // ≤ 80 with all seven (L18)
         : translated ? 'Maps to reasoning_effort low / medium / high (xhigh and max are not distinct).'
-          : 'All checked = every effort (the default).';
+          : codex ? 'Default: minimal to high. Tick xhigh, max or ultra only if the model takes them.'
+            : 'All checked = every effort (the default).';
   }
 }
 

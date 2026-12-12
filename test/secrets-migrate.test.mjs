@@ -1,4 +1,4 @@
-// test/secrets-migrate.test.mjs — the one-time move of file-stored secrets into the vault (secretVault on), in process
+// test/secrets-migrate.test.mjs — the one-time move of file-stored secrets into the vault (the vault on), in process
 // over the file-backed OS-store fake: the four stores end with references only, a second run is a no-op, every
 // preflight and key read-back failure moves nothing, the skips change nothing, and no output carries a secret, a
 // reference, the probe item or a path. Each case has a fresh HOME, Worca home and fake state file (kept outside the
@@ -15,15 +15,16 @@ import { tmpDir } from './helpers/tmp.mjs';
 const ROOT = tmpDir('worca-migrate-');
 const KEYS = ['HOME', 'USERPROFILE', 'WORCA_HOME', 'WORCA_TEST_ALLOW_HOME_FALLBACK', 'WORCA_FLAGS', 'WORCA_TEST_OS_STORE', 'WORCA_TEST_MIGRATE_WAIT_MS'];
 const prev = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
-Object.assign(process.env, { WORCA_TEST_ALLOW_HOME_FALLBACK: '1', WORCA_FLAGS: 'secretVault' });
+process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
+delete process.env.WORCA_FLAGS;
 after(() => {
   for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   rmSync(ROOT, { recursive: true, force: true, maxRetries: 5 });
 });
 
-const { migrateSecretsIfEnabled } = await import('../src/core/secrets/flag.mjs');
+const { migrateSecretsIfEnabled, startSecretVault } = await import('../src/core/secrets/flag.mjs');
 const { migrateWaitMs, MIGRATE_LOCK_WAIT_MS, MIGRATE_STORES } = await import('../src/core/secrets/migrate.mjs');
-const { settingsSecretLiterals, swapSettingsSecretLiterals, readSettings } = await import('../src/core/settings.mjs');
+const { settingsSecretLiterals, swapSettingsSecretLiterals, readSettings, setSecretVaultEnabled, migrateSecretVaultFlag } = await import('../src/core/settings.mjs');
 const { mcpSecretLiteralCount, migrateMcpSecretLiterals } = await import('../src/core/mcp/store.mjs');
 const { pluginSecretLiterals, swapPluginSecretLiterals } = await import('../src/core/plugin-config.mjs');
 const { proxyLoginLiteral, swapProxyLoginLiteral } = await import('../src/core/proxy-credentials.mjs');
@@ -262,6 +263,22 @@ test('settings.root moved to a second folder and WORCA_HOME at the HOME base: se
   assertNoLeak([...lines, JSON.stringify(r)], c);
 });
 
+test('the root changed while the settings keys were being moved: no reference is written into settings.json', async () => {
+  const c = fresh();
+  delete process.env.WORCA_HOME;
+  const settingsFile = secretFiles(c.home, c.worca).settings;
+  const root = join(c.tree, 'moved-root');
+  let checks = 0;
+  // The second go/no-go check is the settings store's, before its first put: the server changes the root there.
+  const signal = { get aborted() {
+    if (++checks === 2) writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(readFileSync(settingsFile, 'utf8')), root }, null, 2));
+    return false;
+  } };
+  const r = await migrateSecrets({ deployment: 'local', log, signal });
+  assert.deepEqual([r.state, r.code, r.moved.settings], ['failed', 'root-changed', 0]);
+  assert.equal(readFileSync(settingsFile, 'utf8').includes('worca:vault:'), false);
+});
+
 test('unmarkHeld clears the mark only of references the store\'s file still holds', async () => {
   const c = fresh({ seed: false });
   const { unmarkHeld } = await import('../src/core/secrets/migrate.mjs');
@@ -376,25 +393,15 @@ test('inside a vault transaction: failed lock-order, nothing written', async () 
   assert.deepEqual(diffTrees(snap, c.snap()), []);
 });
 
-test('flag off: the gate returns off', async () => {
+test('vault off: the gate returns off', async () => {
   fresh();
-  process.env.WORCA_FLAGS = '-secretVault';
-  try { assert.deepEqual(await migrate(), { state: 'off' }); } finally { process.env.WORCA_FLAGS = 'secretVault'; }
+  await setSecretVaultEnabled(false);
+  assert.deepEqual(await migrate(), { state: 'off' });
 });
 
-// ---- the notice, round trips, flag off mid-run (D19) and the rename-time check (D20) ----
+// ---- the notice, round trips, the vault off or the deadline mid-run (D19) and the rename-time check (D20) ----
 
-const { setFlags } = await import('../src/core/flags.mjs');
 const { migrateSecrets } = await import('../src/core/secrets/migrate.mjs');
-
-// The flag in settings.json (WORCA_FLAGS deleted), so a step can turn it off; restored to the env form after.
-async function withStoredFlag(fn) {
-  delete process.env.WORCA_FLAGS;
-  try {
-    await setFlags({ secretVault: true });
-    return await fn();
-  } finally { process.env.WORCA_FLAGS = 'secretVault'; }
-}
 
 test('a failure after the settings store records only the settings keys in the notice', async () => {
   const c = fresh();
@@ -431,37 +438,103 @@ test('round trips: one unrelated edit per store keeps every reference, and each 
   assert.equal((await liveEntries(c.vault)).length, secretSlots().length);
 });
 
-test('D19: the flag turned off after the settings swap stops the run as skipped/flag-off; the other stores keep their literals', async () => {
+// Run a migration, calling `then` right after the vault's `nth` transaction (settings: 1 put, 2 read-back, 3 unmark).
+async function migrateStoppingAfter(c, nth, then, opts = {}) {
+  const vault = await vaultForHome({ home: c.worca });
+  const real = vault.transaction;
+  let calls = 0;
+  vault.transaction = async (fn) => { const out = await real(fn); if (++calls === nth) await then(); return out; };
+  try { return await migrateSecrets({ deployment: 'local', log, ...opts }); } finally { vault.transaction = real; }
+}
+
+test('D19: the setting turned off after the settings swap stops the run as skipped/off; the other stores keep their literals', async () => {
   const c = fresh();
-  await withStoredFlag(async () => {
-    const vault = await vaultForHome({ home: c.worca });
-    const real = vault.transaction;
-    let calls = 0;
-    // Transactions 1–3 are the settings store's put, read-back and unmark; the flag goes off right after them.
-    vault.transaction = async (fn) => { const out = await real(fn); if (++calls === 3) await setFlags({ secretVault: false }); return out; };
-    let r;
-    try { r = await migrate(); } finally { vault.transaction = real; }
-    assert.equal(r.state, 'skipped');
-    assert.equal(r.reason, 'flag-off');
-    assert.equal(r.moved.settings, 4);
-    const got = await readSecrets(c);
-    for (const s of secretSlots()) {
-      if (s.store === 'settings') { assert.equal(got[s.id].ref, true); assert.equal(got[s.id].value, s.value, `${s.id} resolves`); }
-      else assert.equal(got[s.id].raw, s.value, `${s.id} stays a literal value`);
-    }
-  });
+  const r = await migrateStoppingAfter(c, 3, () => setSecretVaultEnabled(false));
+  assert.deepEqual([r.state, r.reason], ['skipped', 'off']);
+  assert.equal(r.moved.settings, 4);
+  const got = await readSecrets(c);
+  for (const s of secretSlots()) {
+    if (s.store === 'settings') { assert.equal(got[s.id].ref, true); assert.equal(got[s.id].value, s.value, `${s.id} resolves`); }
+    else assert.equal(got[s.id].raw, s.value, `${s.id} stays a literal value`);
+  }
 });
 
-test('D19: the flag off before the first put leaves no vault file', async () => {
+test('D19: the setting off before the first put leaves no vault file', async () => {
   const c = fresh();
-  await withStoredFlag(async () => {
-    await setFlags({ secretVault: false });
-    const r = await migrateSecrets({ deployment: 'local', log });
-    assert.equal(r.state, 'skipped');
-    assert.equal(r.reason, 'flag-off');
-    assert.equal(existsSync(vaultFileOf(c.worca)), false);
-    for (const s of secretSlots()) assert.equal((await readSecrets(c))[s.id].raw, s.value);
-  });
+  await setSecretVaultEnabled(false);
+  const r = await migrateSecrets({ deployment: 'local', log });
+  assert.deepEqual([r.state, r.reason], ['skipped', 'off']);
+  assert.equal(existsSync(vaultFileOf(c.worca)), false);
+  for (const s of secretSlots()) assert.equal((await readSecrets(c))[s.id].raw, s.value);
+});
+
+test('the deadline: aborted before the first put writes nothing', async () => {
+  const c = fresh();
+  const before = c.snap();
+  const r = await migrateSecrets({ deployment: 'local', log, signal: AbortSignal.abort() });
+  assert.deepEqual([r.state, r.reason], ['skipped', 'timeout']);
+  assert.equal(existsSync(vaultFileOf(c.worca)), false);
+  assert.deepEqual(diffTrees(before, c.snap()).filter((d) => !/migrate\.lock/.test(d.path)), []);
+});
+
+test('the deadline between a put and its swap: the file keeps its literal; a rerun finishes', async () => {
+  const c = fresh();
+  const abort = new AbortController();
+  const r = await migrateStoppingAfter(c, 1, () => abort.abort(), { signal: abort.signal });
+  assert.deepEqual([r.state, r.reason], ['skipped', 'timeout']);
+  assert.deepEqual(r.keys, []);
+  const got = await readSecrets(c);
+  for (const s of secretSlots()) assert.equal(got[s.id].raw, s.value, `${s.id} stays a literal value`);
+  assert.equal((await migrate()).state, 'done');
+  const after = await readSecrets(c);
+  for (const s of secretSlots()) { assert.equal(after[s.id].ref, true, s.id); assert.equal(after[s.id].value, s.value, s.id); }
+});
+
+test('a store that is present but refuses or hangs: every config file keeps its bytes, no vault, no notice; a later start moves all', async () => {
+  const keep = process.env.WORCA_TEST_STORE_TIMEOUT_MS;
+  process.env.WORCA_TEST_STORE_TIMEOUT_MS = '300';
+  const cases = [{ failProbe: 'set-locked' }, { failProbe: 'set-denied' }, { failProbe: 'timeout' }, { failSetKey: 'locked' }, { failSetKey: 'never-answers' }];
+  try {
+    for (const fake of cases) {
+      const name = JSON.stringify(fake);
+      const c = fresh({ fake: { state: 'available', ...fake } });
+      const files = Object.values(secretFiles(c.home, c.worca));
+      const bytes = () => files.map((f) => readFileSync(f, 'hex'));
+      const before = bytes();
+      const t0 = Date.now();
+      const r = await startSecretVault({ reason: 'start', deployment: 'local', log });
+      assert.ok(Date.now() - t0 < 3000, `${name}: took ${Date.now() - t0} ms`);
+      assert.ok(['skipped', 'failed'].includes(r.state), `${name}: ${r.state}`);
+      assert.deepEqual(bytes(), before, name);
+      assert.equal(existsSync(vaultFileOf(c.worca)), false, name);
+      assert.equal(readNotice({ home: c.worca }), null, name);
+      // Work that lost the race ends on its own (its store calls are time-limited) and releases the locks.
+      await new Promise((res) => setTimeout(res, 700));
+      writeFakeState(c.state, { state: 'available' });
+      const again = await startSecretVault({ reason: 'start', deployment: 'local', log });
+      assert.equal(again.state, 'done', `${name}: ${JSON.stringify(again)}`);
+      const got = await readSecrets(c);
+      for (const s of secretSlots()) assert.equal(got[s.id].ref, true, `${name} ${s.id}`);
+    }
+  } finally {
+    if (keep === undefined) delete process.env.WORCA_TEST_STORE_TIMEOUT_MS; else process.env.WORCA_TEST_STORE_TIMEOUT_MS = keep;
+  }
+});
+
+test('an install that had the flag on starts with the same vault bytes and no new notice', async () => {
+  const c = fresh();
+  assert.equal((await migrate()).state, 'done');
+  const { ackNotice } = await import('../src/core/secrets/notice.mjs');
+  await ackNotice({ home: c.worca, id: readNotice({ home: c.worca }).id });
+  const settingsPath = secretFiles(c.home, c.worca).settings;
+  writeFileSync(settingsPath, JSON.stringify({ ...JSON.parse(readFileSync(settingsPath, 'utf8')), flags: { secretVault: true } }), { mode: 0o600 });
+  const vaultBytes = readFileSync(vaultFileOf(c.worca), 'hex');
+  assert.equal(await migrateSecretVaultFlag(), true);
+  const r = await startSecretVault({ reason: 'start', deployment: 'local', log });
+  assert.equal(r.state, 'done');
+  assert.deepEqual(r.keys, []);
+  assert.equal(readFileSync(vaultFileOf(c.worca), 'hex'), vaultBytes);
+  assert.equal(readNotice({ home: c.worca }), null);
 });
 
 test('D20: a plugin or settings write landing inside the swap keeps the writer\'s value, and the swap reports stale', async () => {

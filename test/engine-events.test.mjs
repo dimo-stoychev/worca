@@ -9,7 +9,7 @@ const env = (raw, extra = {}) => ({ type: raw.type, raw, ...extra });
 const norm = () => createClaudeNormalizer();
 
 test('the vocabulary', () => {
-  assert.deepEqual([...EVENT_TYPES].sort(), ['background', 'compact', 'hook', 'limit', 'log', 'relayCost', 'result', 'retry', 'scope', 'session', 'stderr', 'subagent', 'text', 'tool', 'toolInput', 'toolResult', 'usage']);
+  assert.deepEqual([...EVENT_TYPES].sort(), ['background', 'compact', 'hook', 'limit', 'log', 'relayCost', 'result', 'retry', 'scope', 'session', 'stderr', 'subagent', 'text', 'thinking', 'tool', 'toolInput', 'toolResult', 'usage']);
 });
 
 test('isNormalized: raw envelopes are not, hook and raw-free events are', () => {
@@ -68,6 +68,33 @@ test('assistant text + tool_use in one frame -> text then one tool event', () =>
     { type: 'tool', parentId: null, messageId: 'm1', calls: [
       { name: 'Read', input: { file_path: 'a' }, toolUseId: 't1' }, { name: 'Skill', input: { skill: 'x' }, toolUseId: 't2' }] },
   ]);
+});
+
+test('assistant thinking + text + tool_use -> thinking, text, usage, tool in order; text event unchanged', () => {
+  const raw = { type: 'assistant', message: { id: 'm1', usage: { input_tokens: 3 }, content: [
+    { type: 'thinking', thinking: 'plan it\nstep 2', signature: 'sig' }, { type: 'text', text: 'Hi' },
+    { type: 'tool_use', id: 't1', name: 'Read', input: {} }] } };
+  const out = norm()(env(raw, { text: 'Hi' }));
+  assert.deepEqual(out.map((e) => e.type), ['thinking', 'text', 'usage', 'tool']);
+  assert.deepEqual(out[0], { type: 'thinking', text: 'plan it\nstep 2', parentId: null, messageId: 'm1' });
+  assert.deepEqual(out[1], { type: 'text', text: 'Hi', parentId: null, from: 'assistant', blocks: ['Hi'], messageId: 'm1' });
+});
+
+test('redacted_thinking -> one thinking event, redacted:true, text empty, no data', () => {
+  const raw = { type: 'assistant', message: { content: [{ type: 'redacted_thinking', data: 'ENCRYPTED' }] } };
+  assert.deepEqual(norm()(env(raw)), [{ type: 'thinking', text: '', parentId: null, redacted: true }]);
+});
+
+test('empty thinking (with and without signature) emits nothing; two blocks emit two events', () => {
+  const empty = { type: 'assistant', message: { content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'thinking', thinking: '  \n', signature: '' }, { type: 'thinking', signature: 's' }] } };
+  assert.deepEqual(norm()(env(empty)), []);
+  const two = { type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'a' }, { type: 'thinking', thinking: 'b' }] } };
+  assert.deepEqual(norm()(env(two)).map((e) => e.text), ['a', 'b']);
+});
+
+test('sub-agent frame (parent_tool_use_id set) -> thinking.parentId is that id', () => {
+  const raw = { type: 'assistant', parent_tool_use_id: 'a1', message: { content: [{ type: 'thinking', thinking: 'deep' }] } };
+  assert.equal(norm()(env(raw))[0].parentId, 'a1');
 });
 
 test('assistant usage -> usage{phase:message}', () => {

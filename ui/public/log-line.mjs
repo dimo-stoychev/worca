@@ -69,6 +69,26 @@ export function projectLogRecord(rec) {
   };
 }
 
+/** The `kind` of a record carrying the model's own reasoning (the run harness stamps it). */
+export const THINKING_KIND = 'thinking';
+
+export function isThinkingRec(rec) {
+  return rec?.kind === THINKING_KIND && rec.level !== 'artifact';
+}
+
+/** The first non-blank line of a reasoning text, trimmed and clipped to `max` characters with a trailing `…`. */
+export function thinkingExcerpt(text, max = 120) {
+  if (typeof text !== 'string') return '';
+  const first = text.split('\n').map((l) => l.trim()).find(Boolean) || '';
+  return first.length > max ? `${first.slice(0, max)}…` : first;
+}
+
+/** One-line text for a terminal: a reasoning record shrinks to `Thinking: <excerpt>`, anything else is its text. */
+export function compactLogText(rec) {
+  if (isThinkingRec(rec)) return `Thinking: ${thinkingExcerpt(rec.text)}`;
+  return rec?.text;
+}
+
 /** The separator cursor: nodeId -> the HIGHEST ordinal rendered for that node
  *  so far ('' buckets a record with no nodeId — orchestrator notices, and every
  *  v1-shaped log). One per pane, carried across a filter repaint so a live

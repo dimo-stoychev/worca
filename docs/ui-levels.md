@@ -217,6 +217,7 @@ The **Auto** workflow option is available for both targets; a project and a work
 | Run without a project (No project): the Artifacts tab, opened first; the No project chip | S |
 | Live log pane (run page › Logs), log search / copy / auto-scroll, Summaries / Raw switch (flag `commandSummaries`) | A |
 | Step log drawer under the Workflow graph (a card or execution-row click; Open in Logs, resize, close), Summaries / Raw switch (flag `commandSummaries`) | A; follows the Logs tab |
+| Thinking rows in the run log: the model's reasoning, one collapsed row per block (chevron, **Thinking — <first line>**, a tooltip that it is the model's own description, sometimes a summary) that opens to the full text | follows the Logs tab |
 | Branch chip, progress n/m · step on the card, model · effort pill, graph zoom cluster | A |
 | Auto proposal Revise; Artifacts tab | A |
 | Actions tab, Create PR 'Try it first' button and strip | A |
@@ -312,6 +313,15 @@ gated: the view shows the same controls at every level.
 | Behind the flag `workflowTests`, Simple (Part 4): in the example editor, Your criteria with their trust lines and Switch, Checked with, A result you liked; in the check dialog, Every quote is in the files, Numbers come from the files, No personal data, Links work, and Worca's suggestion; in Test a version, Checking your criteria; side by side, Your criteria · checked by Worca with Why, Proof, Agree and Disagree, and the pair question; Compare's By criterion and its checking card; Check the checker; How reliable is Worca's checking and its card on the Tests list; in Use this run as a test example, the result you liked and the suggested criteria | all |
 | Export as a Claude Code skill or a Worca plugin (the shared Export dialog) | E |
 
+In the agent sheet, the icon picker replaces the old "Icon (SVG path)" box, at every
+level. The field shows the current icon; clicking it opens a popover with a searchable
+gallery (a Default icon tile that clears the choice, the built-in agent icons, a general
+set and the custom icons), an upload of a PNG up to 5 MB (shrunk to fit 128 × 128 before
+it is stored) or an SVG up to 100 KB (still images only), and pasted drawing markup. Pasted markup is turned into a tinted icon; an
+uploaded image keeps its own colours. Custom icons are shared across the installation,
+and anyone who can reach the server can delete one from the gallery. Deleting a gallery
+icon does not change any agent. An agent with no icon shows the neutral sun placeholder.
+
 The old addresses `#composer`, `#agents`, `#scripts` and `#agent-create` land
 inside the view.
 
@@ -346,10 +356,10 @@ inside the view.
 |---|---|
 | General: Appearance, Alerts, Interface mode, Getting started, About | S |
 | General: Security (where Worca runs, credential broker, agent users, outbound network, proxy login, default execution environment, the box image in a container; the docs links) | A |
-| General: Security › Secrets at rest (flag `secretVault`: Files (0600), Vault, or files in a container) | A |
-| General: Secret vault (flag `secretVault`): State, Key store, In the vault and Still in files (counts by kind), Last check, the moved-keys message with Got it, and Turn on or Finish moving, Check now, Export to files (shows the command) and Reset | S |
-| The "Stored in the secret vault." note under a provider key, an MCP secret, a plugin secret and the proxy password (flag `secretVault`, while the vault takes saves) | S |
-| Settings › Network proxy: "The secret vault holds the login" natively, while the vault holds it (flag `secretVault`) | S |
+| General: Security › Secrets at rest (Files (0600), Vault, or files in a container) | A |
+| General: Secret vault: State, Key store, In the vault and Still in files (counts by kind), Last check, the moved-keys message with Got it, and Turn on or Finish moving, Check now, Export to files (shows the command) and Reset | S |
+| The "Stored in the secret vault." note under a provider key, an MCP secret, a plugin secret and the proxy password (while the vault takes saves) | S |
+| Settings › Network proxy: "The secret vault holds the login" natively, while the vault holds it | S |
 | Runs tab: Budget & cost limits (incl. Resume runs automatically when a usage limit resets) | S |
 | Runs tab: Pull requests (Draft the PR description with AI automatically) | S |
 | Runs tab: the filter box above its cards | S |
@@ -428,7 +438,7 @@ missing (`data-needs-git`), at every level.
 | Element | Level |
 |---|---|
 | Setup assistant › Check this machine: the Docker and E2B sandbox rows | S |
-| Setup assistant › Model access › Secret vault (flag `secretVault`, a native install with a usable key store and keys in their files): Keep in files or Move into the vault, and the docs link; with the vault on, one line | S |
+| Setup assistant › Model access › Secret vault (a native install with a usable key store and keys in their files): Keep in files or Move into the vault, and the docs link; with the vault on, one line | S |
 | Setup assistant › How you work › Where agents run: Local (not sandboxed), Local sandbox (Docker) when Docker answers, E2B sandbox when set up, and the Choose a setup link; in a container or the hardened box the posture rows instead | S |
 | Setup assistant › Network, managed view: the proxy login the operator manages, status only (a rejected login says the operator must replace the login file) | S |
 | Statistics page | A |
@@ -472,7 +482,7 @@ missing (`data-needs-git`), at every level.
 | Ask: the project switch card ("Your turn: pick a project") and the "Switched to …" divider | all (rule 4) |
 | Ask: the chevron on a reply's activity line (`Done · 7.4s · …`) | A when it opens tool rows, E when it opens only sub-agents; the line itself shows at every level |
 | Ask: per-agent lane, the context popover's Agents and Worktrees sections, sub-agent logs | E; a run card carrying Chat's per-agent picks shows its lane at every mode (the picks apply at Start) |
-| Chat home: heading, composer, the Build, Review, Design and Automate tabs with their Simple cards (New run, Build workflow, Fix an issue, Research, Review a PR, Security review, Review a document, the Design formats, Track a run, Away mode), Your designs on the Design tab (its tiles, More designs, Search designs; design flag on), More actions (Write a script, Add project, Readiness check, Tidy memory, Pinned) | S |
+| Chat home: heading, composer, the Build, Review, Design and Automate tabs with their Simple cards (New run, Build workflow, Fix an issue, Research, Write a script, Review a PR, Security review, Review a document, the Design formats, Track a run, Away mode), Your designs on the Design tab (its tiles, More designs, Search designs; design flag on), More actions (Write a script, Add project, Readiness check, Tidy memory, Pinned) | S |
 | Chat home: the Schedule, Chain runs, Watch PRs and Explain a diff cards; More actions › New workspace, Remember something, Find tasks | A; with the page or surface that owns each feature |
 | Chat home: More › Team metrics, Add a model | E; with the Team metrics and Models pages |
 | Getting started: all nine tiles show at every level, ordered Simple → Advanced → Expert; steps 6 and 7 wear "Advanced", steps 8 and 9 "Expert" | S |

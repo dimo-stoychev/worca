@@ -65,8 +65,9 @@ Copilot, Cursor and Goose take no endpoint: they run their own sign-in's models.
   in both harness groups and counts it once, every picker on a run of either
   harness offers it, and a run switched from one to the other keeps it.
 - It keeps one effort list, its own engine's. The other harness gets the nearest
-  effort it has: `xhigh` and `max` run as `high` on Codex, `minimal` and
-  `low` as `medium` on Claude Code.
+  effort it has: on Codex, whose support for it is unknown, the nearest of
+  `minimal`, `low`, `medium` and `high` (`xhigh` and `max` run as `high`);
+  on Claude Code `minimal` and `low` run as `medium`, `ultra` as `max`.
 - **The model id is worca's handle.** A sign-in model uses the model's own id.
   The ids of the built-in models belong to their sign-in, so a gateway that
   serves the same model takes an id of its own: the model form fills the ID as
@@ -453,7 +454,7 @@ resolves, at run time, to Worca's default:
 | Role | Claude Code | Codex (derived from the catalog by price tier) |
 |---|---|---|
 | Deep thinking | Opus 5.5 | the cheapest top-tier model (`gpt-5.6-sol` today) |
-| Everyday tasks | Sonnet 5.5 | the cheapest strong-tier model, Codex's own default on a tie (`gpt-6.1-sol`) |
+| Everyday tasks | Sonnet 5.5 | the cheapest strong-tier model, Codex's own default on a tie (`gpt-6.2-sol`) |
 | Quick jobs | Haiku 5.5 | the cheapest model that is not free and takes tool calls (`gpt-6-luna`) |
 
 A Worca default carries no effort and is never a premium model. It applies on
@@ -592,9 +593,11 @@ and requests on the gateway the exchange names (`endpoints.api`) when it is GitH
 (`*.<tenant>.ghe.com` or `*.githubcopilot.com`), else `copilot-api.<tenant>.ghe.com`.
 A sign-in belongs to one GitHub host, so changing the host or the account type to or
 from GHE.com signs you out in the same save (the row asks first and says so);
-Individual, Business and Enterprise keep the sign-in. The same fields exist on the
-CLI, `worca models set copilot accountType=ghe-com enterpriseHost=acme.ghe.com`, and
-Ask Worca can propose them. A `ghe-com` block with no valid host refuses to sign in,
+Individual, Business and Enterprise keep the sign-in. A save from the row, the setup
+assistant or an Ask Worca card signs out only the account it told you about: when
+another one is signed in by then, nothing is saved. The same fields exist on the
+CLI, `worca models set copilot accountType=ghe-com enterpriseHost=acme.ghe.com`, in the
+[setup assistant](setup-assistant.md#copilot-on-a-ghecom-tenant), and Ask Worca can propose them. A `ghe-com` block with no valid host refuses to sign in,
 list models or run: it never falls back to github.com. Self-hosted GitHub Enterprise
 Server (`/api/v3`) is not supported, and the Copilot CLI engine keeps its own
 `copilot login --host`. Verify the Copilot app is allowed on your tenant: if
@@ -1279,7 +1282,9 @@ On a Codex run the helper jobs (titles, the run overview, the PR description, th
 
 - **The classifier and the night decider still look into the repository.** With no shell, they read it through worca's own `read_file`, `grep` and `glob`, limited to the run's checkout (and, for the night decider, its plan files), under the same protected-file rules as Chat. Their tool calls are capped as on Claude: 10 for the classifier, 12 for the night decider.
 - **The night decider uses Codex models on a Codex run.** Away mode's "Decided by" model is used when it is a Codex model; otherwise the run's own Codex model, otherwise Codex's default.
-- **Every Codex call is priced.** When no Codex model is set, worca runs Codex's own default, GPT-5.6 Sol, by name, so its cost shows instead of $0.00.
+- **Live model catalog.** On `codex-cli 0.66.0` and newer, worca reads `$CODEX_HOME/models_cache.json` (default `~/.codex/models_cache.json`) for the signed-in account's visible models, context windows, and per-model reasoning efforts (from `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`), falling back to worca's built-in Codex list when the cache file is absent. A model codex lists with no effort worca knows takes none. A model whose efforts nobody lists (a built-in the list does not name, a Codex model you added without ticking efforts, a plugin or team-policy model without `efforts`) takes `minimal`, `low`, `medium` and `high`, as before Codex had more; tick `xhigh`, `max` or `ultra` on a model that takes them. A model codex hides stays in worca's catalog, out of the pickers; a role, a run or a chat already on it keeps working. A model worca runs by default is never hidden. A list fetched more than 7 days ago hides nothing by leaving it out.
+- **An effort the model does not take is never sent.** Every Codex spawn runs at the picked effort when the model lists it, else at the highest one below it the model takes, else at its lowest; a model that takes none gets no effort at all. A step's record names the effort that ran.
+- **Every Codex call is priced.** When no Codex model is set, worca runs Codex's own default, GPT-6.2 Sol, by name, so its cost shows instead of $0.00. Standard OpenAI API list rates are bundled for known built-ins and can be overridden per model on the Models page.
 
 **MCP servers on Codex.** A pipeline's MCP servers attach to its Codex nodes, with these limits:
 

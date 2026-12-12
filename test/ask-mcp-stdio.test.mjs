@@ -159,7 +159,7 @@ test('real child: handshake, seeded rows readable, thread-scoped attachment, pro
     'propose_workspace_change',
     'get_project_actions', 'get_workspace_stacks', 'get_run_checkout', 'list_running_actions', 'propose_actions_change', 'list_mcp_servers', 'discover_mcp_servers', 'propose_mcp_change',
     'show_files', 'list_settings', 'change_setting', 'pause_run', 'resume_run', 'propose_stop_run', 'send_direction', 'propose_pull_request',
-    'get_security_posture', 'get_execution_environments', 'get_project_environment', 'propose_environment_spec_change', 'propose_environment_build', 'propose_run_sequence']);
+    'get_security_posture', 'get_execution_environments', 'get_project_environment', 'get_secrets_status', 'propose_environment_spec_change', 'propose_environment_build', 'propose_run_sequence']);
   const projects = JSON.parse(msgs[2].result.content[0].text);
   assert.equal(projects.projects[0].key, project.key);
   const run = JSON.parse(msgs[3].result.content[0].text);

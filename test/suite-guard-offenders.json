@@ -109,7 +109,6 @@
   "test/ui-runs-view.test.mjs",
   "test/ui-same-as-source.test.mjs",
   "test/ui-schedules-after-card.test.mjs",
-  "test/ui-schedules-tabs.test.mjs",
   "test/ui-scripts-view.test.mjs",
   "test/ui-scroll.test.mjs",
   "test/ui-server-mock.test.mjs",

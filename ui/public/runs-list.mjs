@@ -33,6 +33,7 @@ import { renderStatusDot } from './status-dot.mjs';
 import { renderStatusRing, paintStatusRing } from './status-ring.mjs';
 import { fmtUsd } from './graph/run-decor.mjs';
 import { engineLabel } from '../../src/shared/engine-switch.mjs';
+import { scheduleHref } from './scheduled-runs/schedule-links.mjs';
 import { runModel, groupModel, finishedNeedsYou, WATCH_WHY } from '../../src/shared/run-model.mjs';
 import { runRing, groupRing, stepAt } from '../../src/shared/run-ring.mjs';
 import { kindChip } from './run-kind.mjs';
@@ -381,8 +382,7 @@ export function histRow(p, now = Date.now()) {
 export function schedRow(t, now = Date.now()) {
   const st = schedRowState(t);
   return baseRow('sched', st, {
-    // The Schedules tab that lists it (SCHEDULE_TABS): a series occurrence under Repeating.
-    key: `sched:${t.id}`, href: t.scheduleId ? '#schedules/repeating' : '#schedules/once',
+    key: `sched:${t.id}`, href: scheduleHref({ ticketId: t.id, scheduleId: t.scheduleId }),
     runId: '', pipelineId: '', projectKey: '',
     title: String(t.title || 'Scheduled run'), status: String(t.status || 'scheduled'),
     groupKey: String(t.groupKey || ''), groupName: String(t.groupName || ''), by: String(t.by || ''),

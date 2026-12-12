@@ -45,7 +45,7 @@ test('nearestEffort: an empty or non-array list, a falsy or off-scale effort giv
   assert.equal(nearestEffort('high', 'high'), null);
   assert.equal(nearestEffort('', EFFORTS), null);
   assert.equal(nearestEffort(undefined, EFFORTS), null);
-  assert.equal(nearestEffort('ultra', EFFORTS), null);
+  assert.equal(nearestEffort('turbo', EFFORTS), null);
 });
 
 // ---- the tables ----

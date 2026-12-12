@@ -102,8 +102,9 @@ test('no "Ship it" or "View pull request" label is left in ui/public (comments a
 
 test('F-9: the four run-time surfaces route through whenLabel, none through formatInstant or toLocaleString', () => {
   const sheet = read('schedule-sheet.mjs');
-  assert.equal((sheet.match(/whenLabel\(/g) || []).length >= 2, true);
+  assert.equal((sheet.match(/whenLabel\(/g) || []).length, 1, 'one call: the one-off sentence (the repeat "Next:" line went with the repeat modes)');
   assert.equal(sheet.includes('formatInstant'), false);
+  assert.equal(read('scheduled-runs/schedule-dialog.mjs').includes('formatInstant'), false, 'the dialog has no formatInstant');
   const app = noComments(read('app.js'));
   assert.match(app, /Starts \$\{whenLabel\(/);
   assert.equal(/started \$\{startedLabel\(/.test(app), false);

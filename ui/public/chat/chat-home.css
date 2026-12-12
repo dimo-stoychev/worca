@@ -20,24 +20,28 @@
 .chat-home-body{container:chat-home / inline-size;display:flex;flex-direction:column;gap:24px;width:100%;max-width:1040px;margin:20px auto 32px;box-sizing:border-box;}
 .chat-ic{display:inline-grid;place-items:center;flex:none;line-height:0;}
 .chat-ic svg{width:100%;height:100%;}
-/* The feature block under the composer (home-features.mjs): the shared underline .tabs / .tab, a row of cards, a quiet More actions link.
+/* The feature block under the composer (home-features.mjs): the shared underline .tabs / .tab with the ⋯ More actions button at the right end of the row, a row of cards.
    A container (not @media): the 360–440px side column gets the narrow layout too.
-   The cards are a centred wrapping row, each a fifth of it: a tab with fewer than five (Build, Review, or cards the
-   interface mode or git hides with display:none) shows them in the middle; five fill the row. The panel rule stays a
-   bare .chat-feat-panel (no .chat-home rule sets justify-content). */
+   The cards are a wrapping row hung from the left, each a fifth of it: a tab with fewer than five (Review, or cards
+   the interface mode or git hides with display:none) leaves the free room at the right. Every hint reserves two lines,
+   so the row is as tall on every tab. */
 .chat-feat{container:chat-feat / inline-size;display:flex;flex-direction:column;gap:14px;}
-.chat-feat-panel{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;}
+/* The head: the tablist and ⋯. The hairline runs under both; ⋯ is out of flow, so the head is the tabs' height on every tab.
+   44px = the 32px .btn-icon plus a 12px gap. */
+.chat-feat-head{position:relative;padding-right:44px;box-shadow:inset 0 -1px 0 var(--line);}
+.chat-feat-head > .chat-feat-tabs{box-shadow:none;}
+.chat-feat-more{position:absolute;right:0;top:50%;translate:0 -50%;}
+.chat-feat-panel{display:flex;flex-wrap:wrap;gap:12px;}
 .chat-feat-card{flex:0 0 calc((100% - 48px) / 5);display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;min-height:88px;padding:12px;box-sizing:border-box;border:1px solid var(--line);border-radius:var(--r-md);background:var(--field);color:var(--ink);font:inherit;text-align:left;cursor:pointer;}
 .chat-feat-card:hover{border-color:var(--ink-3);background:var(--hover);}
 .chat-feat-card > .chat-ic{width:20px;height:20px;margin-bottom:4px;color:var(--ink-2);}
 .chat-feat-card-l{max-width:100%;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.chat-feat-card-h{max-width:100%;color:var(--ink-2);font-size:var(--fs-caption);}
-/* The foot: More actions, or on the Design tab the Your designs button, in the middle; the list's search at the right.
+.chat-feat-card-h{max-width:100%;color:var(--ink-2);font-size:var(--fs-caption);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-height:2lh;}
+/* The foot (the Design tab only): the Your designs button in the middle; the list's search at the right.
    A hidden item is not placed, so auto-placement would move the rest left: every item names its column. */
 .chat-feat-foot{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;}
-.chat-feat-more,.chat-feat-designs-btn{grid-column:2;}
+.chat-feat-designs-btn{grid-column:2;}
 .chat-feat-find{grid-column:3;justify-self:end;width:min(220px,100%);position:relative;}
-.chat-feat-more{color:var(--ink-2);}
 .chat-feat-designs-btn{gap:8px;}
 .chat-feat-find > .chat-ic{position:absolute;left:10px;top:0;bottom:0;margin-block:auto;color:var(--ink-2);pointer-events:none;}
 .chat-feat-find .dz-find{padding-left:30px;}
@@ -47,7 +51,7 @@
 .chat-feat-designs .dz-lib-foot{margin-top:0;}
 @container chat-feat (max-width:600px){
   .chat-feat-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;}
-  .chat-feat-panel{justify-content:flex-start;gap:8px;}
+  .chat-feat-panel{gap:8px;}
   .chat-feat-card{flex-basis:calc((100% - 8px) / 2);min-height:104px;}
   .chat-feat-foot{display:flex;flex-direction:column;align-items:center;gap:8px;}
   .chat-feat-find{align-self:stretch;width:auto;}
@@ -65,7 +69,7 @@
 .chat-intent-l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .chat-intent-x{display:grid;place-items:center;width:20px;height:20px;padding:0;border:0;border-radius:var(--r-xs);background:none;color:inherit;cursor:pointer;}
 .chat-intent-x:hover{background:color-mix(in srgb,var(--slate) 18%,transparent);}
-:is(.chat-feat-card,.chat-feat-more,.chat-intent-x,.chat-home-preset,.chat-home-preset-more):focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+:is(.chat-feat-card,.chat-intent-x,.chat-home-preset,.chat-home-preset-more):focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
 /* A long rotating example never wraps to a clipped second line in the one-row hero composer (390px). */
 .chat-hero-slot .ask-input::placeholder{white-space:nowrap;overflow:hidden;}
 @media (max-width:760px){.chat-home-title{font-size:var(--fs-page);margin-bottom:14px;}}

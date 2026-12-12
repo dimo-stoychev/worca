@@ -109,7 +109,7 @@ import { readPluginsLock, pluginCurrentDir } from './plugins-lock.mjs'; // §9.4
 import { classifyError, rateLimitHint, brokerHint, freeDailyHint, limitResetAt, limitScopeOf, untilText } from './recoverable-error.mjs';
 import { isPremiumModel } from './model-tiers.mjs';
 import { preStepVerdict } from './model-guard.mjs';
-import { CODEX_DEFAULT_MODEL, CODEX_COMMAND_RULE_REACH } from './engines/codex.mjs';
+import { CODEX_DEFAULT_MODEL, CODEX_COMMAND_RULE_REACH, codexEffortFor } from './engines/codex.mjs';
 import { ENGINE_PROJECT_FILES, ALL_PROJECT_FILES, worcaOwnsProjectFile, excludeLine } from './engines/project-files.mjs';
 import { helperEngineFor, OPENCODE_ZEN_RE } from './model-env.mjs';
 import { hasCodexEndpoint } from './engines/codex-endpoint.mjs';
@@ -519,19 +519,29 @@ function describeToolUses(calls, projectDir) {
     const target = toolTarget(c.name, c.input, projectDir);
     const text = target ? `${c.name} ${target}` : c.name;
     const d = c.name === 'Bash' && typeof c.input?.description === 'string' ? clip(c.input.description, BASH_DESC_MAX) : '';
-    return d ? { text, desc: d } : { text };
+    const out = d ? { text, desc: d } : { text };
+    return typeof c.toolUseId === 'string' ? { ...out, toolUseId: c.toolUseId } : out;
   });
 }
 
 /**
- * Describe the results of a normalized `toolResult` event as short outcome
- * one-liners (`result ok <id8>` / `result error <id8>`). The 8-char tool_use_id
- * prefix matches worca's contract and is enough to correlate a result with its
- * call within one turn. Mirrors describeToolUses: the `← ` arrow prefix is added
- * by the caller.
+ * Describe the results of a normalized `toolResult` event as short outcome one-liners that name the
+ * call they answer: `<call text> ok` / `<call text> failed`, where `<call text>` is exactly what
+ * describeToolUses logged on the `→` line, looked up by tool_use id in `calls` (Map<`scope\0id`, text>, consumed
+ * as it is used; `scope` is the execution id, since Codex ids repeat across concurrent executions). Claude ids all start with the same prefix, so the id itself cannot tell calls apart.
+ * A result whose call was never seen reads `tool ok` / `tool failed`, then the id's last 6 chars when it has one. The
+ * `← ` arrow prefix is added by the caller.
  */
-function describeToolResults(results) {
-  return results.map((r) => `result ${r.isError ? 'error' : 'ok'} ${typeof r.toolUseId === 'string' ? r.toolUseId.slice(0, 8) : '?'}`);
+function describeToolResults(results, calls, scope = '') {
+  return results.map((r) => {
+    const id = typeof r.toolUseId === 'string' ? r.toolUseId : '';
+    const key = `${scope}\u0000${id}`;
+    const known = id ? calls.get(key) : undefined;
+    if (known !== undefined) calls.delete(key);
+    const outcome = r.isError ? 'failed' : 'ok';
+    if (known !== undefined) return `${known} ${outcome}`;
+    return id ? `tool ${outcome} ${id.slice(-6)}` : `tool ${outcome}`;
+  });
 }
 
 /**
@@ -874,6 +884,11 @@ function folderNameStatus(files) {
   return files.map((f) => ({ path: f.path, status: f.change === 'added' ? 'A' : f.change === 'deleted' ? 'D' : 'M' }));
 }
 
+/** Whose answer a text or result belongs to: the step execution, or the role on the legacy path that has no attr. */
+const answerKey = (role, attr) => attr?.executionId ?? role;
+/** The same text but for whitespace (a harness joins its messages with '\n' or a blank line). */
+const sameText = (a, b) => String(a).replace(/\s+/g, ' ').trim() === String(b).replace(/\s+/g, ' ').trim();
+
 export class RunHarness extends EventEmitter {
   constructor(opts) {
     super();
@@ -1180,6 +1195,8 @@ export class RunHarness extends EventEmitter {
     // last: Map<key.id, { ...key, ok, reason }> }. Filled by _trackMemoryCalls/_trackMemoryResults from every tool event,
     // drained by _takeFailedMemoryWrites at sync time.
     this._memoryWrites = new Map();
+    // tool_use id -> the `→` line text of that call, so the `←` result line can name its call; consumed on the result.
+    this._toolCallText = new Map();
     // Memory usage (memory-usage.mjs): Map<executionId, tally> of the note reads seen in tool events — a Set.add per
     // event, no I/O; merged into <worcaHome>/memory-usage at that execution's sync-back.
     this._memoryUsage = new Map();
@@ -4328,7 +4345,18 @@ export class RunHarness extends EventEmitter {
     return (model && modelConnection(model, { projectDir: this.projectDir })) || { kind: 'signin', engine };
   }
 
-  _nodeModelPair(nc) {
+  /** The pair a node's step spawns on: _nodeModelPairOf, its effort within the model's own efforts on Codex
+   *  (_onModelEfforts), so the step's records name the effort that runs. */
+  _nodeModelPair(nc) { return this._onModelEfforts(this._stepEngine(nc), this._nodeModelPairOf(nc)); }
+
+  /** A pair on `engine` with its effort as the model takes it: on Codex, engines/codex.mjs codexEffortFor (the spawn
+   *  applies the same rule, so this only makes the records true); other harnesses unchanged. */
+  _onModelEfforts(engine, pair) {
+    if (engine !== 'codex' || !pair?.effort) return pair;
+    return { ...pair, effort: codexEffortFor(pair.model, pair.effort, { cliDefault: pair.cliDefault === true }) || undefined };
+  }
+
+  _nodeModelPairOf(nc) {
     const engine = this._stepEngine(nc);
     if (this._modelForAll) {
       const all = this._engineModel(this.claude.model);
@@ -4376,9 +4404,9 @@ export class RunHarness extends EventEmitter {
     const pick = nc?.roles?.[key];
     const engine = this._stepEngine(nc, key);
     const own = pick?.model ? this._engineModel(pick.model, engine) : undefined;
-    if (own) return { model: own, effort: pick.effort ? (effortOn(pick.effort, engine) || undefined) : undefined };
+    if (own) return this._onModelEfforts(engine, { model: own, effort: pick.effort ? (effortOn(pick.effort, engine) || undefined) : undefined });
     const node = this._nodeModelPair(nc);
-    if (!pick?.model && pick?.effort) return { ...node, effort: effortOn(pick.effort, engine) || undefined };
+    if (!pick?.model && pick?.effort) return this._onModelEfforts(engine, { ...node, effort: effortOn(pick.effort, engine) || undefined });
     return node;
   }
 
@@ -5845,6 +5873,8 @@ export class RunHarness extends EventEmitter {
     const caps = await this._claudeCaps();
     // Workflow tests 3a (D56): a try's hook answers with a structured deny only on a CLI known to read it.
     if (this.opts.workflowTest === true) this._tryGuardStructured = claudeReadsStructuredDeny(caps.version);
+    // The run log's Thinking rows: a pipeline spawn asks for the reasoning's text, on a CLI that takes the flag.
+    this._thinkingDisplay = caps.thinkingDisplay === true ? 'summarized' : null;
     if (caps.version === null) {
       // No `claude --version` at all. The first node fails loudly anyway; when the
       // cause is the Windows npm shim, record the actionable reason NOW so the
@@ -8864,6 +8894,8 @@ export class RunHarness extends EventEmitter {
       if (typeof attr.session === 'string' && attr.session) evt.session = attr.session;
       // A Bash call's own description (#911 slice 3): the web log's Summaries mode shows it; `text` keeps the command.
       if (typeof attr.desc === 'string' && attr.desc) evt.desc = attr.desc;
+      // The row's kind ('thinking': the model's reasoning); the web log renders it collapsed.
+      if (typeof attr.kind === 'string' && attr.kind) evt.kind = attr.kind;
     }
     this._emit('log', evt);
     this.logWriter.push(evt); // persist the full stream (buffered; flushed on a timer)
@@ -8977,6 +9009,7 @@ export class RunHarness extends EventEmitter {
       case 'result': this._onResultEvent(role, e, attr); return;
       case 'subagent': this._onSubAgentEvent(e, attr); return;
       case 'text': this._onTextEvent(role, e, attr); return;
+      case 'thinking': this._onThinkingEvent(role, e, attr); return;
       case 'tool': this._onToolEvent(role, e, attr); return;
       case 'toolResult': this._onToolResultEvent(role, e, attr); return;
       case 'retry': this._onRetryEvent(role, e, attr); return;
@@ -9002,6 +9035,19 @@ export class RunHarness extends EventEmitter {
     // sub-agent line stays pinned to the right pipeline step/cycle in the UI; just
     // add `sub`. {...null} === {}, so attr === null (the clarify pre-step) is safe.
     return { source: `${role} ▸ ${label}`, logAttr: { ...attr, sub: true } };
+  }
+
+  // The model's own reasoning: one debug row per block, full text, redacted like any other
+  // model-quoted text. Never an answer/result text, so it bypasses _onTextEvent.
+  _onThinkingEvent(role, e, attr) {
+    const { source, logAttr } = this._sourceFor(role, e.parentId, attr);
+    const a = { ...(logAttr || {}), kind: 'thinking' };
+    if (e.redacted) { this._log(source, 'debug', '[reasoning redacted]', a); return; }
+    let text = (e.text || '').trim();
+    if (!text) return;
+    text = redactSecrets(text);
+    if (this.mcpLayer?.redact.length) text = createRedactor(this.mcpLayer.redact).text(text);
+    this._log(source, 'debug', text, a);
   }
 
   // Pause/Resume: stamp the claude session id on the step that spawned it, and
@@ -9104,8 +9150,7 @@ export class RunHarness extends EventEmitter {
   _onResultEvent(role, e, attr) {
     // A session member's result (session-host.mjs): its SessionHost booked the turn through _bookSessionTurn already.
     if (e.sessionBooked) {
-      const text = (e.text || '').trim();
-      if (text) this._log(role, 'info', text, attr);
+      this._logResultText(role, e, attr);
       return;
     }
     const rawCost = this._sessionCostDelta(e, attr?.stepKey);
@@ -9144,8 +9189,7 @@ export class RunHarness extends EventEmitter {
         }
       } catch { /* derived state — never fail the run over it */ }
     }
-    const text = (e.text || '').trim();
-    if (text) this._log(role, 'info', text, attr);
+    this._logResultText(role, e, attr);
     // §10: a first-party 400 on an over-long MCP tool name fails the whole turn; name the
     // registry copies whose tools were never checked (no current Test), once per run.
     if (e.isError && !this._mcpNameWarned && this.mcpLayer?.copies.length) {
@@ -9284,7 +9328,28 @@ export class RunHarness extends EventEmitter {
     if (e.delta) return; // the pipeline never asks for partial messages
     const { source, logAttr } = this._sourceFor(role, e.parentId, attr);
     const text = (e.text || '').trim();
-    if (text) this._log(source, 'info', text, logAttr);
+    if (!text) return;
+    this._log(source, 'info', text, logAttr);
+    // The turn's answer so far, for _logResultText: the main agent's own text only.
+    if (e.parentId == null && e.from !== 'user') {
+      const key = answerKey(role, attr);
+      const said = (this._answerTexts ||= new Map()).get(key) || [];
+      this._answerTexts.set(key, [...said, text]);
+    }
+  }
+
+  // A result's text, unless it only repeats what _onTextEvent already logged for this turn: Claude Code's result is
+  // its last message, Codex / Gemini / Goose / Copilot / Cursor join the messages with '\n', OpenCode with a blank
+  // line. A result with text no message showed (an error, a harness that reports the answer only there) is logged.
+  _logResultText(role, e, attr) {
+    const key = answerKey(role, attr);
+    const said = this._answerTexts?.get(key) || [];
+    this._answerTexts?.delete(key);   // the turn is over: a resumed turn starts again
+    const text = (e.text || '').trim();
+    if (!text) return;
+    const same = (a) => sameText(a, text);
+    if (said.length && (same(said.at(-1)) || same(said.join('\n')))) return;
+    this._log(role, 'info', text, attr);
   }
 
   // Agent memory (memory-write-split design §4): pair every Write/Edit aimed at a memory directory
@@ -9300,7 +9365,8 @@ export class RunHarness extends EventEmitter {
     this._recordSkills(e.calls, e.parentId, attr);
     this._recordGraphify(e.calls, e.parentId, attr);
     const { source, logAttr } = this._sourceFor(role, e.parentId, attr);
-    for (const { text, desc } of describeToolUses(e.calls, this.projectDir)) {
+    for (const { text, desc, toolUseId } of describeToolUses(e.calls, this.projectDir)) {
+      if (toolUseId) this._toolCallText.set(`${attr?.executionId ?? ''}\u0000${toolUseId}`, text);
       this._log(source, 'debug', `→ ${text}`, desc ? { ...(logAttr || {}), desc } : logAttr);
     }
   }
@@ -9316,7 +9382,7 @@ export class RunHarness extends EventEmitter {
   _onToolResultEvent(role, e, attr) {
     this._trackMemoryResults(e.results, attr);
     const { source, logAttr } = this._sourceFor(role, e.parentId, attr);
-    for (const line of describeToolResults(e.results)) {
+    for (const line of describeToolResults(e.results, this._toolCallText, attr?.executionId ?? '')) {
       this._log(source, 'debug', `← ${line}`, logAttr);
     }
   }
@@ -9917,6 +9983,7 @@ export class RunHarness extends EventEmitter {
    *  a list price ({free} → 0). The caller (_execStep) emits and persists; the bridged branch books
    *  through _recordCost, which persists itself. */
   _closeOpenTurns(stepKey) {
+    this._answerTexts?.delete(stepKey);   // a turn no result closed: its answers never meet a result (stepKey is the execution id)
     const t = this._openTurns?.get(stepKey);
     this._openTurns?.delete(stepKey);
     const step = this.state.steps.find((s) => s.key === stepKey);

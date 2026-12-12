@@ -16,7 +16,7 @@ import { getDb, prepare, tx } from './db.mjs';
 import { projectKey } from './store.mjs';
 import { AUTO_WORKFLOW_ID } from './graph/builtin-workflows.mjs';
 import { loadAgentRegistry, registryToSteps } from './agent-registry.mjs';
-import { EFFORTS, CODEX_EFFORTS, ALL_EFFORTS, MODEL_ENGINES, COPILOT_MODEL_PREFIX, prepareModelEnv, withTierModelEnv, withProviderModesOff, PROVIDER_MODE_ENV_KEYS, isSubagentModelValue, subagentModelIssue, BRIDGE_ROUTING_KEYS, bridgeExcludedTools, isTranslatedApi } from './model-env.mjs';
+import { EFFORTS, ALL_EFFORTS, MODEL_ENGINES, COPILOT_MODEL_PREFIX, prepareModelEnv, withTierModelEnv, withProviderModesOff, PROVIDER_MODE_ENV_KEYS, isSubagentModelValue, subagentModelIssue, BRIDGE_ROUTING_KEYS, bridgeExcludedTools, isTranslatedApi } from './model-env.mjs';
 import { findBridgedEntry, providerReadiness } from './bridge/registry.mjs';
 import { engineLabel, MODEL_ENGINE_NAMES } from '../shared/engine-switch.mjs';
 import { normaliseTags } from '../shared/run-tags.mjs';
@@ -34,6 +34,7 @@ import { brokerEnabled } from './broker-client.mjs';
 // Team policy defaults (team-policy design §6, §8): read from the discovery CACHE only (a leaf module).
 import { policyCatalogModels, teamDefault, cachedFieldsFor } from './policy/cache.mjs';
 import { PREDEFINED_LIST_PRICES, CODEX_PRICES, codexCachedRate } from './list-prices.mjs';
+import { CODEX_BUILTIN_MODELS, codexBuiltinModels, codexModelLabel } from './codex-catalog.mjs';
 import { validateNightPatch } from './night/config.mjs';
 import { normalizeProjectActions, EMPTY_PROJECT_ACTIONS } from './actions/model.mjs';
 import { setCascadeModelOwnerReader, stepSlotLayers } from './settings-cascade.mjs';
@@ -122,14 +123,7 @@ export const PREDEFINED_MODELS = [
   { id: 'claude-haiku-4-5',       label: 'Haiku 4.5',       efforts: ['medium', 'high'] },
 ];
 
-export function codexModelLabel(id) {
-  const [, version = '', ...rest] = String(id).split('-');
-  const word = (w) => (w ? w[0].toUpperCase() + w.slice(1) : w);
-  return `GPT-${version}${rest.length ? ` ${rest.map(word).join(' ')}` : ''}`;
-}
-export const CODEX_BUILTIN_MODELS = Object.freeze(Object.keys(CODEX_PRICES).map((id) => Object.freeze({
-  id, label: codexModelLabel(id), efforts: Object.freeze([...CODEX_EFFORTS]),
-})));
+export { codexModelLabel, CODEX_BUILTIN_MODELS, codexBuiltinModels };
 // The models `copilot --model` takes (`copilot help config`, GitHub Copilot CLI 1.0.100), as Copilot sign-in rows.
 // Their efforts are the ones every Copilot model was seen to take; a model that refuses one says so in its turn.
 const COPILOT_MODEL_LABELS = [
@@ -278,7 +272,6 @@ function composeCatalog(projectCustom = [], { projectDir = null } = {}) {
   // Each harness decides for its own built-ins (builtinsHidden); an un-hidden row gets NO `hidden` key.
   const hides = builtinsHidden({ projectDir });
   const hidden = hides.claude ? { hidden: true } : {};
-  const codexHidden = hides.codex ? { hidden: true } : {};
   const copilotHidden = hides.copilot ? { hidden: true } : {};
   // Bridged entries (model-bridge-design.md §8.5): `bridged` names the provider
   // (false otherwise), `upstreamApi` the wire protocol, `needsSignIn` whether
@@ -330,15 +323,17 @@ function composeCatalog(projectCustom = [], { projectDir = null } = {}) {
   // One row per id: a stored pick names a bare id, so two engines' rows for one id would be
   // ambiguous. Every user layer (global, plugin, team policy) shadows a Codex built-in of the
   // same id — the row keeps the owner's engine, and engineOfModel agrees (catalogEngineRows).
-  for (const m of CODEX_BUILTIN_MODELS) {
+  for (const m of codexBuiltinModels()) {
     const lc = m.id.toLowerCase();
     if (seen.has(lc) || policyByIdLc.has(lc)) continue;   // a policy twin is emitted with the policy rows
     const shadow = globalByIdLc.get(lc);
     const pshadow = pluginByIdLc.get(lc);
+    const rowHidden = hides.codex || m.cacheHidden ? { hidden: true } : {};
+    const caps = m.contextWindow ? { capabilities: { maxPromptTokens: m.contextWindow } } : {};
     out.push(shadow
       ? { id: m.id, label: shadow.label, efforts: [...shadow.efforts], engine: engineTag(shadow), custom: 'global', hasEnv: !!shadow.env, routed: routedOrBridged(shadow), ...unreliable(lc), ...bridgeShape(shadow) }
       : pshadow ? pluginShape(m.id, pshadow, lc)
-        : { id: m.id, label: m.label, efforts: [...m.efforts], engine: 'codex', builtin: true, custom: false, hasEnv: false, routed: false, ...codexHidden });
+        : { id: m.id, label: m.label, efforts: [...m.efforts], engine: 'codex', builtin: true, custom: false, hasEnv: false, routed: false, ...caps, ...rowHidden });
     seen.add(lc);
   }
   for (const m of COPILOT_BUILTIN_MODELS) {
@@ -652,7 +647,8 @@ export function listCostRates(modelId) {
   if (!id) return null;
   const base = id.toLowerCase().replace(/\[1m\]$/, '').replace(/-\d{8}$/, '');
   if (PREDEFINED_LIST_PRICES[base]) return PREDEFINED_LIST_PRICES[base];
-  const cx = CODEX_PRICES[id.toLowerCase()];
+  const lc = id.toLowerCase();
+  const cx = Object.hasOwn(CODEX_PRICES, lc) ? CODEX_PRICES[lc] : null;
   return cx ? { input: cx[0], output: cx[1], cacheRead: codexCachedRate(cx), cacheWrite: cx[0], cacheWrite1h: cx[0] } : null;
 }
 
@@ -805,7 +801,7 @@ function catalogEngineRows(projectDir = null) {
     ...listPluginModels().map((m) => row(m)),
     ...PREDEFINED_MODELS.map((m) => row(m, 'claude')),
     ...policyCatalogModels().map((m) => row(m)),
-    ...CODEX_BUILTIN_MODELS.map((m) => row(m, 'codex')),
+    ...codexBuiltinModels().map((m) => row(m, 'codex')),
     ...COPILOT_BUILTIN_MODELS.map((m) => row(m, 'copilot')),
     ...(projectDir ? readRaw(projectDir).customModels.map((m) => row(m, 'claude')) : []),
   ];
@@ -1971,7 +1967,7 @@ function allProjectConfigRows() {
  */
 export function globalModelRefs(id) {
   const lc = (typeof id === 'string' ? id : '').trim().toLowerCase();
-  if ([PREDEFINED_MODELS, CODEX_BUILTIN_MODELS, COPILOT_BUILTIN_MODELS].some((list) => list.some((m) => m.id.toLowerCase() === lc))) {
+  if ([PREDEFINED_MODELS, codexBuiltinModels(), COPILOT_BUILTIN_MODELS].some((list) => list.some((m) => m.id.toLowerCase() === lc))) {
     return { predefinedShadow: true, steps: [], nodes: [] };
   }
   const defrag = memoryDefragModel().model;

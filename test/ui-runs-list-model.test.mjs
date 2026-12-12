@@ -100,7 +100,7 @@ test('P5: a workspace row reads like its glance — the Folder words for an all-
   assert.equal(histRowState({ status: 'done', workMode: 'folder', changes: applied }).word, 'Applied', 'a Folder project row is unchanged');
 });
 
-test('scheduled rows: a clock, what they wait for, and the Schedules tab that lists them', () => {
+test('scheduled rows: a clock, what they wait for, and the link to their row on the Schedules page', () => {
   assert.deepEqual(schedRowState({ status: 'scheduled' }), { icon: 'scheduled', word: 'Scheduled', detail: '' });
   assert.equal(schedRowState({ status: 'scheduled', after: { kind: 'run', id: 'p1' } }).word, 'Waiting');
   assert.equal(schedRowState({ status: 'scheduled', queued: true }).word, 'Queued');
@@ -109,11 +109,11 @@ test('scheduled rows: a clock, what they wait for, and the Schedules tab that li
   assert.equal(schedRowState({ status: 'firing' }).word, 'Starting');
   const once = buildRunsModel({ scheduled: [{ id: 't1', title: null, status: 'scheduled', runAt: at(30, 17, 0), groupKey: 'g', groupName: 'G' }], now: NOW });
   assert.equal(once.sections[0].id, 'waiting', 'D10: a one-off ticket waits');
-  assert.equal(once.sections[0].rows[0].href, '#schedules/once');
+  assert.equal(once.sections[0].rows[0].href, '#schedules/t:t1', 'a one-off opens its own row');
   assert.equal(once.sections[0].rows[0].title, 'Scheduled run', 'a ticket title can be null');
   const series = buildRunsModel({ scheduled: [{ id: 't2', scheduleId: 's1', status: 'scheduled', runAt: at(30, 17, 0), groupKey: 'g', groupName: 'G' }], now: NOW });
   assert.equal(series.sections[0].id, 'recent', 'D10: a series occurrence stays in Recent');
-  assert.equal(series.sections[0].rows[0].href, '#schedules/repeating');
+  assert.equal(series.sections[0].rows[0].href, '#schedules/s:s1', 'a series occurrence opens its series');
   // A firing ticket's id IS its run's id (app.js:23648): once the run is live, it shows once.
   const firing = buildRunsModel({
     live: [liveIt('t3')],

@@ -72,6 +72,15 @@ test('askCatalog: both engines; a Codex row says so, a Claude row carries no eng
   assert.deepEqual(cat.default, cat.defaults.claude);
 });
 
+test('askCatalog: a Codex model codex lists with no effort takes none in the chat (no effort offered)', async () => {
+  const rows = [...ROWS, { id: 'gpt-empty', label: 'GPT Empty', efforts: [], custom: false, hasEnv: false, engine: 'codex', builtin: true }];
+  const cat = await createAskModels({ listModels: async () => rows, pluginModels: () => [], secretStatus: () => [], effortless: () => new Set(), askPrefs: () => ({ engine: 'claude', slots: {} }), codexAvailable: () => true, notInstalled: () => null }).askCatalog();
+  const row = cat.models.find((m) => m.id === 'gpt-empty');
+  assert.equal(row.noEffort, true, 'the picker skips the effort');
+  assert.deepEqual(row.efforts, ['medium'], 'the placeholder effort an effortless row carries (the spawn sends none: codexEffortFor)');
+  assert.deepEqual(cat.models.find((m) => m.id === 'gpt-5.5').efforts, CODEX_EFFORTS, 'a row with efforts keeps them');
+});
+
 test('askEngine codex and the Ask slots pick the new-chat default', async () => {
   const cat = await mk({ engine: 'codex', slots: { codex: { model: 'gpt-5.5', effort: 'low' }, claude: { model: 'claude-haiku-4-5' } } }).askCatalog();
   assert.equal(cat.askEngine, 'codex');
@@ -86,7 +95,7 @@ test('validateModelEffort: any engine before the first turn; inside a chat only 
     { ok: false, error: 'this chat runs on OpenAI Codex; switch it to Claude Code from the Chat model picker first' });
   assert.deepEqual(await m.validateModelEffort('gpt-5.5', 'low', { engine: 'claude' }),
     { ok: false, error: 'this chat runs on Claude Code; switch it to OpenAI Codex from the Chat model picker first' });
-  assert.deepEqual(await m.validateModelEffort('gpt-5.5', 'max'), { ok: false, error: 'effort "max" is not available for model "gpt-5.5"' });
+  assert.deepEqual(await m.validateModelEffort('gpt-5.5', 'none'), { ok: false, error: 'effort "none" is not available for model "gpt-5.5"' });
 });
 
 test('the event-turn fallback stays on the chat\'s engine', async () => {

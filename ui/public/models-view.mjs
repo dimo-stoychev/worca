@@ -14,7 +14,7 @@ import { providerState } from './models/provider-state.mjs';
 import { icon } from './icons.mjs';
 import { copyButton } from './copy-button.mjs';
 import { engineChoiceLabel, MODEL_ENGINE_NAMES, SIGN_IN_ENGINE_NAMES, CHAT_ENGINE_NAMES, engineReportsCost } from '../../src/shared/engine-switch.mjs';
-import { suggestModelHandle, HARNESS_EFFORTS, connectionOf } from '../../src/shared/connections.mjs';
+import { suggestModelHandle, HARNESS_EFFORTS, HARNESS_DEFAULT_EFFORTS, connectionOf } from '../../src/shared/connections.mjs';
 import { SECRETISH_RE } from '../../src/shared/secret-names.mjs';
 
 /** Each model engine's effort list: Claude's, Codex's, Copilot's, Goose's and OpenCode's as given, Gemini CLI's and Qwen
@@ -190,7 +190,7 @@ function stepNames(doc) {
  * step 1; `provider`: a new provider form's choice; `takenIds`: every listed id, refused on add and copy; `copyFrom`: a
  * source id — the model drawn as on edit, collected as a new one with `id` and `label`.
  */
-export function renderModelEditor(model, efforts, { doc = globalThis.document, providers = null, copilotModels = [], codexEfforts = ['minimal', 'low', 'medium', 'high'], copilotEfforts = [], gooseEfforts = ['low', 'medium', 'high', 'max'], opencodeEfforts = ['minimal', 'low', 'medium', 'high', 'max'], where = '', steps = false, provider = '', takenIds = [], copyFrom = '', id = '', label = '' } = {}) {
+export function renderModelEditor(model, efforts, { doc = globalThis.document, providers = null, copilotModels = [], codexEfforts = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'], copilotEfforts = [], gooseEfforts = ['low', 'medium', 'high', 'max'], opencodeEfforts = ['minimal', 'low', 'medium', 'high', 'max'], where = '', steps = false, provider = '', takenIds = [], copyFrom = '', id = '', label = '' } = {}) {
   const copying = !!(model && copyFrom);
   const editing = !!model && !copying;
   const root = h(doc, 'section', 'card mv-editor');
@@ -291,7 +291,7 @@ export function renderModelEditor(model, efforts, { doc = globalThis.document, p
 
   const effWrap = h(doc, 'div', 'mv-efforts');
   const effortList = lists[engineNow] || efforts;
-  const selected = new Set(model && Array.isArray(model.efforts) ? model.efforts : effortList);
+  const selected = new Set(model && Array.isArray(model.efforts) ? model.efforts : defaultTicks(engineNow, effortList));
   for (const lab of effortBoxes(doc, effortList, selected)) effWrap.appendChild(lab);
   const effField = fieldOf(doc, 'Efforts', effWrap);
   effField.classList.add('mv-wide');
@@ -373,6 +373,13 @@ export function renderModelEditor(model, efforts, { doc = globalThis.document, p
   return root;
 }
 
+/** The boxes a new entry of `engine` starts with ticked, and that are stored as no `efforts` key: the engine's default
+ *  efforts among `list` (connections.mjs HARNESS_DEFAULT_EFFORTS; Codex's four, every other engine's whole list). */
+function defaultTicks(engine, list) {
+  const dflt = HARNESS_DEFAULT_EFFORTS[engine];
+  return dflt ? list.filter((e) => dflt.includes(e)) : [...list];
+}
+
 /** The effort checkboxes for one engine's list; `selected` null = all checked. */
 function effortBoxes(doc, list, selected) {
   return list.map((e) => {
@@ -404,7 +411,7 @@ export function setModelEngine(rootEl, engine) {
     let lists = {};
     try { lists = JSON.parse(rootEl.dataset.effortLists || '{}') || {}; } catch { lists = {}; }
     const wrap = rootEl.querySelector('.mv-efforts');
-    if (wrap) wrap.replaceChildren(...effortBoxes(rootEl.ownerDocument, lists[next] || [], null));
+    if (wrap) wrap.replaceChildren(...effortBoxes(rootEl.ownerDocument, lists[next] || [], new Set(defaultTicks(next, lists[next] || []))));
     rootEl.dataset.engine = next;
   }
   const noEnv = next !== 'claude';
@@ -580,10 +587,12 @@ export function collectModelEditor(rootEl) {
   const editing = rootEl.dataset.mode === 'edit';
   const id = editing ? rootEl.dataset.id : (rootEl.querySelector('.mv-id')?.value || '').trim();
   const label = (rootEl.querySelector('.mv-label')?.value || '').trim();
-  const efforts = [...rootEl.querySelectorAll('.mv-effort-cb')].filter((c) => c.checked).map((c) => c.value);
-  const allCount = rootEl.querySelectorAll('.mv-effort-cb').length;
+  const boxes = [...rootEl.querySelectorAll('.mv-effort-cb')];
+  const efforts = boxes.filter((c) => c.checked).map((c) => c.value);
   const engineValue = rootEl.querySelector('.mv-engine')?.value;
   const engine = MODEL_ENGINE_NAMES.includes(engineValue) ? engineValue : 'claude';
+  // The engine's default efforts ticked, and nothing else, are stored as the default (sent as []).
+  const isDefault = efforts.join() === defaultTicks(engine, boxes.map((c) => c.value)).join();
   const copyFrom = editing ? '' : rootEl.dataset.copyFrom || '';
 
   const env = {};
@@ -629,8 +638,8 @@ export function collectModelEditor(rootEl) {
     ...(editing ? {} : { id }),
     ...(!editing && engine !== 'claude' ? { engine } : {}),
     label,
-    // All boxes checked = the full set = store the default (empty).
-    efforts: efforts.length === allCount ? [] : efforts,
+    // The default ticks (every box, or Codex's four) = store the default (empty); any other set is stored as ticked.
+    efforts: isDefault ? [] : efforts,
     env: sentEnv,
     cost,
     // Create mode has nothing to clear, so a null upstream is simply omitted

@@ -38,10 +38,20 @@ function sandbox() {
   const env = {
     ...process.env, HOME: worca, USERPROFILE: worca, WORCA_HOME: worca,
     NODE_TEST_CONTEXT: 'child-v8', WORCA_TEST_ALLOW_HOME_FALLBACK: '1', WORCA_TEST_OS_STORE: state,
-    WORCA_TEST_STORE_TIMEOUT_MS: '300', WORCA_FLAGS: 'secretVault',
+    WORCA_TEST_STORE_TIMEOUT_MS: '300',
   };
+  delete env.WORCA_FLAGS;
   delete env.WORCA_HOST_PID;   // an agent host sets it; only the D17 cases do here
   return { dir, home, state, item, env };
+}
+
+/** secretVault.enabled in the sandbox's settings.json: only false is stored; the other keys stay. */
+function setVault(sb, on) {
+  const f = join(sb.env.HOME, '.worca-cc', 'settings.json');
+  let raw = {};
+  try { raw = JSON.parse(readFileSync(f, 'utf8')); } catch { /* none yet */ }
+  if (on) delete raw.secretVault; else raw.secretVault = { enabled: false };
+  writeFileSync(f, JSON.stringify(raw), { mode: 0o600 });
 }
 
 function run(sb, args, extraEnv = {}) {
@@ -103,7 +113,7 @@ test('a never-answering store prints locked and exits on its own within 5 s; onc
   assert.match((await run(sb, ['secrets', 'status'])).stdout, /\(ready\)/);
 });
 
-test('doctor: a secrets line per state, exit 0, the vault and the OS item untouched; flag off: the export line with a vault, nothing without', async () => {
+test('doctor: a secrets line per state, exit 0, the vault and the OS item untouched; vault off: the export line with a vault, the config-files line without', async () => {
   const sb = sandbox();
   await withVault(sb);
   const before = vaultEntries(sb.home);
@@ -120,17 +130,19 @@ test('doctor: a secrets line per state, exit 0, the vault and the OS item untouc
   }
   writeFakeState(sb.state, { state: 'available', items: { [sb.item.account]: key } });
   const callsBefore = readFakeCalls(sb.state).length;
-  // Flag off with a vault left in use (D1, D14): still reported, plus the line naming export.
-  const offInUse = await run(sb, ['doctor'], { WORCA_FLAGS: '-secretVault' });
+  // Vault off with a vault left in use (D1, D14): still reported, plus the line naming export.
+  setVault(sb, false);
+  const offInUse = await run(sb, ['doctor']);
   assert.equal(offInUse.code, 0, offInUse.stderr);
   assert.match(offInUse.stdout, /^secrets: test store \(ready\)$/m);
   assert.match(offInUse.stdout, /Run `worca secrets export` to move the vaulted ones back to their config files\./);
-  // Flag off and no vault file (never migrated): nothing, and no store call.
+  // Vault off and no vault file (never migrated): config files, no warning, and no store call.
   const fresh = sandbox();
-  const off = await run(fresh, ['doctor'], { WORCA_FLAGS: '-secretVault' });
+  setVault(fresh, false);
+  const off = await run(fresh, ['doctor']);
   assert.equal(off.code, 0, off.stderr);
-  assert.ok(!/^secrets:/m.test(off.stdout));
-  assert.equal(readFakeCalls(fresh.state).length, 0, 'flag off, no vault: 0 store calls');
+  assert.match(off.stdout, /^secrets: config files \(the secret vault is off\)$/m);
+  assert.equal(readFakeCalls(fresh.state).length, 0, 'vault off, no vault: 0 store calls');
   assert.ok(callsBefore >= 0);
   assert.deepEqual(vaultEntries(sb.home), before);
   assert.ok(peekKey(sb.state, sb.item).equals(key));
@@ -154,7 +166,7 @@ test('reset: terminal-only: no TTY refuses (1) and --yes is refused (2), both be
   for (const r of [piped, yes]) noCanary(r);
 });
 
-test('reset in a terminal: a readable vault refuses (1); a wrong word cancels (2); the shown word moves a lost item aside (0); flag off (2)', { skip: !ptyAvailable() }, async () => {
+test('reset in a terminal: a readable vault refuses (1); a wrong word cancels (2); the shown word moves a lost item aside (0), also with the vault off; off with no vault (2)', { skip: !ptyAvailable() }, async () => {
   const sb = sandbox();
   await withVault(sb);
   const readable = await runInTerminal(['secrets', 'reset'], { env: sb.env });
@@ -176,17 +188,32 @@ test('reset in a terminal: a readable vault refuses (1); a wrong word cancels (2
   assert.ok(readdirSync(sb.home).some((f) => f.startsWith('worca-vault.enc.unreadable-')));
   assert.match(moved.output, /Moved the vault aside to worca-vault\.enc\.unreadable-/);
 
-  const off = await runInTerminal(['secrets', 'reset'], { env: { ...sb.env, WORCA_FLAGS: '-secretVault' } });
+  setVault(sb, false);
+  const off = await runInTerminal(['secrets', 'reset'], { env: sb.env });
   assert.equal(off.code, 2);
-  assert.match(off.output, /the secretVault flag is off; nothing to reset/);
-  for (const r of [readable, wrong, moved, off]) noCanary({ stdout: r.output, stderr: '' });
+  assert.match(off.output, /the secret vault is off; nothing to reset/);
+  const checkOff = await run(sb, ['secrets', 'status', '--check']);
+  assert.equal(checkOff.code, 2);
+  assert.equal(checkOff.stderr, 'worca: the secret vault is off; nothing to check\n');
+
+  // A vault left with the setting off is still in use: reset and --check work on it.
+  const left = sandbox();
+  await withVault(left);
+  dropItem(left.state, left.item);
+  setVault(left, false);
+  assert.equal((await run(left, ['secrets', 'status', '--check'])).code, 0);
+  const movedOff = await runInTerminal(['secrets', 'reset'], { env: left.env });
+  assert.equal(movedOff.code, 0, movedOff.output);
+  assert.match(movedOff.output, /Moved the vault aside to worca-vault\.enc\.unreadable-[^ ]+\. New keys are saved in the config file\./);
+  for (const r of [readable, wrong, moved, off, movedOff]) noCanary({ stdout: r.output, stderr: '' });
 });
 
-test('flag off: status says off and exits 0', async () => {
+test('vault off: status says off and exits 0', async () => {
   const sb = sandbox();
-  const r = await run(sb, ['secrets', 'status'], { WORCA_FLAGS: '-secretVault' });
+  setVault(sb, false);
+  const r = await run(sb, ['secrets', 'status']);
   assert.equal(r.code, 0);
-  assert.equal(r.stdout, 'Secrets vault: off (the secretVault flag is off)\n');
+  assert.equal(r.stdout, 'Secrets vault: off (turn it on in Settings › General › Secret vault)\n');
   assert.deepEqual(readFakeCalls(sb.state), []);
 });
 
@@ -220,24 +247,24 @@ test('worca resume with the fake store resolves a vaulted bridged key in-process
   assert.equal(resume.code, 1);
   assert.match(resume.stderr, /pipeline no-such-pipeline not found/);
   assert.equal(getKeys() - before, 1);
-  // A primed CLI resolves the vaulted bridged key: the model is ready. Unprimed (flag off), it would need a key.
+  // A primed CLI resolves the vaulted bridged key: the model is ready. Unprimed, it would need a key.
   before = getKeys();
   const list = await run(sb, ['models', 'list']);
   assert.equal(list.code, 0, list.stderr);
   assert.equal(getKeys() - before, 1);
   const line = list.stdout.split('\n').find((l) => l.startsWith('child-bridged'));
   assert.ok(line && !/NEEDS/.test(line), list.stdout);
-  // Flag off with the vault in use (D1): the CLI still primes, so the vaulted key still resolves.
-  const off = await run(sb, ['models', 'list'], { WORCA_FLAGS: '-secretVault' });
+  // Vault off with the vault in use (D1): the CLI still primes, so the vaulted key still resolves.
+  setVault(sb, false);
+  const off = await run(sb, ['models', 'list']);
   assert.ok(!/NEEDS/.test(off.stdout.split('\n').find((l) => l.startsWith('child-bridged'))), off.stdout);
   assert.ok(!(list.stdout + list.stderr + resume.stdout + resume.stderr).includes('sk-cli-bridged'));
 });
 
 // A sandbox whose settings turn the corporate proxy on (so `proxy status` exits 0 with or without a usable login), with
-// a login saved through `worca proxy login` (a vault reference with the flag on).
+// a login saved through `worca proxy login` (a vault reference with the vault on).
 async function proxySandbox() {
   const sb = sandbox();
-  const { writeFileSync } = await import('node:fs');
   mkdirSync(join(sb.env.HOME, '.worca-cc'), { recursive: true });
   writeFileSync(join(sb.env.HOME, '.worca-cc', 'settings.json'), JSON.stringify({ networkProxy: { enabled: true, upstream: 'http://proxy.acme.example:8080' } }));
   const saved = await new Promise((res) => {
@@ -257,15 +284,17 @@ test('proxy and container prime the vault while it is in use; proxy status reads
   const raw = JSON.parse(readFileSync(join(sb.home, 'proxy-login.json'), 'utf8'));
   assert.match(raw.ntHash, /^worca:vault:v1:/);
   for (const args of [['proxy', 'status'], ['container', 'ls']]) {
-    // Flag off with the vault in use (D1): the prime still runs, one getKey.
+    // Vault off with the vault in use (D1): the prime still runs, one getKey.
+    setVault(sb, false);
     let before = getKeys(sb);
-    const off = await run(sb, args, { WORCA_FLAGS: '-secretVault' });
-    assert.equal(getKeys(sb) - before, 1, `${args.join(' ')} flag off, vault in use: one getKey`);
+    const off = await run(sb, args);
+    assert.equal(getKeys(sb) - before, 1, `${args.join(' ')} vault off, vault in use: one getKey`);
+    setVault(sb, true);
     if (args[0] === 'proxy') assert.equal(off.code, 0, off.stderr);
     before = getKeys(sb);
     const on = await run(sb, args);
     // `container ls`: only the store-call delta (its exit code and output depend on this host's container runtime).
-    assert.equal(getKeys(sb) - before, 1, `${args.join(' ')} flag on: one getKey`);
+    assert.equal(getKeys(sb) - before, 1, `${args.join(' ')} vault on: one getKey`);
     if (args[0] !== 'proxy') continue;
     assert.equal(on.code, 0, on.stderr);
     const st = JSON.parse((await run(sb, ['proxy', 'status', '--json'])).stdout);
@@ -338,18 +367,9 @@ test('models list in a container or a hosted install: 0 probe, 0 setKey, 0 chang
 
 const SEED = 'cnry7d3f';
 const NOTICE = (sb) => join(sb.home, 'secrets-notice.json');
-// The secretVault flag stored in settings.json (WORCA_FLAGS dropped), so export can turn it off.
-function storeFlag(sb, on) {
-  const f = secretFiles(sb.env.HOME, sb.home).settings;
-  const raw = JSON.parse(readFileSync(f, 'utf8'));
-  raw.flags = { ...(raw.flags ?? {}), secretVault: on };
-  writeFileSync(f, JSON.stringify(raw), { mode: 0o600 });
-  delete sb.env.WORCA_FLAGS;
-}
 // Literals seeded, then migrated by a `models list` start (which records the notice).
 async function migratedSandbox() {
   const sb = await literalSandbox();
-  storeFlag(sb, true);
   const r = await run(sb, ['models', 'list']);
   assert.equal(r.code, 0, r.stderr);
   assert.ok(existsSync(NOTICE(sb)), 'the migration recorded the notice');
@@ -357,20 +377,25 @@ async function migratedSandbox() {
 }
 const noSeed = (r) => { for (const t of [r.stdout, r.stderr]) assert.ok(!t.includes(SEED) && !t.includes('worca:vault:v1:')); };
 
-test('export in a terminal, with the word typed: 9 plain literals at 0600, no vault, no item, the notice gone and the flag off; exit 0', PTY, async () => {
+test('export in a terminal, with the word typed: 9 plain literals at 0600, no vault, no item, the notice gone and the vault off; exit 0', PTY, async () => {
   const sb = await migratedSandbox();
   const r = asRun(await runInTerminal(['secrets', 'export'], { env: sb.env }));
   assert.equal(r.code, 0, r.stdout);
   assert.match(r.stdout, /^Provider and model keys: 4 written back to the config file\.$/m);
-  assert.match(r.stdout, /Removed the vault and its key from test store\.\nTurned the secretVault flag off\.\n$/);
+  assert.match(r.stdout, /Removed the vault and its key from test store\.\nThe secret vault is now off: keys are saved in the config files\. Turn it on again in Settings › General › Secret vault\.\n$/);
   const got = await readSecrets({ home: sb.env.HOME, worca: sb.home, vault: sb.vault });
   for (const x of secretSlots()) assert.equal(got[x.id].raw, x.value, x.id);
   if (process.platform !== 'win32') for (const f of Object.values(secretFiles(sb.env.HOME, sb.home))) assert.equal(statSync(f).mode & 0o777, 0o600, f);
   assert.deepEqual(vaultEntries(sb.home), {});
   assert.equal(peekKey(sb.state, sb.item), null);
   assert.equal(existsSync(NOTICE(sb)), false);
-  assert.notEqual(JSON.parse(readFileSync(secretFiles(sb.env.HOME, sb.home).settings, 'utf8')).flags?.secretVault, true);
+  assert.deepEqual(JSON.parse(readFileSync(secretFiles(sb.env.HOME, sb.home).settings, 'utf8')).secretVault, { enabled: false });
   noSeed(r);
+  // The next start moves nothing.
+  const next = await run(sb, ['models', 'list']);
+  assert.equal(next.code, 0, next.stderr);
+  const after = await readSecrets({ home: sb.env.HOME, worca: sb.home, vault: sb.vault });
+  for (const x of secretSlots()) assert.equal(after[x.id].raw, x.value, x.id);
   const again = asRun(await runInTerminal(['secrets', 'export'], { env: sb.env }));
   assert.equal(again.code, 0, again.stdout);
   assert.match(again.stdout, /Nothing to export: no vault\.\n$/);
@@ -395,12 +420,9 @@ test('export: no TTY refuses (1), --yes is refused (2), an unknown option (2); n
   for (const r of [piped, env, yes, bad]) noSeed(r);
 });
 
-test('export in a terminal: flag-locked refuses (1) before the prompt; Enter or a wrong word cancels (2); no file changed', PTY, async () => {
+test('export in a terminal: Enter or a wrong word cancels (2); no file changed', PTY, async () => {
   const sb = await migratedSandbox();
   const before = sb.bytes();
-  const locked = asRun(await runInTerminal(['secrets', 'export'], { env: { ...sb.env, WORCA_FLAGS: 'secretVault' } }));
-  assert.equal(locked.code, 1);
-  assert.match(locked.stdout, /worca: cannot export: the secretVault flag is set by WORCA_FLAGS; remove it there, then run export again/);
   for (const answer of ['enter', 'wrong']) {
     const r = await runInTerminal(['secrets', 'export'], { env: sb.env, answer });
     assert.equal(r.code, 2, r.output);
@@ -410,12 +432,31 @@ test('export in a terminal: flag-locked refuses (1) before the prompt; Enter or 
   }
   assert.deepEqual(sb.bytes(), before);
   assert.ok(peekKey(sb.state, sb.item));
-  noSeed(locked);
 });
 
-test('flag off with a vault: status shows the entry count and the export line; export works', PTY, async () => {
+test('export with nothing vaulted: asks to keep keys in files, turns the vault off, also when the store does not answer or the item cannot be removed', PTY, async () => {
+  const fresh = sandbox();
+  const r = await runInTerminal(['secrets', 'export'], { env: fresh.env });
+  assert.equal(r.code, 0, r.output);
+  assert.match(r.output, /Keep saved keys in the config files and turn the secret vault off\?/);
+  assert.match(r.output, /The secret vault is now off: keys are saved in the config files\./);
+  const hung = sandbox();
+  writeFakeState(hung.state, { state: 'never-answers' });
+  const h = await runInTerminal(['secrets', 'export'], { env: hung.env });
+  assert.equal(h.code, 0, h.output);
+  assert.match(h.output, /The OS key item could not be removed \([a-z-]+\)\. It opens nothing\./);
+  assert.match(h.output, /The secret vault is now off/);
+  const none = sandbox();
+  writeFakeState(none.state, { state: 'unavailable' });
+  const u = await runInTerminal(['secrets', 'export'], { env: none.env });
+  assert.equal(u.code, 0, u.output);
+  assert.match(u.output, /The secret vault is now off/);
+  for (const sb of [fresh, hung, none]) assert.deepEqual(JSON.parse(readFileSync(join(sb.home, 'settings.json'), 'utf8')).secretVault, { enabled: false });
+});
+
+test('vault off with a vault: status shows the entry count and the export line; export works', PTY, async () => {
   const sb = await migratedSandbox();
-  storeFlag(sb, false);
+  setVault(sb, false);
   const st = await run(sb, ['secrets', 'status']);
   assert.equal(st.code, 0, st.stderr);
   assert.match(st.stdout, /^Vault: readable \(\d+ entries\)$/m);

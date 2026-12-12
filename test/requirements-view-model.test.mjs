@@ -139,6 +139,20 @@ test('whoInterviews: changing the harness fills Model with that harness default 
   assert.equal(w.value().effort, null);
 });
 
+test('whoInterviews: a hidden model is offered only while it is the pick, as in every other model picker', () => {
+  const models = [...MODELS, { id: 'gpt-old', label: 'GPT Old', harnesses: ['codex'], efforts: ['low'], hidden: true }];
+  const ids = (w) => [...w.el.querySelector('.req-who-model').options].map((o) => o.value);
+  const fresh = whoInterviews(document, { models, harnesses: HARNESSES, choice: { engine: 'codex', model: 'gpt-lite' }, defaults: DEFAULTS });
+  assert.deepEqual(ids(fresh), ['gpt-sol', 'gpt-lite']);
+  const kept = whoInterviews(document, { models, harnesses: HARNESSES, choice: { engine: 'codex', model: 'gpt-old' }, defaults: DEFAULTS });
+  assert.deepEqual(ids(kept), ['gpt-sol', 'gpt-lite', 'gpt-old']);
+  assert.equal(kept.value().model, 'gpt-old');
+  const harness = kept.el.querySelector('.req-who-harness');
+  harness.value = 'claude'; harness.dispatchEvent(new window.Event('change'));
+  harness.value = 'codex'; harness.dispatchEvent(new window.Event('change'));
+  assert.deepEqual(ids(kept), ['gpt-sol', 'gpt-lite'], 'gone once another model is the pick');
+});
+
 test('recommendationNote: another model picked, the recommended one picked, and no recommendation', () => {
   let used = 0;
   const labels = { harness: 'Claude Code', picked: 'Sonnet 5.5', recommended: 'Opus 5.5' };

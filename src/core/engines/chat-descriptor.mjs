@@ -164,7 +164,8 @@ export async function chatEngineGate(d, { model, capped = false, modelPriced = (
 
 /** OpenAI's list price of a model id as per-million-token rates (list-prices.mjs CODEX_PRICES), or null. */
 export function openaiListRates(id) {
-  const row = typeof id === 'string' && Object.hasOwn(CODEX_PRICES, id) ? CODEX_PRICES[id] : null;
+  const lc = typeof id === 'string' ? id.trim().toLowerCase() : '';
+  const row = lc && Object.hasOwn(CODEX_PRICES, lc) ? CODEX_PRICES[lc] : null;
   return row ? { input: row[0], output: row[1], cacheRead: codexCachedRate(row) } : null;
 }
 /** The list price of a `provider/model` id that worca knows its provider's prices for: `anthropic/<Claude id>`

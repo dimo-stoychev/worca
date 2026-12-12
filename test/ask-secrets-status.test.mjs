@@ -1,7 +1,6 @@
-// test/ask-secrets-status.test.mjs — the chat and the secret vault (docs/secrets.md; the secretVault flag): the
-// get_secrets_status tool (listed only while the flag is on; the vault's state, the key store's name and counts by
-// kind, never a value, a secret's name, a key or a path), the security: line's vault= item (no key store call; the
-// header stays within its 1 KB), and the one rule sentence (only while the flag is on).
+// test/ask-secrets-status.test.mjs — the chat and the secret vault (docs/secrets.md): the get_secrets_status tool
+// (the vault's state, the key store's name and counts by kind, never a value, a secret's name, a key or a path), the
+// security: line's vault= item (no key store call; the header stays within its 1 KB), and the one rule sentence.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -28,30 +27,32 @@ const family = (sec) => securityToolFamily({ deps: { security: sec }, SCHEMA: { 
   str: (v) => (typeof v === 'string' ? v : ''), AskToolError: Error, scopeError: async () => null, pinnedScope: () => null });
 const baseSec = { posture: async () => ({}), execEnvs: async () => ({}), projectEnv: async () => ({}) };
 
-test('get_secrets_status: listed only while the flag is on, and it answers what the server says', async () => {
-  const off = family({ ...baseSec, secretsEnabled: () => false, secrets: async () => ({}) });
-  assert.equal(off.defs.some((d) => d.name === 'get_secrets_status'), false);
+test('get_secrets_status: listed whenever the vault deps are there, and it answers what the server says', async () => {
   const none = family(baseSec);
   assert.equal(none.defs.some((d) => d.name === 'get_secrets_status'), false, 'no vault deps: not listed');
-  const on = family({ ...baseSec, secretsEnabled: () => true, secrets: async () => ({ state: 'on' }) });
+  const on = family({ ...baseSec, secrets: async () => ({ state: 'on' }) });
   assert.ok(on.defs.some((d) => d.name === 'get_secrets_status'));
   assert.deepEqual(await on.handlers.get_secrets_status({}), { state: 'on' });
   assert.ok(SECURITY_BRIDGE_OPS.includes('secrets-status'));
 });
 
-test('secretsForChat: flag off, a container, and a native install with keys in files, then in the vault', async () => {
-  await withEnv({ WORCA_FLAGS: '-secretVault' }, async () => assert.equal((await secretsForChat()).state, 'flag-off'));
-  await withEnv({ WORCA_FLAGS: 'secretVault', WORCA_CONTAINER: '1' }, async () => {
+const settingsDir = () => join(process.env.HOME, '.worca-cc');
+const seed = (extra = {}) => {
+  mkdirSync(settingsDir(), { recursive: true });
+  writeFileSync(join(settingsDir(), 'settings.json'), JSON.stringify({ providers: { openai: { apiKey: KEY } }, ...extra }), { mode: 0o600 });
+};
+const native = (fn) => withEnv({ WORCA_FLAGS: undefined, WORCA_CONTAINER: undefined, WORCA_HOME: process.env.HOME, WORCA_TEST_ALLOW_HOME_FALLBACK: '1' }, fn);
+
+test('secretsForChat: a container, and a native install with keys in files, then in the vault', async () => {
+  await withEnv({ WORCA_CONTAINER: '1' }, async () => {
     const r = await secretsForChat();
     assert.equal(r.state, 'not-available-in-container');
     assert.match(r.detail, /credential broker/);
   });
   _resetLastStatus();
-  const settingsDir = join(process.env.HOME, '.worca-cc');
-  mkdirSync(settingsDir, { recursive: true });
-  writeFileSync(join(settingsDir, 'settings.json'), JSON.stringify({ providers: { openai: { apiKey: KEY } } }), { mode: 0o600 });
-  await withEnv({ WORCA_FLAGS: 'secretVault', WORCA_CONTAINER: undefined, WORCA_HOME: process.env.HOME }, async () => {
-    assert.equal(worcaHome(), join(process.env.HOME, '.worca-cc'));
+  seed();
+  await native(async () => {
+    assert.equal(worcaHome(), settingsDir());
     const before = await secretsForChat();
     assert.match(before.lastCheck, /not checked yet/);
     noteLastStatus({ state: 'ready', label: 'macOS Keychain', vault: 'none', checkedAt: '2026-11-26T10:00:00.000Z', message: 'x' });
@@ -68,9 +69,32 @@ test('secretsForChat: flag off, a container, and a native install with keys in f
   _resetLastStatus();
 });
 
-test('the security: line: vault= only with the flag on; the header stays within 1 KB', async () => {
-  await withEnv({ WORCA_FLAGS: '-secretVault' }, async () => assert.equal(await vaultLineFact(), null));
-  await withEnv({ WORCA_FLAGS: 'secretVault', WORCA_BOX: 'hardened' }, async () => assert.equal(await vaultLineFact(), 'container'));
+test('the setting off reads as off; an off noted before a Turn on counts as no status', async () => {
+  seed({ secretVault: { enabled: false } });
+  await native(async () => {
+    assert.equal((await secretsForChat()).state, 'off');
+    assert.equal(await vaultLineFact(), 'off');
+  });
+  seed();
+  noteLastStatus({ state: 'off', vault: 'none' });
+  await native(async () => {
+    const r = await secretsForChat();
+    assert.match(r.lastCheck, /not checked yet/);
+    assert.equal(r.keyStore, undefined);
+  });
+  _resetLastStatus();
+});
+
+test('the security: line: on, off with no key store, container; the header stays within 1 KB', async () => {
+  mkdirSync(settingsDir(), { recursive: true });
+  writeFileSync(join(settingsDir(), 'settings.json'), '{}');
+  await native(async () => {
+    assert.equal(await vaultLineFact(), 'on');
+    noteLastStatus({ state: 'unavailable', vault: 'none' });
+    assert.equal(await vaultLineFact(), 'off');
+  });
+  _resetLastStatus();
+  await withEnv({ WORCA_BOX: 'hardened' }, async () => assert.equal(await vaultLineFact(), 'container'));
   assert.equal(securityHeaderLine({ setup: 'native', vault: 'pending' }), 'security: setup=native vault=pending');
   assert.doesNotMatch(securityHeaderLine({ setup: 'native' }), /vault/);
   const security = { setup: 'container', broker: 'on', agentUsers: 'on', network: 'allow-list', proxyLogin: 'sidecar', vault: 'container', execEnv: 'docker', sandboxed: true };
@@ -81,7 +105,7 @@ test('the security: line: vault= only with the flag on; the header stays within 
   assert.ok(h.includes('vault=container'));
 });
 
-test('the rule sentence: only with the flag on, once; at-rest encryption, not a sandbox, the status command and the doc', () => {
+test('the rule sentence: only with `vault: true`, once; at-rest encryption, not a sandbox, the status command and the doc', () => {
   assert.equal(buildSystemPrompt([], {}).includes(VAULT_CHAT_RULE), false);
   const on = buildSystemPrompt([], { vault: true });
   assert.equal(on.split(VAULT_CHAT_RULE).length - 1, 1);
@@ -89,4 +113,9 @@ test('the rule sentence: only with the flag on, once; at-rest encryption, not a 
   assert.match(VAULT_CHAT_RULE, /not a sandbox/);
   assert.match(VAULT_CHAT_RULE, /worca secrets status/);
   assert.match(VAULT_CHAT_RULE, /docs\/secrets\.md/);
+});
+
+test('the server\'s chat prompt always carries the rule', async () => {
+  const { readServerSource } = await import('../src/core/read-server-source.mjs');
+  assert.match(readServerSource(), /\.\.\.\(chat \? \{ chat \} : \{\}\), vault: true, /);
 });

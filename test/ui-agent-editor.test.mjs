@@ -223,3 +223,148 @@ test('a PUT result\'s warnings make a warn toast; updatedVariants make an ok toa
     } },
   ]);
 });
+
+test('Duplicate coerces the source icon: a legacy bare path is dropped, a clean one and a built-in\'s pass unchanged', async () => {
+  const CLEAN = '<path d="M1 1h2"/>';
+  const sources = { docsWriter: { ...AGENTS[1], icon: 'M12 2 L2 22 H22 Z', iconImage: 'data:image/png;base64,AAAA' }, planner: { ...AGENTS[0], icon: CLEAN } };
+  const posts = [];
+  const { window } = await boot({
+    fetchHandler: (u, opts) => {
+      const m = u.match(/\/api\/agents\/([^/?]+)$/);
+      if (m && sources[m[1]] && (!opts.method || opts.method === 'GET')) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ meta: sources[m[1]], markdown: '# b\n' }) });
+      }
+      if (u.endsWith('/api/agents') && opts.method === 'POST') {
+        posts.push(JSON.parse(opts.body));
+        return Promise.resolve({ ok: true, status: 201, json: async () => ({ meta: { ...AGENTS[1], key: 'copyKey' }, markdown: '# b\n' }) });
+      }
+      return null;
+    },
+  });
+  await goAgents(window, 'docsWriter');
+  const doc = window.document;
+  click(window, doc.querySelector('.agent-card[data-agent-key="docsWriter"] .agent-duplicate'));
+  await new Promise((r) => setTimeout(r, 0));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(posts.length, 1, 'the copy is created, never refused over an untouched icon');
+  assert.equal('icon' in posts[0].meta, false, 'a bare path is dropped, not sent');
+  assert.equal(posts[0].meta.iconImage, 'data:image/png;base64,AAAA', 'iconImage is carried as is');
+  await goAgents(window, 'planner');
+  click(window, doc.querySelector('.agent-card[data-agent-key="planner"] .agent-duplicate'));
+  await new Promise((r) => setTimeout(r, 0));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(posts.length, 2);
+  assert.equal(posts[1].meta.icon, CLEAN, 'a clean icon passes unchanged');
+});
+
+// ── the icon picker inside the form (agent-icon plan §4.5, D8, M1) ─────────────────────────────────────────────
+const ICONS_OK = (u) => (u.endsWith('/api/agent-icons') ? Promise.resolve({ ok: true, status: 200, json: async () => ({ icons: [] }) }) : null);
+const SVG_PASTE = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/></svg>';
+const settleIcons = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0)); };
+const typeInto = (window, node, value) => { node.value = value; node.dispatchEvent(new window.Event('input', { bubbles: true })); };
+
+/** Boot, open docsWriter's editor (its stored meta overridden by `over`), record every PUT. */
+async function openIconEditor({ over = {}, putReply } = {}) {
+  const puts = [];
+  const meta = { ...AGENTS[1], ...over };
+  const { window } = await boot({
+    fetchHandler: (u, opts) => {
+      const icons = ICONS_OK(u);
+      if (icons) return icons;
+      if (u.endsWith('/api/agents/docsWriter') && (!opts.method || opts.method === 'GET')) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ meta, markdown: '# b\n' }) });
+      }
+      if (u.endsWith('/api/agents/docsWriter') && opts.method === 'PUT') {
+        puts.push(JSON.parse(opts.body));
+        return Promise.resolve(putReply || { ok: true, status: 200, json: async () => ({ meta, markdown: '# b\n' }) });
+      }
+      return null;
+    },
+  });
+  await goAgents(window, 'docsWriter');
+  const card = window.document.querySelector('.agent-card[data-agent-key="docsWriter"]');
+  click(window, card.querySelector('.agent-edit'));
+  await settleIcons();
+  return { window, card, pane: card.querySelector('.agent-edit-pane'), puts };
+}
+const save = async (window, pane) => { click(window, pane.querySelector('.agent-edit-save')); await settleIcons(); };
+const firstTile = (pane) => [...pane.querySelectorAll('.aip-tile[data-icon-id]')].find((t) => t.dataset.iconId !== 'current');
+
+test('the picker replaces the raw icon field: the PUT carries the picked icon, and omits it after Remove', async () => {
+  const { window, pane, puts } = await openIconEditor();
+  assert.equal(pane.querySelector('input.agent-f-icon[type="text"]'), null, 'no raw SVG-path text field any more');
+  click(window, firstTile(pane));
+  await save(window, pane);
+  assert.equal(puts.length, 1);
+  assert.ok(puts[0].meta.icon || puts[0].meta.iconImage, 'the picked icon is in the body');
+
+  const second = await openIconEditor({ over: { icon: '<path d="M12 2L2 22H22Z"/>', iconImage: 'data:image/png;base64,AAAA' } });
+  click(window, second.pane.querySelector('.aip-gallery button[data-default]'));
+  await save(second.window, second.pane);
+  assert.equal(second.puts.length, 1);
+  assert.equal('icon' in second.puts[0].meta, false, 'a removed icon is ABSENT so V2_CLEARABLE clears it');
+  assert.equal('iconImage' in second.puts[0].meta, false);
+});
+
+test('a legacy hand-typed icon opens and saves untouched: never rewritten, never refused', async () => {
+  const legacy = 'M12 2 L2 22 H22 Z';
+  const { window, pane, puts } = await openIconEditor({ over: { icon: legacy } });
+  assert.equal(pane.querySelector('.agent-f-icon').value, legacy);
+  await save(window, pane);
+  assert.equal(puts.length, 1);
+  assert.equal(puts[0].meta.icon, legacy);
+});
+
+test('a 400 icon refusal from the server shows as the card alert', async () => {
+  const rule = 'icon: not a recognised SVG fragment';
+  const { window, pane } = await openIconEditor({ putReply: { ok: false, status: 400, json: async () => ({ error: rule }) } });
+  click(window, firstTile(pane));
+  await save(window, pane);
+  assert.deepEqual(cardAlertOf(pane), { title: 'Not saved', detail: rule });
+});
+
+test('a staged icon that was not added blocks Save with the field message and sends nothing', async () => {
+  const { window, pane, puts } = await openIconEditor();
+  click(window, pane.querySelector('.aip-paste-toggle'));
+  typeInto(window, pane.querySelector('.aip-paste'), SVG_PASTE);
+  assert.equal(pane.querySelector('.agent-f-iconstaged').value, '1');
+  await save(window, pane);
+  assert.equal(puts.length, 0, 'no request');
+  assert.equal(pane.hidden, false);
+  assert.match(pane.querySelector('.aip-root').closest('.field').querySelector('.field-error').textContent,
+    /Add this icon to the gallery or cancel it before saving\./);
+});
+
+test('dirty tracking counts only the form\'s real inputs: search, paste box and a cancelled staging leave it clean (I13)', async () => {
+  // agentEditDirty is private: its observable is the sheet's Escape, which asks before discarding unsaved work and
+  // closes at once when there is none — so each probe is a fresh editor, and the probe is the last step.
+  const asks = async (act) => {
+    const { window, pane } = await openIconEditor();
+    await act(window, pane);
+    const doc = window.document;
+    doc.getElementById('wfv-sheet-close').focus();
+    doc.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await settleIcons();
+    return !doc.getElementById('confirm-modal').classList.contains('hidden');
+  };
+  assert.equal(await asks(() => {}), false, 'a freshly opened editor is clean');
+  assert.equal(await asks((w, pane) => {
+    typeInto(w, pane.querySelector('.aip-search-input'), 'zzz');
+    typeInto(w, pane.querySelector('.aip-search-input'), '');
+  }), false, 'typing in the gallery search then clearing it');
+  assert.equal(await asks((w, pane) => {
+    click(w, pane.querySelector('.aip-paste-toggle'));
+    typeInto(w, pane.querySelector('.aip-paste'), 'x');
+    typeInto(w, pane.querySelector('.aip-paste'), '');
+  }), false, 'opening the paste box and clearing it');
+  assert.equal(await asks((w, pane) => {
+    click(w, pane.querySelector('.aip-paste-toggle'));
+    typeInto(w, pane.querySelector('.aip-paste'), SVG_PASTE);
+  }), true, 'a staged icon is unsaved work');
+  assert.equal(await asks((w, pane) => {
+    click(w, pane.querySelector('.aip-paste-toggle'));
+    typeInto(w, pane.querySelector('.aip-paste'), SVG_PASTE);
+    click(w, pane.querySelector('.aip-cancel'));
+  }), false, 'cancelling the staging');
+  assert.equal(await asks((w, pane) => click(w, firstTile(pane))), true, 'picking a tile');
+});

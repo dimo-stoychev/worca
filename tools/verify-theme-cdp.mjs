@@ -646,12 +646,12 @@ const states = [
     }
   }],
   // Spec §5.2's walk: the views the matrix did not visit yet (schedules, connectors, team policy, two settings tabs).
-  // One Once ticket (a scheduled POST /api/run), so the size audit has a divided row to measure.
+  // One one-off ticket (a scheduled POST /api/run), so the size audit has a row to measure.
   ['schedules', async () => {
     const t = await api('/api/run', { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ projectDir: proj, prompt: 'theme proof schedule', workflowId: 'wf_default', mock: true, scheduledFor: new Date(Date.now() + 3600_000).toISOString() }) });
     if (t.status !== 202) throw new Error(`could not seed a scheduled run: ${t.status} ${JSON.stringify(t.body)}`);
-    await go('schedules/once'); await until(`document.querySelector('#schedules-once .sched-item')`, 'a Once row');
+    await go('schedules'); await until(`document.querySelector('#schedules-page .sx-row')`, 'a schedule row');
   }],
   ['connectors', async () => { await go('connectors'); }],
   ['team-policy', async () => { await go('team-policy'); }],
@@ -999,7 +999,10 @@ const key = (v) => `${v.state}|${v.kind}|${v.sig}|${v.hover || ''}|${v.fg}|${v.b
 // Spec §4.3's intended light drift + the logo/chevron rewrites: excluded from the identity compare
 // AND from the light gates (their colours change on purpose, so their baseline keys change too).
 const ALLOW_DRIFT = [/(^|[\s.])logo($|[\s.])|logo-mark|ask-pill-logo|ask-header-logo/, /hist-pr-link|hd-pr-link/, /pal-head|pal-chip|pl-domain|mv-cost-rate-unit/,
-  /results-chip|results-narrative|origin-review|pl-setup-cmd|pl-diffstat|sp-row|sp-label|src-badge|grv-source-row/, /fanout-toggle/, /ins-select/];
+  /results-chip|results-narrative|origin-review|pl-setup-cmd|pl-diffstat|sp-row|sp-label|src-badge|grv-source-row/, /fanout-toggle/, /ins-select/,
+  // 2026-12-12, the one Schedules page: the `schedules` state (same id and name) no longer draws the tabbed panes, so
+  // their rows (.sched-tabs, .sched-feed*, .sched-list, .sched-item and what they hold) vanish from it.
+  /sched-(tabs|feed|list|item)/];
 const isDrift = (v) => ALLOW_DRIFT.some((re) => re.test(` ${v.sig} ${v.chain} `));
 
 try {

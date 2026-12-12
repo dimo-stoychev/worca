@@ -127,6 +127,8 @@ export function mockEnabled(opts) {
  *   fail-closed PreToolUse hook on the write tools); absent ⇒ argv unchanged. Claude only: any other engine throws.
  * @param {boolean} [o.noSessionPersistence] A8: true ⇒ --no-session-persistence (Claude Code saves no session
  *   transcript of the call; Requirements file reads, asks and the brief look). Claude only; absent ⇒ argv unchanged.
+ * @param {string} [o.thinkingDisplay] `--thinking-display <value>` ('summarized': the thinking blocks carry text; a `-p`
+ *   spawn otherwise gets them empty). Set by a pipeline run on Claude Code >= 2.1.142 only; absent ⇒ argv unchanged.
  * @param {Record<string,string>} [o.spawnEnv]  run-level spawn env (wsmap D9: runOpts sets
  *   CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY on every fan-out node, and CLAUDE_CODE_DISABLE_BACKGROUND_TASKS
  *   on the scan's two). Merged OVER the guardrail env and UNDER modelEnv (a catalog entry that sets the
@@ -200,6 +202,8 @@ export async function runClaude(o = {}) {
     writeGuard,
     // Requirements A8: no Claude Code session transcript of a file read. Claude only.
     noSessionPersistence,
+    // The run log's Thinking rows: --thinking-display (a pipeline spawn, by version). Claude only.
+    thinkingDisplay,
     // Memory usage (memory-usage.mjs): this execution's hook file; set only when the mounted rules hold a note
     // with `paths:`. Claude only (the InstructionsLoaded hook); other engines ignore it. Never a spawn flag of its own.
     memoryLoadLog,
@@ -329,6 +333,7 @@ export async function runClaude(o = {}) {
     readGuard,
     writeGuard,
     noSessionPersistence,
+    thinkingDisplay,
     memoryLoadLog,
     argvInlineLimit,
     asAgent,

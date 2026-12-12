@@ -7,7 +7,7 @@ import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { fakeClock } from './helpers/design-clock.mjs';
 import {
   FEATURE_TABS, FEATURE_CARDS, FEATURE_TAB_KEY, DESIGNS_OPEN_KEY, STARTER_PROMPTS, PICKER_MAX, createFeatureBlock, readFeatureTab, runMention,
-  moreActionItems,
+  moreActionItems, shownCards, BUILD_MAX,
 } from '../ui/public/chat/home-features.mjs';
 import { homeIcon } from '../ui/public/chat/home-icons.mjs';
 
@@ -129,16 +129,18 @@ test("each tab's cards: exact label, hint and order; one .chat-ic each; no img, 
   for (const t of FEATURE_TABS) {
     s.block.select(t);
     const cards = [...s.block.el.querySelectorAll('.chat-feat-card')];
-    assert.deepEqual(cards.map((c) => c.dataset.card), FEATURE_CARDS[t].map((c) => c.id));
+    const want = shownCards(t, { flags: {} });
+    assert.deepEqual(cards.map((c) => c.dataset.card), want.map((c) => c.id));
     cards.forEach((c, i) => {
-      assert.equal(c.querySelector('.chat-feat-card-l').textContent, FEATURE_CARDS[t][i].label);
-      assert.equal(c.querySelector('.chat-feat-card-h').textContent, FEATURE_CARDS[t][i].hint);
+      assert.equal(c.querySelector('.chat-feat-card-l').textContent, want[i].label);
+      assert.equal(c.querySelector('.chat-feat-card-h').textContent, want[i].hint);
       assert.equal(c.querySelectorAll('.chat-ic').length, 1);
       assert.ok(c.querySelector('.chat-ic svg'));
     });
     assert.equal(s.block.el.querySelectorAll('img, .badge, .chat-home-act-badge').length, 0);
   }
-  assert.deepEqual(FEATURE_CARDS.build.map((c) => c.label), ['New run', 'Build workflow', 'Fix an issue', 'Research']);
+  assert.deepEqual(FEATURE_CARDS.build.map((c) => c.label), ['New run', 'Build workflow', 'Fix an issue', 'Research', 'Write a script']);
+  assert.equal(FEATURE_CARDS.build.at(-1).hint, 'Automate a check');
   assert.deepEqual(FEATURE_CARDS.automate.map((c) => c.hint), ['Nightly or on a timer', 'Start after another', 'Review new PRs hourly', 'Follow it live', 'Answers while you’re out']);
 });
 
@@ -156,7 +158,7 @@ const ACTIONS = [
   ['review-doc', [['prefill', STARTER_PROMPTS.reviewDoc], ['focusComposer']]],
   ['web', [['setDesignFormat', 'web']]], ['presentation', [['setDesignFormat', 'presentation']]], ['pitch', [['setDesignFormat', 'pitch']]],
   ['video', [['setDesignFormat', 'video']]], ['document', [['setDesignFormat', 'document']]],
-  ['schedule', [['setIntent', 'schedule']]], ['chain', [['prefill', STARTER_PROMPTS.chain], ['focusComposer']]], ['watch', [['prefill', STARTER_PROMPTS.watch], ['focusComposer']]],
+  ['script', [['setIntent', 'script']]], ['schedule', [['setIntent', 'schedule']]], ['chain', [['prefill', STARTER_PROMPTS.chain], ['focusComposer']]], ['watch', [['prefill', STARTER_PROMPTS.watch], ['focusComposer']]],
   ['away', [['setIntent', 'away'], ['prefill', "I'm away now"]]],
 ];
 test("each card's action: the deps calls and their arguments", () => {
@@ -234,11 +236,19 @@ test('More actions: D11 order at expert with flags on; simple drops the advanced
   const s = setup();
   s.block.setFlags({ scripts: true, tasks: true });
   s.click(s.block.el.querySelector('.chat-feat-more'));
-  assert.deepEqual(s.menuItems(), ['Write a script', 'Add project', 'Readiness check', 'Tidy memory', 'Team metrics', 'Add a model', 'New workspace', 'Remember something', 'Find tasks']);
+  assert.deepEqual(s.menuItems(), ['Add project', 'Readiness check', 'Tidy memory', 'Team metrics', 'Add a model', 'New workspace', 'Remember something', 'Find tasks'], 'Build shows the card');
   const f = s.block.el.querySelector('.chat-feat-more');
   assert.equal(f.getAttribute('aria-haspopup'), 'menu');
+  for (const t of ['review', 'automate']) {
+    s.block.select(t);
+    s.click(s.block.el.querySelector('.chat-feat-more'));
+    assert.deepEqual(s.menuItems(), ['Write a script', 'Add project', 'Readiness check', 'Tidy memory', 'Team metrics', 'Add a model', 'New workspace', 'Remember something', 'Find tasks'], t);
+  }
   const simple = setup({ level: 'simple' });
   simple.block.setFlags({ scripts: true, tasks: true });
+  simple.click(simple.block.el.querySelector('.chat-feat-more'));
+  assert.deepEqual(simple.menuItems(), ['Add project', 'Readiness check', 'Tidy memory']);
+  simple.block.select('review');
   simple.click(simple.block.el.querySelector('.chat-feat-more'));
   assert.deepEqual(simple.menuItems(), ['Write a script', 'Add project', 'Readiness check', 'Tidy memory']);
   const off = setup();
@@ -287,6 +297,8 @@ test('level and git markers', () => {
   assert.ok('needsGit' in s.card('diff').dataset);
   assert.ok(!('needsGit' in s.card('security').dataset));
   assert.equal(s.card('security').dataset.minLevel, 'simple');
+  const sc = FEATURE_CARDS.build.find((c) => c.id === 'script');
+  assert.deepEqual([sc.min, sc.flag, 'needsGit' in sc], ['simple', 'scripts', false]);
   assert.deepEqual(all.filter((c) => c.needsGit).map((c) => c.id), ['diff']);
 });
 
@@ -296,8 +308,8 @@ const iconHtml = (s, name, size) => homeIcon(s.doc, name, size).innerHTML;
 
 test('the foot: Your designs on the Design tab and no More actions; More actions on the others; the arrow keys repaint it; no #chat/new/design link', () => {
   const s = setup();
-  assert.deepEqual([...s.block.el.children].map((c) => c.className), ['chat-feat-tabs tabs', 'chat-feat-panel', 'chat-feat-foot', 'chat-feat-designs'], 'the mock\'s order');
-  assert.deepEqual([...s.q('.chat-feat-foot').children].map((c) => c.className), ['link-btn chat-feat-more', 'btn chat-feat-designs-btn', 'chat-feat-find']);
+  assert.deepEqual([...s.block.el.children].map((c) => c.className), ['chat-feat-head', 'chat-feat-panel', 'chat-feat-foot', 'chat-feat-designs'], 'the mock\'s order');
+  assert.deepEqual([...s.q('.chat-feat-foot').children].map((c) => c.className), ['btn chat-feat-designs-btn', 'chat-feat-find']);
   const b = s.designsBtn();
   assert.deepEqual([b.tagName, b.type, b.getAttribute('aria-expanded'), b.getAttribute('aria-controls')], ['BUTTON', 'button', 'false', 'chat-feat-designs']);
   assert.deepEqual([...b.children].map((c) => `${c.tagName} ${c.className}`), ['SPAN chat-ic', 'SPAN ', 'SPAN chat-ic']);
@@ -519,4 +531,91 @@ test('a tile click opens its design through deps.openDesign; built without fetch
   for (const t of FEATURE_TABS) bare.select(t, { user: true });
   bare.loadDesigns();
   assert.equal(bare.tab(), 'automate');
+});
+
+test('⋯ More actions sits in the tab row, outside the tablist', () => {
+  const s = setup();
+  const head = s.q('.chat-feat-head');
+  assert.deepEqual([...head.children].map((c) => c.className), ['chat-feat-tabs tabs', 'btn btn-quiet btn-icon chat-feat-more']);
+  const more = s.q('.chat-feat-more');
+  assert.equal(more.closest('[role=tablist]'), null);
+  assert.deepEqual([more.title, more.getAttribute('aria-label'), more.getAttribute('aria-haspopup'), more.textContent], ['More actions', 'More actions', 'menu', '']);
+  assert.equal(more.querySelector('.chat-ic svg').outerHTML, homeIcon(s.doc, 'more', 16).querySelector('svg').outerHTML);
+});
+
+test('the arrow keys never reach ⋯; it is hidden on Design while the tablist stays first', () => {
+  const s = setup();
+  const more = s.q('.chat-feat-more');
+  const seen = [];
+  for (let i = 0; i < 4; i += 1) { s.key(s.tab(s.block.tab()), 'ArrowRight'); seen.push(s.block.tab()); }
+  assert.deepEqual(seen, ['review', 'design', 'automate', 'build']);
+  assert.equal(more.tabIndex, 0);
+  s.key(more, 'ArrowRight');
+  assert.equal(s.block.tab(), 'build');
+  s.block.select('design');
+  assert.equal(more.hidden, true);
+  assert.equal(s.q('.chat-feat-head').firstElementChild.className, 'chat-feat-tabs tabs');
+});
+
+test('no foot row on Build / Review / Automate; on Design it holds Your designs and the search', () => {
+  const s = setup();
+  for (const t of ['build', 'review', 'automate']) { s.block.select(t); assert.equal(s.q('.chat-feat-foot').hidden, true, t); }
+  s.block.select('design');
+  assert.equal(s.q('.chat-feat-foot').hidden, false);
+});
+
+test('the menu: opened by ⋯, aria-expanded in step, Escape returns focus, another tab closes it', () => {
+  const s = setup();
+  const more = s.q('.chat-feat-more');
+  s.click(more);
+  assert.equal(more.getAttribute('aria-expanded'), 'true');
+  s.doc.querySelector('.menu').dispatchEvent(new s.doc.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  assert.equal(s.doc.querySelector('.menu'), null);
+  assert.equal(s.doc.activeElement, more);
+  s.click(more);
+  s.click(s.tab('review'));
+  assert.equal(s.doc.querySelector('.menu'), null);
+  assert.equal(more.getAttribute('aria-expanded'), 'false');
+});
+
+test('scripts off: four Build cards, no Write a script in the menu; shownCards caps Build at five', () => {
+  const s = setup();
+  assert.equal(s.block.el.querySelectorAll('.chat-feat-card').length, 5);
+  s.block.setFlags({ scripts: false });
+  assert.deepEqual([...s.block.el.querySelectorAll('.chat-feat-card')].map((c) => c.dataset.card), ['run', 'workflow', 'fix', 'research']);
+  s.click(s.q('.chat-feat-more'));
+  assert.ok(!s.menuItems().includes('Write a script'));
+  const mk = (id) => ({ id, flag: undefined });
+  const stub = { build: [mk('a'), mk('b'), mk('c'), mk('d'), mk('e'), { id: 'script', flag: 'scripts' }] };
+  assert.deepEqual(shownCards('build', { flags: {} }, stub).map((c) => c.id), ['a', 'b', 'c', 'd', 'e']);
+  assert.equal(BUILD_MAX, 5);
+  assert.equal(shownCards('build', { flags: {} }).at(-1).id, 'script');
+});
+
+test('moreActionItems scriptCard drops only Write a script', () => {
+  const deps = { setIntent() {}, prefill() {} };
+  const a = moreActionItems({ flags: {}, deps }).map((i) => i.label);
+  const b = moreActionItems({ flags: {}, scriptCard: true, deps }).map((i) => i.label);
+  assert.deepEqual(a.filter((l) => l !== 'Write a script'), b);
+  assert.ok(a.includes('Write a script') && !b.includes('Write a script'));
+});
+
+test('late flags repaint Build and keep focus', () => {
+  const s = setup();
+  s.card('run').focus();
+  s.block.setFlags({ scripts: false });
+  assert.equal(s.card('script'), null);
+  assert.equal(s.doc.activeElement, s.card('run'));
+  s.block.setFlags({ scripts: true });
+  const same = s.card('script');
+  s.block.setFlags({ scripts: true });
+  assert.equal(s.card('script'), same, 'unchanged scripts builds no new nodes');
+  same.focus();
+  s.block.setFlags({ scripts: false });
+  assert.equal(s.doc.activeElement, s.tab('build'));
+  s.block.setFlags({ scripts: true });
+  s.click(s.q('.chat-feat-more'));
+  assert.ok(s.menuItems().length > 0);
+  s.block.setFlags({ scripts: false });
+  assert.deepEqual(s.menuItems(), []);
 });

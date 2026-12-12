@@ -34,10 +34,10 @@ test('argv: run, json events, auto-approve, no external plugins, error logs on s
 });
 
 test('argv on OpenCode 2: a private server, no --pure and no --print-logs, the variant rides the model', () => {
-  assert.deepEqual(buildOpencodeArgs({ major: 2 }), ['run', '--format', 'json', '--auto', '--standalone']);
+  assert.deepEqual(buildOpencodeArgs({ major: 2 }), ['run', '--format', 'json', '--auto', '--standalone', '--thinking']);
   assert.deepEqual(buildOpencodeArgs({ agent: 'worca-node', model: 'anthropic/claude-sonnet-4-5', effort: 'high', sessionId: 'ses_1', major: 2 }),
-    ['run', '--format', 'json', '--auto', '--standalone', '--agent', 'worca-node', '-m', 'anthropic/claude-sonnet-4-5#high', '-s', 'ses_1']);
-  assert.deepEqual(buildOpencodeArgs({ model: 'deepseek/deepseek-v4.1', major: 2 }), ['run', '--format', 'json', '--auto', '--standalone', '-m', 'deepseek/deepseek-v4.1']);
+    ['run', '--format', 'json', '--auto', '--standalone', '--thinking', '--agent', 'worca-node', '-m', 'anthropic/claude-sonnet-4-5#high', '-s', 'ses_1']);
+  assert.deepEqual(buildOpencodeArgs({ model: 'deepseek/deepseek-v4.1', major: 2 }), ['run', '--format', 'json', '--auto', '--standalone', '--thinking', '-m', 'deepseek/deepseek-v4.1']);
 });
 
 test('argv on OpenCode 2: an effort replaces a variant the model id already names; without one the id keeps its own', () => {
@@ -82,14 +82,14 @@ test('argv: OpenCode Zen free models (`opencode/*`) take no variant — an effor
   // OpenCode 2.3.1+ refuses a variant these models do not offer (`Variant unavailable for opencode/big-pickle: low`);
   // 1.x ignored it. Both must drop the effort entirely so the model runs at its default.
   assert.deepEqual(buildOpencodeArgs({ model: 'opencode/big-pickle', effort: 'low', major: 2 }),
-    ['run', '--format', 'json', '--auto', '--standalone', '-m', 'opencode/big-pickle']);
+    ['run', '--format', 'json', '--auto', '--standalone', '--thinking', '-m', 'opencode/big-pickle']);
   assert.deepEqual(buildOpencodeArgs({ agent: 'worca-node', model: 'opencode/big-pickle', effort: 'high', sessionId: 'ses_1', major: 2 }),
-    ['run', '--format', 'json', '--auto', '--standalone', '--agent', 'worca-node', '-m', 'opencode/big-pickle', '-s', 'ses_1']);
+    ['run', '--format', 'json', '--auto', '--standalone', '--thinking', '--agent', 'worca-node', '-m', 'opencode/big-pickle', '-s', 'ses_1']);
   assert.deepEqual(buildOpencodeArgs({ model: 'opencode/big-pickle', effort: 'low' }),
     ['run', '--format', 'json', '--auto', '--pure', '--print-logs', '--log-level', 'ERROR', '-m', 'opencode/big-pickle']);
   // A model of another provider keeps its variant.
   assert.deepEqual(buildOpencodeArgs({ model: 'openrouter/x/free', effort: 'low', major: 2 }),
-    ['run', '--format', 'json', '--auto', '--standalone', '-m', 'openrouter/x/free#low']);
+    ['run', '--format', 'json', '--auto', '--standalone', '--thinking', '-m', 'openrouter/x/free#low']);
 });
 
 test('chat lockdown gate: 1.19.4+ (1.x) and 2.3.2+ (2.x) pass; older and unknown refuse', async () => {
@@ -672,9 +672,9 @@ test('a variant a model does not offer is retried without it once (OpenCode 2.3.
 
 test('argv: a Zen model id that names its own #variant spawns without it on 2.x', () => {
   assert.deepEqual(buildOpencodeArgs({ model: 'opencode/big-pickle#low', effort: 'high', major: 2 }),
-    ['run', '--format', 'json', '--auto', '--standalone', '-m', 'opencode/big-pickle']);
+    ['run', '--format', 'json', '--auto', '--standalone', '--thinking', '-m', 'opencode/big-pickle']);
   assert.deepEqual(buildOpencodeArgs({ model: 'opencode/big-pickle#low', major: 2 }),
-    ['run', '--format', 'json', '--auto', '--standalone', '-m', 'opencode/big-pickle']);
+    ['run', '--format', 'json', '--auto', '--standalone', '--thinking', '-m', 'opencode/big-pickle']);
 });
 
 /** A 2.3.2 fake behind a wrapper that logs every model spawn and refuses the ones `refuses` matches. */
@@ -751,4 +751,13 @@ test('a reply with a cost and no usage still books the cost', () => {
   const n = createOpencodeNormalizer();
   for (const l of opencodeReplyLines('hi', 'ses_x', { cost: 0.5, tokens: {} })) n.push(l);
   assert.equal(n.finish().costUsd, 0.5);
+});
+
+test('normalizer (OpenCode 2, --thinking): a reasoning line is a thinking event; an empty one is dropped', () => {
+  const n = createOpencodeNormalizer();
+  const evs = n.push({ type: 'reasoning', sessionID: 'ses_1', part: { id: 'prt_1', sessionID: 'ses_1', messageID: 'msg_1', type: 'reasoning', text: 'Check a.txt.' } });
+  assert.deepEqual(evs.map((e) => e.type), ['session', 'thinking']);
+  assert.deepEqual(evs[1], { type: 'thinking', text: 'Check a.txt.', parentId: null, messageId: 'msg_1' });
+  assert.deepEqual(n.push({ type: 'reasoning', sessionID: 'ses_1', part: { type: 'reasoning', text: '' } }), []);
+  assert.equal(n.finish().text, '', 'reasoning is never the answer');
 });

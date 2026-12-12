@@ -617,3 +617,106 @@ test('a shaped schedule paused before the upgrade never runs as a plain run: Run
   assert.equal(closeOldShaperWork(db), null);
   await call('DELETE', `/api/schedules/${made.scheduleId}`);
 });
+
+// ── after-candidates `options` (New schedule dialog, After a run; src/core/after-options.mjs) ───────────────
+test('after-candidates keeps runs and tickets as they were and adds options: a line\'s end with its row, and a finished run with branchGone false', async () => {
+  const d = gitDir('after-opts');
+  const key = projectKey(d);
+  seedPipelineRow({ id: 'lo000001', title: 'Line head', status: 'running', projectKey: key, startedAt: new Date().toISOString() });
+  const b = await (await post('/api/run', { projectDir: d, prompt: 'B', title: 'Line middle', mock: true, after: { kind: 'pipeline', id: 'lo000001' }, sourceFromPrevious: true })).json();
+  const c = await (await post('/api/run', { projectDir: d, prompt: 'C', title: 'Line end', mock: true, after: { kind: 'ticket', id: b.runId }, sourceFromPrevious: true })).json();
+  const fin = new Date(Date.now() - 3600_000).toISOString();
+  seedPipelineRow({ id: 'lf000001', title: 'Finished one', status: 'done', projectKey: key,
+    branch: { feature: 'worca/after-opts-kept', source: 'main' }, startedAt: '2026-09-22T10:00:00.000Z' });
+  getDb().prepare('UPDATE pipelines SET finished_at = ? WHERE id = ?').run(fin, 'lf000001');
+  execFileSync('git', ['branch', 'worca/after-opts-kept'], { cwd: d });
+  const cands = await get(`/api/schedules/after-candidates?projectDir=${encodeURIComponent(d)}`);
+  // runs and tickets: the shapes they always had, no new key.
+  assert.deepEqual(cands.runs, [{ pipelineId: 'lo000001', runId: null, title: 'Line head', status: 'running' }]);
+  assert.deepEqual(cands.tickets.map((t) => Object.keys(t).sort()), [['after', 'id', 'status', 'title'], ['after', 'id', 'status', 'title']]);
+  assert.deepEqual(cands.tickets.find((t) => t.id === c.runId).after, { kind: 'ticket', id: b.runId });
+  // options: the row is offered by its end only; the finished run comes last.
+  assert.deepEqual(cands.options.map((o) => o.id), [c.runId, 'lf000001']);
+  assert.deepEqual(cands.options[0], { kind: 'ticket', id: c.runId, title: 'Line end', status: 'scheduled', startsAt: null, waitsFor: null,
+    row: { size: 3, current: 1, currentStatus: 'running' }, finishedAt: null, branchGone: false });
+  assert.deepEqual(cands.options[1], { kind: 'pipeline', id: 'lf000001', title: 'Finished one', status: 'done', startsAt: null, waitsFor: null,
+    row: null, finishedAt: fin, branchGone: false });
+  assert.equal((await fetch(`${base}/api/schedules/after-candidates`)).status, 400);
+});
+
+test('after-candidates: a finished run whose branch was deleted reads branchGone true', async () => {
+  const d = gitDir('after-opts-gone');
+  seedPipelineRow({ id: 'lg000001', title: 'Reclaimed run', status: 'done', projectKey: projectKey(d),
+    branch: { feature: 'worca/after-opts-gone', source: 'main' }, startedAt: '2026-09-22T11:00:00.000Z' });
+  getDb().prepare('UPDATE pipelines SET finished_at = ? WHERE id = ?').run(new Date(Date.now() - 600_000).toISOString(), 'lg000001');
+  let cands = await get(`/api/schedules/after-candidates?projectDir=${encodeURIComponent(d)}`);
+  assert.deepEqual(cands.options.map((o) => [o.id, o.finishedAt != null, o.branchGone]), [['lg000001', true, true]]);
+  execFileSync('git', ['branch', 'worca/after-opts-gone'], { cwd: d });
+  cands = await get(`/api/schedules/after-candidates?projectDir=${encodeURIComponent(d)}`);
+  assert.deepEqual(cands.options.map((o) => [o.id, o.branchGone]), [['lg000001', false]]);
+});
+
+test('after-candidates options carry the route\'s own reads: a lone live run, a lone after-ticket\'s waitsFor, and a workspace run\'s gone branch', async () => {
+  const d = gitDir('after-opts-wire');
+  const key = projectKey(d);
+  // A lone running run (the runs the route merged), and a timing-only ticket after it (no shared branch, so no row).
+  seedPipelineRow({ id: 'lw000001', title: 'Lone running', status: 'running', projectKey: key, startedAt: new Date().toISOString() });
+  const t = await (await post('/api/run', { projectDir: d, prompt: 'T', title: 'Waits alone', mock: true, after: { kind: 'pipeline', id: 'lw000001' } })).json();
+  let cands = await get(`/api/schedules/after-candidates?projectDir=${encodeURIComponent(d)}`);
+  const lone = cands.options.find((o) => o.id === 'lw000001');
+  assert.deepEqual(lone && [lone.kind, lone.status, lone.row], ['pipeline', 'running', null], 'the lone running run is offered');
+  const waiting = cands.options.find((o) => o.id === t.runId);
+  assert.equal(waiting && waiting.waitsFor, 'Lone running', 'the after-ticket names the run it waits for');
+
+  // A workspace's finished run whose member branch is gone.
+  const { createWorkspace } = await import('../src/core/workspaces.mjs');
+  const a = gitDir('after-opts-ws-a');
+  const b = gitDir('after-opts-ws-b');
+  try {
+    const ws = await createWorkspace({ name: 'after opts ws', projectPaths: [a, b] });
+    seedPipelineRow({ id: 'lw000002', title: 'Workspace run', status: 'done', projectKey: projectKey(a), workspaceKey: ws.id, target: 'workspace',
+      workspaceMeta: { branches: { [projectKey(a)]: { feature: 'worca/after-opts-ws-gone', source: 'main' } } }, startedAt: '2026-09-22T13:00:00.000Z' });
+    getDb().prepare('UPDATE pipelines SET finished_at = ? WHERE id = ?').run(new Date(Date.now() - 600_000).toISOString(), 'lw000002');
+    cands = await get(`/api/schedules/after-candidates?workspaceId=${encodeURIComponent(ws.id)}`);
+    assert.deepEqual(cands.options.map((o) => [o.id, o.finishedAt != null, o.branchGone]), [['lw000002', true, true]]);
+    execFileSync('git', ['branch', 'worca/after-opts-ws-gone'], { cwd: a });
+    cands = await get(`/api/schedules/after-candidates?workspaceId=${encodeURIComponent(ws.id)}`);
+    assert.deepEqual(cands.options.map((o) => [o.id, o.branchGone]), [['lw000002', false]]);
+  } finally {
+    await call('DELETE', `/api/schedules/${t.runId}`);
+  }
+});
+
+test('after-candidates: runs that finished inside a live chain never push a real finished run off the list', async () => {
+  const d = gitDir('after-opts-crowd');
+  const key = projectKey(d);
+  // Three chain heads that finished minutes ago, each with a run waiting to start on its branch (a chain, #1096),
+  // all newer than the lone run.
+  for (const [i, id] of ['lc000001', 'lc000002', 'lc000003'].entries()) {
+    seedPipelineRow({ id, title: `Head ${i + 1}`, status: 'done', projectKey: key, branch: { feature: `worca/crowd-${i}`, source: 'main' }, startedAt: '2026-09-22T09:00:00.000Z' });
+    execFileSync('git', ['branch', `worca/crowd-${i}`], { cwd: d });
+    getDb().prepare('UPDATE pipelines SET finished_at = ? WHERE id = ?').run(new Date(Date.now() - (i + 1) * 60_000).toISOString(), id);
+    assert.equal((await post('/api/run', { projectDir: d, prompt: 'N', title: `Next ${i + 1}`, mock: true, after: { kind: 'pipeline', id }, sourceFromPrevious: true })).status, 202);
+  }
+  seedPipelineRow({ id: 'lc000009', title: 'Finished alone', status: 'done', projectKey: key, startedAt: '2026-09-22T09:00:00.000Z' });
+  getDb().prepare('UPDATE pipelines SET finished_at = ? WHERE id = ?').run(new Date(Date.now() - 3600_000).toISOString(), 'lc000009');
+  const cands = await get(`/api/schedules/after-candidates?projectDir=${encodeURIComponent(d)}`);
+  const finished = cands.options.filter((o) => o.finishedAt);
+  assert.deepEqual(finished.map((o) => o.id), ['lc000009'], 'the chain heads are left out, the lone finished run stays');
+});
+
+test('a schedule after a finished run is accepted and fires on the next tick', async () => {
+  const d = gitDir('after-opts-fire');
+  seedPipelineRow({ id: 'lh000001', title: 'Already done', status: 'done', projectKey: projectKey(d),
+    branch: { feature: 'worca/after-opts-done', source: 'main' }, startedAt: '2026-09-22T12:00:00.000Z' });
+  execFileSync('git', ['branch', 'worca/after-opts-done'], { cwd: d });
+  const made = [];
+  for (const extra of [{ sourceFromPrevious: true }, { afterPolicy: 'any' }]) {
+    const res = await post('/api/run', { projectDir: d, prompt: 'Next', title: 'Next', mock: true, after: { kind: 'pipeline', id: 'lh000001' }, ...extra });
+    assert.equal(res.status, 202, JSON.stringify(extra));
+    made.push((await res.json()).runId);
+  }
+  const tick = await schedulerTick();
+  assert.deepEqual(made.filter((id) => tick.fired.includes(id)), made, 'both fire on the first tick');
+  for (const id of made) assert.equal((await untilSettled(id)).status, 'done');
+});

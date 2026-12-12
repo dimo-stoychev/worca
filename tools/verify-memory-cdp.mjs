@@ -315,6 +315,60 @@ try {
     named.text === (String(rec6.title || '').trim() || 'a run') && named.href === href6 && named.snapHref === href6 && named.leak === false,
     { ...named, title: rec6.title });
 
+  // ---- (6e-6g) Defragment ▾: the menu, with real input (page still on #settings/memory) ----------------
+  const press = async (x, y) => {
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+  };
+  const centre = (sel) => ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});if(!e)return null;e.scrollIntoView({block:'center'});
+    const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
+  const CARET = `${PANE} .mem-defrag-split .mem-defrag-more`;
+  const MENU = `${PANE} .mem-defrag-split .mem-defrag-menu`;
+  let at = await centre(CARET);
+  await press(at.x, at.y);
+  await until(`document.querySelector('${MENU}')`, 'the Defragment menu');
+  await settle('menu open');
+  const m6e = await ev(`(()=>{const c=document.querySelector('${CARET}').getBoundingClientRect();const m=document.querySelector('${MENU}');
+    const r=m.getBoundingClientRect();const it=m.querySelector('.menu-item');const ir=it.getBoundingClientRect();
+    const hit=document.elementFromPoint(ir.left+ir.width/2,ir.top+ir.height/2);
+    return {below:r.top>=c.bottom-1,inside:r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight,
+      hit:!!hit&&it.contains(hit),label:it.textContent,expanded:document.querySelector('${CARET}').getAttribute('aria-expanded')};})()`);
+  check('6e', 'a click on Defragment ▾ opens its one-item menu (Schedule…) below the caret and inside the viewport, and its item is what a click there hits',
+    m6e.below && m6e.inside && m6e.hit && /^Schedule…/.test(m6e.label) && m6e.expanded === 'true', m6e);
+
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await settle('menu escape');
+  const esc = await ev(`({menu:!!document.querySelector('${MENU}'),focus:document.activeElement===document.querySelector('${CARET}')})`);
+  at = await centre(CARET);
+  await press(at.x, at.y);
+  await until(`document.querySelector('${MENU}')`, 'the menu again');
+  const badge = await centre(`${PANE} .mem-health .badge`);
+  await press(badge.x, badge.y);
+  await settle('outside click');
+  const outside = await ev(`!document.querySelector('${MENU}')`);
+  check('6f', 'Escape closes the menu and hands the focus to the caret; a click on the badge closes a reopened menu',
+    esc.menu === false && esc.focus === true && outside === true, { esc, outside });
+
+  at = await centre(CARET);
+  await press(at.x, at.y);
+  await until(`document.querySelector('${MENU} .menu-item')`, 'the menu for Schedule…');
+  const item = await centre(`${MENU} .menu-item`);
+  await press(item.x, item.y);
+  await until(`document.getElementById('schedule-dialog')`, 'the New schedule dialog');
+  await until(`document.getElementById('sx-ns-workflow') && document.getElementById('sx-ns-workflow').value === 'wf_memory_defrag'`, 'the defragment preset');
+  const dlg = await ev(`(()=>{const d=document.getElementById('schedule-dialog');return {hash:location.hash,wf:d.querySelector('#sx-ns-workflow').value,
+    scope:[...d.querySelectorAll('.sx-ns-scopes [aria-pressed="true"]')].map(b=>b.dataset.scope).join(','),task:d.querySelector('#sx-ns-task').hidden};})()`);
+  const cancel = await centre('#schedule-dialog .sx-ns-cancel');
+  await press(cancel.x, cancel.y);
+  await until(`!document.getElementById('schedule-dialog')`, 'the dialog closed');
+  await settle('dialog closed');
+  const back = await ev(`({hash:location.hash,focus:document.activeElement===document.querySelector('${CARET}')})`);
+  check('6g', 'Schedule… opens the New schedule dialog over Settings › Memory on Memory defragment (Global, no task); Cancel stays on #settings/memory with the focus on the caret',
+    dlg.hash === '#settings/memory' && dlg.wf === 'wf_memory_defrag' && dlg.scope === 'global' && dlg.task === true
+    && back.hash === '#settings/memory' && back.focus === true, { dlg, back });
+
   // ---- (7) the project page's Memory tab + its deep link -------------------
   await go(`projects/${project.key}/memory/conventions`);
   await until(`document.querySelector('#proj-detail .pd-sec-memory .mem-editor')`, 'project page open on the file');

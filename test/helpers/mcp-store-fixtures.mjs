@@ -15,7 +15,7 @@ export function freshHomes(after) {
   beforeEach(() => { process.env.WORCA_HOME = mkdtempSync(join(root, 'h-')); });
 }
 
-/** Run `fn` with the secretVault flag on over the file-backed OS-store fake (after freshHomes). */
+/** Run `fn` with the vault on over the file-backed OS-store fake (after freshHomes). */
 export const vaultOn = (fn) => fake.vaultOn(fn);
 /** The vault of the current Worca home, over the same fake. */
 export const vaultOf = () => fake.vaultOf();

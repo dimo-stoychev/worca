@@ -113,7 +113,7 @@ worca flags on smartRunNaming   # a Labs feature, off by default
 - `e2b sweep` removes this instance's orphan E2B sandboxes. See [E2B](e2b.md#cleaning-up-orphan-sandboxes).
 - `container build` builds the box image from the projects' environment specs. See
   [Building the box image](environment-spec.md#building-the-box-image).
-- The secret vault (the `secretVault` flag): `worca secrets status` names the OS key store that would hold the
+- The secret vault: `worca secrets status` names the OS key store that would hold the
   vault key (macOS Keychain, Windows Credential Manager, Secret Service or Windows DPAPI on WSL2), its state
   (ready, locked or unavailable) and whether the vault can be read. It always exits 0 and never writes.
   `worca secrets reset` moves an unreadable vault aside (`worca-vault.enc.unreadable-…`) so a new one can

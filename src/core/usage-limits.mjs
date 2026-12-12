@@ -123,9 +123,12 @@ export function withStoreLock(file, fn) {
 }
 
 /** Merges one reading into `harnesses[engine]` in place; true when a pct or reset changed. `observedAt` always
- *  moves forward; an engine with no reading and no valid window is left absent. */
+ *  moves forward; an engine with no reading and no valid window is left absent. A reading observed before the kept
+ *  one changes nothing (two Codex threads, or two processes, report out of order); a reset still brings a window
+ *  down, as the reading after it is newer. A kept time later than `now` (a clock set back) holds nothing back. */
 function mergeReading(harnesses, engine, observedAt, windows, now) {
   const prev = harnesses[engine];
+  if (isTime(observedAt) && isTime(prev?.observedAt) && observedAt < prev.observedAt && prev.observedAt <= now) return false;
   const next = { ...(prev?.windows || {}) };
   let changed = false;
   for (const w of windows) {
@@ -211,6 +214,50 @@ export function usageLimitsAnswer({ now = Date.now(), pauses = [] } = {}) {
     overridden.add(key);
   }
   return answerOf(map, now);
+}
+
+/**
+ * A server's poller for one engine's reading: every `intervalMs` while a Worca page is open, one call in flight; a
+ * page opening calls at once only when the last call is `intervalMs` old. `run()` resolves `{ ok: true, reading }`
+ * (recorded under `engine`), `{ ok: false, why }` (nothing recorded; one log line per change of `why`, none for
+ * `no-sign-in`) or null (nothing to do). Gemini's quota call and Codex's rollout read use it.
+ */
+export function createUsagePoller({ engine, label, run, record = recordUsageReading, log = () => {}, intervalMs = 60000,
+  now = Date.now, timers = globalThis } = {}) {
+  let present = false;
+  let timer = null;
+  let inFlight = false;
+  let lastCallAt = -Infinity;
+  let lastWhy = null;
+  async function tick() {
+    if (!present || inFlight) return;
+    inFlight = true;
+    lastCallAt = now();
+    try {
+      const r = await run();
+      if (r?.ok) { lastWhy = null; record(engine, r.reading); }
+      else if (r?.why && r.why !== lastWhy) {
+        lastWhy = r.why;
+        if (r.why !== 'no-sign-in') log(`[usage] ${label}: no reading (${r.why})`);
+      }
+    } catch { /* a display figure: never into the server */ }
+    finally { inFlight = false; }
+  }
+  return {
+    setPagePresent(on) {
+      if (on && !present) {
+        present = true;
+        if (now() - lastCallAt >= intervalMs) tick();
+        timer = timers.setInterval(tick, intervalMs);
+        timer?.unref?.();
+      } else if (!on && present) {
+        present = false;
+        if (timer !== null) timers.clearInterval(timer);
+        timer = null;
+      }
+    },
+    stop() { this.setPagePresent(false); },
+  };
 }
 
 /** Registers a listener for a changed reading (called with `usageLimits()`); returns its unsubscribe. */

@@ -116,7 +116,9 @@ test('css: the column takes WIDGETS_COLUMN_W (320px): its own width and the conv
   assert.match(col, new RegExp(`(?:^|;)width:${own}px;`));
   assert.match(col, /(?:^|;)display:none;/, 'hidden unless the page says column');
   const head = style.match(/\.chat-head\{[^}]*\}/)[0];
-  const h = Number(head.match(/height:(\d+)px/)[1]);
+  // The head's height is the shared --chat-head-h (the tool panel's first bars take it too): read it from :root.
+  assert.match(head, /[{;]height:var\(--chat-head-h\);/);
+  const h = Number(style.match(/:root\{[^}]*--chat-head-h:(\d+)px;/)[1]);
   assert.equal(h, 52);
   const shown = body('.chat-page[data-widgets="column"] .chat-widgets');
   assert.match(shown, /(?:^|;)display:flex;/);

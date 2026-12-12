@@ -3,6 +3,44 @@
 Notes on merged features that have no release page yet. `/worca-changelog` folds
 them into the next page and empties this file.
 
+## Schedule a memory defragment
+
+**A memory defragment can now run on a schedule, once or on repeat.**
+
+The **▾** beside **Defragment** on Settings › Memory and on a project's Memory tab offers **Schedule…**. It opens
+the New schedule dialog set to Memory defragment and that scope, weekly on Monday at 09:00 to start with. The dialog
+also lists Memory defragment among its workflows at Advanced and up: it then asks for the memory scope, Global or This
+project, in place of the task, and a global one runs on the picked project. A defragment can be scheduled while another
+one on the same scope runs. On the Schedules page such a row says which memory it defragments, and its Details name
+the scope.
+
+Chips: Memory · Schedules
+
+Pull requests (add each number when it opens):
+
+- Schedule a memory defragment
+
+## The tool panel lines up with the page
+
+**The tool panel beside a page now draws its lines on the same rows as the page.**
+
+The panel's tab strip is as tall as the top bar, so its line meets the top bar's line on every page, in the narrow
+full-screen sheet too. The **+**, **Maximize** and **Hide** buttons sit on the tabs' middle. Beside a chat, the first
+bar of each tool (Terminal, Browser, Files, Design) is as tall as the chat's header, so the second line continues
+across as well. A new browser check, `npm run verify:tool-panel-head`, measures both lines and the buttons beside a
+chat at 1440px in light and dark, beside the project page, beside a live run page (where the tools' first bars keep
+their own height) and in the 800px sheet.
+
+Chips: Chat · Tools
+
+Pull requests (add each number when it opens):
+
+- The tool panel lines up with the page
+
+## More actions joins the tab row
+
+**More actions** is now a ⋯ button at the right end of the Chat home's tab row, and the cards no longer jump when you switch tabs. Build gets a **Write a script** card.
+
 ## Your designs open on the Chat home
 
 **Your designs now open under the Design tab's cards, and the separate design start page is gone.**
@@ -12,7 +50,7 @@ the composer and the tabs stay where they are. **More designs** under the tiles 
 **Your designs** closes the list. Worca remembers open or closed in this browser.
 
 With more than ten designs, **Search designs** sits at the right end of the tab's foot. With none yet, the list tells
-you to pick a format above. On the Design tab, **Your designs** takes the place of **More actions**.
+you to pick a format above. On the Design tab, the **More actions** button is hidden and **Your designs** sits under the cards.
 
 Pick a format card and the gear for the design's Lead and Builders models, Build fast and Pictures sits in the
 composer's bottom row, beside the model button. A plain chat never shows it.
@@ -187,15 +225,18 @@ Pull requests (add each number when it opens):
 
 **The first-run Setup assistant now signs in to GitHub Copilot on a GHE.com tenant, not only on github.com.**
 
-On **Model access**, the Copilot plan has a fourth choice, **GHE.com tenant**, and a **GHE.com host** field for `acme.ghe.com`. **Next** waits for a host that is a bare `<tenant>.ghe.com`. **Sign in with GitHub** first saves the plan and the host, the way Models › Providers does, then asks your tenant for the code, so the wait line and the **Open** link name `acme.ghe.com` instead of github.com. The save stays if you close the dialog. Change the plan or the host while a code is on screen and the code is dropped, so a sign-in never lands on an answer the screen no longer shows. When you are already signed in and the plan or host would move the account to another GitHub host, the dialog asks first: **Switch and sign in** signs you out and starts the sign-in on the new host, and **Cancel** puts the old plan and host back. Individual, Business and Enterprise never ask, because all three use github.com. **Apply** carries the host too, and setup's `access.copilot.enterpriseHost` is checked like Models › Providers. With the credential broker on, the Copilot sign-in stays on the broker's key page and the dialog shows no plan or host; the key page signs in on your tenant only when the broker's Copilot slot points at it (`exchangeUrl` and `deviceBaseUrl`), and otherwise uses github.com.
+On **Model access**, the Copilot plan has a fourth choice, **GHE.com tenant**, and a **GHE.com host** field for `acme.ghe.com`. **Next** waits for a host that is a bare `<tenant>.ghe.com`. **Sign in with GitHub** first saves the plan and the host, the way Models › Providers does, then asks your tenant for the code, so the wait line and the **Open** link name `acme.ghe.com` instead of github.com. The save stays if you close the dialog. Change the plan or the host while a code is on screen and the code is dropped, so a sign-in never lands on an answer the screen no longer shows. When you are already signed in and the plan or host would move the account to another GitHub host, the dialog asks first: **Switch and sign in** signs you out and starts the sign-in on the new host, and **Cancel** puts the old plan and host back. Individual, Business and Enterprise never ask, because all three use github.com. **Apply** never signs you out: setup's `access.copilot.enterpriseHost` is checked like Models › Providers, and a change that would move a stored sign-in to another GitHub host is refused.
+
+The sign-out question, here and under Models › Providers, asks again when another account or host is signed in by the time you answer. Worca itself now refuses to sign out any account but the one named, and an Ask Worca provider card applies only if the sign-in is still the one it warned about. With the credential broker on, the Copilot sign-in stays on the broker's key page and the dialog shows no plan or host; the key page signs in on your tenant only when the broker's Copilot slot points at it (`exchangeUrl` and `deviceBaseUrl`), and otherwise uses github.com.
 
 Chips: Setup assistant · GHE.com tenant plan · host field · saved before the code · asks before a host move
 
-Read it: [Setup assistant](../setup-assistant.md)
+Read it: [Setup assistant](../setup-assistant.md#copilot-on-a-ghecom-tenant)
 
 Pull requests (add each number when it opens):
 
 - Setup assistant: GitHub Copilot sign-in on a GHE.com tenant
+- Setup assistant: GHE.com tenant option for GitHub Copilot
 
 ## Chat moments
 
@@ -301,11 +342,11 @@ Pull requests (add each number when it opens):
 
 **Worca can encrypt the keys it saves. The key that opens them stays in your OS key store.**
 
-This is a Labs flag: Secret vault. It is off by default.
-
-Turn it on, and provider and model keys go into one encrypted file. So do MCP secrets, plugin secrets and the proxy login.
+It is on for native installs. Provider and model keys go into one encrypted file. So do MCP secrets, plugin secrets and the proxy login.
 
 Settings › General has a Secret vault card. It shows the state and the key store. It counts what is in the vault, by kind. It never shows a key.
+
+Keys you saved before move into the vault at the first start. `worca secrets export` is the way back to files.
 
 Turn on checks the key store first. Then it moves the keys saved in files. Check now tests the key store again. Reset starts over when the vault cannot be opened.
 
@@ -317,7 +358,7 @@ The vault protects copies of your files. It is not a sandbox. An agent that runs
 
 In a container the vault does nothing. The egress sidecar keeps the proxy login. The credential broker keeps the model key.
 
-Chips: Security · Settings · Setup assistant · Labs
+Chips: Security · Settings · Setup assistant
 
 Read it: [Secrets and the vault](../secrets.md)
 

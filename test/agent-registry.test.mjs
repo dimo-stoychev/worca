@@ -1,13 +1,15 @@
 // test/agent-registry.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { loadAgentRegistry, registryToSteps, normalizeMeta, collectDomains } from '../src/core/agent-registry.mjs';
+import { loadAgentRegistry, registryToSteps, normalizeMeta, collectDomains, vetIconImage, _iconImageDecodeCount } from '../src/core/agent-registry.mjs';
 import { AGENT_STEPS } from '../src/core/config.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { imageDataUrl, ICON_IMAGE_MAX_BYTES } from '../src/shared/graph/agent-icon.mjs';
 
 test('loadAgentRegistry returns all shipped agents (10 coding + 8 presentation + 4 workspace + 2 architecture + 8 video + 3 planning)', () => {
   const reg = loadAgentRegistry();
@@ -179,4 +181,116 @@ test('the built-ins declare the typed ports the shipped graphs wire', () => {
   // implementer's `fix` (md) — the v2 replacement for connectsTo.
   assert.equal(reg.reviewer.outputs.find((p) => p.id === 'review').type,
     reg.implementer.inputs.find((p) => p.id === 'fix').type);
+});
+
+// ── iconImage: kept when it passes the deep check, dropped (with a warning) otherwise ──
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (buf) => {
+  let c = 0xffffffff;
+  for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+const chunk = (type, data = new Uint8Array(0)) => {
+  const out = new Uint8Array(12 + data.length);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, data.length);
+  out.set(Buffer.from(type), 4);
+  out.set(data, 8);
+  dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+  return out;
+};
+const cat = (...parts) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+};
+const SIG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const ihdr = () => {
+  const d = new Uint8Array(13);
+  const dv = new DataView(d.buffer);
+  dv.setUint32(0, 16); dv.setUint32(4, 8); d[8] = 8; d[9] = 6;
+  return chunk('IHDR', d);
+};
+const pngBytes = (...extra) => cat(SIG, ihdr(), ...extra, chunk('IDAT', Uint8Array.from([1, 2, 3])), chunk('IEND'));
+const apngBytes = () => cat(SIG, ihdr(), chunk('acTL', new Uint8Array(8)), chunk('IDAT', Uint8Array.from([1])), chunk('IEND'));
+
+const GOOD_ICON = imageDataUrl('image/png', pngBytes());
+const BAD_ICONS = {
+  apng: imageDataUrl('image/png', apngBytes()),
+  oversized: imageDataUrl('image/png', pngBytes(chunk('tEXt', new Uint8Array(ICON_IMAGE_MAX_BYTES)))),
+  html: `data:text/html;base64,${Buffer.from('<script>alert(1)</script>').toString('base64')}`,
+};
+
+function iconAgentsDir(iconImage) {
+  const dir = mkdtempSync(join(tmpdir(), 'worca-icon-image-'));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'pic.meta.json'), JSON.stringify({
+    key: 'pic', displayName: 'Pic', icon: '<path d="M0 0"/>', order: 1,
+    ...(iconImage === undefined ? {} : { iconImage }),
+  }));
+  return dir;
+}
+
+function loadPic(iconImage) {
+  const dir = iconAgentsDir(iconImage);
+  const warnings = [];
+  const realWarn = console.warn;
+  console.warn = (m) => warnings.push(String(m));
+  try {
+    return { pic: loadAgentRegistry(dir, { userAgentsDir: null, includePlugins: false }).pic, warnings };
+  } finally {
+    console.warn = realWarn;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('registry iconImage: a valid PNG sidecar keeps the field; no field means no key', () => {
+  const { pic, warnings } = loadPic(GOOD_ICON);
+  assert.equal(pic.iconImage, GOOD_ICON);
+  assert.deepEqual(warnings, []);
+  assert.equal('iconImage' in loadPic(undefined).pic, false);
+  assert.equal('iconImage' in loadPic('').pic, false);
+});
+
+test('registry iconImage: an APNG, an oversized image and text/html each drop the field, warn, and keep the agent', () => {
+  for (const [name, bad] of Object.entries(BAD_ICONS)) {
+    const { pic, warnings } = loadPic(bad);
+    assert.ok(pic, `${name}: the agent still loads`);
+    assert.equal('iconImage' in pic, false, name);
+    assert.equal(pic.icon, '<path d="M0 0"/>', `${name}: the glyph is untouched`);
+    assert.ok(warnings.some((w) => w.includes('"pic"') && w.includes('iconImage')), `${name}: warns`);
+  }
+});
+
+test('vetIconImage: the deep check runs once per image, a refusal is memoised too, a non-image is never decoded', () => {
+  const fresh = imageDataUrl('image/png', pngBytes(chunk('tEXt', Uint8Array.from([7, 7, 7]))));
+  const before = _iconImageDecodeCount();
+  assert.equal(vetIconImage(fresh), fresh);
+  assert.equal(vetIconImage(fresh), fresh);
+  loadPic(fresh);
+  loadPic(fresh);
+  assert.equal(_iconImageDecodeCount(), before + 1);
+
+  const apng = imageDataUrl('image/png', cat(SIG, ihdr(), chunk('acTL', Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 9])), chunk('IDAT', Uint8Array.from([1])), chunk('IEND')));
+  assert.equal(vetIconImage(apng), '');
+  assert.equal(vetIconImage(apng), '');
+  assert.equal(_iconImageDecodeCount(), before + 2);
+
+  for (const junk of [undefined, null, 7, '', 'javascript:alert(1)', BAD_ICONS.html]) assert.equal(vetIconImage(junk), '');
+  assert.equal(_iconImageDecodeCount(), before + 2);
+});
+
+test('vetIconImage: the memo is bounded and evicts the oldest entry', () => {
+  const urls = Array.from({ length: 70 }, (_, i) => imageDataUrl('image/png', pngBytes(chunk('tEXt', Uint8Array.from([i, 1])))));
+  for (const u of urls) assert.equal(vetIconImage(u), u);
+  const settled = _iconImageDecodeCount();
+  assert.equal(vetIconImage(urls[69]), urls[69]);             // newest: still memoised
+  assert.equal(_iconImageDecodeCount(), settled);
+  assert.equal(vetIconImage(urls[0]), urls[0]);               // oldest: evicted, decoded again
+  assert.equal(_iconImageDecodeCount(), settled + 1);
 });

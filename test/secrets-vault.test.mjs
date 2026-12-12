@@ -11,6 +11,7 @@ import { VAULT_REF_PREFIX, VaultError as RefsVaultError } from '../src/core/secr
 import { TEST_OS_STORE_ENV, osItemName } from '../src/core/secrets/os-store.mjs';
 import { createVault, vaultFile, assertVaultLockFree, openVaultIfEnabled, readVaultEntriesSync, VaultError } from '../src/core/secrets/vault.mjs';
 import { withMcpLock } from '../src/core/mcp/store.mjs';
+import { setSecretVaultEnabled } from '../src/core/settings.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-vault-test-');
@@ -464,18 +465,20 @@ test('lock busy: a foreign live lock gives lock-busy with the fixed message, byt
   } finally { rmSync(lock, { force: true }); }
 });
 
-test('flag gate: off returns null without resolving the home; on with the switch returns a vault', async () => {
-  const prev = { FLAGS: process.env.WORCA_FLAGS, HOME: process.env.WORCA_HOME, SW: process.env[TEST_OS_STORE_ENV] };
+test('gate: off returns null without resolving the home; on with the switch returns a vault', async () => {
+  const prev = { HOME: process.env.WORCA_HOME, SW: process.env[TEST_OS_STORE_ENV], USER: process.env.HOME, PROFILE: process.env.USERPROFILE, ALLOW: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK };
   after(() => {
-    for (const [k, v] of [['WORCA_FLAGS', prev.FLAGS], ['WORCA_HOME', prev.HOME], [TEST_OS_STORE_ENV, prev.SW]]) {
+    for (const [k, v] of [['WORCA_HOME', prev.HOME], [TEST_OS_STORE_ENV, prev.SW], ['HOME', prev.USER], ['USERPROFILE', prev.PROFILE], ['WORCA_TEST_ALLOW_HOME_FALLBACK', prev.ALLOW]]) {
       if (v === undefined) delete process.env[k]; else process.env[k] = v;
     }
   });
-  process.env.WORCA_FLAGS = '-secretVault';
+  const user = newHome();
+  Object.assign(process.env, { HOME: user, USERPROFILE: user, WORCA_TEST_ALLOW_HOME_FALLBACK: '1' });
+  await setSecretVaultEnabled(false);
   delete process.env.WORCA_HOME;
   assert.equal(await openVaultIfEnabled(), null);
   process.env.WORCA_HOME = prev.HOME;
-  process.env.WORCA_FLAGS = 'secretVault';
+  await setSecretVaultEnabled(true);
   const state = join(ROOT, 'flag-fake', 'state.json');
   process.env[TEST_OS_STORE_ENV] = state;
   const home = newHome();
@@ -488,11 +491,11 @@ test('flag gate: off returns null without resolving the home; on with the switch
 
 test('two homes on one shared fake state file: each vault reads its own value, and the file holds exactly 2 items', async () => {
   const prev = process.env.WORCA_FLAGS;
-  process.env.WORCA_FLAGS = 'secretVault';
+  delete process.env.WORCA_FLAGS;
   try {
     const state = join(ROOT, 'two-homes', 'state.json');
     writeFakeState(state, { state: 'available' });
-    const env = { [TEST_OS_STORE_ENV]: state, NODE_TEST_CONTEXT: 'child-v8', WORCA_FLAGS: 'secretVault' };
+    const env = { [TEST_OS_STORE_ENV]: state, NODE_TEST_CONTEXT: 'child-v8' };
     const [homeA, homeB] = [newHome(), newHome()];
     const a = await openVaultIfEnabled({ home: homeA, env });
     const b = await openVaultIfEnabled({ home: homeB, env });
