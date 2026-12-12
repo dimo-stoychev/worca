@@ -25,7 +25,7 @@ import { hostGuardEnabled, hostGuardSystemPrompt } from '../host-guard.mjs';
 import { CAPABILITY_KEYS } from './capabilities.mjs';
 import { writeProjectFiles, restoreProjectFiles } from './project-files.mjs';
 import { execCli, cliRefusal, cliCause } from './exec-cli.mjs';
-import { GEMINI_CLI } from './cli-specs.mjs';
+import { GEMINI_CLI, agyBinOf, isRetiredGeminiBin, RETIRED_GEMINI_HINT } from './cli-specs.mjs';
 import { superviseSpawn, composeSpawnEnv, cleanRunEnv, safeEmit, writableRootsInWorcaHome } from './spawn.mjs';
 import { createRedactor } from '../redact.mjs';
 import { strongestClass } from '../recoverable-error.mjs';
@@ -37,8 +37,8 @@ import {
 import { noteGeminiModel, fetchGeminiQuota } from '../gemini-quota.mjs';
 import { recordUsageReading } from '../usage-limits.mjs';
 
-/** Read at call time (not import time), so a test or server child can override it after import. */
-export const geminiDefaultBin = () => process.env.WORCA_GEMINI_BIN || process.env.WORCA_AGY_BIN || 'agy';
+/** Read at call time (not import time), so a test or server child can override it after import (cli-specs.mjs agyBinOf). */
+export const geminiDefaultBin = () => agyBinOf(process.env);
 export const GEMINI_SESSION_PREFIX = 'gemini:';
 /** Instruction files Antigravity reads from the workspace root. */
 export const GEMINI_INSTRUCTION_FILES = Object.freeze(['AGENTS.md', 'GEMINI.md']);
@@ -85,9 +85,10 @@ export function parseAgyModels(stdout) {
  *  @returns {Promise<Array<{id:string, name:string}>>} */
 export function agyModels({ bin = geminiDefaultBin(), timeoutMs = 30000 } = {}) {
   return new Promise((resolvePromise, reject) => {
+    if (isRetiredGeminiBin(bin)) { reject(new Error(`${bin}: ${RETIRED_GEMINI_HINT}`)); return; }
     execCli(GEMINI_CLI, bin, ['models'], { timeout: timeoutMs, env: { ...process.env } }, (err, stdout) => {
       if (err) {
-        reject(new Error(cliRefusal({ bin, err, install: 'install Antigravity CLI (`agy`), or point WORCA_GEMINI_BIN at it' })));
+        reject(new Error(cliRefusal({ bin, err, install: 'install Antigravity CLI (`agy`), or point WORCA_AGY_BIN at it' })));
         return;
       }
       resolvePromise(parseAgyModels(String(stdout)));
@@ -307,6 +308,9 @@ export function createGeminiNormalizer({ model, mcpNames = [], cwd = null } = {}
   const texts = [];
   const startedTools = new Set();
   const finishedTools = new Set();
+  // A tool step without step_index (none seen on agy 1.5.30) gets an id of its own: one per step, in stream order.
+  let unindexedSeq = 0;
+  let lastUnindexed = null;
   let buf = [];
   let failed = null;
   let lastError = null;
@@ -342,9 +346,14 @@ export function createGeminiNormalizer({ model, mcpNames = [], cwd = null } = {}
           return [];
         }
         if (su.step_type === 'tool') {
-          const stepIdx = su.step_index ?? '0';
-          const id = `agy-step-${stepIdx}`;
           const info = su.tool_info && typeof su.tool_info === 'object' ? su.tool_info : {};
+          let id;
+          if (su.step_index !== undefined && su.step_index !== null) id = `agy-step-${su.step_index}`;
+          else {
+            // Its ACTIVE frame opens a step; its DONE/ERROR frame closes the one still open.
+            if (!lastUnindexed || finishedTools.has(lastUnindexed)) { lastUnindexed = `agy-step-u${++unindexedSeq}`; }
+            id = lastUnindexed;
+          }
           const rawName = str(info.name) || str(su.tool_name) || 'tool';
           const input = normalizeAgyInput(info.parameters, cwd);
           const name = agyToolName(rawName, input, mcpNames);
@@ -375,7 +384,7 @@ export function createGeminiNormalizer({ model, mcpNames = [], cwd = null } = {}
         const done = flush();
         const status = str(r.status).toUpperCase();
         if (status && status !== 'SUCCESS') {
-          failed = str(r.error) || lastError || 'agy run failed';
+          failed = errorTextOf(r.error) || lastError || 'agy run failed';
           return done;
         }
         if (!texts.length && str(r.response)) {
@@ -412,19 +421,26 @@ export function classifyGeminiError(err) {
 }
 
 /** Run-start check (engines/index.mjs `preflight`). Never rejects: {refusal} | {warning} | {}.
- *  Runs `agy login --status` (exits 0 when signed in, 1 when signed out). */
+ *  Runs `agy login --status`, which exits 0 when signed in and 1 when signed out (verified on agy 1.5.30; an unknown
+ *  flag exits 2). Any other exit is not a sign-in answer, so it warns with agy's own words instead of refusing. */
 export function geminiPreflight({ bin = geminiDefaultBin(), timeoutMs = 10000, env = process.env } = {}) {
   return new Promise((resolvePromise) => {
+    if (isRetiredGeminiBin(bin)) { resolvePromise({ refusal: `${bin}: ${RETIRED_GEMINI_HINT}`, cause: 'install' }); return; }
     execCli(GEMINI_CLI, bin, ['login', '--status'], { timeout: timeoutMs, env: { ...process.env, ...env } }, (err, stdout = '', stderr = '') => {
       if (err && typeof err.code !== 'number') {
         resolvePromise(/^(ENOENT|EACCES|EINVAL)$/.test(String(err.code))
-          ? { refusal: cliRefusal({ bin, err, install: 'install Antigravity CLI (`agy`), or point WORCA_GEMINI_BIN at it' }), cause: cliCause(err) }
+          ? { refusal: cliRefusal({ bin, err, install: 'install Antigravity CLI (`agy`), or point WORCA_AGY_BIN at it' }), cause: cliCause(err) }
           : { warning: `could not check Antigravity sign-in (${err.message})` });
         return;
       }
       const all = `${stdout}\n${stderr}`;
-      if (err || /not (?:logged|signed) in|unauthenticated/i.test(all)) {
+      if ((err && err.code === 1) || (!err && /not (?:logged|signed) in|unauthenticated/i.test(all))) {
         resolvePromise({ refusal: `${bin} is not signed in; ${GEMINI_SIGNED_OUT_HINT}`, cause: 'signin' });
+        return;
+      }
+      if (err) {
+        const said = String(stderr || stdout || '').trim().split('\n').filter(Boolean).slice(-1)[0] || `exit ${err.code}`;
+        resolvePromise({ warning: `could not check Antigravity sign-in (\`${bin} login --status\` exited ${err.code}: ${said.slice(0, 300)})` });
         return;
       }
       resolvePromise({});
@@ -434,15 +450,21 @@ export function geminiPreflight({ bin = geminiDefaultBin(), timeoutMs = 10000, e
 
 // ── spawn ────────────────────────────────────────────────────────────────────
 
+/** The usage rings' refresh on a limit hit (covers CLI runs and beats the 60s UI poll). Fire and forget. */
+export function refreshQuotaAfterLimit({ bin } = {}) {
+  fetchGeminiQuota({ bin }).then((r) => { if (r?.ok) recordUsageReading('gemini', r.reading); }).catch(() => {});
+}
+
 /** Run one Antigravity CLI (`agy`) turn. Same contract as Claude / Codex adapters: `{ text, exitCode }`,
  *  or an Error with `errorClass` on failure. */
 export async function runGeminiProcess({
   cwd = process.cwd(), systemPrompt = '', prompt = '', model, effort, onEvent = () => {}, signal,
   bin = geminiDefaultBin(), resumeSessionId, addDirs, writableDirs, sandbox, askLockdown, envScrub,
   envAllowlist, asAgent, mcpConfigPath, spawnEnv: runSpawnEnv, redactValues, maxTurns, permissionRules,
-  noGit = false, tryGuard = null,
+  noGit = false, tryGuard = null, onUsageLimit = refreshQuotaAfterLimit,
 } = {}) {
   if (signal?.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; throw e; }
+  if (isRetiredGeminiBin(bin)) throw Object.assign(new Error(`${bin}: ${RETIRED_GEMINI_HINT}`), { errorClass: null });
   if (askLockdown) throw new Error(`${bin}: Chat on Antigravity (AGY) is unavailable`);
   if (sandbox === 'read-only') throw new Error(`${bin}: worca has no read-only mode for Antigravity (AGY); a read-only job runs on Claude instead`);
 
@@ -567,9 +589,8 @@ export async function runGeminiProcess({
     }
     return { text: redactor ? redactor.text(out.text) : out.text, exitCode: out.exitCode };
   } catch (err) {
-    if (!process.env.NODE_TEST_CONTEXT && classifyGeminiError(err) === 'usage_limit') {
-      // Refresh usage rings immediately on a limit hit (covers CLI runs and beats the 60s UI poll interval).
-      fetchGeminiQuota({ bin }).then((r) => { if (r?.ok) recordUsageReading('gemini', r.reading); }).catch(() => {});
+    if (classifyGeminiError(err) === 'usage_limit' && typeof onUsageLimit === 'function') {
+      try { onUsageLimit({ bin }); } catch { /* a display figure: never fails the run */ }
     }
     throw redacted(err);
   } finally {

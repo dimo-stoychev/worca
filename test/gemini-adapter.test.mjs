@@ -12,6 +12,7 @@ import {
   agySettingsDoc, agyMcpServers, agyMcpProblems, parseAgyModels, agyModels, classifyGeminiError, geminiPreflight,
   runGeminiProcess, geminiCapabilities, GEMINI_SESSION_PREFIX, GEMINI_INSTRUCTION_FILES,
 } from '../src/core/engines/gemini.mjs';
+import { agyBinOf, isRetiredGeminiBin } from '../src/core/engines/cli-specs.mjs';
 import { addGlobalModel, listGlobalModels } from '../src/core/settings.mjs';
 import { enginesOfModel } from '../src/core/config.mjs';
 import { RUN_ROOT_KNOWN_SET } from '../src/core/run-manifest.mjs';
@@ -97,6 +98,40 @@ test('createGeminiNormalizer reports ERROR result status and handles fallback re
   assert.equal(ev[1].type, 'result');
 });
 
+test('createGeminiNormalizer keeps the message of a structured result error, so its class survives', () => {
+  const n = createGeminiNormalizer();
+  n.push({ event: 'result', result: { status: 'ERROR', error: { message: 'RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 3h0m7s.' } } });
+  assert.match(n.finish().error, /Individual quota reached/);
+  assert.equal(classifyGeminiError(n.finish().error), 'usage_limit');
+});
+
+test('createGeminiNormalizer gives every tool step without step_index an id of its own', () => {
+  const n = createGeminiNormalizer();
+  const frame = (state, cmd, output) => ({ event: 'step_update', step_update: { state, step_type: 'tool', tool_info: { name: 'run_command', parameters: { CommandLine: cmd }, ...(output ? { output } : {}) } } });
+  const evs = [frame('ACTIVE', 'ls'), frame('DONE', 'ls', 'a'), frame('ACTIVE', 'pwd'), frame('DONE', 'pwd', '/x')].flatMap((f) => n.push(f));
+  const calls = evs.filter((e) => e.type === 'tool').map((e) => e.calls[0]);
+  const results = evs.filter((e) => e.type === 'toolResult').map((e) => e.results[0]);
+  assert.deepEqual(calls.map((c) => c.input.command), ['ls', 'pwd']);
+  assert.notEqual(calls[0].toolUseId, calls[1].toolUseId);
+  assert.deepEqual(results.map((r) => r.toolUseId), calls.map((c) => c.toolUseId));
+  // A step that arrives already DONE opens and closes in one frame.
+  const one = createGeminiNormalizer();
+  const both = [frame('DONE', 'a', '1'), frame('DONE', 'b', '2')].flatMap((f) => one.push(f));
+  assert.equal(new Set(both.filter((e) => e.type === 'tool').map((e) => e.calls[0].toolUseId)).size, 2);
+});
+
+test('agyBinOf prefers WORCA_AGY_BIN, and a retired Gemini CLI bin is never run', async () => {
+  assert.equal(agyBinOf({}), 'agy');
+  assert.equal(agyBinOf({ WORCA_GEMINI_BIN: '/opt/agy' }), '/opt/agy');
+  assert.equal(agyBinOf({ WORCA_GEMINI_BIN: '/usr/local/bin/gemini', WORCA_AGY_BIN: '/opt/homebrew/bin/agy' }), '/opt/homebrew/bin/agy');
+  for (const b of ['gemini', '/usr/local/bin/gemini', 'C:\\npm\\gemini.cmd', 'gemini.exe']) assert.equal(isRetiredGeminiBin(b), true, b);
+  for (const b of ['agy', '/opt/homebrew/bin/agy', '/x/gemini-wrapper.sh', '/srv/gemini/agy']) assert.equal(isRetiredGeminiBin(b), false, b);
+  const pre = await geminiPreflight({ bin: '/usr/local/bin/gemini' });
+  assert.match(pre.refusal, /names Gemini CLI/);
+  await assert.rejects(() => agyModels({ bin: 'gemini' }), /names Gemini CLI/);
+  await assert.rejects(() => runGeminiProcess({ cwd: tmp(), bin: 'gemini', prompt: 'p', noGit: true }), /names Gemini CLI/);
+});
+
 test('geminiRulePlan maps deny rules to AGY permissions.deny action(target) syntax and classifies partial vs unenforced', () => {
   const plan = geminiRulePlan({
     deny: ['Bash', 'Bash(git push:*)', 'Read(.env)', 'Write', 'WebFetch', 'WebSearch', 'mcp__pg__drop', 'mcp__docs', 'Unknown(foo)'],
@@ -162,6 +197,20 @@ test('geminiPreflight verifies agy login --status and refuses missing binary or 
   assert.match(rOut.refusal, /agy login/);
   const missing = await geminiPreflight({ bin: join(dir, 'nope-agy') });
   assert.match(missing.refusal, /nope-agy/);
+  // Only exit 1 means signed out; any other exit (agy exits 2 on a flag it does not know) warns with agy's words.
+  const odd = await geminiPreflight({ bin: fakeGemini(tmp(), 'ok', { loginStatus: { exit: 2, stderr: 'flag provided but not defined: -status' } }).bin });
+  assert.equal(odd.refusal, undefined);
+  assert.match(odd.warning, /exited 2: flag provided but not defined/);
+});
+
+test('runGeminiProcess calls onUsageLimit on a usage-limit failure only', POSIX, async () => {
+  const limited = fakeGemini(tmp(), '', { lines: [{ event: 'result', result: { status: 'ERROR', error: 'You have exhausted your quota on this model.' } }], exit: 1 });
+  const seen = [];
+  await assert.rejects(() => runGeminiProcess({ cwd: tmp(), bin: limited.bin, prompt: 'p', noGit: true, onUsageLimit: (o) => seen.push(o) }), /exhausted your quota/);
+  assert.deepEqual(seen, [{ bin: limited.bin }]);
+  const other = fakeGemini(tmp(), '', { lines: [{ event: 'result', result: { status: 'ERROR', error: 'boom' } }], exit: 1 });
+  await assert.rejects(() => runGeminiProcess({ cwd: tmp(), bin: other.bin, prompt: 'p', noGit: true, onUsageLimit: (o) => seen.push(o) }), /boom/);
+  assert.equal(seen.length, 1);
 });
 
 test('runGeminiProcess: non-init session persistence, NDJSON stdin, AGY deny rules, .agents/mcp_config.json cleanup, stdout resume fallback', POSIX, async () => {

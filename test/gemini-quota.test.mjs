@@ -74,6 +74,13 @@ test('fetchGeminiQuota invokes agy usage --json and classifies binary / auth / b
 
   const bad = await fetchGeminiQuota({ runCli: (cb) => cb(null, 'not-json') });
   assert.deepEqual(bad, { ok: false, why: 'bad-response' });
+
+  // agy 1.5.30 signed out: `Error: Please sign in to view account usage.` on its output, exit 1.
+  const signedOut = await fetchGeminiQuota({ runCli: (cb) => cb(Object.assign(new Error('Command failed: agy usage --json'), { code: 1 }), 'Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n') });
+  assert.deepEqual(signedOut, { ok: false, why: 'no-sign-in' });
+
+  // A WORCA_GEMINI_BIN left on the retired Gemini CLI is never run (it would read `usage` as a prompt).
+  assert.deepEqual(await fetchGeminiQuota({ env: { WORCA_GEMINI_BIN: '/usr/local/bin/gemini' } }), { ok: false, why: 'retired-binary' });
 });
 
 test('createGeminiQuotaPoller records readings under gemini and keeps missing-binary / no-sign-in quiet', async () => {

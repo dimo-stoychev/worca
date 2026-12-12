@@ -1290,7 +1290,7 @@ worca can run pipelines on Google's Antigravity CLI (`agy`), replacing the depre
 
 Verified on `agy 1.5.30`.
 
-1. Install the Antigravity CLI (`agy`) and make sure worca finds it: on `PATH`, or `WORCA_GEMINI_BIN` / `WORCA_AGY_BIN` in worca's environment.
+1. Install the Antigravity CLI (`agy`) and make sure worca finds it: on `PATH`, or `WORCA_AGY_BIN` in worca's environment. `WORCA_GEMINI_BIN` still counts when `WORCA_AGY_BIN` is unset, but one that names the old Gemini CLI (`gemini`) is refused: worca never runs Gemini CLI on this engine.
 2. Sign in once in a terminal: `agy login`. `agy login --status` reports your sign-in status, and worca runs it during preflight and readiness checks.
 3. Pick Antigravity (AGY) per run on New run (`--engine gemini`), or as a default with **Default for new runs** (Models › Catalogue or Models › Jobs).
 
@@ -1741,7 +1741,7 @@ talks to answers at all.
 - **401 / "not signed in"**: sign in again on Models › Providers › GitHub
   Copilot; Copilot tokens can be revoked on GitHub's side.
 - **`engine cursor: cannot run cursor-agent (ENOENT)`**: install the Cursor CLI or set `WORCA_CURSOR_BIN`.
-- **`engine gemini: cannot run gemini (ENOENT)`** / **`engine qwen: cannot run qwen (ENOENT)`**; install the CLI or set `WORCA_GEMINI_BIN` / `WORCA_QWEN_BIN`.
+- **`engine gemini: cannot run agy (ENOENT)`** / **`engine qwen: cannot run qwen (ENOENT)`**; install the CLI or set `WORCA_AGY_BIN` / `WORCA_QWEN_BIN`.
 - **`engine goose: cannot run goose (ENOENT)`**: install the Goose CLI or set `WORCA_GOOSE_BIN`.
 - **`… resolves to a script shim (…)`** (Windows, any engine), the only thing on `PATH` is npm's `.cmd` launcher and worca found neither a native `.exe` next to it nor a node entry script it names. The message says what was looked for; set the engine's `WORCA_*_BIN` to the full path of its `.exe`, or reinstall the package without `--ignore-scripts` / `--omit=optional`.
 - **A Goose step fails with "Ran into this error: … API key not valid"**: Goose reached the provider without a working key: run `goose configure`, or set the provider's key in worca's environment (and allowlist it under a scrubbing guardrail set).
