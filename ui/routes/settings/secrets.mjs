@@ -1,20 +1,20 @@
-// ui/routes/settings/secrets.mjs — the secret vault for Settings › General › Secret vault, behind the
-// secretVault flag. The status carries the counts by kind (src/core/secrets/summary.mjs: never a value or a name). In a
+// ui/routes/settings/secrets.mjs — the secret vault for Settings › General › Secret vault. The status carries the counts by kind (src/core/secrets/summary.mjs: never a value or a name). In a
 // container it answers "not available" without loading the OS store. The actions (Check now, Turn on, Reset) map to
 // the CLI's logic (worca secrets status --check, the one-time move, worca secrets reset) and act as the person: same
 // origin only, JSON only, never an agent. Export stays local CLI only (it refuses while the app runs). GET re-probes through a single-flight cache (concurrent GETs share one probe); startup probes
-// once without being awaited; a settings save refreshes it. With the flag off nothing here imports the status core,
-// the vault, the OS store or the keyring. Read-only: no route writes a vault file or the OS item. A secret migration
+// once without being awaited. While the vault is not in use nothing here asks the OS store
+// or imports the vault or the keyring. Read-only: no route writes a vault file or the OS item. A secret migration
 // whose OS-store check failed (noteStoreCheck) overlays the answer until a later migration passes. The pending message
 // about secrets moved into the vault is read (GET /api/secrets/notice) and acknowledged (POST /api/secrets/notice/ack,
 // compare-and-delete on its id) here too; there is no export route: export is local CLI only.
-import { flagEnabled, requireFlag } from '../../../src/core/flags.mjs';
 import { worcaHome } from '../../../src/core/projects.mjs';
 import { DEPLOYMENT, agentMayBeCaller, teamOriginOk } from '../../server.mjs';
 import { vaultUnavailableHere } from '../../../src/core/secrets/place.mjs';
 import { noteLastStatus } from '../../../src/core/secrets/last-status.mjs';
+import { migrateSecretsIfEnabled, vaultInUse } from '../../../src/core/secrets/flag.mjs';
+import { secretVaultSettingOn, setSecretVaultEnabled } from '../../../src/core/settings.mjs';
+import { KEPT_IN_FILES_TEXT, totalOf } from '../../../src/shared/secret-vault-view.mjs';
 
-const FLAG = 'secretVault';
 let cachePromise = null;
 let failedCheck = null;   // { state, code } of the last migration whose preflight or key read-back failed
 
@@ -36,7 +36,7 @@ const overlaid = (status) => (failedCheck
   ? { ...status, state: failedCheck.state, reason: 'store-check', message: STORE_CHECK_MESSAGE, code: failedCheck.code }
   : status);
 
-// The cache, created once on first use with the flag on, so concurrent first uses share it. An injected `probe`
+// The cache, created once on first use with the vault in use, so concurrent first uses share it. An injected `probe`
 // (tests) starts a fresh cache around it.
 function cacheFor(probe) {
   // The default probe asks through the settings vault's primed store, so the start's prime and the status share one
@@ -71,29 +71,47 @@ function refuseAction(req, res, { confirm = false } = {}) {
   return false;
 }
 
-/** The status with the counts by kind; in a container the fixed answer, with no OS store loaded. */
+const VAULT_OFF_ERROR = 'The secret vault is off. Turn it on first.';
+
+/**
+ * The status with the counts by kind, `enabled` (the setting), `moves` (this install moves keys from files) and
+ * `settingsKeys` (provider and model keys can be vaulted here: this Worca home owns settings.json); in a container the fixed answer, with no OS store
+ * loaded. Not in use: the `off` status, with no store call and no failed-check overlay.
+ */
 async function statusNow() {
+  const enabled = secretVaultSettingOn();
+  const moves = DEPLOYMENT === 'local';   // only a local install moves the keys already in files
   if (vaultUnavailableHere(process.env)) {
     const { containerStatus } = await import('../../../src/core/secrets/status.mjs');
-    return { ...containerStatus(), counts: { vault: {}, files: {} } };
+    return { ...containerStatus(), enabled, moves, counts: { vault: {}, files: {} } };
   }
+  const inUse = vaultInUse();
   let status;
-  try { status = await (await cacheFor()).refresh(); } catch { status = fallback(); }
+  try {
+    status = inUse ? await (await cacheFor()).refresh() : (await import('../../../src/core/secrets/status.mjs')).offStatus();
+  } catch { status = fallback(); }
   let counts = { vault: {}, files: {} };
-  try { counts = (await import('../../../src/core/secrets/summary.mjs')).secretCounts({ home: worcaHome() }); } catch { /* counts stay 0 */ }
-  noteLastStatus(overlaid(status));   // the chat reads this one (last-status.mjs): it never asks the key store itself
-  return { ...overlaid(status), counts };
+  let settingsKeys = true;
+  try {
+    const summary = await import('../../../src/core/secrets/summary.mjs');
+    counts = summary.secretCounts({ home: worcaHome() });
+    settingsKeys = summary.settingsKeysHere({ home: worcaHome() });
+  } catch { /* counts stay 0 */ }
+  const shown = inUse ? overlaid(status) : status;
+  noteLastStatus(shown);   // the chat reads this one (last-status.mjs): it never asks the key store itself
+  return { ...shown, enabled, moves, settingsKeys, counts };
 }
 
 export function register(app) {
-  app.get('/api/secrets/status', requireFlag(FLAG), async (_req, res) => {
+  app.get('/api/secrets/status', async (_req, res) => {
     res.set('Cache-Control', 'no-store').json(await statusNow());
   });
 
   // Check now: the OS store's write and read check on a throwaway item (worca secrets status --check). Moves nothing.
-  app.post('/api/secrets/check', requireFlag(FLAG), async (req, res) => {
+  app.post('/api/secrets/check', async (req, res) => {
     try {
       if (refuseAction(req, res)) return undefined;
+      if (!vaultInUse()) return res.status(409).json({ error: VAULT_OFF_ERROR, code: 'VAULT_OFF', status: await statusNow() });
       const { checkOsStore } = await import('../../../src/core/secrets/status.mjs');
       const { VAULT_MESSAGES } = await import('../../../src/core/secrets/refs.mjs');
       const r = await checkOsStore();
@@ -104,8 +122,9 @@ export function register(app) {
     }
   });
 
-  // Turn on / Finish moving: the check, then the one-time move of the keys saved in files (as at the start).
-  app.post('/api/secrets/enable', requireFlag(FLAG), async (req, res) => {
+  // Turn on / Finish moving: the check, the setting on (only after a passed check, and only here), then the one-time
+  // move of the keys saved in files (as at the start).
+  app.post('/api/secrets/enable', async (req, res) => {
     try {
       if (refuseAction(req, res, { confirm: true })) return undefined;
       const { checkOsStore } = await import('../../../src/core/secrets/status.mjs');
@@ -114,11 +133,22 @@ export function register(app) {
         noteStoreCheck({ state: 'skipped', reason: check.code === 'store-locked' ? 'locked' : 'unavailable', code: 'store-check' });
         return res.status(409).json({ error: `${check.label} did not pass its write and read check, so nothing was moved.`, code: 'STORE_CHECK', status: await statusNow() });
       }
-      const { migrateSecretsIfEnabled } = await import('../../../src/core/secrets/flag.mjs');
+      const turnedOn = !secretVaultSettingOn();
+      if (turnedOn) await setSecretVaultEnabled(true);
       const r = await migrateSecretsIfEnabled({ reason: 'ui', deployment: DEPLOYMENT, log: () => {} });
+      // An install with remote access moves nothing by design: turning on worked, and there is nothing to retry.
+      if (r.reason === 'deployment') {
+        noteStoreCheck({ state: 'done' });
+        const status = await statusNow();
+        const left = totalOf(status.counts.files);
+        return res.json({ ok: true, moved: 0, left, ...(left ? { note: KEPT_IN_FILES_TEXT } : {}), status });
+      }
       noteStoreCheck(r);
       const moved = Object.values(r.moved || {}).reduce((a, b) => a + b, 0);
-      if (r.state !== 'done') return res.status(409).json({ error: r.state === 'busy' ? 'Another Worca process is moving the keys. Try again in a minute.' : 'The keys were not moved. They keep working from their files.', code: 'MOVE_' + String(r.state).toUpperCase(), status: await statusNow() });
+      if (r.state !== 'done') {
+        const why = r.state === 'busy' ? 'Another Worca process is moving the keys. Try again in a minute.' : 'The keys were not moved. They keep working from their files.';
+        return res.status(409).json({ error: turnedOn ? `The vault is on for new keys. ${why}` : why, code: 'MOVE_' + String(r.state).toUpperCase(), status: await statusNow() });
+      }
       return res.json({ ok: true, moved, left: r.left, status: await statusNow() });
     } catch {
       return res.status(500).json({ error: 'The keys could not be moved. They keep working from their files.' });
@@ -126,9 +156,10 @@ export function register(app) {
   });
 
   // Reset: an unreadable vault moves aside so a new one can start (worca secrets reset). A readable one is refused.
-  app.post('/api/secrets/reset', requireFlag(FLAG), async (req, res) => {
+  app.post('/api/secrets/reset', async (req, res) => {
     try {
       if (refuseAction(req, res, { confirm: true })) return undefined;
+      if (!vaultInUse()) return res.status(409).json({ error: VAULT_OFF_ERROR, code: 'VAULT_OFF', status: await statusNow() });
       const { resetVault } = await import('../../../src/core/secrets/status.mjs');
       const r = await resetVault({ confirm: async () => true });
       if (r.outcome === 'refused') return res.status(409).json({ error: r.reason === 'readable' ? 'The vault can be read, so there is nothing to reset.' : 'The vault cannot be reset right now.', code: 'RESET_REFUSED', status: await statusNow() });
@@ -139,7 +170,7 @@ export function register(app) {
   });
 
   // The pending notice: key names, the backend label and counts only (never a value).
-  app.get('/api/secrets/notice', requireFlag(FLAG), async (_req, res) => {
+  app.get('/api/secrets/notice', async (_req, res) => {
     try {
       const { readNotice } = await import('../../../src/core/secrets/notice.mjs');
       const n = readNotice({ home: worcaHome() });
@@ -150,7 +181,7 @@ export function register(app) {
   });
 
   // Got it: the person's own browser only (an agent cannot dismiss the message about the moved keys).
-  app.post('/api/secrets/notice/ack', requireFlag(FLAG), async (req, res) => {
+  app.post('/api/secrets/notice/ack', async (req, res) => {
     try {
       if (agentMayBeCaller(req)) return res.status(403).json({ error: NOTICE_AGENT_TEXT });
       if (!teamOriginOk(req, res)) return undefined;
@@ -166,22 +197,20 @@ export function register(app) {
 
 /**
  * Probe once at startup and log one fixed line (`[worca-ui] secrets: LABEL (STATE)`), also when the probe throws.
- * Returns undefined at once; never rejects; does nothing with the flag off.
+ * Returns undefined at once; never rejects; with the vault not in use it asks no store and notes `off` for the chat.
  */
 export function startSecretsProbe({ log = (m) => console.log(m), probe } = {}) {
-  if (!flagEnabled(FLAG)) return undefined;
-  if (vaultUnavailableHere(process.env)) { try { log('[worca-ui] secrets: not available in a container'); } catch { /* ignore */ } return undefined; }
+  const say = (line) => { try { log(line); } catch { /* a broken logger must not reject */ } };
+  if (vaultUnavailableHere(process.env)) { say('[worca-ui] secrets: not available in a container'); return undefined; }
+  if (!vaultInUse()) {
+    say('[worca-ui] secrets: the vault is off');
+    import('../../../src/core/secrets/status.mjs').then(({ offStatus }) => noteLastStatus(offStatus())).catch(() => {});
+    return undefined;
+  }
   cacheFor(probe)
     .then((c) => c.refresh())
     .then((s) => { noteLastStatus(overlaid(s)); return s; })
     .then((s) => `[worca-ui] secrets: ${s.label} (${overlaid(s).state})`, () => '[worca-ui] secrets: No OS key store (unavailable)')
-    .then((line) => { try { log(line); } catch { /* a broken logger must not reject */ } });
-  return undefined;
-}
-
-/** Re-probe after a settings save (fire and forget). Returns undefined; never rejects; nothing with the flag off. */
-export function refreshSecretsStatus() {
-  if (!flagEnabled(FLAG) || vaultUnavailableHere(process.env)) return undefined;
-  cacheFor().then((c) => c.refresh()).catch(() => {});
+    .then(say);
   return undefined;
 }

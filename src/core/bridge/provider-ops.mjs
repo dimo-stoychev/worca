@@ -129,12 +129,12 @@ export async function pollCopilotLogin(deviceCode, { fetch: f } = {}) {
   return { ok: true, login };
 }
 
-/** Sign out of Copilot: forget the token, drop the cached exchange. */
-export async function copilotLogout() {
+/** Sign out of Copilot: forget the token, drop the cached exchange. `agreedSignOut`: see settings.mjs updateProvider. */
+export async function copilotLogout({ agreedSignOut } = {}) {
   const cfg = providerConfig('copilot');
   const tok = resolveProviderSecret(cfg.githubToken, process.env, 'providers.copilot.githubToken');
+  await clearCopilotSignIn({ agreedSignOut });
   if (tok) invalidateCopilotToken(tok, { enterpriseHost: safeAccountHost(cfg) });
-  await clearCopilotSignIn();
 }
 
 /** The config's token-cache host: null for github.com and for a ghe-com block without a usable host (never throws). */
@@ -244,7 +244,10 @@ async function brokerProviders(all, person) {
   return out;
 }
 
-/** Patch a provider from the UI/CLI; masked key echoes are dropped ("keep"). */
+/**
+ * Patch a provider from the UI/CLI; masked key echoes are dropped ("keep"). A copilot patch may carry
+ * `agreedSignOut`, which is not stored: the sign-in this write may drop (settings.mjs updateProvider).
+ */
 export async function patchProvider(name, patch = {}) {
   if (!UPSTREAM_PROVIDERS.includes(name)) throw new Error(`unknown provider ${JSON.stringify(name)}`);
   const p = { ...patch };
@@ -252,8 +255,9 @@ export async function patchProvider(name, patch = {}) {
   // Credential broker: keys are per person, on the key page; worca stores none.
   if (brokerEnabled() && ['apiKey', 'githubToken'].some((k) => typeof p[k] === 'string' && p[k].trim())) refuseWithBroker('store a provider key');
   if (name !== 'copilot') return updateProvider(name, p);
+  const { agreedSignOut, ...fields } = p;
   const was = providerConfig('copilot');
-  const out = await updateProvider(name, p);
+  const out = await updateProvider(name, fields, { agreedSignOut });
   // A host change signs out (settings drops the token): evict the exchanged token it held. Memory only —
   // the cache is keyed by host, so it could never be reused on the new one.
   const oldTok = resolveProviderSecret(was.githubToken, process.env, 'providers.copilot.githubToken');

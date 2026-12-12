@@ -1,40 +1,17 @@
 // src/core/ghe-host.mjs
-// GitHub Enterprise Cloud with data residency lives at <tenant>.ghe.com. This leaf
-// holds every rule about that host in one place: input normalisation, the URLs
+// GitHub Enterprise Cloud with data residency lives at <tenant>.ghe.com. This module
+// is the server's one place for every rule about that host: input normalisation (the
+// rule itself is in src/shared/ghe-host.mjs, which the browser reads too), the URLs
 // derived from it, which origins a tenant owns and which hosts an egress policy must
-// let through. Zero imports, so settings, the Copilot helpers, the credential broker
-// and the egress policy can all use it without a cycle.
+// let through. It imports only that pure leaf, so settings, the Copilot helpers, the
+// credential broker and the egress policy can all use it without a cycle.
 //
 // Self-hosted GitHub Enterprise Server (/api/v3) is NOT covered; a GHES variant would
 // be one more branch in gheUrls().
 
-export const GHE_COM_ACCOUNT_TYPE = 'ghe-com';
+import { GHE_COM_ACCOUNT_TYPE, normalizeGheHost, copilotBlockHost } from '../shared/ghe-host.mjs';
 
-// <tenant>.ghe.com: the tenant is ONE DNS label — letters, digits and inner hyphens.
-const HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ghe\.com$/;
-
-/**
- * The bare lower-case tenant host for user input, or null when it is not one.
- * Accepts surrounding spaces, an `https://` prefix and one trailing `/`; refuses
- * everything else (path, port, credentials, query, http, the apex, nested hosts).
- */
-export function normalizeGheHost(input) {
-  if (typeof input !== 'string') return null;
-  let s = input.trim().toLowerCase();
-  if (s.startsWith('https://')) s = s.slice('https://'.length);
-  if (s.endsWith('/')) s = s.slice(0, -1);
-  return HOST_RE.test(s) ? s : null;
-}
-
-/**
- * The GitHub host a stored copilot provider block signs in to: 'github.com', its GHE.com
- * tenant for accountType ghe-com, or null for a ghe-com block without a usable host.
- * The one rule every caller (settings, provider ops, the bridge, egress) shares. Pure; never throws.
- */
-export function copilotBlockHost(block) {
-  if (!block || typeof block !== 'object' || block.accountType !== GHE_COM_ACCOUNT_TYPE) return 'github.com';
-  return normalizeGheHost(block.enterpriseHost);
-}
+export { GHE_COM_ACCOUNT_TYPE, normalizeGheHost, copilotBlockHost };
 
 /** The web and REST origins of a GitHub host (null → github.com). */
 export function gheUrls(host) {

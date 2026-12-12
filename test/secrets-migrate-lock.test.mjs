@@ -35,7 +35,7 @@ function fresh() {
   seedLiterals({ home, worca });
   const env = {
     ...process.env, HOME: home, USERPROFILE: home, WORCA_HOME: home, WORCA_TEST_ALLOW_HOME_FALLBACK: '1',
-    WORCA_FLAGS: 'secretVault', WORCA_TEST_OS_STORE: state, WORCA_TEST_DEPLOYMENT: 'local',
+    WORCA_TEST_OS_STORE: state, WORCA_TEST_DEPLOYMENT: 'local',
   };
   const vault = createVault({ home: worca, store: fileFakeOsStore(state, { item: osItemName(worca) }) });
   return { tree, home, worca, state, env, vault, lock: join(worca, MIGRATE_LOCK_FILE), snap: () => snapshotTree(tree) };

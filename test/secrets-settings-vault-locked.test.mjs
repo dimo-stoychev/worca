@@ -17,7 +17,7 @@ const KEYS = ['HOME', 'USERPROFILE', 'WORCA_HOME', 'WORCA_TEST_ALLOW_HOME_FALLBA
 const prev = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 const STATE = join(ROOT, 'fake', 'state.json');
 const HOME = join(ROOT, 'home');
-const WORCA = join(ROOT, 'worca');
+const WORCA = HOME;   // the home that owns settings.json
 const SETTINGS = join(HOME, '.worca-cc', 'settings.json');
 let srv;
 let base;
@@ -27,7 +27,7 @@ before(async () => {
   writeFakeState(STATE, { state: 'available' });
   mkdirSync(HOME, { recursive: true });
   Object.assign(process.env, {
-    HOME, USERPROFILE: HOME, WORCA_HOME: WORCA, WORCA_TEST_ALLOW_HOME_FALLBACK: '1', WORCA_FLAGS: 'secretVault', WORCA_TEST_OS_STORE: STATE,
+    HOME, USERPROFILE: HOME, WORCA_HOME: WORCA, WORCA_TEST_ALLOW_HOME_FALLBACK: '1', WORCA_TEST_OS_STORE: STATE,
   });
   delete process.env.WORCA_PROJECTS_ROOT;
   const r = spawnSync(process.execPath, ['test/fixtures/secrets/settings-child.mjs', 'save-settings-keys', '--value', 'sk-old-value'],

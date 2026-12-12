@@ -8,7 +8,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { rm } from 'node:fs/promises';
+import { rm, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { app } from '../ui/server.mjs';
@@ -982,6 +982,63 @@ test('POST /api/pr/describe drafts the description from the run — no gh needed
   assert.equal(byDir.status, 200, 'the project dir resolves the same run');
   assert.equal(seen.length, 2);
   assert.doesNotMatch(seen[1].prompt, /## Target branch/, 'no baseBranch: none named');
+});
+
+test('POST /api/pr/describe fills in the repo\'s PR template, read from git at the base branch', async () => {
+  const gitIn = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: betaRepo, stdio: 'ignore' });
+  try {
+    gitIn('init', '-q', '-b', 'main');
+    await mkdir(join(betaRepo, '.github'), { recursive: true });
+    await writeFile(join(betaRepo, '.github', 'PULL_REQUEST_TEMPLATE.md'), '## What and why\n\nCloses #\n\n- [ ] Tests\n');
+    gitIn('add', '.github');
+    gitIn('commit', '-q', '-m', 'tpl');
+    const seen = [];
+    prDesc.setRunClaude(async (o) => { seen.push(o); return { text: '## What and why\nDoes x.\n\nCloses #\n\n- [ ] Tests' }; });
+    const r = await postDescribe({ projectKey: betaKey, id: betaId, baseBranch: 'main' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: true, body: '## What and why\nDoes x.\n\n- [ ] Tests' });
+    assert.match(seen[0].prompt, /<template>\n## What and why/);
+    assert.match(seen[0].systemPrompt, /pull request template/);
+    seen.length = 0;
+    await postDescribe({ projectKey: betaKey, id: betaId, baseBranch: 'main', forge: 'bitbucket' });
+    assert.doesNotMatch(seen[0].prompt, /<template>/, 'Bitbucket has no template convention');
+  } finally {
+    await rm(join(betaRepo, '.git'), { recursive: true, force: true });
+    await rm(join(betaRepo, '.github'), { recursive: true, force: true });
+  }
+});
+
+test('POST /api/pr/describe fills the template\'s issue line with the run\'s issue, as the base repo names it', async () => {
+  const id = await seedIssueRun({ feature: 'worca-cc/describe-issue' });
+  const gitIn = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: betaRepo, stdio: 'ignore' });
+  try {
+    gitIn('init', '-q', '-b', 'main');
+    await mkdir(join(betaRepo, '.github'), { recursive: true });
+    await writeFile(join(betaRepo, '.github', 'pull_request_template.md'), '## What and why\n\nCloses #\n\n- [ ] Tests\n');
+    gitIn('add', '.github');
+    gitIn('commit', '-q', '-m', 'tpl');
+    // The fork's remotes; the template lookup reads the real repository.
+    gitInfo.setRunner((cmd, args, o) => {
+      if (cmd === 'git' && args[0] === 'remote') return Promise.resolve({ ok: true, stdout: REMOTES_V, stderr: '', code: 0 });
+      if (cmd === 'git' && (args[0] === 'ls-tree' || args[0] === 'show')) return gitInfo.defaultRun(cmd, args, o);
+      return Promise.resolve({ ok: true, stdout: '', stderr: '', code: 0 });
+    });
+    const seen = [];
+    prDesc.setRunClaude(async (o) => { seen.push(o); return { text: '## What and why\nDoes x.\n\n- [ ] Tests' }; });
+    await postDescribe({ projectKey: betaKey, id, baseBranch: 'main' });
+    assert.match(seen[0].prompt, /\nCloses #42\n/, 'no base remote named: the default (upstream = up/repo, the issue\'s repo)');
+    await postDescribe({ projectKey: betaKey, id, baseBranch: 'main', baseRemote: 'origin' });
+    assert.match(seen[1].prompt, /\nCloses up\/repo#42\n/, 'a PR to the fork names the issue\'s repo');
+    await postDescribe({ projectKey: betaKey, id, baseBranch: 'main', forge: 'azure' });
+    assert.doesNotMatch(seen[2].prompt, /Closes up|Closes #42/, 'a GitHub issue is not closed from another host');
+    await postDescribe({ projectKey: betaKey, id: betaId, baseBranch: 'main' });
+    assert.match(seen[3].prompt, /\nCloses #\n/, 'a run with no issue keeps the empty line for the model');
+    const bad = await postDescribe({ projectKey: betaKey, id, baseRemote: '-x' });
+    assert.equal(bad.status, 400);
+  } finally {
+    await rm(join(betaRepo, '.git'), { recursive: true, force: true });
+    await rm(join(betaRepo, '.github'), { recursive: true, force: true });
+  }
 });
 
 test('POST /api/pr/describe: 400 without id or with a bad baseBranch, 404 for an unknown run — the model never runs', async () => {

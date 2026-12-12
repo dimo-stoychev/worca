@@ -1,5 +1,5 @@
 // test/secrets-store-vault.test.mjs — the MCP, plugin and proxy stores' seal and release (store-vault.mjs), in
-// process over the file-backed OS-store fake (secretVault on). Each case gets its own Worca home and fake state file,
+// process over the file-backed OS-store fake (the vault on). Each case gets its own Worca home and fake state file,
 // passed through the `env` option, so one home's primed key never answers for another.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,7 +15,7 @@ const STATE = join(ROOT, 'fake', 'state.json');
 writeFakeState(STATE, { state: 'available' });
 Object.assign(process.env, {
   HOME: join(ROOT, 'home'), USERPROFILE: join(ROOT, 'home'), WORCA_HOME: join(ROOT, 'worca'),
-  WORCA_TEST_ALLOW_HOME_FALLBACK: '1', WORCA_FLAGS: 'secretVault', WORCA_TEST_OS_STORE: STATE,
+  WORCA_TEST_ALLOW_HOME_FALLBACK: '1', WORCA_TEST_OS_STORE: STATE,
 });
 mkdirSync(process.env.HOME, { recursive: true });
 after(() => {

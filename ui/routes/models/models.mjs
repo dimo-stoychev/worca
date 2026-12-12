@@ -170,7 +170,7 @@ app.post('/api/models', async (req, res) => {
 // ---------------------------------------------------------------------------
 const providerError = (res, err) => {
   const msg = err && err.message ? err.message : String(err);
-  if (err && err.code === 'NOT_SIGNED_IN') return res.status(409).json({ error: msg, code: err.code });
+  if (err && (err.code === 'NOT_SIGNED_IN' || err.code === 'COPILOT_SIGN_IN_CHANGED')) return res.status(409).json({ error: msg, code: err.code });
   return badRequest(res, msg);
 };
 
@@ -227,7 +227,7 @@ app.post('/api/providers/copilot/login/:deviceCode', async (req, res) => {
 
 app.post('/api/providers/copilot/logout', async (req, res) => {
   try {
-    await copilotLogout();
+    await copilotLogout({ agreedSignOut: req.body?.agreedSignOut });
     emitChanged('settings-changed');
     res.json(await providersState());
   } catch (err) {

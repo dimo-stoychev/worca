@@ -501,7 +501,7 @@ export function renderCommandsSection() {
  *  #574) appends the commands section. `tabs` (issue 1064 slice 3) appends the tool panel section, and `design` (start_design) the
  *  Designs section after it; `widgets` (every chat but the workflow editor's) the Widgets section after that;
  *  `designChat` (the chat has a design) the design rules (DESIGN_CHAT_RULES) after those. `vault`
- *  (the secretVault flag) puts VAULT_CHAT_RULE before the design rules. `verbosity` (#1230, the chat's resolved reply
+ *  (the secret vault) puts VAULT_CHAT_RULE before the design rules. `verbosity` (#1230, the chat's resolved reply
  *  style) appends that level's block as the very last step; normal/null/unknown add nothing (byte-identical). */
 export function buildSystemPrompt(catalog, { scripts = null, deployment = 'local', web = null, mcp = null, commands = false, engine = 'claude', git = true, chat = null, tabs = false, design = false, designChat = false, designPictures = true, vault = false, widgets = false, verbosity = null } = {}) {
   const own = engineSystemRules(engine);
@@ -520,13 +520,13 @@ export function buildSystemPrompt(catalog, { scripts = null, deployment = 'local
   // through the absolute paths get_design returns (ask/file-deps.mjs askFileRoots).
   const designRules = designChat && chatDescriptor(engine) ? `${DESIGN_CHAT_RULES}\n${DESIGN_LOCKED_FILES}` : DESIGN_CHAT_RULES;
   const withWidgets = widgets === true ? `${withHandoff}\n\n${renderWidgetsSection()}\n\n${renderRunsSection()}` : withHandoff;   // set by the server for every chat but the workflow editor's
-  const withVault = vault ? `${withWidgets}\n\n${VAULT_CHAT_RULE}` : withWidgets;   // the secretVault flag only
+  const withVault = vault ? `${withWidgets}\n\n${VAULT_CHAT_RULE}` : withWidgets;   // the server's chat (the secret vault)
   const withDesign = designChat ? `${withVault}\n\n${designRules}` : withVault;
   const style = verbosityBlock(verbosity);
   return style ? `${withDesign}\n\n${style}` : withDesign;
 }
 
-/** The secret vault in one sentence (the secretVault flag; docs/secrets.md), appended to the rules while it is on. */
+/** The secret vault in one sentence (docs/secrets.md), appended to the rules with `vault: true`. */
 export const VAULT_CHAT_RULE = 'Secret vault: it is at-rest encryption of the keys Worca saves on a native install, with its key in the OS key store, not a sandbox (an agent running as the user can still reach the key store) and not available in a container; read its state with get_secrets_status or the security: line\'s vault= item, point the user to `worca secrets status` and docs/secrets.md, and never ask for, read or repeat a key.';
 
 /** Composer rule 12's image/PDF sentence; buildComposerSystemPrompt swaps it for its Codex form (D16). */
@@ -683,7 +683,7 @@ export function securityHeaderLine(f = {}) {
   const w = (v) => label(String(v)).replace(/\s+/g, '-');
   const parts = [`setup=${w(f.setup)}`];
   for (const k of ['broker', 'agentUsers', 'network', 'proxyLogin']) if (f[k]) parts.push(`${k}=${w(f[k])}`);
-  if (f.vault) parts.push(`vault=${w(f.vault)}`);   // the secretVault flag only (security-deps.mjs vaultLineFact)
+  if (f.vault) parts.push(`vault=${w(f.vault)}`);   // security-deps.mjs vaultLineFact
   if (f.execEnv) parts.push(`execEnv=${w(f.execEnv)}${f.execEnv === 'local' ? (f.sandboxed ? ' (inside the box)' : ' (not sandboxed)') : ''}`);
   return `security: ${parts.join(' ')}`;
 }

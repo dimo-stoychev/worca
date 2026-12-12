@@ -240,19 +240,15 @@ test("POST /api/sources/call filters listProjects by the call's profile, only wi
   try { assert.deepEqual(await values('acme'), SIX, 'flag off: no filter'); } finally { process.env.WORCA_FLAGS = 'ticketUpdates'; }
 });
 
-test('secretVault on: a pasted vault reference on a plugin config save answers 400 with its code, and secrets.json is unchanged', async () => {
+test('vault on: a pasted vault reference on a plugin config save answers 400 with its code, and secrets.json is unchanged', async () => {
   const { newVaultRef } = await import('../src/core/secrets/refs.mjs');
   const { pluginDataDir } = await import('../src/core/plugins-lock.mjs');
   const file = join(pluginDataDir('jira-source'), 'secrets.json');
   const bytes = readFileSync(file);
-  const flags = process.env.WORCA_FLAGS;
-  process.env.WORCA_FLAGS = `${flags},secretVault`;
-  try {
-    const r = await call('PUT', '/api/plugins/jira-source/config', { sourceId: 'jira', profile: 'acme', values: { token: newVaultRef() } });
-    assert.equal(r.status, 400, r.raw);
-    assert.equal(r.json.code, 'VAULT_REF_REFUSED');
-    assert.match(r.json.error, /^The secret was not saved: /);
-    assert.ok(!r.raw.includes('worca:vault:'));
-    assert.ok(readFileSync(file).equals(bytes));
-  } finally { process.env.WORCA_FLAGS = flags; }
+  const r = await call('PUT', '/api/plugins/jira-source/config', { sourceId: 'jira', profile: 'acme', values: { token: newVaultRef() } });
+  assert.equal(r.status, 400, r.raw);
+  assert.equal(r.json.code, 'VAULT_REF_REFUSED');
+  assert.match(r.json.error, /^The secret was not saved: /);
+  assert.ok(!r.raw.includes('worca:vault:'));
+  assert.ok(readFileSync(file).equals(bytes));
 });

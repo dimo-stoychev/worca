@@ -109,8 +109,8 @@ import {
   syncDefaults, setSyncDefaults, assertSyncSettingsInput, DEFAULT_SYNC_SETTINGS,
   networkWaitSettings, assertNetworkWaitInput, setNetworkWait, effectiveNetworkWait,
   runLimits, assertRunLimitsInput, setRunLimits, autoTestWorkers,
-  networkProxySettings, networkProxyEnabled, migrateCorporateProxyFlag, tightenSettingsFileMode, primeSettingsVaultIfEnabled,
-  keepAwakeEnabled, setKeepAwake, assertKeepAwakeInput, migrateKeepAwakeFlag,
+  networkProxySettings, networkProxyEnabled, migrateCorporateProxyFlag, tightenSettingsFileMode,
+  keepAwakeEnabled, setKeepAwake, assertKeepAwakeInput, migrateKeepAwakeFlag, migrateSecretVaultFlag,
   chatLinksInPanel, setChatLinksInPanel, assertChatLinksInPanelInput,
   runEngineSetting, assertRunEngineInput, setRunEngineSetting,
   assertExecEnvInput, setExecEnvSetting, EXEC_ENV_SETTING_KEYS, assertExecEnvSettingInput, setExecEnvSettingKey,
@@ -1354,16 +1354,7 @@ policyEvents.on('changed', (e) => emitChanged('team-policy-changed', e && e.acti
 projectSyncEvents.on('changed', (e) => emitChanged('project-sync-changed', e && e.projectKey ? e.projectKey : null));
 watchReadiness({ projectSyncEvents, policyEvents, emitChanged, broadcast });
 // D6: every open tab rewrites <html data-flags> and #flag-gates, without a reload.
-// Vault in use (flag on, or a vault file left): prime the key (single-flight); only the off-to-on edge then migrates.
-let vaultWasOn = flagEnabled('secretVault');
-flagEvents.on('changed', (flags) => {
-  broadcast({ type: 'flags', flags });
-  const turnedOn = !!flags.secretVault && !vaultWasOn;
-  vaultWasOn = !!flags.secretVault;
-  if (!flags.secretVault && !vaultInUse()) return;
-  const primed = primeSettingsVaultIfEnabled().catch(() => {});
-  if (turnedOn) primed.then(() => migrateSecretsIfEnabled({ reason: 'flag-on', deployment: DEPLOYMENT })).then(noteStoreCheck).catch(() => {});
-});
+flagEvents.on('changed', (flags) => broadcast({ type: 'flags', flags }));
 
 // Every comment mutation in THIS process (the REST routes below) pokes the open
 // Diff tabs. A poke carries ids only — no payload, so it is idempotent and has no
@@ -3674,7 +3665,7 @@ import * as runSkillTexts from '../src/core/skills-registry/texts.mjs';
 import * as runSkillPolicy from '../src/core/policy/effective.mjs';
 import { ROUTE_SEGMENTS } from './routes/index.mjs';
 import { noteStoreCheck, startSecretsProbe } from './routes/settings/secrets.mjs';
-import { migrateSecretsIfEnabled, vaultInUse } from '../src/core/secrets/flag.mjs';
+import { startSecretVault } from '../src/core/secrets/flag.mjs';
 import { askCardRoute, askDesignHandoff } from './routes/chat/thread-cards.mjs';
 import { carded, postOpenQuestion, runEventsSlotFreed, runFollowerEvent, runQuestionResolved, startRunEventListeners } from './routes/chat/run-events.mjs';
 import { isPublicPart, publicRelPath } from '../src/core/public-assets.mjs';
@@ -8909,7 +8900,7 @@ function askWebAccessFor(threadId, ctx) {
 async function askSystemPromptFor(catalog, { web = null, mcp = null, commands = false, engine = 'claude', chat = null, tabs = false, design = false, designChat = false, designPictures = true, widgets = false, verbosity = null } = {}) {
   const scripts = { ...(await askScriptPromptInput({ enabled: true })), edits: scriptToolsEnabled() };
   return askBuildSystemPrompt(catalog, { scripts, deployment: DEPLOYMENT, web, mcp, commands, tabs, design, designChat, designPictures, git: gitAvailable(),
-    ...(engine !== 'claude' ? { engine } : {}), ...(chat ? { chat } : {}), ...(flagEnabled('secretVault') ? { vault: true } : {}), ...(widgets ? { widgets: true } : {}), ...(verbosity ? { verbosity } : {}) });
+    ...(engine !== 'claude' ? { engine } : {}), ...(chat ? { chat } : {}), vault: true, ...(widgets ? { widgets: true } : {}), ...(verbosity ? { verbosity } : {}) });
 }
 
 /** The Workflows chat's system prompt (D10): composer rules + catalog + scripts/web — no MCP, no commands, no hosting rule. */
@@ -10465,13 +10456,16 @@ if (isMain) {
   // else runs, so every child and worca's own fetch() (useEnvProxy, next) go through it. It fails
   // closed: without the proxy, agents would have no restriction at all.
   // D6: the old Labs flag becomes networkProxy.enabled, once, before the proxy reads it.
-  tightenSettingsFileMode(); await migrateCorporateProxyFlag(); primeSettingsVaultIfEnabled().catch(() => {});   // settings.json 0600 first, never fatal; the vault key's prime starts here (with the flag on the start waits a bounded time for it below)
+  tightenSettingsFileMode(); await migrateCorporateProxyFlag();   // settings.json 0600 first, never fatal
   await migrateKeepAwakeFlag();   // the graduated flag becomes the keepAwake setting
-  if (vaultInUse()) await primeSettingsVaultIfEnabled({ settle: true });   // the proxy login, channels, the notifier, plugin models and the proxy host read vaulted secrets once at start: they wait for the settle (at most the store time limit + 250 ms)
-  noteStoreCheck(await migrateSecretsIfEnabled({ reason: 'start', deployment: DEPLOYMENT }));   // flag on, local install: file-stored secrets saved before the vault move into it (never rejects; the Settings line shows a failed OS-store check)
+  await migrateSecretVaultFlag();   // the graduated flag becomes secretVault.enabled, before the secret migration reads it
+  // The vault's start under one deadline (never rejects): the key's prime, since the proxy login, channels, the notifier, plugin models and the
+  // proxy host read vaulted secrets once at start, then the one-time move of file-stored secrets (local install). Settings shows a failed OS-store check.
+  noteStoreCheck(await startSecretVault({ reason: 'start', deployment: DEPLOYMENT }));
   let fetchProxy = null;
   try {
     EGRESS_LIVE = await startLiveEgress({
+      vaultSettled: true,   // startSecretVault above: no second wait on the OS key store
       log: (l) => console.log(`[worca-ui] egress: ${l}`),
       // D8: a proxy turned on at runtime: Worca's own fetch follows the new HTTPS_PROXY.
       onEnvChange: () => { fetchProxy = reinstallEnvProxy(fetchProxy); },

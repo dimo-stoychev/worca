@@ -592,9 +592,11 @@ and requests on the gateway the exchange names (`endpoints.api`) when it is GitH
 (`*.<tenant>.ghe.com` or `*.githubcopilot.com`), else `copilot-api.<tenant>.ghe.com`.
 A sign-in belongs to one GitHub host, so changing the host or the account type to or
 from GHE.com signs you out in the same save (the row asks first and says so);
-Individual, Business and Enterprise keep the sign-in. The same fields exist on the
-CLI, `worca models set copilot accountType=ghe-com enterpriseHost=acme.ghe.com`, and
-Ask Worca can propose them. A `ghe-com` block with no valid host refuses to sign in,
+Individual, Business and Enterprise keep the sign-in. A save from the row, the setup
+assistant or an Ask Worca card signs out only the account it told you about: when
+another one is signed in by then, nothing is saved. The same fields exist on the
+CLI, `worca models set copilot accountType=ghe-com enterpriseHost=acme.ghe.com`, in the
+[setup assistant](setup-assistant.md#copilot-on-a-ghecom-tenant), and Ask Worca can propose them. A `ghe-com` block with no valid host refuses to sign in,
 list models or run: it never falls back to github.com. Self-hosted GitHub Enterprise
 Server (`/api/v3`) is not supported, and the Copilot CLI engine keeps its own
 `copilot login --host`. Verify the Copilot app is allowed on your tenant: if

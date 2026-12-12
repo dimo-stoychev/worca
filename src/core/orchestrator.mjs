@@ -2119,6 +2119,9 @@ export class GraphOrchestrator extends RunHarness {
       }
       // Its stream has ended: drop the normalizer its legacy envelopes went through.
       this._legacyNormalizers.delete(key);
+      // ...and the `→` texts of its calls that never got a result (a stop mid-call), so the map does not grow for the run.
+      const prefix = `${key ?? ''}\u0000`;
+      for (const k of this._toolCallText.keys()) if (k.startsWith(prefix)) this._toolCallText.delete(k);
     }
     this._emit('state', this.getState());
     this._persist().catch(() => {});

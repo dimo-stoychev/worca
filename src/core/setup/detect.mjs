@@ -69,15 +69,13 @@ export function defaultProbes({ sourceEnv = () => upstreamEnv(process.env), rech
 }
 
 /**
- * The secret vault offer for the Model access step (docs/secrets.md), or null with the secretVault flag off (then
- * nothing of the vault loads). It never calls the OS key store: no Keychain prompt during detection (offer.mjs).
+ * The secret vault offer for the Model access step (docs/secrets.md). It never calls the OS key store: no Keychain
+ * prompt during detection (offer.mjs).
  */
 export async function vaultFacts({ env = process.env } = {}) {
-  const { secretVaultFlagOn } = await import('../secrets/flag.mjs');
-  if (!secretVaultFlagOn()) return null;
   const { vaultOffer } = await import('../secrets/offer.mjs');
   const o = vaultOffer({ env });
-  return { offer: o.offer, state: o.state, label: o.label, inFiles: o.inFiles };
+  return { offer: o.offer, state: o.state, label: o.label, inFiles: o.inFiles, ...(o.settingsKeys === false ? { settingsKeys: false } : {}) };
 }
 
 /** What the E2B backend needs, read from `env` with no network call: the key, the SDK and the server it would use.

@@ -32,8 +32,8 @@ test('log-line helpers: class names, hh:mm:ss + "<ts> [source] text", serializeL
     } },
     { name: 'logLineText keeps the sub-agent source tag verbatim', run: () => {
       assert.equal(
-        logLineText({ ts: TS, source: 'planner ▸ research auth', text: '← result ok r1' }),
-        '14:05:09 [planner ▸ research auth] ← result ok r1',
+        logLineText({ ts: TS, source: 'planner ▸ research auth', text: '← Read a.js ok' }),
+        '14:05:09 [planner ▸ research auth] ← Read a.js ok',
       );
     } },
     { name: 'logLineText tolerates a missing source / text', run: () => {

@@ -191,7 +191,7 @@ test('sub-agent tagging: child text/tool_use/tool_result get "role ▸ desc" + s
         ['planner', { type: 'user', raw: { type: 'user', parent_tool_use_id: 't1', message: { content: [
           { type: 'tool_result', tool_use_id: 'r1', content: 'ok' } ] } } }],
       ]);
-      const line = logs.find((l) => l.text === '← result ok r1');
+      const line = logs.find((l) => l.text === '← tool ok r1');
       assert.ok(line, 'child tool_result line exists');
       assert.equal(line.source, 'planner ▸ research auth');
       assert.equal(line.sub, true);
@@ -301,46 +301,72 @@ test('assistant turns: text-only = one info line; mixed turns = info text then o
   ]);
 });
 
-test('tool_result lines: ok/error, 8-char id, missing id, debug level, no sub-agent finish for an untracked id', async () => {
+test('tool_result lines name the call they answer', async () => {
+  const use = (calls) => ({ type: 'assistant', raw: { type: 'assistant', message: { content: calls.map(([id, name, input]) => ({ type: 'tool_use', id, name, input })) } } });
+  const res = (rs) => ({ type: 'user', raw: { type: 'user', message: { content: rs.map(([id, err]) => ({ type: 'tool_result', tool_use_id: id, ...(err ? { is_error: true } : {}), content: 'x' })) } } });
+  const run = (events) => {
+    const orch = createOrchestrator({ projectDir: '/tmp/proj' });
+    const logs = []; const subs = [];
+    orch.on('log', (l) => logs.push(l));
+    orch.on('subagent', (m) => subs.push(m));
+    for (const e of events) orch._onAgentEvent('planner', e);
+    return { orch, logs, subs, texts: logs.map((l) => posix(l.text)) };
+  };
   await checkRows([
-    { name: 'user tool_result envelope logs ← result at debug and emits no subagent', run: () => {
+    { name: 'one call ok: ← <call text> ok at debug, no subagent', run: () => {
+      const { logs, subs, texts } = run([use([['toolu_01AAAAAA', 'Read', { file_path: '/tmp/proj/src/a.mjs' }]]), res([['toolu_01AAAAAA']])]);
+      assert.deepEqual(texts, ['→ Read src/a.mjs', '← Read src/a.mjs ok']);
+      assert.equal(logs[1].level, 'debug');
+      assert.equal(subs.length, 0);
+    } },
+    { name: 'one call failed', run: () => {
+      const { texts } = run([use([['toolu_01BBBBBB', 'Read', { file_path: '/tmp/proj/src/b.mjs' }]]), res([['toolu_01BBBBBB', true]])]);
+      assert.equal(texts[1], '← Read src/b.mjs failed');
+    } },
+    { name: 'a call with no target: ← TodoWrite ok', run: () => {
+      const { texts } = run([use([['toolu_01CCCCCC', 'TodoWrite', {}]]), res([['toolu_01CCCCCC']])]);
+      assert.equal(texts[1], '← TodoWrite ok');
+    } },
+    { name: 'parallel calls to one tool, results in reverse order: each line names its own target', run: () => {
+      const { texts } = run([
+        use([['toolu_01AAAAAA', 'Read', { file_path: '/tmp/proj/src/a.mjs' }], ['toolu_01BBBBBB', 'Read', { file_path: '/tmp/proj/src/b.mjs' }]]),
+        res([['toolu_01BBBBBB', true], ['toolu_01AAAAAA']]),
+      ]);
+      assert.deepEqual(texts, ['→ Read src/a.mjs', '→ Read src/b.mjs', '← Read src/b.mjs failed', '← Read src/a.mjs ok']);
+    } },
+    { name: 'unknown id falls back to tool + the id\'s last 6 chars, never the prefix', run: () => {
+      const { texts } = run([res([['toolu_01ABCDEFGH']]), res([['toolu_9fXYZWVU', true]])]);
+      assert.deepEqual(texts, ['← tool ok CDEFGH', '← tool failed XYZWVU']);
+    } },
+    { name: 'missing id: bare tool ok', run: () => {
+      const { texts } = run([{ type: 'user', raw: { type: 'user', message: { content: [{ type: 'tool_result', content: 'ok' }] } } }]);
+      assert.deepEqual(texts, ['← tool ok']);
+    } },
+    { name: 'same id in two interleaved executions: each result names its own call', run: () => {
       const orch = createOrchestrator({ projectDir: '/tmp/proj' });
-      const logs = []; const subs = [];
+      const logs = [];
       orch.on('log', (l) => logs.push(l));
-      orch.on('subagent', (m) => subs.push(m));
-      orch._onAgentEvent('planner', {
-        type: 'user',
-        raw: { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'x', content: 'ok' }] } },
-      });
-      assert.equal(logs.length, 1);
-      assert.equal(logs[0].level, 'debug');
-      assert.equal(logs[0].text, '← result ok x');
-      assert.equal(subs.length, 0, 'an untracked tool_use_id is not a sub-agent finish');
+      const A = { executionId: 'exA' }; const B = { executionId: 'exB' };
+      orch._onAgentEvent('implA', use([['item_0', 'Bash', { command: 'npm test' }]]), A);
+      orch._onAgentEvent('implB', use([['item_0', 'Bash', { command: 'rm -rf build' }]]), B);
+      orch._onAgentEvent('implA', res([['item_0']]), A);
+      orch._onAgentEvent('implB', res([['item_0', true]]), B);
+      assert.deepEqual(logs.map((l) => posix(l.text)), ['→ Bash npm test', '→ Bash rm -rf build', '← Bash npm test ok', '← Bash rm -rf build failed']);
+      assert.equal(orch._toolCallText.size, 0);
     } },
-    { name: 'tool_result ok truncates id to 8 chars', run: () => {
-      const logs = capture('planner', {
-        type: 'user',
-        raw: { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_01ABCDEFGH', content: 'ok' }] } },
-      });
-      assert.equal(logs.length, 1);
-      assert.equal(logs[0].level, 'debug');
-      assert.equal(logs[0].text, '← result ok toolu_01');
+    { name: 'the map entry is removed once used', run: () => {
+      const { orch, texts } = run([use([['toolu_01AAAAAA', 'Read', { file_path: '/tmp/proj/a.js' }]]), res([['toolu_01AAAAAA']]), res([['toolu_01AAAAAA']])]);
+      assert.equal(orch._toolCallText.size, 0);
+      assert.equal(texts[2], '← tool ok AAAAAA');
     } },
-    { name: 'tool_result error renders error', run: () => {
-      const logs = capture('planner', {
-        type: 'user',
-        raw: { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_9fXYZ', is_error: true, content: 'boom' }] } },
-      });
-      assert.equal(logs.length, 1);
-      assert.equal(logs[0].text, '← result error toolu_9f');
-    } },
-    { name: 'tool_result with missing id renders ?', run: () => {
-      const logs = capture('planner', {
-        type: 'user',
-        raw: { type: 'user', message: { content: [{ type: 'tool_result', content: 'ok' }] } },
-      });
-      assert.equal(logs.length, 1);
-      assert.equal(logs[0].text, '← result ok ?');
+    { name: 'a call left without a result is dropped when its execution ends, other executions keep theirs', run: () => {
+      const orch = createOrchestrator({ projectDir: '/tmp/proj' });
+      const ctx = (executionId) => ({ executionId, nodeId: 'n1', ordinal: 1, uiPhase: 'plan', node: { id: 'n1', key: 'planner' } });
+      orch._onAgentEvent('implA', use([['item_0', 'Bash', { command: 'sleep 99' }]]), { executionId: 'exA' });
+      orch._onAgentEvent('implB', use([['item_0', 'Bash', { command: 'npm test' }]]), { executionId: 'exB' });
+      orch._execStep(ctx('exA'), 'start');
+      orch._execStep(ctx('exA'), 'stopped');
+      assert.deepEqual([...orch._toolCallText.keys()], ['exB\u0000item_0']);
     } },
   ]);
 });
@@ -356,7 +382,7 @@ test('sub-agent finish still fires lifecycle AND logs a result line', () => {
   orch._onAgentEvent('planner', { type: 'user', raw: { type: 'user', message: { content: [
     { type: 'tool_result', tool_use_id: 't1', content: 'done' } ] } } }, attr);
   assert.ok(subs.some((m) => m.id === 't1' && m.status === 'finished'), 'a sub-agent finish delta fired');
-  assert.ok(logs.some((l) => l.text === '← result ok t1'), 'the finish also logs a ← result line');
+  assert.ok(logs.some((l) => l.text === '← Task research auth ok'), 'the finish also logs a ← result line');
 });
 
 test('step attribution (nodeId/stepIndex/cycle) rides on sub-agent, init and stderr lines', async () => {

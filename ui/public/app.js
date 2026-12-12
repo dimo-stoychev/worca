@@ -21177,7 +21177,8 @@ async function reloadProviders() {
     const res = await fetch('/api/providers');
     const data = await safeJson(res);
     if (res.ok) mvState.providers = data;
-  } catch { /* keep what we have */ }
+    return res.ok;
+  } catch { return false; /* keep what we have */ }
 }
 
 let copilotPollTimer = null;
@@ -21256,14 +21257,14 @@ async function copilotSignOutFlow() {
 }
 
 // #555: the row's Save button shows busy → "Saved"; the row's line carries only errors.
-// `onError(message)`, when given, shows a refused Save in the row's own place instead of the card's alert.
+// `onError(message, code)`, when given, shows a refused Save in the row's own place instead of the card's alert.
 async function patchProviderFlow(name, body, { btn = null, onError = null } = {}) {
   setProviderMsg(name, '');
   const wasConnected = name === 'copilot' && !!(mvState.providers && mvState.providers.copilot && mvState.providers.copilot.connected);
   const r = await withButton(btn, async () => {
     const res = await fetch(`/api/providers/${encodeURIComponent(name)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const data = await safeJson(res);
-    if (!res.ok) return { ok: false, error: data.error || `HTTP ${res.status}` };
+    if (!res.ok) return { ok: false, error: data.error || `HTTP ${res.status}`, code: data.code };
     mvState.providers = data;
     // The row just saved shows what the server keeps (a typed key gives way to its masked echo): its fields count as
     // drawn, so neither redraw below carries them over. Other rows keep what was typed in them.
@@ -21276,7 +21277,7 @@ async function patchProviderFlow(name, body, { btn = null, onError = null } = {}
   }, { done: 'Saved' });
   if (r.skipped) return false;
   if (!r.ok) {
-    if (onError) onError(r.error);
+    if (onError) onError(r.error, r.code);
     else setProviderMsg(name, r.error, true, 'Not saved');
     return false;
   }
@@ -21311,8 +21312,10 @@ function confirmCopilotHostSwitch(c, toLabel) {
 
 /** The Copilot row's Save: the account, the GHE.com host (with a GHE.com account) and the cap go together. A change that
  *  moves the GitHub host while signed in asks first: the server signs the account out (a sign-in belongs to one host).
- *  Sign in runs it too, for a row not saved yet. Resolves true once the server kept it, false when nothing was saved. */
-async function copilotSaveFlow(btn) {
+ *  The save names the account the question named (agreedSignOut): the server refuses to sign out any other, and then
+ *  the row is read again, once. Sign in runs it too, for a row not saved yet. Resolves true once the server kept it,
+ *  false when nothing was saved. */
+async function copilotSaveFlow(btn, again = false) {
   const body = collectProviderRow(providerRoot(), 'copilot');
   if (!body) return false;
   const c = (mvState.providers && mvState.providers.copilot) || {};
@@ -21320,14 +21323,28 @@ async function copilotSaveFlow(btn) {
   const toHost = body.accountType === 'ghe-com'
     ? String(body.enterpriseHost || '').toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '')
     : 'github.com';
-  // Where the sign-in lives now: githubHost, else github.com for the non-GHE.com types. Null (a GHE.com setting
+  // Where a sign-in lives: githubHost, else github.com for the non-GHE.com types. Null (a GHE.com setting
   // without a usable host) never equals the new host: the save moves the sign-in.
-  const fromHost = c.githubHost || (c.accountType === 'ghe-com' ? null : 'github.com');
-  if (c.connected && toHost !== fromHost) {
-    const label = body.accountType === 'ghe-com' ? (toHost || 'the new host') : (COPILOT_ACCOUNT_LABELS[body.accountType] || body.accountType);
-    if (!(await confirmCopilotHostSwitch(c, label))) return false;
+  const hostOf = (p) => p.githubHost || (p.accountType === 'ghe-com' ? null : 'github.com');
+  const label = body.accountType === 'ghe-com' ? (toHost || 'the new host') : (COPILOT_ACCOUNT_LABELS[body.accountType] || body.accountType);
+  const unchecked = () => { setProviderMsg('copilot', "Couldn't check the GitHub Copilot sign-in.", true, 'Not saved'); return false; };
+  let agreedSignOut = null;
+  // The yes covers only the account and host the question named: read again, and ask about any other.
+  for (let asked = c; asked.connected && toHost !== hostOf(asked);) {
+    if (!(await confirmCopilotHostSwitch(asked, label))) return false;
+    agreedSignOut = { host: hostOf(asked), login: asked.login || '' };
+    if (!(await reloadProviders())) return unchecked();
+    const now = (mvState.providers && mvState.providers.copilot) || {};
+    if (now.login === asked.login && hostOf(now) === hostOf(asked)) break;
+    asked = now;
   }
-  return patchProviderFlow('copilot', body, { btn });
+  let changed = false;
+  const saved = await patchProviderFlow('copilot', { ...body, agreedSignOut }, { btn, onError: (message, code) => {
+    if (code === 'COPILOT_SIGN_IN_CHANGED' && !again) changed = true;
+    else setProviderMsg('copilot', message, true, 'Not saved');
+  } });
+  if (!changed) return saved;
+  return (await reloadProviders()) ? copilotSaveFlow(btn, true) : unchecked();
 }
 
 /** "Remove speech models": frees the built-in engines' downloads; the next mic use fetches them again. */
@@ -26811,8 +26828,8 @@ function openShipItModal(record, data, { link = null, onClose = null } = {}) {
     const payload = { projectDir: record.projectDir || null, projectKey: record.projectKey, id: record.id };
     if (!q('.shipit-base-wrap').hidden) payload.baseBranch = q('.shipit-base-branch').value;
     if (!q('.shipit-remotes').hidden) {
-      payload.baseRemote = q('.shipit-base-remote').value;   // with the branch: the target whose diff is described
-      const baseRemote = (modal._remotes || []).find((r) => r.name === payload.baseRemote);
+      const baseRemote = (modal._remotes || []).find((r) => r.name === q('.shipit-base-remote').value);
+      if (baseRemote) payload.baseRemote = baseRemote.name;   // with the branch: the target whose diff is described
       if (baseRemote && (baseRemote.forge === 'azure' || baseRemote.forge === 'bitbucket' || baseRemote.forge === 'bitbucket-server')) payload.forge = baseRemote.forge;
     }
     const target = shipTarget();

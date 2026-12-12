@@ -275,7 +275,7 @@ test('importMcpServers: a name taken between the review and the write refuses th
   assert.equal(stored['race-b'].command, 'other-mcp');
 });
 
-test('flag on: the chat card\'s remove leaves no vault entry for the server', async () => {
+test('vault on: the chat card\'s remove leaves no vault entry for the server', async () => {
   const { writeFakeState, fileFakeOsStore } = await import('./helpers/os-store-fake.mjs');
   const { createVault } = await import('../src/core/secrets/vault.mjs');
   const { osItemName } = await import('../src/core/secrets/os-store.mjs');
@@ -284,7 +284,9 @@ test('flag on: the chat card\'s remove leaves no vault entry for the server', as
   const state = join(tmpDir('worca-ask-mcp-vault-'), 'state.json');
   writeFakeState(state, { state: 'available' });
   const keep = { WORCA_FLAGS: process.env.WORCA_FLAGS, WORCA_TEST_OS_STORE: process.env.WORCA_TEST_OS_STORE };
-  Object.assign(process.env, { WORCA_FLAGS: 'secretVault', WORCA_TEST_OS_STORE: state });
+  delete process.env.WORCA_FLAGS;
+  Object.assign(process.env, { WORCA_TEST_OS_STORE: state });
+  (await import('../src/core/secrets/settings-vault.mjs'))._resetSettingsVaultForTests();
   try {
     const vault = createVault({ home: worcaHome(), store: fileFakeOsStore(state, { item: osItemName(worcaHome()) }) });
     const def = await addManualServer('vaulty', GH_RAW);

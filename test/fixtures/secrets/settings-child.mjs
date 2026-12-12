@@ -1,6 +1,6 @@
 // test/fixtures/secrets/settings-child.mjs — a spawned process that saves provider and model keys through the real
-// settings setters, for the cross-process, locked-after-vaulting and flag-off tests. It imports only settings.mjs
-// statically: the vault and the OS store load only through its flag-gated dynamic imports.
+// settings setters, for the cross-process, locked-after-vaulting and vault-off tests. It imports only settings.mjs
+// statically: the vault and the OS store load only through its gated dynamic imports.
 //   save-settings-keys --value V   updateProvider('openai'), addGlobalModel / updateGlobalModel (child-bridged's
 //                                  upstream.apiKey, child-env's env.ANTHROPIC_AUTH_TOKEN) and updateOpenRouter, all
 //                                  with V; prints nothing secret
@@ -12,9 +12,11 @@
 //                                  writePluginConfig(NAME, [{ KEY secret required }], { KEY: V }); prints `saved`
 //   seed-literals [--tag T]        file-stored secrets in all four stores (test/helpers/secret-literals.mjs, raw JSON at
 //                                  0600, dev's shapes; T marks the values); prints `seeded`
-//   migrate                        the CLI's start: the prime, then the migration gate with `deployment` from
-//                                  WORCA_TEST_DEPLOYMENT, else the CLI's own detectDeployment expression (flag on only);
-//                                  prints the result as one JSON line
+//   migrate                        the prime, then the migration gate with `deployment` from WORCA_TEST_DEPLOYMENT, else
+//                                  the CLI's own detectDeployment expression (vault on only); prints the result as one
+//                                  JSON line
+//   start                          the CLI's start (startSecretVault) with the same `deployment`; prints the result as
+//                                  one JSON line
 //   resolve-all [--tag T]          the CLI's prime, then every seeded slot (secret-literals.mjs) read from its file and,
 //                                  when it holds a reference, resolved through the sync reader; prints `{ id: value|null }`
 //   save-plain --value V           a new OpenAI key, a new MCP secret (server manual:gh), a new plugin secret (plugin
@@ -95,6 +97,12 @@ if (cmd === 'save-settings-keys') {
     deployment = detectDeployment(process.env, { remoteMode: isRemoteMode(readRemoteAccessConfig(process.env)) });
   }
   console.log(JSON.stringify(await migrateSecretsIfEnabled({ deployment, reason: 'cli' })));
+} else if (cmd === 'start') {
+  const { startSecretVault } = await import('../../../src/core/secrets/flag.mjs');
+  const { detectDeployment } = await import('../../../src/core/deployment.mjs');
+  const { isRemoteMode, readRemoteAccessConfig } = await import('../../../src/core/remote-access.mjs');
+  const deployment = process.env.WORCA_TEST_DEPLOYMENT || detectDeployment(process.env, { remoteMode: isRemoteMode(readRemoteAccessConfig(process.env)) });
+  console.log(JSON.stringify(await startSecretVault({ reason: 'cli', deployment })));
 } else if (cmd === 'resolve-all') {
   await primeSettingsVaultIfEnabled();
   const { secretSlots, secretFiles } = await import('../../helpers/secret-literals.mjs');
