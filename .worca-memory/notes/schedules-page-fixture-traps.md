@@ -2,7 +2,7 @@
 name: schedules-page-fixture-traps
 description: Read before writing or porting a jsdom test or a CDP proof of the Schedules page (schedules-view.mjs / pageModel): fixture and seed shapes that blank the page,
 paths: test/schedules-view*.test.mjs, test/ui-schedules*.test.mjs, test/schedule-model.test.mjs, ui/public/schedules-view.mjs, ui/public/scheduled-runs/schedule-model.mjs, tools/verify-schedules*-cdp.mjs
-updated: 2026-12-12T17:13:42.168Z
+updated: 2026-12-12T18:00:48.713Z
 author: Denislav Prinov
 ---
 
@@ -31,6 +31,13 @@ Found writing the page rewrite (2026-12-12, p2t2). Each cost a cycle; none raise
   steps of a 15-min rule cost ~170 ms per `pageModel` call (hourly ~50 ms), and the 500 cap ends a 15-min series' marks
   after ~5 days. One generator pass (`countOccurrences`) is linear. `nextOccurrence` ignores `end.count` unless given
   `firedCount` (the series' `runsCount`).
+- **A run-sequence member can arrive with `ticket: null` and no run** (runs wait in line, review cycle 2, a whole
+  cycle): `purgeScheduler` deletes canceled, failed, skipped and fired tickets 30 days after their last update (every
+  server start), and `/api/run-groups` then sends the member with neither. Every member is inserted WITH a ticket, so
+  such a member is a purged one, never a waiting one: the server's `memberStateOf` reads it `failed` (or `skipped` by
+  `skipped_at`, sent as `skipped: true`). The model's `seqState` read it `waiting` and drew a skipped run, or a stopped
+  line's own stop run, as the next card. Fixtures with `ticket: null` meaning "still waits" are wrong; seed a month-old
+  line both skipped and plain (`test/schedule-model.test.mjs` "a run sequence a month on").
 - Mutation-proven rows for the view's guards (holdAct, Needs-you resolve, calendar, show's hash reset, the 30 s timer)
   live in `test/ui-schedules-page.test.mjs`; a hold row must dispatch a `MouseEvent` with `detail` (jsdom `click()`
   sends detail 1 only through `press`), and the destroy row stubs `globalThis.setInterval` BEFORE creating the view.
