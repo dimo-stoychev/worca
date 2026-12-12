@@ -1,7 +1,7 @@
 ---
 name: running-time-on-the-wire
-description: Where a page gets "running now · N min" for a run it did not start (chains, run sequences, after-tickets); read before showing a live run duration outside the r
-updated: 2026-12-12T15:58:30.958Z
+description: Where a page gets "running now · N min" for a run it did not start (chains, run sequences, after-tickets); read before showing a live run duration, or wording a
+updated: 2026-12-12T17:29:57.095Z
 author: Denislav Prinov
 ---
 
@@ -27,3 +27,16 @@ run since (NULL while parked, or for rows from before the clock).
 `elapsed_since` NULL, so a conditional key keeps it green.
 
 **The `withAfter` line can take the spread without adding a line.** `ui/server.mjs` sits about 210 lines under its cap.
+
+**A head built from a `runChains` member alone cannot tell paused from running** (review cycle 1 of this plan, 2026-12-12,
+major). The plan put the clock on `ticket.after` and sequence members only ("chain members need none"), but a chain
+whose runs have all started has no waiting ticket to read `after` from. Its head was `enrich(lastOn, null)`: `runChains`
+gives a paused run `state: 'current'` (`OPEN_PIPELINE`) and its member carries no `status`, so a paused last run read
+"running now" with the live halo, and a running one had no minutes. The same missing status titled a person-STOPPED
+chain run "ended with an error" while its head (read off the next ticket's `after.status`) said "was stopped". Any
+surface that words a chain member's run state needs `status` (and the clock) on the `runChains` member itself.
+
+**Sequence members carry no skipped state either.** A skipped member's ticket is `canceled`; a reader of ticket status
+counts it as still to come, so "the waiting cards" of a sequence after Start the next anyway included the skipped run
+and the run now going ("2nd in line", "3 runs wait their turn"). Filter by a real waiting ticket status, or carry
+`skipped` from `run_sequence_members.skipped_at` (see [[scheduler-ticket-write-traps]]).
