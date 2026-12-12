@@ -313,7 +313,7 @@ function endpointRow(doc, baseUrl) {
 export function renderAddStep2(state, { doc = globalThis.document, providers = null } = {}) {
   const s = state || {};
   const provider = ADD_PROVIDERS.includes(s.provider) ? s.provider : ADD_PROVIDERS[0];
-  const engine = s.engine === 'opencode' ? 'opencode' : '';
+  const engine = s.engine === 'opencode' || s.engine === 'gemini' ? s.engine : '';
   const root = screenOf(doc, 2);
   root.dataset.provider = provider;
   if (engine) root.dataset.engine = engine;
@@ -329,7 +329,7 @@ export function renderAddStep2(state, { doc = globalThis.document, providers = n
   if (engine) {
     const tag = el(doc, 'span', 'mdl-add-source');
     tag.setAttribute('aria-hidden', 'true');
-    tag.append(markTile(doc, { kind: 'harness', key: 'opencode', size: 'sm' }), el(doc, 'span', 'mdl-add-source-t', 'OpenCode'));
+    tag.append(markTile(doc, { kind: 'harness', key: engine, size: 'sm' }), el(doc, 'span', 'mdl-add-source-t', engine === 'gemini' ? 'Antigravity (AGY)' : 'OpenCode'));
     bar.append(tag, filter, button(doc, 'btn btn-quiet mdl-manual', 'Enter an id instead'));
   } else {
     const sel = providerSelect(doc, provider);
@@ -370,6 +370,7 @@ export function renderAddStep2(state, { doc = globalThis.document, providers = n
  *  needs no provider state to read, and the models it lists name their own providers. */
 export function addStep2Plan(provider, providers, { baseUrl = '', engine = '' } = {}) {
   if (engine === 'opencode') return { kind: 'list', source: 'opencode' };
+  if (engine === 'gemini') return { kind: 'list', source: 'gemini' };
   if (provider === 'copilot' || provider === 'openrouter') {
     const s = providerState(providers, provider, { hasModels: true });
     if (s.tone === 'ok') {

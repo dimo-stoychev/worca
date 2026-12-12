@@ -99,9 +99,9 @@ test('a bridged Claude model', () => {
 });
 
 test('notes', () => {
-  assert.deepEqual(gate({ engine: 'gemini', allowed: true, project: true }).notes, ['Gemini CLI cannot read the picked project.']);
+  assert.deepEqual(gate({ engine: 'gemini', allowed: true, project: true }).notes, ['Antigravity (AGY) cannot read the picked project.']);
   assert.deepEqual(gate({ engine: 'gemini', allowed: true }).notes, []);
-  assert.deepEqual(gate({ engine: 'gemini', project: true }).notes, ['Gemini CLI cannot read the picked project.'], 'a refusal carries the note too');
+  assert.deepEqual(gate({ engine: 'gemini', project: true }).notes, ['Antigravity (AGY) cannot read the picked project.'], 'a refusal carries the note too');
   for (const engine of ['codex', 'cursor', 'claude']) assert.deepEqual(gate({ engine, allowed: true, project: true }).notes, [], engine);
 });
 

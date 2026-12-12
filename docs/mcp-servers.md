@@ -267,7 +267,7 @@ project files come from the chat's pinned project, or each member of its pinned 
 | Cursor | `~/.cursor/mcp.json` | `.cursor/mcp.json` | `mcpServers` (transport in `type` or `transport`) |
 | VS Code | `mcp.json` in the user profile folder (`~/Library/Application Support/Code/User`, `%APPDATA%\Code\User`, `~/.config/Code/User`) | `.vscode/mcp.json` (comments allowed) | `servers` |
 | Codex | `~/.codex/config.toml` (or `$CODEX_HOME`) | `.codex/config.toml` | `[mcp_servers.<name>]` |
-| Gemini CLI | `~/.gemini/settings.json` | `.gemini/settings.json` | `mcpServers` (`httpUrl` is HTTP, `url` is SSE) |
+| Antigravity (AGY) | `~/.gemini/config/mcp_config.json` | `.agents/mcp_config.json` | `mcpServers` (`url` is Streamable HTTP) |
 
 Each server shows its tool, source file, name, transport, and command and arguments or URL. It also shows
 whether worca already has it (the same name and the same command or URL), and why it cannot be imported, if it
@@ -291,7 +291,7 @@ you apply it. The chat lists at most 100 servers and says how many more there ar
 These file facts were not confirmed against each tool's documentation, so treat them as best effort: VS Code's
 user-profile `mcp.json` with root `servers`, Codex `bearer_token_env_var` and `env_http_headers`, and Codex
 reading a project `.codex/config.toml`. A wrong guess lists nothing for that file; it never fails. For the
-JSONC files (VS Code, Gemini CLI) the line and column of a parse error are approximate, because comments are
+JSONC files (VS Code, Antigravity) the line and column of a parse error are approximate, because comments are
 stripped before parsing.
 
 #### From the Servers view

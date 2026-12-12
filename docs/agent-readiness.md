@@ -59,7 +59,7 @@ The files each tool reads in a Worca run, from each tool's own documentation:
 | OpenAI Codex | `AGENTS.override.md`, else `AGENTS.md` (the first non-empty one) |
 | GitHub Copilot | `.github/copilot-instructions.md`, `.github/instructions/**/*.instructions.md`, `AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `GEMINI.md` |
 | Cursor | `.cursor/rules/**/*.mdc`, `AGENTS.md`, `CLAUDE.md` |
-| Gemini CLI | `GEMINI.md` |
+| Antigravity (AGY) | `AGENTS.md`, `GEMINI.md` |
 | Qwen Code | `QWEN.md`, `AGENTS.md` |
 | goose | `AGENTS.md`, `.goosehints` |
 | OpenCode | `AGENTS.md`, `CLAUDE.md` |

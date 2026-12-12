@@ -53,7 +53,7 @@ export const OPENCODE_CLI = Object.freeze({
   allowNode: true,
 });
 
-export const GEMINI_CLI = Object.freeze({ id: 'gemini', label: 'Gemini CLI', envVar: 'WORCA_GEMINI_BIN', candidates: Object.freeze([]), allowNode: true });
+export const GEMINI_CLI = Object.freeze({ id: 'gemini', label: 'Antigravity (AGY)', envVar: 'WORCA_GEMINI_BIN', candidates: Object.freeze([]), allowNode: true });
 export const QWEN_CLI = Object.freeze({ id: 'qwen', label: 'Qwen Code', envVar: 'WORCA_QWEN_BIN', candidates: Object.freeze([]), allowNode: true });
 export const GOOSE_CLI = Object.freeze({ id: 'goose', label: 'Goose CLI', envVar: 'WORCA_GOOSE_BIN', candidates: Object.freeze([]), allowNode: true });
 export const CURSOR_CLI = Object.freeze({ id: 'cursor', label: 'Cursor CLI', envVar: 'WORCA_CURSOR_BIN', candidates: Object.freeze([]), allowNode: true });

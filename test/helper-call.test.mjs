@@ -58,13 +58,13 @@ test('a gate refusal is NOT_READY in the D13 words, with the docs link and no sp
   assert.equal(calls.length, 0);
 });
 
-test('none on gemini launches with askLockdown and envScrub', async () => {
+test('none on qwen launches with askLockdown and envScrub', async () => {
   const { run, calls } = runner();
   const gate = spy(ok);
-  await helperCall({ ...base, engine: 'gemini', profile: 'none' }, { run, gate, mock: () => false });
+  await helperCall({ ...base, engine: 'qwen', profile: 'none' }, { run, gate, mock: () => false });
   assert.equal(calls[0].askLockdown, true);
   assert.equal(calls[0].envScrub, true);
-  assert.equal(calls[0].engine, 'gemini');
+  assert.equal(calls[0].engine, 'qwen');
   assert.equal(gate.calls[0][1].model, 'm');
 });
 
@@ -82,7 +82,7 @@ test('repo on codex writes the files server for the look roots', async () => {
 test('a rate-limit error then success spawns twice', async () => {
   let n = 0;
   const run = async () => { n += 1; if (n === 1) throw new Error('429 rate limit exceeded'); return { text: 'ok' }; };
-  const r = await helperCall({ ...base, engine: 'gemini', profile: 'none' }, { run, gate: ok, retryEnv: RETRY });
+  const r = await helperCall({ ...base, engine: 'qwen', profile: 'none' }, { run, gate: ok, retryEnv: RETRY });
   assert.equal(n, 2);
   assert.equal(r.text, 'ok');
 });
@@ -106,13 +106,13 @@ test('a failed call still reports the money spent', async () => {
   await assert.rejects(helperCall({ ...base, engine: 'goose', profile: 'none' }, { run, gate: ok }), (e) => e.message === 'boom' && e.costUsd === 0.05 && e.costKind === 'billed');
 });
 
-test('a gemini result with usage and rates is estimated, with the notice', async () => {
+test('a qwen result with usage and rates is estimated, with the notice', async () => {
   const { run } = runner([result({ usage: { input_tokens: 1000, output_tokens: 500 } })]);
-  const r = await helperCall({ ...base, engine: 'gemini', profile: 'none' }, { run, gate: ok, ratesFor: () => ({ input: 1, output: 2 }) });
+  const r = await helperCall({ ...base, engine: 'qwen', profile: 'none' }, { run, gate: ok, ratesFor: () => ({ input: 1, output: 2 }) });
   assert.equal(r.costKind, 'estimated');
   assert.ok(r.costUsd > 0);
   assert.equal(r.inputTokens, 1000);
-  assert.ok(r.notices.includes('Cost estimated: Gemini CLI reports none.'));
+  assert.ok(r.notices.includes('Cost estimated: Qwen Code reports none.'));
 });
 
 const rollout = (dir, thread) => join(dir, `rollout-2026-11-10T10-00-00-${thread}.jsonl`);
@@ -188,7 +188,7 @@ test('the files server config is deleted after the call', async () => {
 
 test('repo on an engine that cannot read the repo throws before writing anything', async () => {
   const w = spy(() => '/x');
-  await assert.rejects(helperCall({ ...base, engine: 'gemini', profile: 'repo' }, { run: runner().run, gate: ok, writeFilesMcpConfig: w }), TypeError);
+  await assert.rejects(helperCall({ ...base, engine: 'qwen', profile: 'repo' }, { run: runner().run, gate: ok, writeFilesMcpConfig: w }), TypeError);
   assert.equal(w.calls.length, 0);
 });
 
@@ -200,6 +200,7 @@ test('timeoutMs must be a positive number', async () => {
 
 test('NOT_OFFERED names the harness', async () => {
   await assert.rejects(helperCall({ ...base, engine: 'cursor', profile: 'none' }, { run: runner().run, gate: ok }), (e) => e.message === "Cursor can't run Requirements. Change the model.");
+  await assert.rejects(helperCall({ ...base, engine: 'gemini', profile: 'none' }, { run: runner().run, gate: ok }), (e) => e.code === 'NOT_OFFERED' && e.message === "Antigravity (AGY) can't run Requirements. Change the model.");
 });
 
 test('no result event at all is an unknown cost', async () => {
@@ -256,7 +257,7 @@ test('broker lock: with the credential broker on, a non-Claude call is NOT_READY
   const saved = process.env.WORCA_BROKER_URL;
   process.env.WORCA_BROKER_URL = 'http://broker:8080';
   try {
-    for (const [engine, label] of [['codex', 'OpenAI Codex'], ['copilot', 'GitHub Copilot'], ['gemini', 'Gemini CLI']]) {
+    for (const [engine, label] of [['codex', 'OpenAI Codex'], ['copilot', 'GitHub Copilot'], ['qwen', 'Qwen Code']]) {
       const { run, calls } = runner([result({ costUsd: 0.1 })]);
       const gate = spy(ok);
       await assert.rejects(helperCall({ ...base, engine, profile: 'none' }, { run, gate, removeCodexThread: () => true }), (e) => {

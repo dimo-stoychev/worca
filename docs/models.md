@@ -106,7 +106,7 @@ carries one of those guards also drops both keys from the shell's env.
 
 Agents run on Claude Code by default. The other engines are all in **beta**: OpenAI's
 [Codex](#codex) CLI, GitHub's [Copilot CLI](#github-copilot-cli), Cursor's
-[CLI agent](#cursor), Google's [Gemini CLI and Qwen Code](#gemini-cli-and-qwen-code),
+[CLI agent](#cursor), Google's [Antigravity (AGY)](#antigravity-agy), [Qwen Code](#qwen-code),
 [Goose](#goose) and [OpenCode](#opencode).
 
 - Pick the run's **default harness** with **Default harness** on New run (Advanced) or
@@ -473,7 +473,7 @@ warnings (the tool decides, or Claude Code is signed out).
   behaviour for one role: it is stored as `{ "cliDecides": true }` and spawns
   with no model flag. A team policy cannot set it; a shared team setup leaves it
   out.
-- **Copilot, Cursor, Gemini CLI, Qwen Code, Goose and OpenCode** (and Claude Code
+- **Copilot, Cursor, Antigravity (AGY), Qwen Code, Goose and OpenCode** (and Claude Code
   signed out) pick their own model when a role is empty. Models › Jobs, the run
   card and the run log say "<tool> decides: Worca can't know which model runs".
 - **Premium guard.** Before a step runs on a premium model nobody chose (a Worca
@@ -978,8 +978,7 @@ worca models import qwen   [--api-key '${DASHSCOPE_API_KEY}'] [--base-url https:
 - The same models are on OpenRouter (`google/…`, `qwen/…`), with OpenRouter's price
   and cost reporting, if you would rather keep one key.
 - This route needs an API key. To use a Google account or Qwen's own sign-in, run
-  Gemini CLI or Qwen Code as the engine instead ([Gemini CLI and Qwen Code](#gemini-cli-and-qwen-code)),
-  in pipelines and in Chat.
+  [Antigravity (AGY)](#antigravity-agy) (pipelines) or [Qwen Code](#qwen-code) (pipelines and Chat).
 
 **A provider's key only goes to the provider's own host.** A model whose base URL
 is on another host than the OpenAI-compatible (or Anthropic-compatible) provider's
@@ -1283,61 +1282,75 @@ worca can run pipelines on Cursor's headless CLI agent. Chat does not run on Cur
 - **A provider or a custom endpoint** (a gateway's quota, an API key's limit): the pause names the provider (*OpenAI-compatible limit: …*). No other harness is offered: it would reach the same provider.
 - **Either way**, *Switch model…* (the run page's row that needs you and the Resume menu) picks a model on another connection, and every remaining step of the run runs on it. From the command line: `worca resume <id> --model <model id>`. It must be a catalog model the run's harness can run.
 
-**Chat on Cursor is not available.** A chat needs every shell and disk tool switched off, and no Cursor switch for that has been verified: `cursor-agent` could not be installed where worca's lockdowns were checked, and it has no setting worca knows that points it at a test model endpoint, which the [self-test](#gemini-cli-and-qwen-code) every locked-down chat engine passes needs. Cursor models are not offered in Chat. What is left to verify is in `plans/ask-on-qwen-gemini-spike.md` (Cursor).
+**Chat on Cursor is not available.** A chat needs every shell and disk tool switched off, and no Cursor switch for that has been verified: `cursor-agent` could not be installed where worca's lockdowns were checked, and it has no setting worca knows that points it at a test model endpoint, which the [self-test](#qwen-code) every locked-down chat engine passes needs. Cursor models are not offered in Chat. What is left to verify is in `plans/ask-on-qwen-gemini-spike.md` (Cursor).
 
-## Gemini CLI and Qwen Code
+## Antigravity (AGY)
 
-worca can run pipelines on Google's Gemini CLI (`gemini`) and on Qwen Code (`qwen`). Qwen Code is a fork of Gemini CLI, and worca runs both the same way; where they differ, this section says so. Both are in **beta**. Chat runs on both, locked down to worca's own tools (see **Chat on Gemini CLI and Qwen Code** below); with an API key, Gemini and Qwen models also run in Chat on Claude Code ([Gemini and Qwen models](#gemini-and-qwen-models)).
+worca can run pipelines on Google's Antigravity CLI (`agy`), replacing the deprecated Gemini CLI in the `gemini` engine slot. In **beta**.
 
-Verified on Gemini CLI 0.63.0 (worca's policy file also on 0.71.1) and Qwen Code 0.25.0. The captured streams and every fact the adapters rely on are in `test/fixtures/gemini/README.md` and `test/fixtures/qwen/README.md`.
+Verified on `agy 1.5.30`.
 
-1. Install the CLI (`npm i -g @google/gemini-cli` or `npm i -g @qwen-code/qwen-code`) and make sure worca finds it: on `PATH`, or `WORCA_GEMINI_BIN` / `WORCA_QWEN_BIN` in worca's environment. On Windows an npm install needs no `WORCA_*_BIN`: worca runs the package's native `.exe` when it finds one next to npm's `.cmd` shim, else `node <entry script>` from the shim (never a shell), and the variable may point at a `.exe` or a `.cmd`.
-2. Sign in:
-   - **Gemini CLI:** set `GEMINI_API_KEY` (or Vertex AI's variables) in worca's environment or in `~/.gemini/.env`, or run `gemini` once in a terminal and sign in with Google.
-   - **Qwen Code:** run `qwen` once in a terminal and choose how it signs in, or set a whole provider in worca's environment or `~/.qwen/.env` (for example `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `OPENAI_MODEL`). A key alone is not enough: Qwen Code then stops with "No auth type is selected".
+1. Install the Antigravity CLI (`agy`) and make sure worca finds it: on `PATH`, or `WORCA_GEMINI_BIN` / `WORCA_AGY_BIN` in worca's environment.
+2. Sign in once in a terminal: `agy login`. `agy login --status` reports your sign-in status, and worca runs it during preflight and readiness checks.
+3. Pick Antigravity (AGY) per run on New run (`--engine gemini`), or as a default with **Default for new runs** (Models › Catalogue or Models › Jobs).
 
-   Neither CLI has a status command, so the harness tile's *Ready* on Models › Jobs only checks that the binary runs and that a sign-in is configured. worca never reads the credentials.
+**Models.** worca ships no built-in Antigravity models. Use **Add model** › *A sign-in* › **Antigravity (AGY)** to import models directly from `agy models`, or add a slug manually. These models take no env and no endpoint. Models that accept `--effort` offer `none`, `low`, `medium`, `high`, `xhigh` and `max`; fixed-effort slugs (such as `*-low`, `*-high`, `gemini-pro-orchestrator*`) omit `--effort` automatically.
+
+**Cost & usage limits.** Antigravity reports token usage (`input_tokens`, `output_tokens`, `thinking_tokens`, `cache_read_tokens`) without billing amounts, so run cost shows as *cost unknown* unless you price the model on the Models page. Account quota usage is polled via `agy usage --json` (5-hour session and 7-day weekly windows) and refreshed immediately when a turn hits a quota limit.
+
+**Helper jobs run on Claude**, as on Cursor: titles, the run overview, the PR description, the Auto workflow classifier and Away mode's night decider.
+
+**What Antigravity holds, and what it does not.**
+
+- Runs headlessly with `--input-format stream-json --output-format stream-json --dangerously-skip-permissions --disable-slash-commands`. worca writes session-only deny rules (`--settings <temp file>`) using Antigravity's `permissions.deny` `action(target)` syntax (`command(*)`, `command(prefix)`, `read_file(...)`, `write_file(...)`, `read_url(*)`/`execute_url(*)`/`download_url(*)`, `mcp(server/tool)`/`mcp(server/*)`). Bare `Bash`, `Read`/`Edit`/`Write`, `WebFetch`, and MCP rules are held; command prefix and path rules are held **only in part** (wrappers bypass command prefixes; file rules stop file tools, not the shell) and need **Allow unguarded** (`--allow-unguarded-engine`). `Glob`, `Grep`, and `WebSearch` rules are not held.
+- No per-role tool restriction, sub-agents, hook telemetry, native skills or system-prompt flag (worca folds its system prompt into the stdin NDJSON user message).
+- Extra workspace folders are passed via `--add-dir`; a run refuses to start if one would sit inside worca's home outside the run store.
+- MCP servers: worca writes stdio and Streamable HTTP servers into the checkout's `.agents/mcp_config.json` (hidden via `.git/info/exclude`, restored in `finally`, never committed). Legacy SSE servers are refused by `agyMcpProblems`.
+- **Resume.** worca captures Antigravity's `conversation_id` and resumes paused turns via `--resume <id>`. If Antigravity no longer knows the conversation, the turn retries fresh and logs it.
+- **Chat on Antigravity (AGY) is not available.** Like Cursor, `agy` connects only to Google's Antigravity service with no local endpoint override for worca's chat self-test and no switch that disables every non-MCP built-in tool. Antigravity models are not offered in Chat.
+
+## Qwen Code
+
+worca can run pipelines on Qwen Code (`qwen`), in **beta**. Chat runs on Qwen Code, locked down to worca's own tools (see **Chat on Qwen Code** below); with an API key, Qwen models also run in Chat on Claude Code ([Gemini and Qwen models](#gemini-and-qwen-models)).
+
+Verified on Qwen Code 0.25.0. The captured streams and facts the adapter relies on are in `test/fixtures/qwen/README.md`.
+
+1. Install the CLI (`npm i -g @qwen-code/qwen-code`) and make sure worca finds it: on `PATH`, or `WORCA_QWEN_BIN` in worca's environment. On Windows an npm install needs no `WORCA_*_BIN`: worca runs the package's native `.exe` when it finds one next to npm's `.cmd` shim, else `node <entry script>` from the shim (never a shell), and the variable may point at a `.exe` or a `.cmd`.
+2. Sign in: run `qwen` once in a terminal and choose how it signs in, or set a whole provider in worca's environment or `~/.qwen/.env` (for example `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `OPENAI_MODEL`). A key alone is not enough: Qwen Code then stops with "No auth type is selected". Qwen Code has no status command, so the harness tile's *Ready* on Models › Jobs only checks that the binary runs and that a sign-in is configured. worca never reads the credentials.
 3. Pick the engine per run on New run, or as a default with **Default for new runs** (Models › Catalogue or Models › Jobs). For Chat, Settings › Chat › Engine & models.
 
-**Models.** worca ships none. With no model set, the CLI runs its own default (Gemini CLI: `auto`). To pick one, use **Add model** › *A sign-in* › **Gemini CLI** or **Qwen Code** with the id the CLI expects (for example `gemini-3.8-flash` or `qwen3-coder-plus`). These models take no env and no endpoint; which provider a Qwen Code model reaches is Qwen Code's own setting. Their effort is the model's thinking on Gemini CLI (low, medium, high: a thinking level on Gemini 3, a thinking budget of 1024, 8192 or 24576 tokens on Gemini 2.5), written into the settings file worca hands the CLI, and `model.reasoningEffort` on Qwen Code (low to max), written into worca's system settings; a model without reasoning ignores it.
+**Models.** worca ships none. With no model set, the CLI runs its own default. To pick one, use **Add model** › *A sign-in* › **Qwen Code** with the id the CLI expects (for example `qwen3-coder-plus`). These models take no env and no endpoint; which provider a Qwen Code model reaches is Qwen Code's own setting. Their effort is `model.reasoningEffort` on Qwen Code (low to max), written into worca's system settings; a model without reasoning ignores it.
 
-**Cost.** Neither CLI reports a cost, only tokens, so the run's cost shows as *cost unknown*, never $0.00. A pipeline cost limit cannot count their spend; the run log says so.
+**Cost.** Qwen Code reports tokens only, no cost, so the run's cost shows as *cost unknown*, never $0.00. A pipeline cost limit cannot count its spend; the run log says so.
 
-**Helper jobs run on Claude**, as on Cursor: titles, the run overview, the PR description, the Auto workflow classifier and Away mode's night decider. They read text worca did not write, and these CLIs have no read-only mode for a helper job. The memory defrag and a workspace scan run on the engine itself. A workspace scan uses the model you pick, else the engine's Workspace scan helper slot, then its Everyday tasks role, then its Worca default, else it asks for a model. Pick the engine with the Engine selector in the wizard, the pick-a-model window or Settings › Runs › Workspaces.
+**Helper jobs run on Claude**, as on Cursor: titles, the run overview, the PR description, the Auto workflow classifier and Away mode's night decider. The memory defrag and a workspace scan run on the engine itself. A workspace scan uses the model you pick, else the engine's Workspace scan helper slot, then its Everyday tasks role, then its Worca default, else it asks for a model.
 
-**What they hold, and what they do not.**
+**What Qwen Code holds, and what it does not.**
 
-- Both run every tool without asking (`--approval-mode yolo`). worca's deny rules are the guard:
-  - **Gemini CLI**: an `--admin-policy` file in worca's own temp folder, at the admin tier, so it outranks your own policies. A bare `Bash`, `WebFetch`, `WebSearch`, a bare `Read`/`Edit`/`Write` and MCP server or tool rules are held. Command rules (`Bash(git push:*)`) are matched against the start of the command, so `env git push` gets past them, and path rules stop Gemini CLI's file tools, not its shell: both are held **only in part**, and need **Allow unguarded** (`--allow-unguarded-engine`). If Gemini CLI reports that it could not read the policy file, the run stops (Gemini would otherwise run with no rule), and the pause shows Gemini's reason (for example the rule's pattern it refused). If your machine's system policy folder already holds policy files, Gemini CLI ignores worca's, so the run refuses.
-  - **Qwen Code** reads Claude's rule syntax itself, so worca hands it the rules as written. Command rules are held only in part (the same `env` gap), and so are `Edit(…)`/`Write(…)` path rules: they stop Qwen Code's file tools, not its shell, which can still write that path. Both need **Allow unguarded** (`--allow-unguarded-engine`). A `Read` rule also stops the shell from reading that file. Rules on tools Qwen Code does not have are not held.
+- Runs every tool without asking (`--approval-mode yolo`). Qwen Code reads Claude's rule syntax itself, so worca hands it the rules as written. Command rules are held only in part (wrappers like `env` get past them), and so are `Edit(…)`/`Write(…)` path rules: they stop Qwen Code's file tools, not its shell, which can still write that path. Both need **Allow unguarded** (`--allow-unguarded-engine`). A `Read` rule also stops the shell from reading that file. Rules on tools Qwen Code does not have are not held.
 - Under a set that scrubs the environment, Qwen Code gets the environment names of the provider it is set to (its chosen sign-in, else the provider its environment names) and no other's: worca's own keys for other providers stay out of its shell.
-- No per-role tool restriction, sub-agents, hook telemetry, native skills or turn cap. The run log lists each one at start. Research fan-out runs serially. Gemini CLI has no flag to add to its system prompt, so worca's system prompt is folded into the prompt; Qwen Code takes it with `--append-system-prompt`.
-- The folders worca hands an agent (its outputs, the pipeline folder) are added as workspace folders, the only places their file tools reach outside the checkout. As with Copilot, a run refuses to start when one of them would sit inside worca's own home outside the run store. Their shell can still reach any file you can; container mode is the containment.
-- MCP servers: only the run's servers attach (`--allowed-mcp-server-names`); your own servers in `~/.gemini` or `~/.qwen`, and the checkout's, stay off. Secrets stay `${NAME}` references whose values reach the CLI through its environment, never a file.
-  - **Gemini CLI** reads them from the checkout's `.gemini/settings.json`, which worca writes for the run (handled like Cursor's files: hidden by a line under `# worca: Gemini CLI engine config` in `.git/info/exclude`, removed when the run ends, never in the diff or commit). If the checkout tracks its own `.gemini/settings.json`, or holds one worca did not write, a run that attaches MCP servers stops instead of changing it.
-  - **Qwen Code** reads them, with the deny rules, from a system settings file in worca's temp folder (`QWEN_CODE_SYSTEM_SETTINGS_PATH`). Your machine's own system settings file, if there is one, is copied into it first, so nothing of it is dropped.
-- Gemini CLI only runs headless in a trusted folder, so worca sets `GEMINI_CLI_TRUST_WORKSPACE=true`. The checkout's own `.gemini/` settings then apply, as the checkout's `.claude/settings.json` does on Claude.
-- The host guard's kill-check hook does not run on either; its instructions to the agent still apply.
+- No per-role tool restriction, sub-agents, hook telemetry, native skills or turn cap. The run log lists each one at start. Research fan-out runs serially. Qwen Code takes worca's system prompt with `--append-system-prompt`.
+- The folders worca hands an agent (its outputs, the pipeline folder) are added as workspace folders, the only places its file tools reach outside the checkout. As with Copilot, a run refuses to start when one of them would sit inside worca's own home outside the run store. Its shell can still reach any file you can; container mode is the containment.
+- MCP servers: only the run's servers attach (`--allowed-mcp-server-names`); your own servers in `~/.qwen` and the checkout's stay off. Secrets stay `${NAME}` references whose values reach the CLI through its environment, never a file. Qwen Code reads them, with the deny rules, from a system settings file in worca's temp folder (`QWEN_CODE_SYSTEM_SETTINGS_PATH`). Your machine's own system settings file, if there is one, is copied into it first, so nothing of it is dropped.
+- The host guard's kill-check hook does not run on Qwen Code; its instructions to the agent still apply.
 
 **Resume.** worca names each session (`--session-id`) and resumes it after a pause. A session the CLI no longer knows starts fresh, and the run log says so.
 
-**Chat on Gemini CLI and Qwen Code** needs Gemini CLI 0.65.0 or Qwen Code 0.26.1 or newer, signed in the CLI's own way (step 2). A chat on either is offered worca's own MCP tools and nothing else: no shell, no file, web or memory tools of the CLI, no sub-agents, no skills, no extensions and none of your own MCP servers. How each is locked down, and how it was checked, is in `plans/ask-on-qwen-gemini-spike.md`:
+**Chat on Qwen Code** needs Qwen Code 0.26.1 or newer, signed in the CLI's own way (step 2). A chat is offered worca's own MCP tools and nothing else: no shell, no file, web or memory tools of the CLI, no sub-agents, no skills, no extensions and none of your own MCP servers. How it is locked down, and how it was checked, is in `plans/ask-on-qwen-gemini-spike.md`:
 
-- **Gemini CLI**: an admin-tier policy that denies every tool and allows worca's MCP server above it (it outranks your own policies, an allow-all included), a settings file in the chat's own folder that registers no built-in tool and turns your hooks and tool discovery off, `--extensions none`, and `--allowed-mcp-server-names`. If your machine's system policy folder holds policy files, Gemini CLI would skip worca's, so the chat refuses.
 - **Qwen Code**: no core tool (`--core-tools`), every other built-in excluded (`--exclude-tools`), `--allowed-mcp-server-names`, and a system settings file in worca's temp folder that wins over yours: every tool offered directly (no tool search), no hooks, no tool discovery, no background memory or skill agents. The chat's environment also sets the switches an env file could turn on (`QWEN_CODE_MEMORY_TEAM`, `QWEN_CODE_SAFE_MODE`, …).
 
-Before the first chat on a binary, worca runs a **self-test**: it starts the CLI once, locked down exactly as a chat, against a model endpoint worca serves on 127.0.0.1 and a stand-in for its MCP server, with your own settings, extensions and env files as they are. The scripted model asks for a shell command and for worca's probe tool. The chat starts only when every request offered worca's tools and nothing else, worca's tools named like a built-in (`read_file`, `glob`, `web_fetch`) are still there, the shell command did not run, and the probe answered. A pass is kept per binary, version and config (`~/.gemini` or `~/.qwen` settings and env files, `~/.env`, Gemini's policies and extensions folders); change one, update the CLI, and the test runs again. A failure says what the CLI offered ("Qwen Code isn't ready: Qwen Code offered tools a chat must not have (…)") and is never kept. The test takes a few seconds and spends nothing.
+Before the first chat on a binary, worca runs a **self-test**: it starts the CLI once, locked down exactly as a chat, against a model endpoint worca serves on 127.0.0.1 and a stand-in for its MCP server, with your own settings, extensions and env files as they are. The scripted model asks for a shell command and for worca's probe tool. The chat starts only when every request offered worca's tools and nothing else, worca's tools named like a built-in (`read_file`, `glob`, `web_fetch`) are still there, the shell command did not run, and the probe answered. A pass is kept per binary, version and config (`~/.qwen` settings and env files, `~/.env`); change one, update the CLI, and the test runs again. A failure says what the CLI offered ("Qwen Code isn't ready: Qwen Code offered tools a chat must not have (…)") and is never kept. The test takes a few seconds and spends nothing.
 
-What a chat on Gemini CLI or Qwen Code can do, and what it cannot do:
+What a chat on Qwen Code can do, and what it cannot do:
 
 - It reads files only through worca's `read_file`, `grep` and `glob`, inside the chat's worktrees, attachments and memory, under the same protected-file rules as a Claude chat. Web access goes through worca's web tools as in any chat.
-- Your context files (`~/.gemini/GEMINI.md`, `~/.qwen/QWEN.md`) still reach the model as text, as do the descriptions of skills; they add no tool. Neither CLI has a setting that leaves them out: a different `context.fileName` only adds a name, and moving the CLI's home (`GEMINI_CLI_HOME`, `QWEN_HOME`) would move your sign-in and settings with it.
+- Your context file (`~/.qwen/QWEN.md`) still reaches the model as text, as do the descriptions of skills; they add no tool.
 - If the chat calls a shell or any tool that is not worca's, worca stops the turn with an error, as on Codex and Copilot.
 - A chat can move to another engine from its model picker (see [Switching a chat's engine](#switching-a-chats-engine)).
-- Images and PDFs are sent through `read_attachment` (Qwen Code only to a model that takes them). Your sets' MCP servers and skills work as in any chat. Effort is the model's thinking (Gemini CLI) or `model.reasoningEffort` (Qwen Code).
-- Neither CLI reports a cost: worca prices the chat's tokens with the model's price on the Models page, and a per-turn cost cap refuses a model with none. The title, the next-prompt suggestion and the Auto-workflow classifier run on the chat's own engine, locked down like the chat.
-- A Gemini CLI chat runs in a folder of its own under worca's temp folder, the same every turn, because Gemini CLI keeps its sessions per folder.
-- If the CLI is not installed, too old, not signed in, or fails the self-test, the chat says "Gemini CLI isn't ready" or "Qwen Code isn't ready" with the reason and a link here. It never falls back to Claude.
+- Images and PDFs are sent through `read_attachment` (only to a model that takes them). Your sets' MCP servers and skills work as in any chat. Effort is `model.reasoningEffort`.
+- Qwen Code reports no cost: worca prices the chat's tokens with the model's price on the Models page, and a per-turn cost cap refuses a model with none. The title, the next-prompt suggestion and the Auto-workflow classifier run on the chat's own engine, locked down like the chat.
+- If the CLI is not installed, too old, not signed in, or fails the self-test, the chat says "Qwen Code isn't ready" with the reason and a link here. It never falls back to Claude.
 
 ## Goose
 
@@ -1364,11 +1377,11 @@ worca can run pipelines on [Goose](https://github.com/aaif-goose/goose)'s headle
 - No sub-agents (research fan-out runs serially), no skills folder, no hook telemetry. The host guard's kill-check hook does not run on Goose; its instructions to the agent still apply.
 - Goose keeps each step's session in its own database (`~/.local/share/goose/sessions`), named `worca-…`; a paused step resumes it.
 
-**Chat on Goose** needs goose 1.56.0 or newer (conda-forge's `goose-cli` works too). A chat runs `goose run --no-profile` with no built-in extension (no developer tools), worca's MCP server as its only extension, and in a home of its own under worca's home (on a hosted worca whose agents run under their own users, a worca folder in that user's home): your `~/.config/goose` config, extensions, hints, skills and `~/.agents` plugins (and their hooks) are not read. So goose sees no provider key in its own config: keep the model's key in worca's environment under that provider's own names (the system keyring may work too, but worca has not checked it with goose's home moved) (for a `google/…` model `GOOGLE_API_KEY`; a chat keeps only its model's provider's variables; a key only in `~/.config/goose` is not seen). The model is offered worca's tools and goose's `load_skill`, which then knows only goose's two built-in skills (text). Before the first chat on a goose binary, worca runs the same [self-test](#gemini-cli-and-qwen-code) as on Gemini CLI and Qwen Code.
+**Chat on Goose** needs goose 1.56.0 or newer (conda-forge's `goose-cli` works too). A chat runs `goose run --no-profile` with no built-in extension (no developer tools), worca's MCP server as its only extension, and in a home of its own under worca's home (on a hosted worca whose agents run under their own users, a worca folder in that user's home): your `~/.config/goose` config, extensions, hints, skills and `~/.agents` plugins (and their hooks) are not read. So goose sees no provider key in its own config: keep the model's key in worca's environment under that provider's own names (the system keyring may work too, but worca has not checked it with goose's home moved) (for a `google/…` model `GOOGLE_API_KEY`; a chat keeps only its model's provider's variables; a key only in `~/.config/goose` is not seen). The model is offered worca's tools and goose's `load_skill`, which then knows only goose's two built-in skills (text). Before the first chat on a goose binary, worca runs the same [self-test](#qwen-code) as on Qwen Code.
 
 - A model whose provider is itself an agent CLI (`claude-acp`, `codex-acp`, `cursor-agent`, `gemini-cli`, …) runs that CLI's own tools, which worca cannot switch off: such models are not offered in Chat.
 - worca prices a Goose chat with the model's price on the Models page, or the list price of an `anthropic/…` or `openai/…` model; a per-turn cost cap refuses a model with neither.
-- Everything else is as on Gemini CLI and Qwen Code: worca's file tools only, a chat that calls a shell or another tool stops with an error, images (not PDFs: Goose turns them into text), your sets' local MCP servers, a generated title and suggestions, "Goose isn't ready" with the reason.
+- Everything else is as on Qwen Code: worca's file tools only, a chat that calls a shell or another tool stops with an error, images (not PDFs: Goose turns them into text), your sets' local MCP servers, a generated title and suggestions, "Goose isn't ready" with the reason.
 
 ## OpenCode
 
@@ -1395,19 +1408,19 @@ worca can run pipelines on [OpenCode](https://opencode.ai) (`opencode run`), bot
 - Under the Secure set (environment scrubbed), provider keys in worca's environment do not reach OpenCode: use `opencode auth login`, or add the key's name to the set's environment allowlist.
 - The host guard's kill-check hook does not run on OpenCode; its instructions to the agent still apply.
 
-**Chat on OpenCode** needs OpenCode 1.19.4 or newer (1.x) or 2.3.2 or newer (2.x). A chat runs as an agent of its own, named anew for every spawn, whose permission denies every tool and allows worca's MCP server (attached under a name new per spawn too), with OpenCode's `general` and `explore` sub-agents off, no project config, and, on 1.x, `--pure` (no plugins of yours). A tool denied that way is not offered to the model at all, and your own `~/.config/opencode` permissions, custom tools, agents and MCP servers cannot widen it (your MCP servers still start; their tools are not offered). On 2.x there is no plugin switch, so a user plugin that leaves an extra tool offered fails worca's chat self-test and Chat reports OpenCode as not ready with the reason; watchers, agents and commands of yours still load but cannot widen the lockdown. Before the first chat on an opencode binary, worca runs the same [self-test](#gemini-cli-and-qwen-code) as on Gemini CLI and Qwen Code, with a test provider in the inline config; OpenCode fetches that provider's package (`@ai-sdk/openai-compatible`) from npm the first time.
+**Chat on OpenCode** needs OpenCode 1.19.4 or newer (1.x) or 2.3.2 or newer (2.x). A chat runs as an agent of its own, named anew for every spawn, whose permission denies every tool and allows worca's MCP server (attached under a name new per spawn too), with OpenCode's `general` and `explore` sub-agents off, no project config, and, on 1.x, `--pure` (no plugins of yours). A tool denied that way is not offered to the model at all, and your own `~/.config/opencode` permissions, custom tools, agents and MCP servers cannot widen it (your MCP servers still start; their tools are not offered). On 2.x there is no plugin switch, so a user plugin that leaves an extra tool offered fails worca's chat self-test and Chat reports OpenCode as not ready with the reason; watchers, agents and commands of yours still load but cannot widen the lockdown. Before the first chat on an opencode binary, worca runs the same [self-test](#qwen-code) as on Qwen Code, with a test provider in the inline config; OpenCode fetches that provider's package (`@ai-sdk/openai-compatible`) from npm the first time.
 
 - OpenCode Zen's free models (`opencode/…`) refuse a request without the shell, so Chat cannot run them: its model picker shows them greyed out with that reason. Pick a model of another provider. A chat uses the providers you signed in to with `opencode auth login`, or a key in worca's environment under that provider's own names (a chat keeps only its model's provider's variables).
 - worca prices an OpenCode chat with the model's price on the Models page, or the list price of an `anthropic/…` or `openai/…` model; a per-turn cost cap refuses a model with neither.
 - Your instructions files (`~/.config/opencode/AGENTS.md`, `instructions`) still reach the model as text.
-- Everything else is as on Gemini CLI and Qwen Code: worca's file tools only, a chat that calls a shell or another tool stops with an error, images and PDFs (to a model that takes them), your sets' MCP servers, a generated title and suggestions, "OpenCode isn't ready" with the reason.
+- Everything else is as on Qwen Code: worca's file tools only, a chat that calls a shell or another tool stops with an error, images and PDFs (to a model that takes them), your sets' MCP servers, a generated title and suggestions, "OpenCode isn't ready" with the reason.
 
 ## Chat
 
 **Which engine a chat runs on.** Chat runs on Claude Code, and on the engines worca can lock down to its own tools:
-[Codex](#codex), [GitHub Copilot CLI](#github-copilot-cli), [Gemini CLI and Qwen Code](#gemini-cli-and-qwen-code), [Goose](#goose) and
+[Codex](#codex), [GitHub Copilot CLI](#github-copilot-cli), [Qwen Code](#qwen-code), [Goose](#goose) and
 [OpenCode](#opencode). Pick one in Settings › Chat › Engine & models, or by picking one of its models for a new chat.
-Cursor models are not offered in Chat: worca has no verified lockdown for Cursor. Nor is an engine whose program is not
+Cursor and Antigravity (AGY) models are not offered in Chat: worca has no verified lockdown for them. Nor is an engine whose program is not
 installed on this machine: worca looks for it (the engine's `WORCA_<ENGINE>_BIN`, else its usual name on your `PATH`)
 whenever the model picker loads, without starting it. The picker leaves such an engine out, and a new chat starts on the
 first engine that is installed (in the picker's order) when that engine is your Chat engine; install it and it is offered the next time you open the picker. A chat
@@ -1427,7 +1440,7 @@ calls a tool that is neither worca's nor one of your sets' MCP servers.
 **What a chat can do, by engine.** A chat behaves the same on every engine; the engine's own tools stay off, and every
 feature below goes through worca (its MCP tools, its spawn options):
 
-| | Claude | Codex | Copilot | Gemini CLI, Qwen Code | Goose | OpenCode |
+| | Claude | Codex | Copilot | Qwen Code | Goose | OpenCode |
 |---|---|---|---|---|---|---|
 | Images | yes | yes | yes (1) | yes | yes | yes |
 | PDFs | yes | — (2) | yes (1) | yes | — (3) | yes |
@@ -1447,8 +1460,8 @@ feature below goes through worca (its MCP tools, its spawn options):
   through `COPILOT_PROVIDER_*` declares no vision: images do not reach it there. (2) Codex forwards an image of a tool
   result, not a document. (3) Goose turns a PDF of a tool result into text. worca does not convert a PDF for Codex or
   Goose: it has no PDF renderer, and text pulled out of a PDF without one is too often wrong to hand a model.
-- **Context files.** Gemini CLI reads `~/.gemini/GEMINI.md` and Qwen Code `~/.qwen/QWEN.md` into a chat's prompt as
-  text; they add no tool. Neither CLI has a setting that leaves them out (a different context file name only adds one).
+- **Context files.** Qwen Code reads `~/.qwen/QWEN.md` into a chat's prompt as
+  text; it adds no tool. It has no setting that leaves it out (a different context file name only adds one).
   Copilot's are off (`--no-custom-instructions`).
 - **MCP servers from your sets** start beside worca's own server, allowed by name by the engine's lockdown (the Sets
   picker lists them), remote (HTTP or SSE) ones included, with their header secrets. Codex and Goose attach local
@@ -1469,8 +1482,7 @@ feature below goes through worca (its MCP tools, its spawn options):
   a chat on any engine runs as the person's agent user, reads that user's own config for the engine, and its worca
   tools run in the server. A Goose chat's home is then `~/.worca/goose-chat-home` in that user's home. Its title,
   suggestion and classifier run as worca's own user, like a run's helper jobs.
-- **Effort.** Gemini CLI takes it as the model's thinking (a thinking level on Gemini 3, a thinking budget on Gemini 2.5),
-  Qwen Code as its `model.reasoningEffort` setting.
+- **Effort.** Qwen Code takes it as its `model.reasoningEffort` setting.
 
 Chat can read the catalog and the providers, explain why a model is not
 ready, and set models up for you. The rule: **every change is a card you

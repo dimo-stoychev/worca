@@ -129,7 +129,8 @@ const isMaskedEcho = (v) => typeof v === 'string' && v.startsWith('••');
 /** Today's hints, which carry rules rather than formats: each is its field's ⓘ tip (L18). */
 const TIPS = Object.freeze({
   id: 'What runs and settings name this entry by. A sign-in model uses the model’s own id (a built-in id overrides that built-in); through a provider the id is yours, and the endpoint is sent the upstream model id below.',
-  harness: 'The harness whose sign-in runs this model. A Cursor, Gemini CLI or Qwen Code model takes no effort, and Worca cannot price it. '
+  harness: 'The harness whose sign-in runs this model. A Cursor or Qwen Code model takes no effort, and Worca cannot price it. '
+    + 'An Antigravity (AGY) model connects through your Antigravity sign-in (base models take --effort; suffixed and orchestrator slugs fix their own). '
     + "A Goose model's id is provider/model (for example google/gemini-2.5-flash); Goose's own providers connect it. "
     + "An OpenCode model's id is provider/model (as `opencode models` lists it); OpenCode's own providers connect it, and its effort is OpenCode's --variant.",
   harnessFixed: 'Fixed once created. Delete the model and add it again to change it.',

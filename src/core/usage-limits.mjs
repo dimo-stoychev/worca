@@ -10,8 +10,8 @@ import { writeJsonAtomic } from './json-atomic.mjs';
 
 export const KINDS = Object.freeze(['session', 'week', 'day']);
 export const ENGINES = Object.freeze(['claude', 'codex', 'gemini']);
-/** The window a usage-limit pause fills: the one that engine has (Gemini has no session window). */
-const PAUSE_KIND = Object.freeze({ claude: 'session', codex: 'session', gemini: 'day' });
+/** The window a usage-limit pause fills: each harness's primary 5-hour session window. */
+const PAUSE_KIND = Object.freeze({ claude: 'session', codex: 'session', gemini: 'session' });
 /** Claude's window names the rings draw; any other (`seven_day_opus`, `overage`, …) is ignored. */
 const CLAUDE_KIND = Object.freeze({ five_hour: 'session', seven_day: 'week' });
 const SCALE = Object.freeze({ fraction: 100, percent: 1, 'fraction-left': 100 });

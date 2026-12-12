@@ -50,8 +50,8 @@ function askHint(locked, catalog = CATALOG.filter((m) => m.engine === 'claude'))
 }
 
 test('renderAskEngineSection: broker-locked engines share one sentence; "start on Claude" is said once', () => {
-  const text = askHint(['codex', 'copilot', 'gemini', 'goose', 'opencode', 'qwen']);
-  assert.match(text, /Chat on OpenAI Codex, GitHub Copilot, Gemini CLI, Goose, OpenCode and Qwen Code is off while the credential broker is on\./);
+  const text = askHint(['codex', 'copilot', 'goose', 'opencode', 'qwen']);
+  assert.match(text, /Chat on OpenAI Codex, GitHub Copilot, Goose, OpenCode and Qwen Code is off while the credential broker is on\./);
   assert.equal((text.match(/Chat on /g) || []).length, 1);
   assert.equal((text.match(/start on Claude/g) || []).length, 1);
   assert.ok(text.endsWith('New chats start on Claude Code.'));
@@ -60,7 +60,7 @@ test('renderAskEngineSection: broker-locked engines share one sentence; "start o
 test('renderAskEngineSection: a mix of reasons gives one sentence per reason; one engine reads naturally', () => {
   const mixed = askHint(['codex', 'copilot']);
   assert.match(mixed, /Chat on OpenAI Codex and GitHub Copilot is off while the credential broker is on\./);
-  assert.match(mixed, /Chat on Gemini CLI, Goose, OpenCode and Qwen Code needs a model of their own/);
+  assert.match(mixed, /Chat on Goose, OpenCode and Qwen Code needs a model of their own/);
   assert.equal((mixed.match(/start on Claude/g) || []).length, 1);
   const all = CATALOG.filter((m) => m.engine === 'claude').concat(['copilot', 'gemini', 'goose', 'opencode', 'qwen'].map((engine) => ({ id: `${engine}-m`, label: engine, engine })));
   const one = askHint(['codex'], all);

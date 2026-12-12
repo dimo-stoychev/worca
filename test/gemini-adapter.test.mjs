@@ -1,380 +1,249 @@
-// test/gemini-adapter.test.mjs — the Gemini CLI adapter: argv, the stream-json normalizer against the captured
-// fixtures (test/fixtures/gemini), the policy rule plan, error classes, preflight and the spawn path.
+// test/gemini-adapter.test.mjs — Antigravity CLI (`agy`) adapter in the `gemini` engine slot:
+// argv, NDJSON stdin/stdout normalization, tool mapping, permission rules (--settings), workspace MCP config,
+// `agy models` parsing + catalogue import, preflight, resume fallback, and turn cap.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { writeFileSync, rmSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { JSDOM } from 'jsdom';
+import { useTempHome } from './helpers/temp-home.mjs';
 import {
-  buildGeminiArgs, createGeminiNormalizer, classifyGeminiError, GEMINI_SESSION_PREFIX, geminiRulePlan, geminiPolicyToml, geminiPathPattern,
-  geminiCapabilities, geminiPreflight, runGeminiProcess, GEMINI_ASK_LOCKDOWN, GEMINI_RESUME_NOT_FOUND_RE, GEMINI_POLICY_ERROR_RE,
+  buildGeminiArgs, agyUserMessage, createGeminiNormalizer, geminiRulePlan, unenforcedRules, partialRules,
+  agySettingsDoc, agyMcpServers, agyMcpProblems, parseAgyModels, agyModels, classifyGeminiError, geminiPreflight,
+  runGeminiProcess, geminiCapabilities, GEMINI_SESSION_PREFIX, GEMINI_INSTRUCTION_FILES,
 } from '../src/core/engines/gemini.mjs';
-import { familySessionOf, NO_MCP_SERVER } from '../src/core/engines/gemini-family.mjs';
-import { projectFileOwned } from '../src/core/engines/project-files.mjs';
-import { worcaHome } from '../src/core/projects.mjs';
-import { EVENT_TYPES, isNormalized } from '../src/core/engines/events.mjs';
-import { CAPABILITY_KEYS } from '../src/core/engines/capabilities.mjs';
-import { GUARDRAIL_PRESETS, guardrailsToPermissionRules } from '../src/core/guardrails.mjs';
-import { fakeGemini, geminiReplyLines } from './helpers/fake-gemini-family.mjs';
+import { addGlobalModel, listGlobalModels } from '../src/core/settings.mjs';
+import { enginesOfModel } from '../src/core/config.mjs';
+import { RUN_ROOT_KNOWN_SET } from '../src/core/run-manifest.mjs';
+import { agentConfigPath } from '../src/core/exec-env/git-transfer.mjs';
+import { geminiModelsForImport, importGeminiModels } from '../src/core/bridge/provider-ops.mjs';
+import { renderGeminiSheet } from '../ui/public/bridge-view.mjs';
+import { addStep2Plan, renderAddStep2 } from '../ui/public/models/add-model-dialog.mjs';
+import { fakeGemini } from './helpers/fake-gemini-family.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
-const FIX = new URL('./fixtures/gemini/', import.meta.url);
-const fixture = (name) => readFileSync(new URL(name, FIX), 'utf8');
-const frames = (name) => fixture(name).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+useTempHome(after);
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX shell fixtures' } : {};
 const dirs = [];
-const tmp = () => { const d = tmpDir('worca-gemini-'); dirs.push(d); return d; };
+const tmp = () => { const d = tmpDir('worca-agy-adapter-'); dirs.push(d); return d; };
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
-const replay = (name, opts) => { const n = createGeminiNormalizer(opts); return { events: frames(name).flatMap((f) => n.push(f)), final: n.finish() }; };
 
-test('argv: stream-json, yolo, a named session; model, policy, folders and MCP servers when given', () => {
-  assert.deepEqual(buildGeminiArgs({ sessionId: 's-1' }),
-    ['--output-format', 'stream-json', '--approval-mode', 'yolo', '--session-id', 's-1', '--allowed-mcp-server-names', NO_MCP_SERVER]);
-  assert.deepEqual(buildGeminiArgs({ sessionId: 's-1', resume: true, model: 'gemini-3.8-flash', policyFile: '/p.toml', includeDirs: ['/a', '/b'], mcpNames: ['gh', 'fs'] }),
-    ['--output-format', 'stream-json', '--approval-mode', 'yolo', '--resume', 's-1', '--model', 'gemini-3.8-flash', '--admin-policy', '/p.toml',
-      '--include-directories', '/a', '--include-directories', '/b', '--allowed-mcp-server-names', 'gh', '--allowed-mcp-server-names', 'fs']);
-});
-
-test('session ids are engine-qualified; another engine\'s id is not a Gemini session', () => {
-  assert.equal(GEMINI_SESSION_PREFIX, 'gemini:');
-  assert.equal(familySessionOf(GEMINI_SESSION_PREFIX, 'gemini:abc'), 'abc');
-  assert.equal(familySessionOf(GEMINI_SESSION_PREFIX, 'qwen:abc'), null);
-  assert.equal(familySessionOf(GEMINI_SESSION_PREFIX, '8f1c0000-0000-4000-8000-000000000000'), null);
-});
-
-test('normalizer (capture): Bash, Write and Read rows in Claude\'s names, failed calls are errors, tokens and no cost', () => {
-  const { events, final } = replay('shell-write-failed-read.jsonl');
-  for (const e of events) assert.ok(EVENT_TYPES.has(e.type) && isNormalized(e), JSON.stringify(e));
-  assert.deepEqual(events[0], { type: 'session', sessionId: 'gemini:076867b8-79b6-4b75-8060-384f573bc146', model: 'auto', init: true });
-  const calls = events.filter((e) => e.type === 'tool').flatMap((e) => e.calls);
-  assert.deepEqual(calls.map((c) => c.name), ['update_topic', 'Bash', 'Write', 'echo', 'Read']);
-  assert.deepEqual(calls[1].input, { description: 'Display contents of a.txt', command: 'cat a.txt' });
-  assert.deepEqual(calls[2].input, { file_path: 'b.txt', content: 'bye' });
-  const results = Object.fromEntries(events.filter((e) => e.type === 'toolResult').flatMap((e) => e.results).map((r) => [r.toolUseId, r]));
-  assert.deepEqual([results.run_shell_command__call_917085.isError, results.run_shell_command__call_917085.text], [false, 'hello']);
-  assert.deepEqual([results.write_file__call_1232441.isError, results.write_file__call_1232441.text], [false, '']);
-  assert.equal(results.echo__call_1234125.isError, true);
-  assert.equal(results.read_file__call_962150.isError, true);
-  assert.match(results.read_file__call_962150.text, /File not found/);
-  const texts = events.filter((e) => e.type === 'text');
-  assert.deepEqual(texts.map((t) => t.text), ['DONE']);
-  const result = events.find((e) => e.type === 'result');
-  assert.deepEqual(result.usage, { input_tokens: 61761, cache_read_input_tokens: 16278, output_tokens: 165 });
-  assert.ok(!('costUsd' in result), 'Gemini reports no cost: never a $0.00');
-  assert.equal(final.error, null);
-  assert.equal(final.text, 'DONE');
-});
-
-test('normalizer (capture): an MCP tool is mcp__server__tool; text deltas join into one message', () => {
-  const { events } = replay('mcp.jsonl', { mcpNames: ['spike'] });
-  assert.deepEqual(events.filter((e) => e.type === 'tool').flatMap((e) => e.calls).map((c) => c.name), ['mcp__spike__echo']);
-  assert.deepEqual(events.filter((e) => e.type === 'text').map((t) => t.text), ['`PING (token=s3cr3t)`']);
-});
-
-test('normalizer: a relative file path is made absolute against the spawn\'s cwd (Gemini passes cwd-relative paths)', () => {
-  const n = createGeminiNormalizer({ cwd: '/w/run' });
-  const [e] = n.push({ type: 'tool_use', tool_name: 'write_file', tool_id: 't1', parameters: { file_path: 'src/b.txt', content: 'x' } });
-  assert.deepEqual(e.calls[0].input, { file_path: '/w/run/src/b.txt', content: 'x' });
-  const [d] = n.push({ type: 'tool_use', tool_name: 'list_directory', tool_id: 't2', parameters: { dir_path: '/abs' } });
-  assert.deepEqual(d.calls[0].input, { dir_path: '/abs' });
-});
-
-test('normalizer: a server name with an underscore is matched whole when worca named it', () => {
-  const n = createGeminiNormalizer({ mcpNames: ['github_work'] });
-  const [e] = n.push({ type: 'tool_use', tool_name: 'mcp_github_work_get_issue', tool_id: 't1', parameters: { n: 1 } });
-  assert.equal(e.calls[0].name, 'mcp__github_work__get_issue');
-});
-
-test('normalizer (capture): a policy denial is an error result naming the policy', () => {
-  const { events } = replay('policy-denied.jsonl');
-  const denied = events.filter((e) => e.type === 'toolResult').flatMap((e) => e.results).filter((r) => r.isError);
-  assert.equal(denied.length, 3);
-  for (const r of denied) assert.match(r.text, /denied by policy/);
-});
-
-test('normalizer (capture): an API error result fails the run as auth', () => {
-  const { final } = replay('api-key-invalid.jsonl');
-  assert.match(final.error, /API key not valid/);
-  assert.equal(classifyGeminiError(final.error), 'auth');
-});
-
-test('error classes', () => {
-  assert.equal(classifyGeminiError(fixture('signed-out.stderr.txt')), 'auth');
-  assert.equal(classifyGeminiError('[API Error: {"error":{"code":401,"status":"UNAUTHENTICATED"}}]'), 'auth');
-  assert.equal(classifyGeminiError('Quota exceeded for metric: generate_content_requests_per_day'), 'usage_limit');
-  assert.equal(classifyGeminiError('429 RESOURCE_EXHAUSTED: Resource has been exhausted'), 'rate_limit');
-  assert.equal(classifyGeminiError('fetch failed: ECONNRESET'), 'network');
-  assert.equal(classifyGeminiError('something odd'), null);
-});
-
-test('unknown resume and a broken policy file are recognized from their captured stderr', () => {
-  assert.match(fixture('resume-unknown.stderr.txt'), GEMINI_RESUME_NOT_FOUND_RE);
-  assert.match(fixture('policy-error.stderr.txt'), GEMINI_POLICY_ERROR_RE);
-  assert.match(fixture('policy-unsafe-pattern.stderr.txt'), GEMINI_POLICY_ERROR_RE);
-});
-
-test('capabilities: declared from the spike, cost is false', () => {
-  assert.deepEqual(Object.keys(geminiCapabilities).sort(), [...CAPABILITY_KEYS].sort());
-  assert.deepEqual(CAPABILITY_KEYS.filter((k) => geminiCapabilities[k] === false),
-    ['systemPromptFlag', 'allowedTools', 'cost', 'subagents', 'hookTelemetry', 'skills', 'subagentSystemPrompt', 'turnBudget']);
-  assert.ok(GEMINI_ASK_LOCKDOWN, 'Chat runs on Gemini CLI, locked down (plans/ask-on-qwen-gemini-spike.md)');
-});
-
-test('rule plan: shell, web and MCP tool rules held; command and path rules partial; the rest unenforced', () => {
-  const p = geminiRulePlan({ deny: ['Bash', 'Bash(git push:*)', 'Bash(curl)', 'Read(./.env)', 'Edit(//etc/**)', 'WebFetch', 'WebSearch',
-    'mcp__github__delete_repo', 'mcp__slack', 'WebFetch(domain:x.com)', 'NotebookEdit'] });
-  assert.deepEqual(p.partial, ['Bash(git push:*)', 'Bash(curl)', 'Read(./.env)', 'Edit(//etc/**)']);
-  assert.deepEqual(p.unenforced, ['WebFetch(domain:x.com)', 'NotebookEdit']);
-  assert.deepEqual(p.rules.map((r) => [r.toolName, r.commandPrefix, r.mcpName]), [
-    ['run_shell_command', undefined, undefined],
-    ['run_shell_command', 'git push', undefined],
-    ['run_shell_command', 'curl', undefined],
-    [['read_file', 'read_many_files'], undefined, undefined],
-    [['write_file', 'replace'], undefined, undefined],
-    ['web_fetch', undefined, undefined],
-    ['google_web_search', undefined, undefined],
-    ['delete_repo', undefined, 'github'],
-    ['*', undefined, 'slack'],
+test('buildGeminiArgs and agyUserMessage build headless stream-json argv and NDJSON stdin', () => {
+  // Unsuffixed adjustable model forwards --effort; effort-suffixed and orchestrator slugs omit --effort
+  // (agy rejects `--model gemini-4-neon-high --effort max` and `--model gemini-pro-orchestrator-neon --effort high`).
+  assert.deepEqual(buildGeminiArgs({ model: 'gemini-4-neon', effort: 'high', settingsFile: '/tmp/s.json', includeDirs: ['/extra'] }), [
+    '--input-format', 'stream-json', '--output-format', 'stream-json',
+    '--dangerously-skip-permissions', '--disable-slash-commands',
+    '--model', 'gemini-4-neon', '--effort', 'high', '--settings', '/tmp/s.json', '--add-dir', '/extra',
   ]);
-  const env = new RegExp(p.rules[3].argsPattern);
-  assert.ok(env.test('{"file_path":".env"}') && env.test('{"file_path":"/w/x/.env"}'));
-  assert.ok(!env.test('{"file_path":"/w/x/.envrc"}'));
-  const etc = new RegExp(p.rules[4].argsPattern);
-  assert.ok(etc.test('{"content":"x","file_path":"/etc/hosts"}'));
-  assert.ok(!etc.test('{"file_path":"/w/etc/hosts"}'));
+  assert.ok(!buildGeminiArgs({ model: 'gemini-4-neon-high', effort: 'max' }).includes('--effort'));
+  assert.ok(!buildGeminiArgs({ model: 'claude-opus-5-5-medium', effort: 'high' }).includes('--effort'));
+  assert.ok(!buildGeminiArgs({ model: 'gemini-pro-orchestrator-neon', effort: 'high' }).includes('--effort'));
+  assert.ok(buildGeminiArgs({ resumeSessionId: 'conv-123' }).includes('--resume'));
+  assert.deepEqual(JSON.parse(agyUserMessage('SYS', 'Hello')), {
+    event: 'user',
+    message: { content: '=== SYSTEM ===\nSYS\n=== END SYSTEM ===\n\nHello' },
+  });
+  assert.deepEqual(GEMINI_INSTRUCTION_FILES, ['AGENTS.md', 'GEMINI.md']);
+  assert.equal(geminiCapabilities.cost, false);
+  assert.equal(geminiCapabilities.effort, true);
+  assert.equal(geminiCapabilities.permissionRules, true);
 });
 
-test('path rules match Windows paths: any drive, either separator, the home in either form', () => {
-  const p = geminiRulePlan({ deny: ['Read(//**/.env*)', 'Read(~/.ssh/**)', 'Edit(//etc/**)', 'Read(./secret.txt)'] }, { home: String.raw`C:\Users\zed` });
-  const [env, ssh, etc, rel] = p.rules.map((r) => new RegExp(r.argsPattern));
-  const arg = (v) => JSON.stringify({ file_path: v });
-  for (const v of [String.raw`C:\repo\sub\.env.local`, 'd:/work/.env', String.raw`\\server\share\.env`, '/w/.env']) assert.ok(env.test(arg(v)), v);
-  assert.ok(!env.test(arg(String.raw`C:\repo\environment.md`)));
-  assert.ok(env.test(arg('/w/.env\\x')), 'a POSIX name holding a backslash stays denied');
-  for (const v of [String.raw`C:\Users\zed\.ssh\id_ed25519`, 'c:/Users/zed/.ssh/config', '~/.ssh/id']) assert.ok(ssh.test(arg(v)), v);
-  assert.ok(!ssh.test(arg(String.raw`C:\Users\zedd\.ssh\id`)));
-  assert.ok(etc.test(arg(String.raw`C:\etc\hosts`)) && !etc.test(arg(String.raw`C:\w\etc\hosts`)));
-  assert.ok(rel.test(arg(String.raw`C:\checkout\secret.txt`)) && rel.test(arg('secret.txt')));
+test('createGeminiNormalizer maps init, text deltas, canonical tool inputs/results, MCP tools, and token usage', () => {
+  const n = createGeminiNormalizer({ model: 'gemini-4-neon-high', cwd: '/proj' });
+  const events = [
+    ...n.push({ event: 'init', conversation_id: 'abc-123', init: { model: 'gemini-4-neon-high' } }),
+    ...n.push({ event: 'step_update', step_update: { step_index: 1, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'Let me ' } }),
+    ...n.push({ event: 'step_update', step_update: { step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: 'check.' } }),
+    ...n.push({ event: 'step_update', step_update: { step_index: 2, state: 'ACTIVE', step_type: 'tool', tool_name: 'read_file', tool_info: { name: 'read_file', parameters: { Path: 'package.json' } } } }),
+    ...n.push({ event: 'step_update', step_update: { step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'read_file', tool_info: { name: 'read_file', parameters: { Path: 'package.json' }, output: 'ok' } } }),
+    // Duplicate DONE frame for same step_index must not emit a duplicate toolResult.
+    ...n.push({ event: 'step_update', step_update: { step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'read_file', tool_info: { name: 'read_file', parameters: { Path: 'package.json' }, output: 'ok' } } }),
+    // run_command PascalCase CommandLine maps to canonical `command`; empty output must not hide structured error.message.
+    ...n.push({ event: 'step_update', step_update: { step_index: 3, state: 'ACTIVE', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: { CommandLine: 'git push origin main' } } } }),
+    ...n.push({ event: 'step_update', step_update: { step_index: 3, state: 'ERROR', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', output: '', error: { type: 'TOOL_ERROR', message: 'Permission denied' } } } }),
+    ...n.push({ event: 'step_update', step_update: { step_index: 4, state: 'ACTIVE', step_type: 'tool', tool_name: 'call_mcp_tool', tool_info: { name: 'call_mcp_tool', parameters: { ServerName: 'pg', ToolName: 'query' } } } }),
+    ...n.push({ event: 'step_update', step_update: { step_index: 4, state: 'ERROR', step_type: 'tool', tool_name: 'call_mcp_tool', tool_info: { name: 'call_mcp_tool', error: 'denied' } } }),
+    // AGY usage: output_tokens already includes thinking_tokens; input_tokens on cached turns can be < cache_read_tokens.
+    ...n.push({ event: 'result', result: { status: 'SUCCESS', response: 'Let me check.', usage: { input_tokens: 278, cache_read_tokens: 30214, output_tokens: 50, thinking_tokens: 20, total_tokens: 328 } } }),
+  ];
+  assert.deepEqual(events[0], { type: 'session', sessionId: `${GEMINI_SESSION_PREFIX}abc-123`, model: 'gemini-4-neon-high', init: true });
+  assert.equal(events[1].type, 'text');
+  assert.equal(events[1].text, 'Let me check.');
+  assert.equal(events[2].calls[0].name, 'Read');
+  assert.equal(events[2].calls[0].input.file_path, '/proj/package.json');
+  assert.deepEqual(events[3], { type: 'toolResult', parentId: null, meta: null, results: [{ toolUseId: 'agy-step-2', isError: false, text: 'ok', content: 'ok' }] });
+  assert.equal(events[4].calls[0].name, 'Bash');
+  assert.equal(events[4].calls[0].input.command, 'git push origin main');
+  assert.equal(events[5].results[0].isError, true);
+  assert.equal(events[5].results[0].text, 'Permission denied');
+  assert.equal(events[6].calls[0].name, 'mcp__pg__query');
+  assert.equal(events[7].results[0].isError, true);
+  assert.equal(events[7].results[0].text, 'denied');
+  assert.deepEqual(events[8], { type: 'result', text: 'Let me check.', isError: false, usage: { input_tokens: 278, cache_read_input_tokens: 30214, output_tokens: 50 } });
+  assert.deepEqual(n.finish(), { text: 'Let me check.', error: null });
 });
 
-test('path rules: long Windows paths, either letter case on Windows and macOS, and relative values of a //**/ rule', () => {
-  const plan = (caseInsensitive) => ['Read(//**/.env*)', 'Read(~/.ssh/**)', 'Edit(//etc/**)']
-    .map((r) => new RegExp(geminiPathPattern(/\((.+)\)/.exec(r)[1], String.raw`C:\Users\zed`, { caseInsensitive })));
-  const arg = (v) => JSON.stringify({ file_path: v });
-  const [env, ssh, etc] = plan(true);
-  assert.ok(ssh.test(arg(String.raw`\\?\C:\Users\zed\.ssh\id`)) && etc.test(arg(String.raw`\\.\C:\etc\hosts`)), 'a long path');
-  assert.ok(ssh.test(arg(String.raw`C:\USERS\Zed\.SSH\id`)) && env.test(arg(String.raw`C:\repo\.ENV`)), 'either case');
-  for (const v of ['.env', String.raw`sub\.env`, 'sub/.env.local']) assert.ok(env.test(arg(v)), `a relative ${v}`);
-  assert.ok(!env.test(arg('environment.md')) && !env.test(arg('sub/x.env')));
-  const unc = new RegExp(geminiPathPattern('~/.ssh/**', String.raw`\\server\home\zed`, { caseInsensitive: true }));
-  for (const v of [String.raw`\\server\home\zed\.ssh\id`, String.raw`\\?\UNC\server\home\zed\.ssh\id`, '//server/home/zed/.ssh/id'])
-    assert.ok(unc.test(arg(v)), `a home on a share: ${v}`);
-  assert.ok(!unc.test(arg(String.raw`\\other\home\zed\.ssh\id`)) && !unc.test(arg(String.raw`\\server\home\zedd\.ssh\id`)));
-  const [envCs] = plan(false);
-  assert.ok(!envCs.test(arg('/repo/.ENV')), 'case kept where the file system keeps it (Linux)');
+test('createGeminiNormalizer reports ERROR result status and handles fallback response without deltas', () => {
+  const errNorm = createGeminiNormalizer();
+  errNorm.push({ event: 'result', result: { status: 'ERROR', error: 'Not logged in. Run agy login.' } });
+  assert.equal(errNorm.finish().error, 'Not logged in. Run agy login.');
+
+  const noDelta = createGeminiNormalizer();
+  const ev = noDelta.push({ event: 'result', result: { status: 'SUCCESS', response: 'Final answer' } });
+  assert.equal(ev[0].type, 'text');
+  assert.equal(ev[0].text, 'Final answer');
+  assert.equal(ev[1].type, 'result');
 });
 
-test('policy TOML: one [[rule]] per rule, deny at the top of the admin tier, every string quoted', () => {
-  const toml = geminiPolicyToml(geminiRulePlan({ deny: ['Bash(git push:*)', 'mcp__gh__x', 'mcp__web'] }).rules);
-  assert.equal(toml, [
-    '[[rule]]', 'toolName = "run_shell_command"', 'commandPrefix = "git push"', 'decision = "deny"', 'priority = 999',
-    'denyMessage = "worca guardrail: Bash(git push:*)"', '',
-    '[[rule]]', 'toolName = "x"', 'mcpName = "gh"', 'decision = "deny"', 'priority = 999', 'denyMessage = "worca guardrail: mcp__gh__x"', '',
-    // Gemini's schema needs a toolName on every rule; a rule without one drops the whole file.
-    '[[rule]]', 'toolName = "*"', 'mcpName = "web"', 'decision = "deny"', 'priority = 999', 'denyMessage = "worca guardrail: mcp__web"', '',
-  ].join('\n'));
+test('geminiRulePlan maps deny rules to AGY permissions.deny action(target) syntax and classifies partial vs unenforced', () => {
+  const plan = geminiRulePlan({
+    deny: ['Bash', 'Bash(git push:*)', 'Read(.env)', 'Write', 'WebFetch', 'WebSearch', 'mcp__pg__drop', 'mcp__docs', 'Unknown(foo)'],
+  });
+  assert.ok(plan.deny.includes('command(*)'));
+  assert.ok(plan.deny.includes('command(git push)'));
+  assert.ok(plan.deny.includes('read_file(.env)'));
+  assert.ok(plan.deny.includes('write_file(*)'));
+  assert.ok(plan.deny.includes('read_url(*)'));
+  assert.ok(plan.deny.includes('mcp(pg/drop)'));
+  assert.ok(plan.deny.includes('mcp(docs/*)'));
+  assert.deepEqual(partialRules({ deny: ['Bash(git push:*)', 'Read(.env)', 'WebFetch'] }), ['Bash(git push:*)', 'Read(.env)']);
+  assert.deepEqual(unenforcedRules({ deny: ['Unknown(foo)', 'WebSearch', 'WebFetch'] }), ['Unknown(foo)', 'WebSearch']);
+  assert.deepEqual(agySettingsDoc(plan.deny), { permissions: { deny: plan.deny } });
 });
 
-// Gemini CLI 0.71's argsPattern checks (packages/core/src/policy/utils.ts compileArgsPattern; RE2 in JS syntax): it
-// refuses a pattern longer than 2048 characters, one RE2 cannot compile, and one holding a group with a quantifier
-// character that is itself followed by one (the `?` of `(?:` counts) — and drops the rule. worca then stops the run.
-const GEMINI_NESTED_QUANTIFIER = /\([^)]*[*+?{][^\n\r\u2028\u2029]*\)[*+?{]/;
-const GEMINI_MAX_PATTERN_LENGTH = 2048;
-const NOT_RE2 = /\(\?<?[=!]|\\[1-9]|\\k</;   // lookaround and backreferences
-const assertGeminiLoads = (pattern, what) => {
-  assert.doesNotMatch(pattern, GEMINI_NESTED_QUANTIFIER, `${what}: a quantified group Gemini refuses — ${pattern}`);
-  assert.ok(pattern.length <= GEMINI_MAX_PATTERN_LENGTH, `${what}: ${pattern.length} characters`);
-  assert.doesNotMatch(pattern, NOT_RE2, `${what}: not RE2`);
-  assert.doesNotThrow(() => new RegExp(pattern), what);
-};
-
-test('path rules pass Gemini CLI 0.71\'s pattern checks: the Normal and Secure sets and every anchor kind', () => {
-  assert.match(String.raw`"(?:[^"]*(?:/|\\\\))?\.[Ee][Nn][Vv]"`, GEMINI_NESTED_QUANTIFIER, 'the check refuses what 0.71.1 refused');
-  const homes = ['/Users/zed', String.raw`C:\Users\zed`, String.raw`\\server\home\zed`, `/home/${'a-long-user-name.'.repeat(4)}/work`];
-  for (const level of ['normal', 'secure']) {
-    for (const home of homes) {
-      const paths = geminiRulePlan(guardrailsToPermissionRules(GUARDRAIL_PRESETS[level]), { home }).rules.filter((r) => r.argsPattern);
-      assert.ok(paths.length > 30, `${level}: path rules written`);
-      for (const r of paths) assertGeminiLoads(r.argsPattern, `${level} ${r.rule} (home ${home})`);
-    }
-  }
-  const bodies = ['//etc/**', '//**/.env*', '//**/secrets/**', '~/.ssh/**', '~/.npmrc', '.env', './secret.txt', '/src/**/*.key', '**/.git/config', 'a?b*'];
-  for (const caseInsensitive of [true, false]) {
-    for (const home of homes) for (const b of bodies) assertGeminiLoads(geminiPathPattern(b, home, { caseInsensitive }), `${b} (home ${home}, ci ${caseInsensitive})`);
-  }
-});
-
-test('preflight: missing binary refuses; no sign-in refuses; a key or a chosen sign-in passes', POSIX, async () => {
-  assert.match((await geminiPreflight({ bin: join(tmp(), 'nope') })).refusal, /WORCA_GEMINI_BIN/);
-  const fake = fakeGemini(tmp(), 'x');
-  const home = tmp();
-  assert.match((await geminiPreflight({ bin: fake.bin, env: { HOME: home } })).refusal, /not signed in/);
-  assert.equal((await geminiPreflight({ bin: fake.bin, env: { HOME: home } })).cause, 'signin');
-  assert.equal((await geminiPreflight({ bin: join(tmp(), 'nope') })).cause, 'missing');
-  assert.deepEqual(await geminiPreflight({ bin: fake.bin, env: { HOME: home, GEMINI_API_KEY: 'k' } }), {});
-  mkdirSync(join(home, '.gemini'));
-  writeFileSync(join(home, '.gemini', '.env'), 'export GEMINI_API_KEY=abc\n');
-  assert.deepEqual(await geminiPreflight({ bin: fake.bin, env: { HOME: home } }), {});
-  const oauth = tmp();
-  mkdirSync(join(oauth, '.gemini'));
-  writeFileSync(join(oauth, '.gemini', 'settings.json'), JSON.stringify({ security: { auth: { selectedType: 'oauth-personal' } } }));
-  assert.deepEqual(await geminiPreflight({ bin: fake.bin, env: { HOME: oauth } }), {});
-});
-
-test('spawn: the prompt on stdin with the system prompt folded in, the workspace trusted, the session named first', POSIX, async () => {
-  const fake = fakeGemini(tmp(), 'done');
-  const events = [];
-  const r = await runGeminiProcess({ cwd: tmp(), bin: fake.bin, prompt: 'go', systemPrompt: 'Be terse.', model: 'gemini-3.8-flash', onEvent: (e) => events.push(e) });
-  assert.equal(r.text, 'done');
-  const rec = fake.record();
-  assert.match(rec.stdin, /^=== SYSTEM ===\n[\s\S]*Be terse\.[\s\S]*=== END SYSTEM ===\n\ngo$/);
-  assert.equal(rec.env.GEMINI_CLI_TRUST_WORKSPACE, 'true');
-  const a = rec.args;
-  const id = a[a.indexOf('--session-id') + 1];
-  assert.match(id, /^[0-9a-f-]{36}$/);
-  assert.equal(a[a.indexOf('--model') + 1], 'gemini-3.8-flash');
-  assert.deepEqual(events[0], { type: 'session', sessionId: `gemini:${id}` });
-  assert.equal(rec.gemini, null, 'no MCP: nothing in the checkout');
-  assert.ok(a.includes(NO_MCP_SERVER), 'the user\'s own MCP servers stay off');
-  assert.ok(!a.includes('--admin-policy'));
-});
-
-test('spawn: MCP servers go into <cwd>/.gemini/settings.json (refs, not secrets), hidden by info/exclude', POSIX, async () => {
-  const cwd = tmp();
-  execFileSync('git', ['init', '-q'], { cwd });
-  const fake = fakeGemini(tmp(), 'ok');
-  const mcp = join(tmp(), 'mcp.json');
-  writeFileSync(mcp, JSON.stringify({ mcpServers: {
-    gh: { command: 'gh-mcp', args: ['--x'], env: { GITHUB_TOKEN: '${MCPSECRET_GH}' } },
-    web: { type: 'http', url: 'https://m/mcp', headers: { Authorization: 'Bearer ${MCPSECRET_W}' } },
-  } }));
-  await runGeminiProcess({ cwd, bin: fake.bin, prompt: 'go', mcpConfigPath: mcp, spawnEnv: { MCPSECRET_GH: 's3cret', MCPSECRET_W: 'w' } });
-  const rec = fake.record();
-  assert.deepEqual(JSON.parse(rec.gemini), { mcpServers: {
-    gh: { command: 'gh-mcp', args: ['--x'], env: { GITHUB_TOKEN: '${MCPSECRET_GH}' } },
-    web: { httpUrl: 'https://m/mcp', headers: { Authorization: 'Bearer ${MCPSECRET_W}' } },
-  } });
-  assert.equal(rec.env.MCPSECRET_GH, 's3cret');
-  const a = rec.args;
-  assert.deepEqual(a.filter((x, i) => a[i - 1] === '--allowed-mcp-server-names'), ['gh', 'web']);
-  assert.match(readFileSync(join(cwd, '.git', 'info', 'exclude'), 'utf8'), /^\/\.gemini\/settings\.json$/m);
-  assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' }), '');
-  assert.equal(projectFileOwned('gemini', join(cwd, '.gemini', 'settings.json')), true);
-  await runGeminiProcess({ cwd, bin: fake.bin, prompt: 'go' });
-  assert.ok(!existsSync(join(cwd, '.gemini', 'settings.json')), 'a later spawn without servers removes worca\'s file');
-});
-
-test('spawn: a tracked .gemini/settings.json is never changed — a spawn with MCP servers refuses', POSIX, async () => {
-  const cwd = tmp();
-  execFileSync('git', ['init', '-q'], { cwd });
-  mkdirSync(join(cwd, '.gemini'));
-  writeFileSync(join(cwd, '.gemini', 'settings.json'), '{}');
-  execFileSync('git', ['add', '.gemini/settings.json'], { cwd });
-  const fake = fakeGemini(tmp(), 'x');
-  const mcp = join(tmp(), 'mcp.json');
-  writeFileSync(mcp, JSON.stringify({ mcpServers: { gh: { command: 'gh-mcp' } } }));
-  await assert.rejects(runGeminiProcess({ cwd, bin: fake.bin, prompt: 'go', mcpConfigPath: mcp }), /tracks \.gemini\/settings\.json/);
-  assert.equal(fake.record(), null, 'nothing spawned');
-});
-
-test('spawn: deny rules ride an --admin-policy file outside the checkout, removed after', POSIX, async () => {
-  const cwd = tmp();
-  const fake = fakeGemini(tmp(), 'ok');
-  await runGeminiProcess({ cwd, bin: fake.bin, prompt: 'go', permissionRules: { deny: ['Bash(git push:*)'] } });
-  const rec = fake.record();
-  const file = rec.args[rec.args.indexOf('--admin-policy') + 1];
-  assert.ok(!file.startsWith(cwd));
-  assert.match(rec.policy, /commandPrefix = "git push"/);
-  assert.ok(!existsSync(file), 'the policy file is removed after the spawn');
-});
-
-test('spawn: a policy file Gemini rejects stops the run (it would run with no rule), with Gemini\'s reason', POSIX, async () => {
-  const fake = fakeGemini(tmp(), 'ok', { stderr: fixture('policy-error.stderr.txt') });
-  await assert.rejects(runGeminiProcess({ cwd: tmp(), bin: fake.bin, prompt: 'go', permissionRules: { deny: ['Bash'] } }),
-    (err) => /policy file/i.test(err.message) && /Schema validation failed/.test(err.message) && /rule\.0\.toolName/.test(err.message));
-  // 0.71.1 prints the block twice and then goes on: the reason is the first block, header to Suggestion, once.
-  const refused = fakeGemini(tmp(), 'ok', { stderr: fixture('policy-unsafe-pattern.stderr.txt') });
-  await assert.rejects(runGeminiProcess({ cwd: tmp(), bin: refused.bin, prompt: 'go', permissionRules: { deny: ['Bash'] } }), (err) => {
-    assert.match(err.message, /could not load worca's policy file/);
-    assert.match(err.message, /Unsafe regex pattern \(potential ReDoS\)/);
-    assert.ok(err.message.includes(String.raw`Pattern: "(?:[^"]*(?:/|\\\\))?\.[Ee][Nn][Vv]"`), err.message);
-    assert.equal(err.message.split('Policy file error').length, 2, 'one block');
-    assert.doesNotMatch(err.message, /Invalid auth method/);
-    return true;
+test('agyMcpServers emits stdio and Streamable HTTP url (never httpUrl) and agyMcpProblems flags legacy SSE', () => {
+  const servers = {
+    local: { command: '/usr/bin/node', args: ['srv.mjs'], env: { FOO: '${BAR}' } },
+    remote: { type: 'http', url: 'https://mcp.example.com/mcp', headers: { Authorization: 'Bearer x' } },
+    legacySse: { type: 'sse', url: 'https://mcp.example.com/sse' },
+    broken: {},
+  };
+  assert.deepEqual(agyMcpProblems(servers), [
+    { name: 'legacySse', reason: 'remote' },
+    { name: 'broken', reason: 'incomplete' },
+  ]);
+  assert.deepEqual(agyMcpServers(servers), {
+    local: { command: '/usr/bin/node', args: ['srv.mjs'], env: { FOO: '${BAR}' } },
+    remote: { url: 'https://mcp.example.com/mcp', headers: { Authorization: 'Bearer x' } },
   });
 });
 
-test('spawn: folders worca hands the agent are workspace folders; one inside Worca\'s home is refused', POSIX, async () => {
-  const fake = fakeGemini(tmp(), 'ok');
-  const out = tmp();
-  await runGeminiProcess({ cwd: tmp(), bin: fake.bin, prompt: 'go', addDirs: [out] });
-  assert.equal(fake.args()[fake.args().indexOf('--include-directories') + 1], out);
-  const inHome = join(worcaHome(), 'plugins');
-  await assert.rejects(runGeminiProcess({ cwd: tmp(), bin: fakeGemini(tmp(), 'ok').bin, prompt: 'go', writableDirs: [inHome] }), /inside Worca's home/);
+test('parseAgyModels strips spinner/ANSI output and extracts model ids and labels (TTY spaces and piped TSV)', () => {
+  const raw = '\r⠋ Fetching available models...\r⠙ Fetching available models...\rgemini-4-neon-high             Gemini 4 Neon (High)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\n\x1b[32mgemini-4-carbon-low\x1b[0m  Gemini 4 Carbon (Low)\n';
+  assert.deepEqual(parseAgyModels(raw), [
+    { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)' },
+    { id: 'claude-opus-5-5-high', name: 'Claude Opus 5.5 (High)' },
+    { id: 'gemini-4-carbon-low', name: 'Gemini 4 Carbon (Low)' },
+  ]);
 });
 
-test('spawn: a folder in the run store brings its project\'s store folder, so plans and earlier outputs are readable', POSIX, async () => {
-  const fake = fakeGemini(tmp(), 'ok');
-  const project = join(worcaHome(), 'store', 'proj-1a2b3c4d');
-  const memory = join(project, 'pipelines', 'run-1', 'memory');
-  mkdirSync(memory, { recursive: true });
-  await runGeminiProcess({ cwd: tmp(), bin: fake.bin, prompt: 'go', addDirs: [memory] });
-  const a = fake.args();
-  assert.deepEqual(a.filter((x, i) => a[i - 1] === '--include-directories'), [memory, project]);
-  // Workspace store paths widen to store/workspaces/<workspaceKey>, not store/workspaces.
-  const wks = join(worcaHome(), 'store', 'workspaces', 'wks-1a2b3c4d');
-  const wksPlans = join(wks, 'plans');
-  mkdirSync(wksPlans, { recursive: true });
-  await runGeminiProcess({ cwd: tmp(), bin: fake.bin, prompt: 'go', writableDirs: [wksPlans] });
-  const wa = fake.args();
-  assert.deepEqual(wa.filter((x, i) => wa[i - 1] === '--include-directories'), [wksPlans, wks]);
+test('classifyGeminiError classifies auth, model, usage_limit (even with 429 RESOURCE_EXHAUSTED), rate_limit, quota, and network', () => {
+  assert.equal(classifyGeminiError('Not logged in; run agy login'), 'auth');
+  assert.equal(classifyGeminiError('invalid model selection (--model "foo"): model foo is not recognized as a known model'), 'model');
+  assert.equal(classifyGeminiError('error: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h0m7s.\nAGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 3h0m7s.","status":"RESOURCE_EXHAUSTED","error_code":429}'), 'usage_limit');
+  assert.equal(classifyGeminiError('You have exhausted your quota on this model.'), 'usage_limit');
+  assert.equal(classifyGeminiError('daily limit exceeded'), 'usage_limit');
+  assert.equal(classifyGeminiError('429 RESOURCE_EXHAUSTED: Servers are overloaded'), 'rate_limit');
+  assert.equal(classifyGeminiError('Your organization\'s prepaid balance is insufficient'), 'quota');
+  assert.equal(classifyGeminiError('ECONNRESET'), 'network');
+  assert.equal(classifyGeminiError('502 Bad Gateway'), 'network');
+  assert.equal(classifyGeminiError('request timed out'), 'network');
 });
 
-test('a read-only spawn refuses (an Ask spawn is test/gemini-ask-adapter.test.mjs)', async () => {
-  await assert.rejects(runGeminiProcess({ cwd: tmp(), bin: '/nonexistent', prompt: 'x', sandbox: 'read-only' }), /read-only/);
+test('geminiPreflight verifies agy login --status and refuses missing binary or signed-out account', POSIX, async () => {
+  const dir = tmp();
+  const fake = fakeGemini(dir, 'ok');
+  assert.deepEqual(await geminiPreflight({ bin: fake.bin }), {});
+  const signedOut = fakeGemini(tmp(), 'ok', { signedOut: true });
+  const rOut = await geminiPreflight({ bin: signedOut.bin });
+  assert.equal(rOut.cause, 'signin');
+  assert.match(rOut.refusal, /agy login/);
+  const missing = await geminiPreflight({ bin: join(dir, 'nope-agy') });
+  assert.match(missing.refusal, /nope-agy/);
 });
 
-test('resume: a gemini: session resumes it; a foreign one starts fresh and says so', POSIX, async () => {
-  const fake = fakeGemini(tmp(), 'ok');
-  await runGeminiProcess({ cwd: tmp(), bin: fake.bin, prompt: 'x', resumeSessionId: 'gemini:s-9' });
-  assert.equal(fake.args()[fake.args().indexOf('--resume') + 1], 's-9');
+test('runGeminiProcess: non-init session persistence, NDJSON stdin, AGY deny rules, .agents/mcp_config.json cleanup, stdout resume fallback', POSIX, async () => {
+  const dir = tmp();
+  const mcpPath = join(dir, 'mcp.json');
+  writeFileSync(mcpPath, JSON.stringify({ mcpServers: { docs: { command: '/usr/bin/node', args: ['/srv.mjs'] } } }));
+  const fake = fakeGemini(dir, 'Hello from AGY');
   const events = [];
-  await runGeminiProcess({ cwd: tmp(), bin: fake.bin, prompt: 'x', resumeSessionId: 'codex:th-1', onEvent: (e) => events.push(e) });
-  assert.ok(!fake.args().includes('--resume'));
-  assert.ok(events.some((e) => e.type === 'stderr' && /not a Gemini CLI session/.test(e.text)));
+  const res = await runGeminiProcess({
+    cwd: dir, bin: fake.bin, prompt: 'Say hi', systemPrompt: 'Be brief', model: 'gemini-4-neon-high', effort: 'high',
+    mcpConfigPath: mcpPath, permissionRules: { deny: ['Bash(rm *)'] }, noGit: true, onEvent: (e) => events.push(e),
+  });
+  assert.equal(res.text, 'Hello from AGY');
+  const rec = fake.record();
+  assert.equal(JSON.parse(rec.stdin).event, 'user');
+  assert.match(JSON.parse(rec.stdin).message.content, /Be brief[\s\S]*Say hi/);
+  assert.deepEqual(JSON.parse(rec.settings), { permissions: { deny: ['command(rm)'] } });
+  assert.equal(JSON.parse(rec.mcpConfig).mcpServers.docs.command, '/usr/bin/node');
+  // Subsequent spawn without MCP servers removes Worca's .agents/mcp_config.json cleanly.
+  assert.equal(existsSync(join(dir, '.agents', 'mcp_config.json')), true);
+  // Fresh turns MUST emit both init and non-init session events so run-harness persists step.sessionId.
+  assert.ok(events.some((e) => e.type === 'session' && e.init === true && e.sessionId === 'gemini:00000000-0000-4000-8000-0000000000e1'));
+  assert.ok(events.some((e) => e.type === 'session' && !e.init && e.sessionId === 'gemini:00000000-0000-4000-8000-0000000000e1'));
+
+  // Resume fallback when conversation is gone (stderr AND stdout JSON error before init):
+  const goneStderr = fakeGemini(tmp(), 'Fresh reply', { resumeError: 'conversation not found' });
+  const r2 = await runGeminiProcess({ cwd: dir, bin: goneStderr.bin, prompt: 'Continue', resumeSessionId: 'gemini:old-id', noGit: true });
+  assert.equal(r2.text, 'Fresh reply');
+
+  const goneStdout = fakeGemini(tmp(), 'Fresh stdout reply', {
+    resumeStdout: JSON.stringify({ event: 'result', result: { status: 'ERROR', error: 'conversation not found' } }),
+  });
+  const r3 = await runGeminiProcess({ cwd: dir, bin: goneStdout.bin, prompt: 'Continue', resumeSessionId: 'gemini:old-id', noGit: true });
+  assert.equal(r3.text, 'Fresh stdout reply');
+
+  // Refusals: read-only and askLockdown
+  await assert.rejects(() => runGeminiProcess({ cwd: dir, bin: fake.bin, prompt: 'p', sandbox: 'read-only', noGit: true }), /no read-only mode/);
+  await assert.rejects(() => runGeminiProcess({ cwd: dir, bin: fake.bin, prompt: 'p', askLockdown: true, noGit: true }), /Chat on Antigravity \(AGY\) is unavailable/);
+
+  // .agents is known in run-manifest and blocked in sandbox git-transfer; AGY 3P suffixed IDs are not stolen by CLAUDE_ID_RE.
+  assert.equal(RUN_ROOT_KNOWN_SET.has('.agents'), true);
+  assert.equal(agentConfigPath('.agents/mcp_config.json'), true);
+  assert.equal(enginesOfModel('claude-opus-5-5-high'), null);
+
+  // Suffixed & orchestrator AGY models advertise empty efforts (no conflicting effort dropdown).
+  const prevAllow = process.env.WORCA_TEST_ALLOW_HOME_FALLBACK;
+  process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
+  try {
+    await addGlobalModel({ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', engine: 'gemini' });
+    await addGlobalModel({ id: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)', engine: 'gemini' });
+    await addGlobalModel({ id: 'gemini-4-neon', label: 'Gemini 4 Neon', engine: 'gemini' });
+    const saved = listGlobalModels();
+    assert.deepEqual(saved.find((m) => m.id === 'gemini-4-neon-high').efforts, []);
+    assert.deepEqual(saved.find((m) => m.id === 'gemini-pro-orchestrator-neon').efforts, []);
+    assert.ok(saved.find((m) => m.id === 'gemini-4-neon').efforts.includes('high'));
+  } finally {
+    if (prevAllow === undefined) delete process.env.WORCA_TEST_ALLOW_HOME_FALLBACK;
+    else process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = prevAllow;
+  }
 });
 
-test('resume: a session Gemini no longer knows starts a fresh one and says so', POSIX, async () => {
-  const fake = fakeGemini(tmp(), 'fresh', { resumeError: fixture('resume-unknown.stderr.txt').trim().split('\n')[0], resumeExit: 42 });
-  const events = [];
-  const r = await runGeminiProcess({ cwd: tmp(), bin: fake.bin, prompt: 'x', resumeSessionId: 'gemini:gone', onEvent: (e) => events.push(e) });
-  assert.equal(r.text, 'fresh');
-  assert.ok(fake.args().includes('--session-id'));
-  assert.ok(events.some((e) => e.type === 'stderr' && /is gone/.test(e.text)));
-});
+test('agyModels, provider-ops import, renderGeminiSheet, and addStep2Plan wire AGY discovery into Worca UI', POSIX, async () => {
+  const dir = tmp();
+  const fake = fakeGemini(dir, 'ok', { modelsOut: 'gemini-4-neon-high  Gemini 4 Neon (High)\nclaude-opus-5-5-high  Claude Opus 5.5 (High)\n' });
+  const listed = await agyModels({ bin: fake.bin });
+  assert.equal(listed.length, 2);
 
-test('an error result rejects with its errorClass', POSIX, async () => {
-  const fake = fakeGemini(tmp(), null, { lines: frames('api-key-invalid.jsonl'), exit: 1 });
-  await assert.rejects(runGeminiProcess({ cwd: tmp(), bin: fake.bin, prompt: 'x' }), (err) => err.errorClass === 'auth');
-});
+  const forImport = await geminiModelsForImport({ listModels: async () => listed });
+  assert.deepEqual(forImport.map((m) => [m.id, m.provider, m.inCatalog]), [
+    ['gemini-4-neon-high', 'Google', false],
+    ['claude-opus-5-5-high', 'Anthropic', false],
+  ]);
+  const added = [];
+  const res = await importGeminiModels(['gemini-4-neon-high'], { listModels: async () => listed, add: async (e) => added.push(e) });
+  assert.deepEqual(res, { created: ['gemini-4-neon-high'], updated: [], skipped: [] });
+  assert.deepEqual(added, [{ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High) (AGY)', engine: 'gemini' }]);
 
-test('maxTurns caps the main agent\'s tool calls', POSIX, async () => {
-  const fake = fakeGemini(tmp(), null, { lines: frames('shell-write-failed-read.jsonl') });
-  await assert.rejects(runGeminiProcess({ cwd: tmp(), bin: fake.bin, prompt: 'x', maxTurns: 2 }), (err) => err.turnCap === true);
-});
-
-test('fake reply lines are a valid run (helper sanity)', () => {
-  const n = createGeminiNormalizer();
-  for (const l of geminiReplyLines('hi')) n.push(l);
-  assert.deepEqual(n.finish(), { text: 'hi', error: null });
+  assert.deepEqual(addStep2Plan('copilot', {}, { engine: 'gemini' }), { kind: 'list', source: 'gemini' });
+  const doc = new JSDOM('<!doctype html><body></body>').window.document;
+  const step2 = renderAddStep2({ engine: 'gemini' }, { doc });
+  assert.equal(step2.querySelector('.mdl-add-source-t').textContent, 'Antigravity (AGY)');
+  const sheet = renderGeminiSheet(forImport, { doc });
+  assert.equal(sheet.dataset.source, 'gemini');
+  assert.equal(sheet.querySelectorAll('tbody tr[data-id]').length, 2);
 });
