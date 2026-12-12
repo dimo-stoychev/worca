@@ -2,7 +2,7 @@
 name: schedule-dialog-defaults-off-page
 description: Read before opening the New schedule dialog or schedule sheet from any page other than Schedules (Memory, New run, Chat): the stored ifMissed/graceMin/maxFailur
 paths: ui/public/app.js, ui/public/schedules-view.mjs, ui/public/scheduled-runs/schedule-dialog.mjs, ui/public/schedule-sheet.mjs
-updated: 2026-12-12T11:10:21.088Z
+updated: 2026-12-12T13:30:11.500Z
 author: Denislav Prinov
 ---
 
@@ -29,3 +29,12 @@ Schedule… had the same gap since it was built).
   with NO hash (`currentView()` is then `chat`) and clicks the HIDDEN New run form's `#start-menu-schedule`: rows 16 and
   17 time out in `waitFor`. That file is outside every schedule/memory scoped list. Boot such a file on `#new`; before
   adding a view guard to a New run opener, `git grep -l "start-menu-schedule\|new-sched-change" -- test` and run them all.
+  `ui-sync-row`'s `boot({ hash: 'new' })` does it for rows 16 and 17.
+- **Every await before the dialog opens needs a seq** (`scheduleForNewSeq`, `newScheduleSeq`): a second press opens
+  its own dialog, which closes the first one's, and the first's tail then focuses the form behind the open dialog. Pin
+  by holding `GET /api/settings` (`box.settingsHeld` in `ui-schedule-dialog-app`), two clicks, then
+  `dialog().contains(activeElement)`.
+- **The only window for "the preset target went away" in `openNewScheduleDialog`** is `withWorkspaces()`, which
+  fetches only at Advanced (`levelAtLeast` reads `documentElement.dataset.level`; set it after `go()`). Hold
+  `/api/workspaces`, send `projects-changed` with `/api/projects` answering without the host, release: the dialog must
+  not open on another project (`ui-memory-view` "a host project removed while...").
