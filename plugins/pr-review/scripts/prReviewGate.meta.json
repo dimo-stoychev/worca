@@ -1,0 +1,25 @@
+{
+  "key": "prReviewGate",
+  "metaVersion": 2,
+  "displayName": "PR review gate",
+  "description": "Diffs the PR against its base, runs the criteria checks before any model, and skips or picks the reviewers.",
+  "runtime": "node",
+  "file": "pr-review-gate.mjs",
+  "timeoutMs": 120000,
+  "inputs": [
+    { "id": "task", "type": "md", "required": false }
+  ],
+  "outputs": [
+    { "id": "diff", "type": "md", "when": "clean", "filename": "pr-diff-cycle{cycle}.md" },
+    { "id": "scan", "type": "json", "when": "clean", "filename": "pr-scan-cycle{cycle}.json" },
+    { "id": "skipped", "type": "md", "when": "blocking", "filename": "pr-skip-cycle{cycle}.md" }
+  ],
+  "params": [
+    { "id": "base", "type": "string", "default": "", "label": "Base ref (blank = read it from the task)" },
+    { "id": "criteriaDir", "type": "string", "default": ".worca/pr-review", "label": "Criteria folder on the base branch" },
+    { "id": "maxDiffBytes", "type": "number", "default": 512000, "label": "Largest diff handed to reviewers, in bytes" }
+  ],
+  "verdict": {
+    "filename": "pr-review-gate-cycle{cycle}.json"
+  }
+}

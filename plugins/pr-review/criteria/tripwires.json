@@ -1,0 +1,304 @@
+{
+  "version": 1,
+  "tripwires": [
+    {
+      "id": "tls-weaken",
+      "lens": "security",
+      "severity": "strong",
+      "pattern": "rejectUnauthorized\\s*:\\s*false|NODE_TLS_REJECT_UNAUTHORIZED|sslVerify\\s*=\\s*false|http\\.sslVerify",
+      "skipPaths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "TLS verification is switched off. Certificates must always be checked."
+    },
+    {
+      "id": "secret-literal",
+      "lens": "security",
+      "severity": "strong",
+      "pattern": "sk-ant-[A-Za-z0-9_-]{10,}|\\bAKIA[0-9A-Z]{16}\\b|\\bgh[opsur]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|BEGIN [A-Z ]*PRIVATE KEY",
+      "flags": "i",
+      "ignore": "abcdefghij|0123456789|x{6,}|example|fake|dummy|redacted|\\*{4,}",
+      "inComments": true,
+      "rule": "Looks like a real secret. Secrets belong in the environment or a vault; test values must be obviously fake."
+    },
+    {
+      "id": "env-spread",
+      "lens": "security",
+      "severity": "strong",
+      "pattern": "\\.\\.\\.process\\.env|JSON\\.stringify\\(\\s*process\\.env",
+      "skipPaths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "The whole environment is passed on or logged. Pass children only the variables they need."
+    },
+    {
+      "id": "eval",
+      "lens": "security",
+      "severity": "strong",
+      "pattern": "\\beval\\(|new Function\\(|node:vm|runInNewContext",
+      "skipPaths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "Code is built from a string. Use data and fixed functions instead."
+    },
+    {
+      "id": "shell-string",
+      "lens": "security",
+      "severity": "strong",
+      "pattern": "shell:\\s*true|exec(Sync)?\\(\\s*`|['\"](sh|bash|cmd(\\.exe)?|powershell)['\"]\\s*,\\s*\\[\\s*['\"](-c|\\/c|-Command)",
+      "skipPaths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "A command is built as one string and run by a shell. Use an argument list with no shell."
+    },
+    {
+      "id": "cors",
+      "lens": "security",
+      "severity": "strong",
+      "pattern": "cors\\(|Access-Control-Allow-(Origin|Credentials)",
+      "skipPaths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "Cross-origin access is opened. Name the exact origins that need it, never \"*\"."
+    },
+    {
+      "id": "path-from-request",
+      "lens": "security",
+      "severity": "strong",
+      "pattern": "(path\\.)?(join|resolve)\\([^)]*(req\\.(body|query|params)|body\\.)",
+      "skipPaths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "Request input is joined into a file path. Check that the result stays inside the intended folder."
+    },
+    {
+      "id": "unpinned-action",
+      "lens": "security",
+      "severity": "strong",
+      "pattern": "uses:\\s*(?!\\.\\/)\\S+@(?![0-9a-f]{40}\\b)",
+      "paths": [
+        ".github/workflows/**"
+      ],
+      "rule": "An action is not pinned to a full commit hash. A moved tag would run different code."
+    },
+    {
+      "id": "workflow-power",
+      "lens": "security",
+      "severity": "strong",
+      "pattern": "pull_request_target|write-all|contents:\\s*write|id-token:\\s*write|continue-on-error|--no-verify",
+      "paths": [
+        ".github/workflows/**"
+      ],
+      "rule": "A workflow gains write power, runs with the base repository context, or hides failures. Make sure it never runs code from the change."
+    },
+    {
+      "id": "docker-posture",
+      "lens": "security",
+      "severity": "strong",
+      "pattern": "privileged|docker\\.sock|network_mode:\\s*host|cap_add|0\\.0\\.0\\.0|COPY \\. |ADD https?:|USER root",
+      "paths": [
+        "**/Dockerfile",
+        "docker/**"
+      ],
+      "rule": "Container posture weakened: extra privileges, open ports, whole-folder copies or root user."
+    },
+    {
+      "id": "test-only-skip",
+      "lens": "tests",
+      "severity": "strong",
+      "pattern": "\\b(test|it|describe)\\.(only|skip|todo)\\(|\\{\\s*(only|skip):\\s*true",
+      "paths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "A committed only or skip hides tests from every later run."
+    },
+    {
+      "id": "log-secret",
+      "lens": "security",
+      "severity": "check",
+      "pattern": "console\\.(log|warn|error)\\([^)]*(token|secret|password|apiKey|authorization)",
+      "flags": "i",
+      "skipPaths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "Something credential-shaped is logged. Redact it first."
+    },
+    {
+      "id": "weak-random",
+      "lens": "security",
+      "severity": "check",
+      "pattern": "Math\\.random\\(\\)",
+      "skipPaths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "Not safe for tokens or ids. Use a cryptographic random source."
+    },
+    {
+      "id": "token-compare",
+      "lens": "security",
+      "severity": "check",
+      "pattern": "(token|secret|signature|hmac)\\w*\\s*[!=]==\\s*\\w",
+      "flags": "i",
+      "skipPaths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "Secrets should be compared in constant time."
+    },
+    {
+      "id": "secret-file-mode",
+      "lens": "security",
+      "severity": "check",
+      "pattern": "writeFile(Sync)?\\([^)]*(secret|token|credential|login|key)",
+      "flags": "i",
+      "skipPaths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "A credential-like file is written. It should be readable by its owner only."
+    },
+    {
+      "id": "innerhtml",
+      "lens": "security",
+      "severity": "check",
+      "pattern": "\\.innerHTML\\s*=\\s*(?!['\"`]\\s*['\"`]?;?\\s*$)|insertAdjacentHTML|outerHTML\\s*=|document\\.write|\\.srcdoc|createContextualFragment",
+      "paths": [
+        "**/*.{js,mjs,cjs,jsx,ts,tsx,vue,svelte,html}"
+      ],
+      "skipPaths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "An HTML sink. Every interpolated value must be escaped or sanitised."
+    },
+    {
+      "id": "blank-link",
+      "lens": "security",
+      "severity": "check",
+      "pattern": "target=[\"']_blank[\"'](?![^>]*noopener)",
+      "paths": [
+        "**/*.{js,mjs,cjs,jsx,ts,tsx,vue,svelte,html}"
+      ],
+      "skipPaths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "A link opens a new tab without rel=\"noopener noreferrer\"."
+    },
+    {
+      "id": "npm-install",
+      "lens": "security",
+      "severity": "check",
+      "pattern": "npm (install|i)\\b(?!.*--ignore-scripts)|postinstall|preinstall|curl [^|]*\\|\\s*(sh|bash)",
+      "skipPaths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*",
+        "docs/**",
+        "**/*.md",
+        "**/*.rst",
+        "**/*.txt"
+      ],
+      "rule": "Install-time code runs. Prefer a locked install with scripts off."
+    },
+    {
+      "id": "dep-spec",
+      "lens": "security",
+      "severity": "check",
+      "pattern": "\"[@\\w/.-]+\":\\s*\"(?:[\\^~*]|latest|git\\+|github:|file:|https?:)",
+      "paths": [
+        "**/package.json"
+      ],
+      "rule": "A dependency is not pinned to an exact version."
+    },
+    {
+      "id": "body-limit",
+      "lens": "security",
+      "severity": "check",
+      "pattern": "express\\.(json|raw)\\(\\s*\\{",
+      "skipPaths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "A request body size limit is set. Larger limits are a denial-of-service surface."
+    },
+    {
+      "id": "test-sleep",
+      "lens": "tests",
+      "severity": "check",
+      "pattern": "setTimeout\\(\\s*r(esolve)?\\w*\\s*,\\s*\\d{3,}\\)|Date\\.now\\(\\)\\s*-\\s*\\w+\\s*[<>]\\s*\\d+",
+      "paths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "A wall-clock wait or time budget. Await the event instead."
+    },
+    {
+      "id": "test-real-home",
+      "lens": "tests",
+      "severity": "check",
+      "pattern": "homedir\\(\\)|process\\.env\\.HOME\\b(?!\\s*=)",
+      "paths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "rule": "A test reads the real home folder. Use a temporary one."
+    },
+    {
+      "id": "leftover",
+      "lens": "gates",
+      "severity": "check",
+      "pattern": "\\bdebugger\\b|console\\.log\\(\\s*['\"`](DEBUG|XXX|here|test)|\\b(TODO|FIXME|XXX)\\b(?!.*#\\d+)",
+      "inComments": true,
+      "skipPaths": [
+        "docs/**",
+        "**/*.md",
+        "**/*.rst",
+        "**/*.txt"
+      ],
+      "rule": "A debug leftover, or a TODO that names no tracked item."
+    }
+  ]
+}

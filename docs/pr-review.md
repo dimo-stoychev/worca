@@ -62,3 +62,48 @@ worca pr post --verdict <file> --dry-run [--json]
 It posts a run's verdict, or a verdict file, as a review on a GitHub or Azure DevOps pull request, from a script or CI. It uses the same poster as the automation rule: inline comments where a finding names a line, the fold into the review body when the host answers 422, and request changes with its fallback to a comment. It needs the `prReview` flag; with it off the command refuses and posts nothing.
 
 `--dry-run` is the silent mode: it checks the verdict and prints what would be posted, and posts nothing. Run it before anything is posted. The options, the limits on the verdict file, the tokens and the exit codes are in [the CLI guide](cli.md).
+
+## The plugin and its gate
+
+The `pr-review` plugin ships a workflow and a gate script. Install it from the Marketplace page's Browse tab, or with
+`worca plugin install pr-review`. It needs the `prReview` flag.
+
+It adds the workflow `wfp_pr-review_default`. Open it in the Workflows page and choose "Use as template" to get your
+own copy to edit. A review rule in [Git event automations](git-automations.md) can name either one.
+
+### What the gate does
+
+The first step is the script `prReviewGate`. It runs before any model and costs nothing:
+
+1. It diffs the PR against its base and writes the diff to a file for the reviewers.
+2. It runs the tripwire checks and the size and question checks from the criteria, before any model sees the code.
+3. It applies the skip rules. A PR that only changes docs, matches a skip path, or changes more lines than the limit
+   is skipped, and the workflow ends there.
+4. It chooses the reviewers: each lens is always on, or only when a changed file matches its paths.
+5. It decides whether the change needs a live check, from the paths that changed.
+
+A skipped run posts no review. It writes a short note saying why, and nothing goes to the PR.
+
+The gate has three params:
+
+| Param | Default | Meaning |
+| --- | --- | --- |
+| `base` | blank | The base ref to diff against. Blank reads it from the task. |
+| `criteriaDir` | `.worca/pr-review` | The folder on the base branch that holds the criteria. |
+| `maxDiffBytes` | 512000 | The largest diff handed to the reviewers, in bytes. |
+
+### The criteria files
+
+The criteria are three JSON files in `.worca/pr-review/` on the base branch:
+
+- `gate.json`: the skip rules, the size bands, the live-check paths, which reviewers run and when, and the questions
+  asked of certain changes.
+- `areas.json`: named areas with their paths, and the sensitive paths with the reason each one matters.
+- `tripwires.json`: patterns that flag a line in the diff, each with a lens, a severity, paths to skip and the rule it
+  breaks.
+
+Each file replaces the plugin's default file as a whole. Nothing is merged line by line. When a file is missing, or is
+not valid, the gate uses the plugin's default for that file and records a warning that names the file and the problem.
+
+A PR never changes its own criteria. The gate reads them from the base branch only, so a PR that edits
+`.worca/pr-review/` is judged by the old rules, and its edit applies from the next PR on.

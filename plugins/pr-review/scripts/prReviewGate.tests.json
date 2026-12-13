@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "not-a-checkout",
+      "name": "A folder that is not a git checkout is skipped",
+      "params": {},
+      "inputs": {},
+      "cwd": { "kind": "scratch" },
+      "expect": { "verdict": "blocking", "fired": ["skipped"] }
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "areas": [
+    {
+      "id": "deps",
+      "paths": [
+        "**/package.json",
+        "**/requirements*.txt",
+        "**/pyproject.toml",
+        "**/go.mod",
+        "**/Cargo.toml",
+        "**/Gemfile",
+        "**/package-lock.json",
+        "**/npm-shrinkwrap.json",
+        "**/yarn.lock",
+        "**/pnpm-lock.yaml",
+        "**/Cargo.lock",
+        "**/go.sum",
+        "**/poetry.lock",
+        "**/Gemfile.lock",
+        "**/composer.lock"
+      ]
+    },
+    {
+      "id": "ci",
+      "paths": [
+        ".github/**",
+        ".gitlab-ci.yml",
+        "azure-pipelines.yml"
+      ]
+    },
+    {
+      "id": "tests",
+      "paths": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ]
+    },
+    {
+      "id": "docs",
+      "paths": [
+        "docs/**",
+        "**/*.md",
+        "**/*.rst",
+        "**/*.txt"
+      ]
+    },
+    {
+      "id": "ui",
+      "paths": [
+        "**/*.{css,scss,html,jsx,tsx,vue,svelte}",
+        "public/**",
+        "assets/**",
+        "static/**"
+      ]
+    }
+  ],
+  "sensitive": [
+    {
+      "paths": [
+        "**/package.json",
+        "**/requirements*.txt",
+        "**/pyproject.toml",
+        "**/go.mod",
+        "**/Cargo.toml",
+        "**/Gemfile",
+        "**/package-lock.json",
+        "**/npm-shrinkwrap.json",
+        "**/yarn.lock",
+        "**/pnpm-lock.yaml",
+        "**/Cargo.lock",
+        "**/go.sum",
+        "**/poetry.lock",
+        "**/Gemfile.lock",
+        "**/composer.lock"
+      ],
+      "why": "supply chain: what gets installed changes"
+    },
+    {
+      "paths": [
+        ".github/**",
+        ".gitlab-ci.yml",
+        "azure-pipelines.yml"
+      ],
+      "why": "runs with the repository's tokens"
+    },
+    {
+      "paths": [
+        "**/Dockerfile",
+        "docker/**"
+      ],
+      "why": "container posture"
+    },
+    {
+      "paths": [
+        "**/migrations/**"
+      ],
+      "why": "data migrations"
+    },
+    {
+      "paths": [
+        "**/__snapshots__/**",
+        "**/*.snap"
+      ],
+      "why": "a snapshot change is a contract change"
+    }
+  ]
+}

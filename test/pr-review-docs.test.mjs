@@ -60,3 +60,11 @@ test('docs: worca pr post is documented with its flag, options and exit codes', 
   const row = read('docs/feature-flags.md').split('\n').find((l) => l.startsWith('| `prReview` |'));
   assert.ok(row && row.includes('worca pr post'));
 });
+
+test('docs: the plugin, its gate and the criteria files are documented', () => {
+  const page = read('docs/pr-review.md');
+  for (const s of ['wfp_pr-review_default', 'prReviewGate', '.worca/pr-review', 'gate.json', 'areas.json', 'tripwires.json']) {
+    assert.ok(page.includes(s), s);
+  }
+  assert.ok(read('docs/plugins.md').includes('pr-review'));
+});

@@ -1,0 +1,17 @@
+{
+  "name": "PR review",
+  "version": 2,
+  "domain": "coding",
+  "nodes": [
+    { "id": "n_task", "kind": "task", "x": 40, "y": 200, "config": {} },
+    { "id": "n_gate", "kind": "script", "key": "prReviewGate", "x": 320, "y": 200, "config": {} },
+    { "id": "n_out", "kind": "or", "x": 600, "y": 200, "config": { "arity": 2 } },
+    { "id": "n_end", "kind": "end", "x": 880, "y": 200, "config": {} }
+  ],
+  "wires": [
+    { "id": "w1", "from": { "node": "n_task", "port": "task" }, "to": { "node": "n_gate", "port": "task" } },
+    { "id": "w2", "from": { "node": "n_gate", "port": "skipped" }, "to": { "node": "n_out", "port": "in1" } },
+    { "id": "w3", "from": { "node": "n_gate", "port": "diff" }, "to": { "node": "n_out", "port": "in2" } },
+    { "id": "w4", "from": { "node": "n_out", "port": "out" }, "to": { "node": "n_end", "port": "result" } }
+  ]
+}
