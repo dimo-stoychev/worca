@@ -642,7 +642,7 @@ export function readReviewRow(pipelineId, kind, cycle) {
  * (readStepQuestions, chronological insert order). Always returns arrays (never
  * null) so callers render unconditionally.
  * @param {string} pipelineId
- * @returns {{clarify:{questions:Array, answers:Array}, reviews:Array<{kind:string,cycle:number,issues:Array,summary:string,fixed?:Array,checklist?:Array}>, stepQuestions:Array<{stepKey:string,round:number,nodeId:string,agentKey:string,questions:Array,answers:Array}>}}
+ * @returns {{clarify:{questions:Array, answers:Array}, reviews:Array<{kind:string,cycle:number,issues:Array,summary:string,fixed?:Array,checklist?:Array,verdict?:string,score?:number}>, stepQuestions:Array<{stepKey:string,round:number,nodeId:string,agentKey:string,questions:Array,answers:Array}>}}
  */
 export function readPipelineExtras(pipelineId) {
   const c = getDb().prepare('SELECT questions, answers FROM clarify WHERE pipeline_id = ?').get(pipelineId);
@@ -666,6 +666,8 @@ export function readPipelineExtras(pipelineId) {
       summary: typeof v.summary === 'string' ? v.summary : '',
       ...(Array.isArray(v.fixed) && v.fixed.length ? { fixed: v.fixed } : {}),
       ...(Array.isArray(v.checklist) ? { checklist: v.checklist } : {}),
+      ...(v.verdict === 'comment' || v.verdict === 'request_changes' ? { verdict: v.verdict } : {}),
+      ...(Number.isFinite(v.score) ? { score: v.score } : {}),
     };
   });
   // Away mode's stored answers, for the Q&A tab (only when it gave any: the shape stays as it was otherwise).

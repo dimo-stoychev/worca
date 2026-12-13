@@ -37,6 +37,16 @@ export async function newestItems(ghApi, { repo, path, accept, want = 30, perPag
   return { ok: true, items: items.slice(-want) };
 }
 
+/** The POST body of one GitHub review: a request for changes only when the review says so, otherwise a comment (never an approval). */
+export function githubReviewRequest({ commitId, review }) {
+  return {
+    ...(commitId ? { commit_id: commitId } : {}),
+    event: review.event === 'REQUEST_CHANGES' ? 'REQUEST_CHANGES' : 'COMMENT',
+    body: review.body,
+    comments: review.comments,
+  };
+}
+
 /** removeLabel, labelExists and createLabel for the automation host. */
 export function githubLabelOps(ghApi) {
   return {

@@ -109,6 +109,7 @@ test('adapter: comments in markdown, approvals read from the waiting work items,
   assert.deepEqual(threads.map((t) => t.body.status), [4, 1, 1]);
   assert.deepEqual(threads[1].body.threadContext, { filePath: '/src/a.js', rightFileStart: { line: 3, offset: 1 }, rightFileEnd: { line: 3, offset: 1 } });
   assert.ok(threads.every((t) => !('vote' in t.body)));
+  assert.ok(!calls.some((c) => /reviewers/.test(c.url)));
   assert.deepEqual((await host.prFiles({ repo: REPO, number: 7 })).files, ['src/a.js']);
   assert.deepEqual(await host.ownLogins(REPO), { logins: ['bot@acme.com', 'Worca Bot'], complete: true });   // the Code and the Boards token's accounts
   // Cached per organization and credentials: no second lookup within the hour, a fresh one for another token.
@@ -119,6 +120,35 @@ test('adapter: comments in markdown, approvals read from the waiting work items,
   const other = createAzureAutomationHost({ env: { ...ENV, WORCA_ADO_BOARDS_TOKEN: 'another-pat' } });
   await other.ownLogins(REPO);
   assert.equal(looked(), before + 2);
+});
+
+const requestChanges = { event: 'REQUEST_CHANGES', body: 'Summary', comments: [
+  { path: 'src/a.js', line: 3, body: 'Bad' }, { path: 'gone.js', line: 1, body: 'x' }] };
+const voteRoutes = (reviewers) => [
+  [/pullRequests\/7\/threads/, (c) => [c.body.threadContext?.filePath === '/gone.js' ? 400 : 200, {}]],
+  [/connectionData/, () => [200, { authenticatedUser: { id: 'bot-guid', providerDisplayName: 'Worca Bot' } }]],
+  [/pullRequests\/7\/reviewers\/bot-guid/, reviewers],
+];
+
+test('adapter: a review that requests changes votes \'Waiting for author\' as Worca\'s own identity', async () => {
+  const calls = fakeAzure(voteRoutes(() => [200, {}]));
+  const host = createAzureAutomationHost({ env: ENV });
+  const rv = await host.review({ repo: REPO, number: 7, review: requestChanges });
+  assert.deepEqual(rv, { ok: true, vote: { ok: true, value: -5 } });
+  assert.deepEqual(calls.filter((c) => /threads/.test(c.url)).map((t) => t.body.status), [4, 1, 1]);
+  const puts = calls.filter((c) => c.method === 'PUT');
+  assert.equal(puts.length, 1);
+  assert.match(puts[0].url, /\/pullRequests\/7\/reviewers\/bot-guid\?api-version=7\.1$/);
+  assert.deepEqual([puts[0].body, puts[0].auth], [{ vote: -5 }, basic('code-pat')]);
+});
+
+test('adapter: a refused vote does not fail the review', async () => {
+  const calls = fakeAzure(voteRoutes(() => [403, { message: 'no' }]));
+  const host = createAzureAutomationHost({ env: ENV });
+  const rv = await host.review({ repo: REPO, number: 7, review: requestChanges });
+  assert.equal(rv.ok, true);
+  assert.equal(rv.vote.ok, false);
+  assert.equal(calls.filter((c) => /threads/.test(c.url)).length, 3);
 });
 
 test('adapter: a PR head is fetched from its source branch; a fork\'s PR is refused', async () => {

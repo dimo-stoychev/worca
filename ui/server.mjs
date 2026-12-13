@@ -284,7 +284,7 @@ import { checkBrokerAtBoot } from '../src/core/broker-boot.mjs';
 import { secretFileRefusals } from '../src/core/secret-files.mjs';
 import { sealGithubAppKey, loadAppConfig, appBotLogin } from '../src/core/github-app.mjs';
 import { createOwnIdentityResolver } from '../src/core/automation-identity.mjs';
-import { createGithubIssuePictures, githubLabelOps, newestItems } from '../src/core/automation-github.mjs';
+import { createGithubIssuePictures, githubLabelOps, githubReviewRequest, newestItems } from '../src/core/automation-github.mjs';
 import { modelSlot, missingCredentials, describeMissing, workflowNeedsModel } from '../src/core/broker-routing.mjs';
 import { syncPluginSlots } from '../src/core/plugin-broker-slots.mjs';
 import { planClone, cloneProject, CloneError } from '../src/core/clone-project.mjs';
@@ -6307,9 +6307,9 @@ const automationHost = {
   // One issue's newest comments (the last page when there are several), for a rule that re-runs on comments.
   issueComments: ({ repo, number }) => newestItems(ghApi, { repo, path: `repos/${repo}/issues/${Number(number)}/comments`, want: CONVERSATION_LIMITS.comments }),
   comment: ({ repo, number, body }) => ghApi({ role: 'write', repo, method: 'POST', path: `repos/${repo}/issues/${Number(number)}/comments`, body: { body } }),
-  // One review, event COMMENT: Worca never approves or requests changes.
+  // One review: Worca never approves; it requests changes only when the review asks (prReview).
   review: ({ repo, number, commitId, review }) => ghApi({ role: 'write', repo, method: 'POST', path: `repos/${repo}/pulls/${Number(number)}/reviews`,
-    body: { ...(commitId ? { commit_id: commitId } : {}), event: 'COMMENT', body: review.body, comments: review.comments } }),
+    body: githubReviewRequest({ commitId, review }) }),
   prFiles: async ({ repo, number }) => {
     const r = await ghApi({ repo, path: `repos/${repo}/pulls/${Number(number)}/files?per_page=100` });
     return r.ok ? { ok: true, files: (Array.isArray(r.json) ? r.json : []).map((f) => f.filename) } : r;

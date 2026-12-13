@@ -39,3 +39,13 @@ test('docs: the settings-free mode is documented with its flag and its limits', 
   const row = read('docs/feature-flags.md').split('\n').find((l) => l.startsWith('| `prReview` |'));
   assert.ok(row && row.includes('checkout'));
 });
+
+test('docs: request changes and the verdict fields are documented with their flag', () => {
+  const page = read('docs/pr-review.md');
+  for (const s of ['request_changes', 'score', 'Waiting for author', 'prReview']) assert.ok(page.includes(s), s);
+  const auto = read('docs/git-automations.md');
+  assert.ok(!auto.includes('never requests changes'));
+  assert.ok(auto.includes('request_changes') || auto.includes('requests changes only'));
+  const row = read('docs/feature-flags.md').split('\n').find((l) => l.startsWith('| `prReview` |'));
+  assert.ok(row && row.includes('request_changes'));
+});

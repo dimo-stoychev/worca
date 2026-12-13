@@ -7,7 +7,7 @@ import { useTempHome } from './helpers/temp-home.mjs';
 import { getDb } from '../src/core/db.mjs';
 import {
   validateRule, normalizeFilter, normalizeLimits, decide, isTrusted, limitDecision, verifyGithubSignature, webhookEvents,
-  issueEvent, prEvent, subjectFor, buildTask, buildReview, foldReview, isApproval, planComment, createRule, updateRule, listRules,
+  issueEvent, prEvent, subjectFor, buildTask, buildReview, foldReview, asComment, isApproval, planComment, createRule, updateRule, listRules,
   claimEvent, getEvent, listEvents, recordDelivery, hasTriggerLabel, labelGoAhead, setAutoHandle, autoHandleState, pollTargets, createAutomationEngine, createAutomationRunner,
   setCursor, trustOf, hasUntrustedLabel, skipWords,
   AUTOMATION_MARKER, MISSED_GRACE_MS, DEFAULT_GUARDRAILS, MAX_QUEUED_PER_RULE,
@@ -200,6 +200,44 @@ test('buildReview: inline comments for path:line in the diff, the rest in the bo
   assert.match(buildReview([]).body, /No findings/);
 });
 
+const verdictReviews = (lastVerdict) => [
+  { cycle: 1, verdict: 'comment', score: 80, issues: [{ severity: 'minor', title: 'old', location: 'a.js:1' }], summary: 'old' },
+  { cycle: 2, verdict: lastVerdict, score: 35, summary: 'Two things', issues: [
+    { severity: 'major', title: 'Null deref', detail: 'x can be null', location: 'src/a.js:12' },
+    { severity: 'minor', title: 'General', location: 'the parser' },
+  ] },
+];
+
+test('buildReview: with verdictFields a request_changes verdict requests changes and carries its score', () => {
+  const r = buildReview(verdictReviews('request_changes'), { files: ['src/a.js'], verdictFields: true });
+  assert.equal(r.event, 'REQUEST_CHANGES');
+  assert.equal(r.score, 35);
+  assert.equal(buildReview(verdictReviews('comment'), { verdictFields: true }).event, 'COMMENT');
+  const folded = foldReview(r);
+  assert.equal(folded.event, 'REQUEST_CHANGES');
+  assert.equal(folded.score, 35);
+  assert.equal(folded.comments.length, 0);
+});
+
+test('buildReview: without verdictFields a request_changes verdict is still a COMMENT, exactly as today', () => {
+  const reviews = verdictReviews('request_changes');
+  const plain = verdictReviews('request_changes').map((r) => { const c = { ...r }; delete c.verdict; delete c.score; return c; });
+  const r = buildReview(reviews, { files: ['src/a.js'] });
+  assert.deepEqual(r, buildReview(plain, { files: ['src/a.js'] }));
+  assert.deepEqual(Object.keys(r), ['event', 'body', 'comments']);
+  assert.equal(r.event, 'COMMENT');
+});
+
+test('asComment: a refused request for changes becomes a comment that says so', () => {
+  const r = buildReview(verdictReviews('request_changes'), { files: ['src/a.js'], verdictFields: true });
+  const c = asComment(r, 'not allowed');
+  assert.equal(c.event, 'COMMENT');
+  assert.ok(c.body.endsWith('_Worca asked for changes, but the host refused it (not allowed). This review is posted as a comment._'));
+  assert.deepEqual(c.comments, r.comments);
+  assert.match(asComment(r, '').body, /refused it \(refused\)/);
+  assert.ok(asComment(r, 'x'.repeat(500)).body.includes(`(${'x'.repeat(200)})`));
+});
+
 test('isApproval: a collaborator\'s /worca approve, never Worca\'s own comment', () => {
   const c = (body, assoc = 'MEMBER', login = 'carol') => ({ body, author_association: assoc, user: { login } });
   assert.equal(isApproval(c('/worca approve')), true);
@@ -249,7 +287,7 @@ test('pollTargets: only projects with an enabled rule', () => {
 });
 
 /** An in-memory GitHub and run launcher. */
-function harness({ clock = { t: T0 + 120_000 }, flags = new Set() } = {}) {
+function harness({ clock = { t: T0 + 120_000 }, flags = new Set(), reviews = null } = {}) {
   const gh = { items: [], prs: new Map(), issues: new Map(), comments: [], posted: [], reviews: [], reviewStatus: [], files: ['src/a.js'] };
   const runs = new Map();   // runId -> { pipelineId, status, cost }
   const calls = { start: [], notify: [], stop: [], draft: [] };
@@ -285,7 +323,7 @@ function harness({ clock = { t: T0 + 120_000 }, flags = new Set() } = {}) {
     pipelineCost: (id) => [...runs.values()].find((r) => r.pipelineId === id)?.cost || 0,
     stopRun: async (id) => { calls.stop.push(id); },
     planText: async (id) => `## Root cause\nplan of ${id}`,
-    reviews: () => [{ cycle: 1, summary: 'One issue', issues: [{ severity: 'major', title: 'Bad', location: 'src/a.js:3' }] }],
+    reviews: reviews || (() => [{ cycle: 1, summary: 'One issue', issues: [{ severity: 'major', title: 'Bad', location: 'src/a.js:3' }] }]),
     openDraftPr: async (id) => { calls.draft.push(id); return { ok: true, url: `https://github.com/${REPO}/pull/77` }; },
     runUrl: () => null,
     notify: (n) => calls.notify.push(n),
@@ -507,6 +545,46 @@ test('engine: automatic review posts one COMMENT review per head, skips drafts a
   await h.engine.handleEvent(prEvent(REPO, pull(6, { draft: true })));
   await h.engine.handleEvent(prEvent(REPO, pull(99)));
   assert.equal(h.calls.start.length, 2);
+});
+
+const changesReviews = () => [{ cycle: 1, summary: 'x', verdict: 'request_changes', score: 30, issues: [{ severity: 'major', title: 'Bad', location: 'src/a.js:3' }] }];
+
+test('engine: with prReview on, a request_changes verdict posts a REQUEST_CHANGES review', async () => {
+  const h = harness({ flags: new Set(['prReview']), reviews: changesReviews });
+  rule({ event: 'pr.opened', action: 'review', workflowId: null });
+  h.gh.prs.set(4, pull(4));
+  await h.engine.handleEvent(prEvent(REPO, { ...pull(4), head: undefined }));
+  h.finish(1);
+  await h.engine.tick();
+  assert.equal(h.gh.reviews[0].review.event, 'REQUEST_CHANGES');
+  assert.match(h.calls.notify.at(-1).text || h.calls.notify.at(-1).message || JSON.stringify(h.calls.notify.at(-1)), /changes requested/);
+});
+
+test('engine: with prReview off, the same verdict posts a COMMENT review, exactly as today', async () => {
+  const h = harness({ reviews: changesReviews });
+  rule({ event: 'pr.opened', action: 'review', workflowId: null });
+  h.gh.prs.set(4, pull(4));
+  await h.engine.handleEvent(prEvent(REPO, { ...pull(4), head: undefined }));
+  h.finish(1);
+  await h.engine.tick();
+  assert.equal(h.gh.reviews[0].review.event, 'COMMENT');
+  assert.equal('score' in h.gh.reviews[0].review, false);
+  assert.match(JSON.stringify(h.calls.notify.at(-1)), /Review posted on PR #4\./);
+});
+
+test('engine: a host that refuses the request for changes still gets the review, as a comment', async () => {
+  const h = harness({ flags: new Set(['prReview']), reviews: changesReviews });
+  rule({ event: 'pr.opened', action: 'review', workflowId: null });
+  h.gh.prs.set(4, pull(4));
+  await h.engine.handleEvent(prEvent(REPO, { ...pull(4), head: undefined }));
+  h.gh.reviewStatus = [422, 422];
+  h.finish(1);
+  await h.engine.tick();
+  assert.equal(h.gh.reviews.length, 1);
+  assert.equal(h.gh.reviews[0].review.event, 'COMMENT');
+  assert.match(h.gh.reviews[0].review.body, /posted as a comment/);
+  assert.equal(listEvents()[0].status, 'done');
+  assert.equal(listEvents()[0].posted, true);
 });
 
 test('engine: with prReview on, a review rule that names a workflow starts that workflow', async () => {

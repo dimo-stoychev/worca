@@ -286,7 +286,7 @@ const REJECT_VERDICTS = new Set(['reject', 'rejected', 'fail', 'failed', 'change
 
 /**
  * Coerce arbitrary parsed data into the canonical review shape:
- *   { issues: [ { severity, title, detail, location } ], summary, fixed?, checklist?, closed? }
+ *   { issues: [ { severity, title, detail, location } ], summary, fixed?, checklist?, closed?, verdict?, score? }
  * `closed` holds the issues marked fixed/resolved/wontfix; they never block.
  * Always returns { issues: [], summary: '' } on bad input.
  */
@@ -309,8 +309,13 @@ export function normalizeReview(data) {
   // `fixed`: the refiner's issues found in its input and fixed in its output — information only, never blocking.
   const fixed = normalizeIssueList(data.fixed);
   const checklist = normalizeReviewChecklist(data.checklist);
+  // `verdict`: the review's own word, kept only as `comment` or `request_changes`; `score`: 0-100, rounded.
+  const verdictWord = word === 'comment' ? 'comment' : (word === 'request_changes' || word === 'changes_requested' ? 'request_changes' : '');
+  const score = typeof data.score === 'number' && Number.isFinite(data.score) && data.score >= 0 && data.score <= 100
+    ? Math.round(data.score) : null;
   return { issues, summary: asString(data.summary).trim(),
-    ...(fixed.length ? { fixed } : {}), ...(checklist ? { checklist } : {}), ...(closed.length ? { closed } : {}) };
+    ...(fixed.length ? { fixed } : {}), ...(checklist ? { checklist } : {}), ...(closed.length ? { closed } : {}),
+    ...(verdictWord ? { verdict: verdictWord } : {}), ...(score !== null ? { score } : {}) };
 }
 
 /** Normalised issues; with `withStatus`, a closed issue keeps its status (see CLOSED_STATUSES). */

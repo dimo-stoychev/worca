@@ -14,6 +14,7 @@
 //   fix       fix the issue, open a draft PR that closes it, turn on Watch PR for it
 //   review    review the PR's head and post ONE review (never an approval) with inline comments where they fit
 //             (the rule's own workflow when it names one and the prReview flag is on)
+//             With the prReview flag, a verdict of request_changes requests changes (GitHub) or votes 'Waiting for author' (Azure DevOps).
 //
 // Delivery: the server polls each repository that has a rule (conditional requests, a stored cursor) and, when a
 // webhook secret is set, also takes signed webhooks on /api/ingress/github. Both paths feed handleEvent, and one
@@ -1054,9 +1055,9 @@ export function fixComment({ prUrl = null, prs = null, error = null, forge = 'gi
 
 /**
  * The single review of a "PR → review" run, from the reviewer's verdicts: inline comments for findings whose
- * location is `path:line` (only paths in `files`, when given), the rest in the body. Never an approval.
+ * location is `path:line` (only paths in `files`, when given), the rest in the body. Never an approval. With `verdictFields` (the prReview flag), a last verdict of `request_changes` makes it a request for changes.
  */
-export function buildReview(reviews = [], { files = null, maxInline = 30 } = {}) {
+export function buildReview(reviews = [], { files = null, maxInline = 30, verdictFields = false } = {}) {
   const last = [...reviews].filter((r) => r && Array.isArray(r.issues)).sort((a, b) => (a.cycle || 0) - (b.cycle || 0)).pop();
   const issues = last ? last.issues : [];
   const inFiles = files ? new Set(files) : null;
@@ -1073,14 +1074,23 @@ export function buildReview(reviews = [], { files = null, maxInline = 30 } = {})
   const body = [AUTOMATION_MARKER, '### Worca review', '',
     summary || (issues.length ? `${issues.length} finding${issues.length === 1 ? '' : 's'}.` : 'No findings.'),
     ...(rest.length ? ['', ...rest] : [])].join('\n');
-  return { event: 'COMMENT', body, comments };
+  if (!verdictFields) return { event: 'COMMENT', body, comments };
+  const out = { event: last?.verdict === 'request_changes' ? 'REQUEST_CHANGES' : 'COMMENT', body, comments };
+  if (Number.isFinite(last?.score)) out.score = last.score;
+  return out;
 }
 
 /** The review again without inline comments (GitHub refuses the whole review when one line is outside the diff). */
 export function foldReview(review) {
   if (!review.comments.length) return review;
   const lines = review.comments.map((c) => `- \`${c.path}:${c.line}\` ${c.body.replace(/\n\n/g, ' — ')}`);
-  return { event: 'COMMENT', body: `${review.body}\n\n${lines.join('\n')}`, comments: [] };
+  return { event: review.event, ...(review.score !== undefined ? { score: review.score } : {}), body: `${review.body}\n\n${lines.join('\n')}`, comments: [] };
+}
+
+/** A request for changes the host refused, posted as a comment that says so. */
+export function asComment(review, reason) {
+  const why = String(reason || '').slice(0, 200) || 'refused';
+  return { ...review, event: 'COMMENT', body: `${review.body}\n\n_Worca asked for changes, but the host refused it (${why}). This review is posted as a comment._` };
 }
 
 /** `/worca approve` in a comment by a trusted author, not Worca's own. */
@@ -1152,7 +1162,7 @@ export function createAutomationRunner({ tick, intervalMs = 60_000, env = proces
  *   host.issueComments({ projectDir, repo, number })    → { ok, items }  (optional: one issue's newest comments, oldest first;
  *                          a rule with comment rounds puts them in the task)
  *   host.comment({ projectDir, repo, number, body })     → { ok }
- *   host.review({ projectDir, repo, number, commitId, review }) → { ok, status? }
+ *   host.review({ projectDir, repo, number, commitId, review }) → { ok, status?, vote?: { ok, value?, error? } }
  *   host.prFiles({ projectDir, repo, number })           → { ok, files: [path] }
  *   host.fetchPrHead({ projectDir, repo, number, headSha }) → { ok, ref, remote }  (a remote-tracking ref the run starts from)
  *   ownLogins(repo)        → Worca's own identities on that host: { logins, complete } (complete: every credential it
@@ -1801,15 +1811,24 @@ export function createAutomationEngine(deps = {}) {
     const reviews = (await deps.reviews?.(pipelineId)) || [];
     if (!reviews.length) return fail(event, rule, 'run-failed', 'the run wrote no review');
     const files = await H(event.repo).prFiles?.({ projectDir: rule.projectDir, repo: event.repo, number: event.number });
-    let review = buildReview(reviews, { files: files?.ok ? files.files : null });
+    let review = buildReview(reviews, { files: files?.ok ? files.files : null, verdictFields: flagOn('prReview') });
     let r = await H(event.repo).review({ projectDir: rule.projectDir, repo: event.repo, number: event.number, commitId: event.headSha, review });
     if (!r?.ok && r?.status === 422 && review.comments.length) {
       review = foldReview(review);
       r = await H(event.repo).review({ projectDir: rule.projectDir, repo: event.repo, number: event.number, commitId: event.headSha, review });
     }
+    if (!r?.ok && r?.status === 422 && review.event === 'REQUEST_CHANGES') {
+      review = asComment(review, r.error);
+      r = await H(event.repo).review({ projectDir: rule.projectDir, repo: event.repo, number: event.number, commitId: event.headSha, review });
+    }
     if (!r?.ok) { log(`automations: review on ${event.url}: ${r?.error || 'failed'}`); return event; }
+    let asked = review.event === 'REQUEST_CHANGES';
+    if (asked && r.vote?.ok === false) {
+      log(`automations: review on ${event.url}: the request for changes was not recorded: ${r.vote.error}`);
+      asked = false;
+    }
     const next = upd(event.id, { status: 'done', posted: true });
-    notify('done', next, rule, `Review posted on PR #${event.number}.`);
+    notify('done', next, rule, `Review posted on PR #${event.number}${asked ? ', changes requested' : ''}.`);
     changed();
     return next;
   }

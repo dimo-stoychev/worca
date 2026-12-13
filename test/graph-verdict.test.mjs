@@ -173,3 +173,25 @@ test('readVerdict: only a direct parse or ONE fenced block (1.4); unknown severi
     assert.deepEqual(u.unknownSeverities, ['catastrophic']);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('normalizeReview keeps the optional verdict word and score', () => {
+  const n = (extra) => protocol.normalizeReview({ issues: [], summary: 's', ...extra });
+  const c = n({ verdict: 'comment', score: 72.4 });
+  assert.equal(c.verdict, 'comment');
+  assert.equal(c.score, 72);
+  for (const v of ['request_changes', 'Request changes', 'changes-requested']) {
+    assert.equal(n({ verdict: v }).verdict, 'request_changes', v);
+  }
+  for (const v of ['reject', 'approve', '', 42]) assert.ok(!('verdict' in n({ verdict: v })), String(v));
+  for (const s of [-1, 101, '80', NaN, null]) assert.ok(!('score' in n({ score: s })), String(s));
+  assert.equal(n({ score: 0 }).score, 0);
+  assert.equal(n({ score: 100 }).score, 100);
+  assert.deepEqual(Object.keys(protocol.normalizeReview({ issues: [], summary: 's' })), ['issues', 'summary']);
+});
+
+test('normalizeReview: request_changes with no blocking issue still blocks', () => {
+  const r = protocol.normalizeReview({ issues: [], summary: 's', verdict: 'request_changes' });
+  assert.equal(r.issues.length, 1);
+  assert.equal(r.issues[0].severity, 'major');
+  assert.equal(r.verdict, 'request_changes');
+});

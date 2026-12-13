@@ -106,6 +106,13 @@ export function createAzureAutomationHost({ env = () => process.env, fetchHead, 
     if (!c) throw Object.assign(new Error(`not an Azure DevOps repository: ${repo}`), { kind: 'failed' });
     return c;
   };
+  /** The id of the account behind the Code write token (the reviewer Worca votes as). */
+  const codeIdentity = async (c) => {
+    const { json } = await code('write', `https://dev.azure.com/${enc(c.org)}/_apis/connectionData`, { version: '7.1-preview.1' });
+    const id = json?.authenticatedUser?.id;
+    if (!id) throw new Error('no authenticated user');
+    return id;
+  };
   const getPullRaw = async (c, number) => (await code('read', `${repoApi(c)}/pullrequests/${Number(number)}`)).json;
 
   return {
@@ -199,7 +206,7 @@ export function createAzureAutomationHost({ env = () => process.env, fetchHead, 
     },
     /**
      * The review: one summary thread (created closed: information, like Watch PR's PR comments) and one active
-     * thread per inline finding, anchored on the right side of its file. Never a vote. The summary failing fails the
+     * thread per inline finding, anchored on the right side of its file. No vote, except Worca's own 'Waiting for author' (-5) when the review requests changes (prReview); never an approval. The summary failing fails the
      * review (retried); an inline thread that Azure refuses is left out rather than posting the review twice.
      */
     async review({ repo, number, review }) {
@@ -213,7 +220,12 @@ export function createAzureAutomationHost({ env = () => process.env, fetchHead, 
               threadContext: { filePath: `/${String(x.path).replace(/^\/+/, '')}`, rightFileStart: { line: x.line, offset: 1 }, rightFileEnd: { line: x.line, offset: 1 } } } });
           } catch { /* that line is not in the PR: the summary already holds the finding's text */ }
         }
-        return { ok: true };
+        if (review.event !== 'REQUEST_CHANGES') return { ok: true };
+        try {
+          const id = await codeIdentity(c);
+          await code('write', `${repoApi(c)}/pullRequests/${Number(number)}/reviewers/${encodeURIComponent(id)}`, { method: 'PUT', version: '7.1', body: { vote: -5 } });
+          return { ok: true, vote: { ok: true, value: -5 } };
+        } catch (e) { return { ok: true, vote: { ok: false, error: failure(e).error } }; }   // the threads are posted: never fail the review
       } catch (e) { return failure(e); }
     },
     /** The paths the PR changes, at its latest iteration (without the leading slash Azure gives them). */
