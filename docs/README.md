@@ -100,3 +100,4 @@ Start with the [project README](../README.md) for what Worca is and a quick star
 - [Required checks](required-checks.md): the admin checklist that makes dev require CI gate, parity and Firefox e2e
 - [Changelog](changelog/README.md): the release pages behind docs.worca.dev/changelog
 - [Screenshots](screenshots.md): how the shots in the README and docs are made
+- [PR review: proof of the two open points](pr-review-proof.md): the review workflow walk in mock mode and how to start agents without a checkout's settings, hooks and MCP servers

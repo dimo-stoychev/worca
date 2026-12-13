@@ -1,0 +1,41 @@
+{
+  "metaVersion": 2,
+  "key": "proofChallenge",
+  "displayName": "Proof Challenge",
+  "description": "Fixture challenger",
+  "color": "amber",
+  "agentFile": "proofChallenge.md",
+  "runnerType": "verifier",
+  "needsRepo": true,
+  "mockRole": "reviewer",
+  "verdict": {
+    "filename": "challenge-cycle{cycle}.json"
+  },
+  "inputs": [
+    {
+      "id": "security",
+      "type": "md"
+    },
+    {
+      "id": "core",
+      "type": "md"
+    },
+    {
+      "id": "tests",
+      "type": "md"
+    },
+    {
+      "id": "design",
+      "type": "md"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "challenged",
+      "type": "md",
+      "when": "always",
+      "filename": "challenge.md"
+    }
+  ],
+  "order": 900
+}

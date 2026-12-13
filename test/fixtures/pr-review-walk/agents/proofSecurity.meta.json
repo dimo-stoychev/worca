@@ -1,0 +1,29 @@
+{
+  "metaVersion": 2,
+  "key": "proofSecurity",
+  "displayName": "Proof Security",
+  "description": "Fixture security reviewer",
+  "color": "blue",
+  "agentFile": "proofSecurity.md",
+  "runnerType": "verifier",
+  "needsRepo": true,
+  "mockRole": "reviewer",
+  "verdict": {
+    "filename": "security-review-cycle{cycle}.json"
+  },
+  "inputs": [
+    {
+      "id": "diff",
+      "type": "md"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "review",
+      "type": "md",
+      "when": "always",
+      "filename": "security-review.md"
+    }
+  ],
+  "order": 900
+}

@@ -1,0 +1,29 @@
+{
+  "metaVersion": 2,
+  "key": "proofDesign",
+  "displayName": "Proof Design",
+  "description": "Fixture design reviewer",
+  "color": "blue",
+  "agentFile": "proofDesign.md",
+  "runnerType": "verifier",
+  "needsRepo": true,
+  "mockRole": "reviewer",
+  "verdict": {
+    "filename": "design-review-cycle{cycle}.json"
+  },
+  "inputs": [
+    {
+      "id": "diff",
+      "type": "md"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "review",
+      "type": "md",
+      "when": "always",
+      "filename": "design-review.md"
+    }
+  ],
+  "order": 900
+}

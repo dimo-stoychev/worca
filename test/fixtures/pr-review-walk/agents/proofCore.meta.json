@@ -1,0 +1,29 @@
+{
+  "metaVersion": 2,
+  "key": "proofCore",
+  "displayName": "Proof Core",
+  "description": "Fixture core reviewer",
+  "color": "blue",
+  "agentFile": "proofCore.md",
+  "runnerType": "verifier",
+  "needsRepo": true,
+  "mockRole": "reviewer",
+  "verdict": {
+    "filename": "core-review-cycle{cycle}.json"
+  },
+  "inputs": [
+    {
+      "id": "diff",
+      "type": "md"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "review",
+      "type": "md",
+      "when": "always",
+      "filename": "core-review.md"
+    }
+  ],
+  "order": 900
+}

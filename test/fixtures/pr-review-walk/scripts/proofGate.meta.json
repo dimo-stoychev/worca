@@ -1,0 +1,23 @@
+{
+  "key": "proofGate",
+  "metaVersion": 2,
+  "displayName": "Proof gate",
+  "runtime": "node",
+  "file": "proofGate.mjs",
+  "params": [
+    {
+      "id": "base",
+      "type": "string",
+      "default": "HEAD~1"
+    }
+  ],
+  "inputs": [],
+  "outputs": [
+    {
+      "id": "diff",
+      "type": "md",
+      "when": "always",
+      "filename": "pr-diff-cycle{cycle}.md"
+    }
+  ]
+}

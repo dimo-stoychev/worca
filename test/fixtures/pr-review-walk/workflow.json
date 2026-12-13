@@ -1,0 +1,216 @@
+{
+  "id": "wf_pr_review_walk",
+  "name": "PR review walk",
+  "version": 2,
+  "domain": "coding",
+  "nodes": [
+    {
+      "id": "n_task",
+      "kind": "task",
+      "x": 0,
+      "y": 0,
+      "config": {}
+    },
+    {
+      "id": "n_gate",
+      "kind": "script",
+      "key": "proofGate",
+      "x": 300,
+      "y": 0,
+      "config": {}
+    },
+    {
+      "id": "n_sec",
+      "kind": "agent",
+      "key": "proofSecurity",
+      "x": 600,
+      "y": -225,
+      "config": {}
+    },
+    {
+      "id": "n_core",
+      "kind": "agent",
+      "key": "proofCore",
+      "x": 600,
+      "y": -75,
+      "config": {}
+    },
+    {
+      "id": "n_tests",
+      "kind": "agent",
+      "key": "proofTests",
+      "x": 600,
+      "y": 75,
+      "config": {}
+    },
+    {
+      "id": "n_design",
+      "kind": "agent",
+      "key": "proofDesign",
+      "x": 600,
+      "y": 225,
+      "config": {}
+    },
+    {
+      "id": "n_chal",
+      "kind": "agent",
+      "key": "proofChallenge",
+      "x": 900,
+      "y": 0,
+      "config": {
+        "awaitAll": true
+      }
+    },
+    {
+      "id": "n_asm",
+      "kind": "script",
+      "key": "proofAssemble",
+      "x": 1200,
+      "y": 0,
+      "config": {
+        "awaitAll": true
+      }
+    },
+    {
+      "id": "n_end",
+      "kind": "end",
+      "x": 1500,
+      "y": 0,
+      "config": {}
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "from": {
+        "node": "n_task",
+        "port": "task"
+      },
+      "to": {
+        "node": "n_gate",
+        "port": "await"
+      }
+    },
+    {
+      "id": "w2",
+      "from": {
+        "node": "n_gate",
+        "port": "diff"
+      },
+      "to": {
+        "node": "n_sec",
+        "port": "diff"
+      }
+    },
+    {
+      "id": "w3",
+      "from": {
+        "node": "n_gate",
+        "port": "diff"
+      },
+      "to": {
+        "node": "n_core",
+        "port": "diff"
+      }
+    },
+    {
+      "id": "w4",
+      "from": {
+        "node": "n_gate",
+        "port": "diff"
+      },
+      "to": {
+        "node": "n_tests",
+        "port": "diff"
+      }
+    },
+    {
+      "id": "w5",
+      "from": {
+        "node": "n_gate",
+        "port": "diff"
+      },
+      "to": {
+        "node": "n_design",
+        "port": "diff"
+      }
+    },
+    {
+      "id": "w6",
+      "from": {
+        "node": "n_sec",
+        "port": "review"
+      },
+      "to": {
+        "node": "n_chal",
+        "port": "security"
+      }
+    },
+    {
+      "id": "w7",
+      "from": {
+        "node": "n_core",
+        "port": "review"
+      },
+      "to": {
+        "node": "n_chal",
+        "port": "core"
+      }
+    },
+    {
+      "id": "w8",
+      "from": {
+        "node": "n_tests",
+        "port": "review"
+      },
+      "to": {
+        "node": "n_chal",
+        "port": "tests"
+      }
+    },
+    {
+      "id": "w9",
+      "from": {
+        "node": "n_design",
+        "port": "review"
+      },
+      "to": {
+        "node": "n_chal",
+        "port": "design"
+      }
+    },
+    {
+      "id": "w10",
+      "from": {
+        "node": "n_chal",
+        "port": "challenged"
+      },
+      "to": {
+        "node": "n_asm",
+        "port": "challenged"
+      }
+    },
+    {
+      "id": "w11",
+      "from": {
+        "node": "n_gate",
+        "port": "diff"
+      },
+      "to": {
+        "node": "n_asm",
+        "port": "diff"
+      }
+    },
+    {
+      "id": "w12",
+      "from": {
+        "node": "n_asm",
+        "port": "review"
+      },
+      "to": {
+        "node": "n_end",
+        "port": "result"
+      }
+    }
+  ]
+}

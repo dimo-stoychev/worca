@@ -1,0 +1,29 @@
+{
+  "metaVersion": 2,
+  "key": "proofTests",
+  "displayName": "Proof Tests",
+  "description": "Fixture tests reviewer",
+  "color": "blue",
+  "agentFile": "proofTests.md",
+  "runnerType": "verifier",
+  "needsRepo": true,
+  "mockRole": "reviewer",
+  "verdict": {
+    "filename": "tests-review-cycle{cycle}.json"
+  },
+  "inputs": [
+    {
+      "id": "diff",
+      "type": "md"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "review",
+      "type": "md",
+      "when": "always",
+      "filename": "tests-review.md"
+    }
+  ],
+  "order": 900
+}

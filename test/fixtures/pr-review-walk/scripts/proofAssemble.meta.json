@@ -1,0 +1,29 @@
+{
+  "key": "proofAssemble",
+  "metaVersion": 2,
+  "displayName": "Proof assemble",
+  "runtime": "node",
+  "file": "proofAssemble.mjs",
+  "params": [],
+  "inputs": [
+    {
+      "id": "challenged",
+      "type": "md"
+    },
+    {
+      "id": "diff",
+      "type": "md"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "review",
+      "type": "md",
+      "when": "always",
+      "filename": "pr-review-cycle{cycle}.md"
+    }
+  ],
+  "verdict": {
+    "filename": "impl-review-cycle{cycle}.json"
+  }
+}
