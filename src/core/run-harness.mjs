@@ -4310,6 +4310,7 @@ export class RunHarness extends EventEmitter {
       if (this.claude.mock || (remote && helperEngineFor(name) !== name) || typeof adapter.preflight !== 'function') continue;
       // The run's bin belongs to the run's engine: a harness only steps reach is checked on its own default binary.
       const r = await adapter.preflight({ ...(name === dflt && this.claude.bin ? { bin: this.claude.bin } : {}), ...(name === 'codex' ? { signIn: this._codexSignIn } : {}),
+        ...(name === 'gemini' ? { models: [...await this._engineSpawnModels('gemini', null)].filter((m) => typeof m === 'string' && m) } : {}),
         ...(name === 'opencode' ? { defaultModel: await this._opencodeOnDefaultModel(), envScrub: !!guardrails?.envScrub,
           envAllowlist: guardrails?.envScrub ? guardrails.envAllowlist : undefined } : {}) });
       if (r?.refusal && !remote) throw engineRefusal(name, r.refusal, plan.steps[name]);

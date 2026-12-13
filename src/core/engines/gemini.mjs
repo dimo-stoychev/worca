@@ -448,32 +448,75 @@ export function classifyGeminiError(err) {
   return null;
 }
 
+export const AGY_VERIFIED_VERSION = '1.5.30';
+
+/** Compare two `major.minor.patch` version strings; true when `actual` is strictly older than `min`. Pure. */
+export function isOlderAgyVersion(actual, min = AGY_VERIFIED_VERSION) {
+  const a = /(\d+)\.(\d+)\.(\d+)/.exec(String(actual || ''));
+  const b = /(\d+)\.(\d+)\.(\d+)/.exec(String(min || ''));
+  if (!a || !b) return false;
+  for (let i = 1; i <= 3; i++) {
+    const da = Number(a[i]); const db = Number(b[i]);
+    if (da !== db) return da < db;
+  }
+  return false;
+}
+
 /** Run-start check (engines/index.mjs `preflight`). Never rejects: {refusal} | {warning} | {}.
- *  Runs `agy login --status`, which exits 0 when signed in and 1 when signed out (verified on agy 1.5.30; an unknown
- *  flag exits 2). Any other exit is not a sign-in answer, so it warns with agy's own words instead of refusing. */
-export function geminiPreflight({ bin = geminiDefaultBin(), timeoutMs = 10000, env = process.env } = {}) {
-  return new Promise((resolvePromise) => {
-    if (isRetiredGeminiBin(bin)) { resolvePromise({ refusal: `${bin}: ${RETIRED_GEMINI_HINT}`, cause: 'install' }); return; }
-    execCli(GEMINI_CLI, bin, ['login', '--status'], { timeout: timeoutMs, env: { ...process.env, ...env } }, (err, stdout = '', stderr = '') => {
-      if (err && typeof err.code !== 'number') {
-        resolvePromise(/^(ENOENT|EACCES|EINVAL)$/.test(String(err.code))
-          ? { refusal: cliRefusal({ bin, err, install: 'install Antigravity CLI (`agy`), or point WORCA_AGY_BIN at it' }), cause: cliCause(err) }
-          : { warning: `could not check Antigravity sign-in (${err.message})` });
-        return;
-      }
-      const all = `${stdout}\n${stderr}`;
-      if ((err && err.code === 1) || (!err && /not (?:logged|signed) in|unauthenticated/i.test(all))) {
-        resolvePromise({ refusal: `${bin} is not signed in; ${GEMINI_SIGNED_OUT_HINT}`, cause: 'signin' });
-        return;
-      }
-      if (err) {
-        const said = String(stderr || stdout || '').trim().split('\n').filter(Boolean).slice(-1)[0] || `exit ${err.code}`;
-        resolvePromise({ warning: `could not check Antigravity sign-in (\`${bin} login --status\` exited ${err.code}: ${said.slice(0, 300)})` });
-        return;
-      }
-      resolvePromise({});
+ *  Runs `agy login --status` (0 = signed in, 1 = signed out, verified on agy 1.5.30; any other exit warns instead
+ *  of refusing), warns (never refuses) when `agy --version` is older than AGY_VERIFIED_VERSION, and when `models`
+ *  are supplied checks them against `agy models` (failing open if the list cannot be read). */
+export async function geminiPreflight({ bin = geminiDefaultBin(), timeoutMs = 10000, env = process.env, models = null } = {}) {
+  if (isRetiredGeminiBin(bin)) return { refusal: `${bin}: ${RETIRED_GEMINI_HINT}`, cause: 'install' };
+  const exec = (args) => new Promise((resolvePromise) => {
+    execCli(GEMINI_CLI, bin, args, { timeout: timeoutMs, env: { ...process.env, ...env } }, (err, stdout = '', stderr = '') => {
+      resolvePromise({ err, stdout: String(stdout), stderr: String(stderr) });
     });
   });
+
+  const login = await exec(['login', '--status']);
+  if (login.err && typeof login.err.code !== 'number') {
+    return /^(ENOENT|EACCES|EINVAL)$/.test(String(login.err.code))
+      ? { refusal: cliRefusal({ bin, err: login.err, install: 'install Antigravity CLI (`agy`), or point WORCA_AGY_BIN at it' }), cause: cliCause(login.err) }
+      : { warning: `could not check Antigravity sign-in (${login.err.message})` };
+  }
+  const all = `${login.stdout}\n${login.stderr}`;
+  if ((login.err && login.err.code === 1) || (!login.err && /not (?:logged|signed) in|unauthenticated/i.test(all))) {
+    return { refusal: `${bin} is not signed in; ${GEMINI_SIGNED_OUT_HINT}`, cause: 'signin' };
+  }
+  if (login.err) {
+    const said = String(login.stderr || login.stdout || '').trim().split('\n').filter(Boolean).slice(-1)[0] || `exit ${login.err.code}`;
+    return { warning: `could not check Antigravity sign-in (\`${bin} login --status\` exited ${login.err.code}: ${said.slice(0, 300)})` };
+  }
+
+  const wanted = [...new Set((Array.isArray(models) ? models : []).filter((m) => typeof m === 'string' && m.trim()).map((m) => m.trim()))];
+  const [ver, listedRes] = await Promise.all([
+    exec(['--version']),
+    wanted.length ? exec(['models']) : Promise.resolve(null),
+  ]);
+
+  if (listedRes && !listedRes.err) {
+    const offered = parseAgyModels(listedRes.stdout);
+    if (offered.length) {
+      const offeredSet = new Set(offered.map((m) => m.id.toLowerCase()));
+      const missing = wanted.filter((m) => !offeredSet.has(m.toLowerCase()));
+      if (missing.length) {
+        const list = missing.length === 1 ? `model "${missing[0]}"` : `models ${missing.map((m) => `"${m}"`).join(', ')}`;
+        return {
+          refusal: `Antigravity (${bin}) does not offer ${list}; pick another model on the Models page (or import offered models from Antigravity)`,
+          cause: 'model',
+        };
+      }
+    }
+  }
+
+  if (!ver.err) {
+    const m = /(\d+\.\d+\.\d+)/.exec(`${ver.stdout}\n${ver.stderr}`);
+    if (m && isOlderAgyVersion(m[1], AGY_VERIFIED_VERSION)) {
+      return { warning: `Antigravity CLI (${bin}) is version ${m[1]}; worca was verified on ${AGY_VERIFIED_VERSION} or newer` };
+    }
+  }
+  return {};
 }
 
 // ── spawn ────────────────────────────────────────────────────────────────────

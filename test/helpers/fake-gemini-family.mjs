@@ -30,7 +30,7 @@ export function qwenReplyLines(text, sessionId = '00000000-0000-4000-8000-000000
  * @param {'agy'|'qwen'} name
  * @param {{lines?:object[], exit?:number, stderr?:string, resumeError?:string|null, resumeExit?:number, modelsOut?:string|null, signedOut?:boolean, loginStatus?:{exit:number, stderr?:string}|null}} [o]
  */
-function fakeBin(dir, name, { lines, exit = 0, stderr = '', resumeError = null, resumeExit = 1, resumeStdout = null, modelsOut = null, signedOut = false, loginStatus = null } = {}) {
+function fakeBin(dir, name, { lines, exit = 0, stderr = '', resumeError = null, resumeExit = 1, resumeStdout = null, modelsOut = null, signedOut = false, loginStatus = null, version = '1.5.30' } = {}) {
   const bin = join(dir, name);
   const rec = join(dir, `${name}-record.json`);
   const out = join(dir, `${name}-out.jsonl`);
@@ -49,12 +49,14 @@ function fakeBin(dir, name, { lines, exit = 0, stderr = '', resumeError = null, 
     : signedOut
     ? 'if [ "$1" = "login" ] && [ "$2" = "--status" ]; then echo "Not logged in." >&2; exit 1; fi\n'
     : 'if [ "$1" = "login" ] && [ "$2" = "--status" ]; then echo "Signed in as test@example.com (Google OAuth)."; exit 0; fi\n';
-  const modelsBranch = modelsFile ? `if [ "$1" = "models" ]; then cat ${JSON.stringify(modelsFile)}; exit 0; fi\n` : '';
+  const modelsBranch = modelsFile
+    ? `if [ "$1" = "models" ]; then cat ${JSON.stringify(modelsFile)}; exit 0; fi\n`
+    : 'if [ "$1" = "models" ]; then exit 1; fi\n';
   const resume = resumeStdout
     ? `for a in "$@"; do if [ "$a" = "--resume" ]; then cat > /dev/null; printf '%s\\n' ${JSON.stringify(resumeStdout)}; exit ${resumeExit}; fi; done\n`
     : resumeError
       ? `for a in "$@"; do if [ "$a" = "--resume" ]; then cat > /dev/null; echo ${JSON.stringify(resumeError)} >&2; exit ${resumeExit}; fi; done\n` : '';
-  writeFileSync(bin, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo 1.5.30; exit 0; fi\n${loginBranch}${modelsBranch}${resume}` +
+  writeFileSync(bin, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo ${JSON.stringify(version)}; exit 0; fi\n${loginBranch}${modelsBranch}${resume}` +
     `node -e '${record}' -- "$@"\ncat ${JSON.stringify(err)} >&2\ncat ${JSON.stringify(out)}\nexit ${exit}\n`);
   chmodSync(bin, 0o755);
   const read = () => (existsSync(rec) ? JSON.parse(readFileSync(rec, 'utf8')) : null);

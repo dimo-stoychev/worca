@@ -10,6 +10,7 @@ import { useTempHome } from './helpers/temp-home.mjs';
 import {
   buildGeminiArgs, agyUserMessage, createGeminiNormalizer, geminiRulePlan, agyExactPath, unenforcedRules, partialRules,
   agySettingsDoc, agyMcpServers, agyMcpProblems, parseAgyModels, agyModels, classifyGeminiError, geminiPreflight,
+  isOlderAgyVersion, AGY_VERIFIED_VERSION,
   runGeminiProcess, geminiCapabilities, GEMINI_SESSION_PREFIX, GEMINI_INSTRUCTION_FILES,
 } from '../src/core/engines/gemini.mjs';
 import { agyBinOf, isRetiredGeminiBin } from '../src/core/engines/cli-specs.mjs';
@@ -227,6 +228,42 @@ test('geminiPreflight verifies agy login --status and refuses missing binary or 
   const odd = await geminiPreflight({ bin: fakeGemini(tmp(), 'ok', { loginStatus: { exit: 2, stderr: 'flag provided but not defined: -status' } }).bin });
   assert.equal(odd.refusal, undefined);
   assert.match(odd.warning, /exited 2: flag provided but not defined/);
+
+  // Older agy versions warn rather than refusing (A-2).
+  assert.equal(isOlderAgyVersion('1.5.29', AGY_VERIFIED_VERSION), true);
+  assert.equal(isOlderAgyVersion('1.5.30', AGY_VERIFIED_VERSION), false);
+  assert.equal(isOlderAgyVersion('1.6.0', AGY_VERIFIED_VERSION), false);
+  const older = await geminiPreflight({ bin: fakeGemini(tmp(), 'ok', { version: '1.5.29' }).bin });
+  assert.equal(older.refusal, undefined);
+  assert.match(older.warning, /version 1\.5\.29.*1\.5\.30/);
+
+  // Model availability pre-check against `agy models` (R-po-15 / A-6): refuses unoffered models, fails open if list cannot be read.
+  const withModels = fakeGemini(tmp(), 'ok', { modelsOut: 'gemini-4-neon-high  Gemini 4 Neon (High)\n' });
+  assert.deepEqual(await geminiPreflight({ bin: withModels.bin, models: ['gemini-4-neon-high'] }), {});
+  const badModel = await geminiPreflight({ bin: withModels.bin, models: ['gemini-2.5-pro'] });
+  assert.equal(badModel.cause, 'model');
+  assert.match(badModel.refusal, /does not offer model "gemini-2\.5-pro"/);
+  assert.deepEqual(await geminiPreflight({ bin: fake.bin, models: ['gemini-2.5-pro'] }), {}, 'fails open when agy models fails');
+
+  // RunHarness.engineStartRefusal passes the run's AGY model into geminiPreflight and refuses unoffered models non-overridably.
+  // Sandbox HOME so settings.json writes never touch the developer's real ~/.worca-cc/settings.json.
+  const proj = tmp();
+  const prevAllow = process.env.WORCA_TEST_ALLOW_HOME_FALLBACK;
+  const prevHome = process.env.HOME;
+  process.env.HOME = tmp();
+  process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
+  try {
+    await addGlobalModel({ id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', engine: 'gemini' });
+    const o = createOrchestrator({ projectDir: proj, prompt: 'hi', guardrailsId: 'permissive', workMode: 'folder', claude: { engine: 'gemini', model: 'gemini-2.5-pro', bin: withModels.bin } });
+    const ref = await o.engineStartRefusal();
+    assert.ok(ref);
+    assert.equal(ref.overridable, false);
+    assert.match(ref.error, /does not offer model "gemini-2\.5-pro"/);
+  } finally {
+    if (prevAllow === undefined) delete process.env.WORCA_TEST_ALLOW_HOME_FALLBACK;
+    else process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = prevAllow;
+    if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+  }
 });
 
 test('runGeminiProcess calls onUsageLimit on a usage-limit failure only', POSIX, async () => {

@@ -1504,11 +1504,18 @@ export function utilityModelsSetting() {
   return isObj(value) ? value : {};
 }
 /** Ask Worca's engine for NEW chats (cascading-settings-design.md D17): user-only; a chat can move to another engine later (#943, POST /api/ask/threads/:id/engine).
- *  Drops any stored engine that is no longer a Chat engine (e.g. a leftover `gemini` from Gemini CLI) so new chats and Settings fall back cleanly to Claude. */
+ *  Drops any stored engine that is no longer a Chat engine (e.g. a leftover `gemini` from Gemini CLI) so new chats fall back cleanly to Claude. */
 export function askEngineSetting() {
   if (homeGuarded()) return undefined;
   const value = readSettings().askEngine;
   return ASK_ENGINES.includes(value) ? value : undefined;
+}
+/** A saved `askEngine` that is a known run engine no longer available for Chat (e.g. `gemini` after replacing Gemini CLI with Antigravity), or null.
+ *  Surfaced in Settings › Chat so the user sees it as unavailable and picks a replacement instead of it disappearing silently. */
+export function askEngineUnavailableSetting() {
+  if (homeGuarded()) return null;
+  const value = readSettings().askEngine;
+  return typeof value === 'string' && RUN_ENGINES.includes(value) && !ASK_ENGINES.includes(value) ? value : null;
 }
 /** The Ask model slot per engine, { claude?: {model, effort}, codex?: {model, effort} } (D17). */
 export function askModelsSetting() {

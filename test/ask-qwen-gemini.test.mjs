@@ -113,14 +113,15 @@ test('a Qwen chat takes only Qwen models', async () => {
   assert.equal(chatEngine({ model: 'x', engine: 'gemini' }), 'claude', 'non-chat engines fall back to claude');
 });
 
-test('a leftover settings.json askEngine="gemini" from Gemini CLI falls back cleanly to Claude (#1941)', async () => {
-  const { askEngineSetting } = await import('../src/core/settings.mjs');
+test('a leftover settings.json askEngine="gemini" from Gemini CLI falls back cleanly to Claude and surfaces askEngineUnavailable (#1941)', async () => {
+  const { askEngineSetting, askEngineUnavailableSetting } = await import('../src/core/settings.mjs');
   const { resolveSetting } = await import('../src/core/settings-cascade.mjs');
   const file = join(scratchHome, '.worca-cc', 'settings.json');
   try {
     mkdirSync(join(scratchHome, '.worca-cc'), { recursive: true });
     writeFileSync(file, JSON.stringify({ askEngine: 'gemini' }));
     assert.equal(askEngineSetting(), undefined);
+    assert.equal(askEngineUnavailableSetting(), 'gemini');
     assert.equal(resolveSetting('askEngine').value, 'claude');
   } finally {
     rmSync(file, { force: true });

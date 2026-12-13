@@ -90,3 +90,21 @@ test('index.html carries the card; app.js paints and saves it', () => {
   assert.match(app, /renderAskEngineSection\(/);
   assert.match(app, /askPatchToSettingsBody\(readAskEngineSection\(/);
 });
+
+test('renderAskEngineSection: a saved unavailable Chat engine (e.g. gemini) is shown as unavailable without switching by itself', () => {
+  const dom = trackDom(new JSDOM('<div id="h"></div>'));
+  const host = dom.window.document.getElementById('h');
+  renderAskEngineSection(host, { catalog: CATALOG, askEngine: undefined, askEngineUnavailable: 'gemini', defaults: {} });
+  const sel = host.querySelector('[data-setting="askEngine"] select');
+  assert.equal(sel.value, 'gemini');
+  const opt = sel.querySelector('option[value="gemini"]');
+  assert.equal(opt.disabled, true);
+  assert.equal(opt.textContent, 'Antigravity (AGY) (unavailable)');
+  assert.match(host.querySelector('.ask-engine-unavailable').textContent, /Antigravity \(AGY\).*no longer available for Chat/);
+  // Picking another engine (or clicking Use default) marks askEngine dirty for Save.
+  sel.value = 'codex';
+  sel.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  assert.deepEqual(askPatchToSettingsBody(readAskEngineSection(host)), { askEngine: 'codex' });
+  host.querySelector('[data-setting="askEngine"] .inherit-clear').click();
+  assert.deepEqual(askPatchToSettingsBody(readAskEngineSection(host)), { askEngine: null });
+});

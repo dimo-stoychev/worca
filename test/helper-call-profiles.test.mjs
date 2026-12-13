@@ -91,6 +91,11 @@ test('notReadyWords: four shapes and Cursor', () => {
   assert.equal(o.short, 'Not ready');
   assert.equal(o.sentence, "Qwen Code can't run this step: boom. Change the model, or try again.");
   assert.equal(notReadyWords('cursor', '').startsOn, "Your default engine is Cursor, which can't run Requirements, so this starts on Claude.");
+  assert.deepEqual(notReadyWords('gemini', ''), {
+    short: 'Not available',
+    sentence: "Antigravity (AGY) can't run Requirements. Change the model.",
+    startsOn: "Your default engine is Antigravity (AGY), which can't run Requirements, so this starts on Claude.",
+  });
 });
 
 test('companyOf and sameCompany', () => {
