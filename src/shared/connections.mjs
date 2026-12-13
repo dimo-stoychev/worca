@@ -14,7 +14,7 @@ import { ENGINES, MODEL_ENGINE_NAMES, engineLabel } from './engine-switch.mjs';
 
 export const PROVIDER_LABELS = Object.freeze({ copilot: 'GitHub Copilot', openai: 'OpenAI-compatible', anthropic: 'Anthropic-compatible' });
 /** The name of each harness's own sign-in, as a provider. */
-export const SIGNIN_LABELS = Object.freeze({ claude: 'Claude sign-in', codex: 'ChatGPT sign-in', cursor: 'Cursor sign-in', gemini: 'Gemini CLI sign-in', goose: 'Goose providers', opencode: 'OpenCode providers', qwen: 'Qwen Code sign-in', copilot: 'Copilot sign-in' });
+export const SIGNIN_LABELS = Object.freeze({ claude: 'Claude sign-in', codex: 'ChatGPT sign-in', cursor: 'Cursor sign-in', gemini: 'Antigravity sign-in', goose: 'Goose providers', opencode: 'OpenCode providers', qwen: 'Qwen Code sign-in', copilot: 'Copilot sign-in' });
 
 const signinEngine = (m) => (m && MODEL_ENGINE_NAMES.includes(m.engine) ? m.engine : 'claude');
 
@@ -87,7 +87,7 @@ export const HARNESS_EFFORTS = Object.freeze({
   codex: Object.freeze(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']),
   cursor: Object.freeze([]),
   copilot: Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
-  gemini: Object.freeze(['low', 'medium', 'high']),
+  gemini: Object.freeze(['none', 'low', 'medium', 'high', 'xhigh', 'max']),
   goose: Object.freeze(['low', 'medium', 'high', 'max']),
   opencode: Object.freeze(['minimal', 'low', 'medium', 'high', 'max']),
   qwen: Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']),

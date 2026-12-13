@@ -23,14 +23,14 @@ test('pickerGroups: one group per engine present, Claude first; a lock keeps one
 
 test('moreHarnesses: the sign-in chat engines with no model, in picker order; none once each has one', () => {
   assert.deepEqual(moreHarnesses(CAT.models), [
-    { engine: 'gemini', label: 'Gemini CLI (beta)' }, { engine: 'goose', label: 'Goose (beta)' },
+    { engine: 'goose', label: 'Goose (beta)' },
     { engine: 'opencode', label: 'OpenCode (beta)' }, { engine: 'qwen', label: 'Qwen Code (beta)' }]);
-  const some = [...CAT.models, { id: 'openai/gpt-5', engine: 'opencode' }, { id: 'gemini-3-pro', engine: 'gemini' }];
+  const some = [...CAT.models, { id: 'openai/gpt-5', engine: 'opencode' }];
   assert.deepEqual(moreHarnesses(some).map((h) => h.engine), ['goose', 'qwen']);
   const all = [...some, { id: 'g', engine: 'goose' }, { id: 'q', engine: 'qwen' }];
   assert.deepEqual(moreHarnesses(all), []);
-  assert.deepEqual(moreHarnesses(null).map((h) => h.engine), ['gemini', 'goose', 'opencode', 'qwen'], 'an engine with built-ins (Claude Code, Codex, Copilot) is never one');
-  assert.deepEqual(moreHarnesses(CAT.models, { gemini: 'Gemini CLI is not installed', qwen: 'Qwen Code is not installed' }).map((h) => h.engine),
+  assert.deepEqual(moreHarnesses(null).map((h) => h.engine), ['goose', 'opencode', 'qwen'], 'an engine with built-ins (Claude Code, Codex, Copilot) is never one');
+  assert.deepEqual(moreHarnesses(CAT.models, { qwen: 'Qwen Code is not installed' }).map((h) => h.engine),
     ['goose', 'opencode'], 'an engine not installed here is left out');
 });
 
@@ -64,7 +64,7 @@ test('notInstalledHarnesses: the engines the catalog says are missing, in picker
 });
 
 test('attachRefusal: a Codex chat refuses PDFs and names the chats that view them', () => {
-  assert.equal(attachRefusal({ ext: '.pdf', engine: 'codex' }), 'an OpenAI Codex chat cannot view PDFs (Claude Code, GitHub Copilot, Gemini CLI, OpenCode or Qwen Code chats can)');
+  assert.equal(attachRefusal({ ext: '.pdf', engine: 'codex' }), 'an OpenAI Codex chat cannot view PDFs (Claude Code, GitHub Copilot, OpenCode or Qwen Code chats can)');
   assert.equal(attachRefusal({ ext: '.pdf', engine: 'claude' }), null);
   assert.equal(attachRefusal({ ext: '.png', engine: 'codex' }), null);
 });

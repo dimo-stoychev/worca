@@ -272,7 +272,7 @@ import {
   renderExportWizard, collectExportWizard, applyConnectionModeIn, setModelEngine, paintEditorSave, setFormWhere,
 } from './models-view.mjs';
 import {
-  collectProviderRow, collectSpeechRow, formatSpeechBytes, renderImportSheet, renderEndpointSheet, renderOpencodeSheet, collectImportSheet,
+  collectProviderRow, collectSpeechRow, formatSpeechBytes, renderImportSheet, renderEndpointSheet, renderOpencodeSheet, renderGeminiSheet, collectImportSheet,
   collectOpenRouterRow, endpointRowMatches, ENDPOINT_PRESETS,
   setModelUpstream, applyImagesPreset, collectImagesRow, imagesRowProblem, showImagesTest, showImagesSaveError, collectSoundRow,
   connectionWhere, syncCopilotHostField,
@@ -621,7 +621,7 @@ function readyEngineRows(onLoad) {
  *  (the chat, a run card, a workflow); a dialog closed without one stays in Models. */
 function addModelOn(engine, { onAdded = null } = {}) {
   const back = { hash: location.hash.replace(/^#/, '') || 'chat', onAdded };
-  mvState.openEditorOnLoad = engine === 'opencode' ? { step: 2, where: 'signin', engine, back } : { where: 'signin', engine, back };
+  mvState.openEditorOnLoad = engine === 'opencode' || engine === 'gemini' ? { step: 2, where: 'signin', engine, back } : { where: 'signin', engine, back };
   showView('models');
 }
 /** Back to the page a picker's Add model came from, its `onAdded` told the ids that landed (the chat picks one). */
@@ -5095,6 +5095,8 @@ function setRunEngine(engine) {
   // pickers open, and what heals a soft pick it cannot run — repaint them for the new engine. The Sets picker too:
   // another engine names set skills as its .agents/skills mount would.
   if (prev !== state.engine) {
+    if (state.engine !== 'gemini') state.engineUserMcp = null;
+    renderEngineMcpHint();
     void renderWorkflowConfig(state.workflowId);
     if (currentView() === 'new') schedulePolicyLine();
   }
@@ -18366,7 +18368,7 @@ async function paintAskEngine(data, { force = false } = {}) {
   if (seq !== askEnginePaintSeq) return;
   if (!force && Object.keys(readAskEngineSection(root)).length) return;   // the user started editing while it loaded
   const catalog = Array.isArray(cat?.models) ? cat.models.map((m) => ({ ...m, engine: m.engine || 'claude' })) : [];
-  renderAskEngineSection(root, { catalog, askEngine: data.askEngine ?? undefined, askModels: data.askModels || {}, defaults: cat?.defaults || {}, onTest: testModelRow, status: document.getElementById('askEngineMsg') });
+  renderAskEngineSection(root, { catalog, askEngine: data.askEngine ?? undefined, askEngineUnavailable: data.askEngineUnavailable || null, askModels: data.askModels || {}, defaults: cat?.defaults || {}, onTest: testModelRow, status: document.getElementById('askEngineMsg') });
 }
 function askLimitsCard() { return document.getElementById('ask-settings-card'); }
 function postAskLimits(body, opts = {}) {
@@ -21872,7 +21874,7 @@ function openAddModelDialog({ step = 1, where = 'signin', provider = 'copilot', 
   mvState.prefill = null;
   // An engine's own list (OpenCode) opens straight at step 2 keeping its sign-in; the provider-based lists stand on
   // the provider card, whose select names them.
-  const w = step === 2 && engine !== 'opencode' ? 'provider' : where;
+  const w = step === 2 && engine !== 'opencode' && engine !== 'gemini' ? 'provider' : where;
   const dlg = beginModelDialog({ where: w, provider, engine: engine || 'claude' }, { baseUrl });
   dlg.entry = step === 2 ? 'list' : 'step1';   // the screen it opened at: Back there leaves (modelDialogBack)
   void loadAddEngines(dlg);
@@ -21964,7 +21966,7 @@ function addStep1Next(card) {
   dlg.add = pick;
   // An engine that lists its own models (OpenCode's sign-in) goes to that list like a provider does; a custom
   // endpoint and every other sign-in take the form.
-  if (pick.where === 'provider' || (pick.where === 'signin' && pick.engine === 'opencode')) showAddList();
+  if (pick.where === 'provider' || (pick.where === 'signin' && (pick.engine === 'opencode' || pick.engine === 'gemini'))) showAddList();
   else showAddForm({ where: pick.where, engine: pick.engine, from: 'step1' });
 }
 
@@ -22080,7 +22082,7 @@ function showAddList() {
   showModelScreen(card, { ...addScreenParts(card), focus: provider === 'openai' ? '.mimp-base' : '.mimp-filter' });
   if (plan.kind !== 'list') return;
   if (dlg.list.payload) mountAddSheet(card, dlg.list.payload);
-  else if (plan.source === 'copilot' || plan.auto || plan.source === 'opencode') void listAddModels();
+  else if (plan.source === 'copilot' || plan.auto || plan.source === 'opencode' || plan.source === 'gemini') void listAddModels();
 }
 
 /** Draw a listed payload into step 2: the sheet without its own title, note, buttons and message (the screen has them),
@@ -22089,7 +22091,8 @@ function mountAddSheet(card, { endpoint, source, data }) {
   const dlg = mvState.dlg;
   const sheet = endpoint ? renderEndpointSheet(data, { doc: document })
     : source === 'opencode' ? renderOpencodeSheet(data.models || [], { doc: document })
-      : renderImportSheet(data.models || [], { doc: document });
+      : source === 'gemini' ? renderGeminiSheet(data.models || [], { doc: document })
+        : renderImportSheet(data.models || [], { doc: document });
   sheet.querySelector(':scope > h3.mv-editor-title')?.remove();
   sheet.querySelector(':scope > small.hint:not(.mvi-warn)')?.remove();
   sheet.querySelector(':scope > .mv-editor-btns')?.remove();
@@ -22119,6 +22122,7 @@ async function listAddModels() {
   const source = plan.source;
   const endpoint = source === 'endpoint';
   const opencode = source === 'opencode';
+  const gemini = source === 'gemini';
   if (endpoint && !plan.baseUrl) {
     setAddListMsg(card, 'Give the endpoint a base URL, e.g. http://127.0.0.1:11434/v1', 'err');
     card.querySelector('.mimp-base')?.focus();
@@ -22131,10 +22135,10 @@ async function listAddModels() {
   if (listBtn) listBtn.disabled = true;
   const go = card.querySelector('.mimp-go');
   if (go) go.disabled = true;
-  setAddListMsg(card, endpoint ? 'Asking the endpoint what it serves…' : opencode ? 'Loading OpenCode models…' : 'Loading Copilot models…');
+  setAddListMsg(card, endpoint ? 'Asking the endpoint what it serves…' : opencode ? 'Loading OpenCode models…' : gemini ? 'Loading Antigravity (AGY) models…' : 'Loading Copilot models…');
   try {
     const url = endpoint ? `/api/providers/openai/models?baseUrl=${encodeURIComponent(plan.baseUrl)}`
-      : opencode ? '/api/providers/opencode/models' : '/api/providers/copilot/models';
+      : opencode ? '/api/providers/opencode/models' : gemini ? '/api/providers/gemini/models' : '/api/providers/copilot/models';
     // The endpoint's own key rides a header, never the URL (server logs, history).
     const res = await fetch(url, endpoint && apiKey ? { headers: { 'X-Worca-Endpoint-Key': apiKey } } : {});
     const data = await safeJson(res);
@@ -22187,7 +22191,7 @@ function addManualForm() {
   if (!dlg || !card) return;
   keepAddList(card);
   const plan = addStep2Plan(dlg.add.provider, mvState.providers, { baseUrl: dlg.list.baseUrl, engine: dlg.add.engine });
-  showAddForm(plan.source === 'opencode'
+  showAddForm(plan.source === 'opencode' || plan.source === 'gemini'
     ? { where: 'signin', engine: dlg.add.engine, from: 'list' }
     : { where: 'provider', provider: dlg.add.provider, from: 'list' });
 }
@@ -22258,6 +22262,7 @@ async function importAddModelsFlow() {
   const src = sheet.dataset.source || 'copilot';
   const endpoint = src === 'endpoint';
   const opencode = src === 'opencode';
+  const gemini = src === 'gemini';
   // The key the shown list was asked with (its payload), never what the key field holds now: a re-list that was
   // refused, or a key typed before Back, belongs to another address.
   const apiKey = endpoint ? dlg.list.payload?.apiKey || '' : '';
@@ -22268,7 +22273,9 @@ async function importAddModelsFlow() {
       ? await fetch('/api/providers/openai/import-models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, baseUrl: sheet.dataset.baseurl || '', ...(apiKey ? { apiKey } : {}) }) })
       : opencode
         ? await fetch('/api/providers/opencode/import-models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) })
-        : await fetch('/api/providers/copilot/import-models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
+        : gemini
+          ? await fetch('/api/providers/gemini/import-models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) })
+          : await fetch('/api/providers/copilot/import-models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
     const data = await safeJson(res);
     // The answer belongs to the open that asked: a screen opened meanwhile (the page's Add model, by keyboard) is left as
     // it is, and a refusal that screen cannot show is a toast.
@@ -22287,7 +22294,7 @@ async function importAddModelsFlow() {
     const why = endpoint && Array.isArray(data.skipped) ? data.skipped.filter((s) => s && s.why).map((s) => `${s.id}: ${s.why}`) : [];
     dlg.busy = false;
     const back = live ? closeModelEditorDialog() : null;
-    const summary = `Imported from ${endpoint ? (data.serverLabel || 'the endpoint') : opencode ? 'OpenCode' : 'Copilot'}: ${parts.join(', ') || 'nothing changed'}.${why.length ? ` ${why.join('; ')}` : ''}`;
+    const summary = `Imported from ${endpoint ? (data.serverLabel || 'the endpoint') : opencode ? 'OpenCode' : gemini ? 'Antigravity (AGY)' : 'Copilot'}: ${parts.join(', ') || 'nothing changed'}.${why.length ? ` ${why.join('; ')}` : ''}`;
     // Opened from a picker on another page (the chat): back there, where the picker now lists what was imported.
     if (back) {
       await refreshModelsEverywhere();
@@ -22301,7 +22308,7 @@ async function importAddModelsFlow() {
     if (fresh.length) mvState.justImported = fresh;
     // Unfold the harness the import landed on (OpenCode's own group for an OpenCode import, Claude Code's for the
     // provider-based lists) so what was added is in view.
-    mvState.cat.fold = { ...mvState.cat.fold, [opencode ? 'opencode' : 'claude']: false };
+    mvState.cat.fold = { ...mvState.cat.fold, [opencode ? 'opencode' : gemini ? 'gemini' : 'claude']: false };
     if (currentModelsTab() !== 'catalogue') showView('models');
     await refreshModelsEverywhere();
     setModelsMsg(summary, 'ok');
@@ -24153,27 +24160,76 @@ function schedulePolicyLine() {
   clearTimeout(policyLineTimer);
   policyLineTimer = setTimeout(() => { void paintPolicyLine(); void paintMcpRuns(); void paintMcpjsonHint(); }, 150);
 }
-// A run leaves out the repository's .mcp.json servers nobody approved, on every engine: say so before Start, with
-// the project's Sets tab, where Approve is (src/core/mcpjson-approval.mjs).
+// A run leaves out the repository's .mcp.json servers nobody approved, on every engine; Antigravity also refuses
+// unapproved `.agents/mcp_config.json` servers and automatically attaches `~/.gemini/config/mcp_config.json` servers.
+// Surface all of these before Start, linking to the project's Sets tab where Approve lives (src/core/mcpjson-approval.mjs).
 let mcpjsonHintSeq = 0;
+let mcpjsonHintState = { key: null, data: null };
+function renderEngineMcpHint() {
+  if (!el.engineMcpjsonHint) return;
+  const { key, data } = mcpjsonHintState;
+  const isAgy = state.engine === 'gemini';
+  const parts = [];
+  const pushPart = (...nodes) => {
+    if (parts.length) parts.push(' ');
+    parts.push(...nodes);
+  };
+  const approveLink = (count) => Object.assign(document.createElement('a'), {
+    href: `#projects/${encodeURIComponent(key)}/mcp`,
+    textContent: `Approve ${count === 1 ? 'it' : 'them'} on the project’s Sets tab`,
+  });
+  const agyServers = Array.isArray(data?.agyServers) ? data.agyServers : [];
+  const agyNameSet = new Set(agyServers.map((s) => s.name));
+  if (isAgy && data?.agyError) {
+    pushPart(`Antigravity runs are blocked: .agents/mcp_config.json could not be read (${data.agyError}).`);
+  } else if (isAgy && agyServers.length) {
+    const agyUnapproved = agyServers.filter((s) => s.status === 'unapproved' || s.status === 'changed').map((s) => s.name);
+    const agyDisabled = agyServers.filter((s) => s.status === 'disabled').map((s) => s.name);
+    if (agyUnapproved.length) {
+      pushPart(
+        `${agyUnapproved.length === 1 ? '1 server' : `${agyUnapproved.length} servers`} in .agents/mcp_config.json will block Antigravity from starting (${agyUnapproved.join(', ')}). `,
+        ...(key ? [approveLink(agyUnapproved.length), '.'] : []),
+      );
+    }
+    if (agyDisabled.length) {
+      pushPart(`Antigravity cannot skip disabled ${agyDisabled.length === 1 ? 'server' : 'servers'} in .agents/mcp_config.json (${agyDisabled.join(', ')}).`);
+    }
+  }
+  const mcpOnlyUnapproved = (data?.servers || [])
+    .filter((s) => s.status === 'unapproved' && s.source !== '.agents/mcp_config.json' && !(isAgy && agyNameSet.has(s.name)))
+    .map((s) => s.name);
+  if (mcpOnlyUnapproved.length) {
+    pushPart(
+      `${mcpOnlyUnapproved.length === 1 ? '1 server' : `${mcpOnlyUnapproved.length} servers`} from the repository’s .mcp.json won’t start (${mcpOnlyUnapproved.join(', ')}). `,
+      ...(key ? [approveLink(mcpOnlyUnapproved.length)] : []),
+    );
+  }
+  const userMcp = isAgy ? state.engineUserMcp : null;
+  if (userMcp && Array.isArray(userMcp.servers) && userMcp.servers.length) {
+    const n = userMcp.servers.length;
+    pushPart(`Antigravity will also attach your own MCP ${n === 1 ? 'server' : 'servers'} from ${userMcp.source || '~/.gemini/config/mcp_config.json'}: ${userMcp.servers.join(', ')}.`);
+  } else if (userMcp && userMcp.error) {
+    pushPart(`Could not read ${userMcp.source || '~/.gemini/config/mcp_config.json'} (${userMcp.error}); Antigravity may still attach servers defined there.`);
+  }
+  el.engineMcpjsonHint.hidden = !parts.length;
+  if (parts.length) el.engineMcpjsonHint.replaceChildren(...parts);
+  else el.engineMcpjsonHint.replaceChildren();
+}
 async function paintMcpjsonHint() {
   if (!el.engineMcpjsonHint) return;
   const seq = ++mcpjsonHintSeq;
   const scope = currentRunScopeId();
   const key = scope.startsWith('project:') ? scope.slice('project:'.length) : null;
-  let names = [];
+  let data = null;
   if (key) {
     try {
       const r = await fetch(`/api/mcp/projects/${encodeURIComponent(key)}/mcpjson`);
-      const d = r.ok ? await safeJson(r) : null;
-      names = (d?.servers || []).filter((s) => s.status === 'unapproved').map((s) => s.name);
+      data = r.ok ? await safeJson(r) : null;
     } catch {}
   }
   if (seq !== mcpjsonHintSeq) return;
-  el.engineMcpjsonHint.hidden = !names.length;
-  if (!names.length) return;
-  const link = Object.assign(document.createElement('a'), { href: `#projects/${encodeURIComponent(key)}/mcp`, textContent: `Approve ${names.length === 1 ? 'it' : 'them'} on the project’s Sets tab` });
-  el.engineMcpjsonHint.replaceChildren(`${names.length === 1 ? '1 server' : `${names.length} servers`} from the repository’s .mcp.json won’t start (${names.join(', ')}). `, link);
+  mcpjsonHintState = { key, data };
+  renderEngineMcpHint();
 }
 /** The models the run will pick: the Agents accordion's model triggers, else the legacy per-role config. */
 function selectedRunModels() {
@@ -24216,7 +24272,9 @@ async function paintMcpRuns() {
   }
   const rows = valid ? data.copies.length + data.skipped.length + (skills ? skills.mounted.length + skills.skipped.length : 0) : 0;
   state.mcpPreview = rows > 0 ? { ...data, skills, workspace: kind === 'workspace' } : null;
+  state.engineUserMcp = state.engine === 'gemini' && data && data.engineUserMcp ? data.engineUserMcp : null;
   renderMcpRuns();
+  renderEngineMcpHint();
 }
 function renderMcpRuns() {
   // §6.1: a memory-defrag run starts no registry servers, so the control hides for it.

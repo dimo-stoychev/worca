@@ -99,7 +99,7 @@ test('an engine with no model anywhere answers 428 SCAN_MODEL_REQUIRED naming th
   const j = await r.json();
   assert.equal(j.code, 'SCAN_MODEL_REQUIRED');
   assert.equal(j.engine, 'gemini');
-  assert.match(j.error, /Gemini/i);
+  assert.match(j.error, /Antigravity/i);
 });
 
 test('a re-scan with an empty body reuses the stored engine and consent; without stored consent it is refused and the pick is untouched', async () => {

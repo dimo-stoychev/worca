@@ -475,13 +475,13 @@ test('editor: editing an OpenCode model offers only its own providers', () => {
   assert.equal(el.querySelector('.mv-conn-body').hidden, true);
 });
 
-for (const [engine, label, efforts] of [['gemini', 'Gemini CLI', ['low', 'medium', 'high']], ['qwen', 'Qwen Code', ['low', 'medium', 'high', 'xhigh', 'max']]]) {
+for (const [engine, label, efforts] of [['gemini', 'Antigravity (AGY)', ['none', 'low', 'medium', 'high', 'xhigh', 'max']], ['qwen', 'Qwen Code', ['low', 'medium', 'high', 'xhigh', 'max']]]) {
   test(`editor: ${label} — its own sign-in only, no env, its own efforts, a price for its chats`, () => {
     const el = renderModelEditor(null, EFFORTS, { doc, codexEfforts: CODEX_EFFORTS });
     setModelEngine(el, engine);
     assert.deepEqual([...el.querySelectorAll('.mv-effort-cb')].map((c) => c.value), efforts, "the engine's own efforts");
     assert.equal(el.querySelector('.mv-env').closest('.mv-field').hidden, true);
-    assert.equal(el.querySelector('.mv-cost-edit').closest('.mv-field').hidden, false, "a chat's cost cap and spend use the price");
+    assert.equal(el.querySelector('.mv-cost-edit').closest('.mv-field').hidden, engine !== 'qwen', "a chat's cost cap and spend use the price (hidden on non-chat engines)");
     const conn = el.querySelector('.mv-conn');
     // On its CLI's sign-in it runs on that CLI alone.
     assert.deepEqual(wheresFor(engine), ['signin']);

@@ -22,7 +22,7 @@ const HARNESSES = [
   H('claude', 'Claude Code', { files: true }),
   H('codex', 'OpenAI Codex (beta)'),
   H('copilot', 'GitHub Copilot (beta)', { ready: false, short: 'Not installed', reason: 'cannot run copilot (ENOENT)' }),
-  H('gemini', 'Gemini CLI (beta)', { repo: false }),
+  H('gemini', 'Antigravity (AGY) (beta)', { repo: false }),
   H('qwen', 'Qwen Code (beta)', { repo: false, ready: false, short: 'Not signed in', reason: 'not signed in' }),
 ];
 const MODELS = [
@@ -96,7 +96,7 @@ test('whoInterviews: the harness list has no Cursor and carries the option texts
     ['claude', 'Claude Code', false],
     ['codex', 'OpenAI Codex (beta)', false],
     ['copilot', 'GitHub Copilot (beta) · Not installed', true],
-    ['gemini', "Gemini CLI (beta) · Can't read the repo", false],
+    ['gemini', "Antigravity (AGY) (beta) · Can't read the repo", false],
     ['qwen', "Qwen Code (beta) · Can't read the repo · Not signed in", true],
   ]);
   assert.ok(!opts.some(([v]) => v === 'cursor'));
@@ -251,7 +251,7 @@ test('New feature: choosing another harness refills Model, shows Your default an
 test('New feature: a harness that cannot read the repo drops the code look from the note and says so under the selects', async () => {
   const { host } = await openNew();
   await pickValue(sel(host, 'harness'), 'gemini');
-  assert.equal(text(host.querySelector('.req-new-harness')), "Gemini CLI can't read the repo. Files go to it as text.");
+  assert.equal(text(host.querySelector('.req-new-harness')), "Antigravity (AGY) can't read the repo. Files go to it as text.");
   assert.doesNotMatch(text(host.querySelector('.req-new-note')), /code look/);
 });
 
@@ -398,7 +398,7 @@ test('styles: the new rules sit inside the Requirements block and use tokens onl
 const H9 = [
   H('claude', 'Claude Code', { files: true, company: 'Anthropic' }),
   H('codex', 'OpenAI Codex (beta)', { company: 'OpenAI' }),
-  H('gemini', 'Gemini CLI (beta)', { repo: false, keepsCopy: true, reportsCost: false, company: 'Google' }),
+  H('gemini', 'Antigravity (AGY) (beta)', { repo: false, keepsCopy: true, reportsCost: false, company: 'Google' }),
   H('goose', 'Goose (beta)', { repo: false, keepsCopy: true, company: null }),
 ];
 const MODELS9 = [...MODELS, { id: 'goose-m', label: 'Goose M', harnesses: ['goose'], efforts: [], noEffort: true },
@@ -433,23 +433,23 @@ const sw = (from, to, files = FILES) => switchConfirm({ from, to, harnesses: H9,
 
 test('switchConfirm: Codex to Gemini lists the repo, the kept copy, Google and the missing cost (Codex reports one); not the files (Codex already skipped them)', () => {
   const plan = sw({ engine: 'codex', model: 'gpt-sol' }, { engine: 'gemini', model: 'gem-flash' }, FILES.slice(0, 3));
-  assert.equal(plan.title, 'Switch this feature to Gemini CLI?');
-  assert.equal(plan.confirmLabel, 'Switch to Gemini CLI');
-  assert.equal(plan.message, "Worca's next step runs on Gemini CLI with Gemini Flash. Steps already done keep their answers and their cost.\n\nWhat changes:\n"
-    + "• Gemini CLI can't read the repo: code looks are skipped, for this feature and for the Product brief.\n"
-    + '• Gemini CLI keeps its own copy of each step in its history on this computer.\n'
+  assert.equal(plan.title, 'Switch this feature to Antigravity (AGY)?');
+  assert.equal(plan.confirmLabel, 'Switch to Antigravity (AGY)');
+  assert.equal(plan.message, "Worca's next step runs on Antigravity (AGY) with Gemini Flash. Steps already done keep their answers and their cost.\n\nWhat changes:\n"
+    + "• Antigravity (AGY) can't read the repo: code looks are skipped, for this feature and for the Product brief.\n"
+    + '• Antigravity (AGY) keeps its own copy of each step in its history on this computer.\n'
     + "• Your feature's description, answers and attachments are sent to Google.\n"
-    + '• Gemini CLI reports no cost. Worca estimates it from list prices where it can.');
+    + '• Antigravity (AGY) reports no cost. Worca estimates it from list prices where it can.');
 });
 
 test('switchConfirm: Claude to Gemini lists the repo, the two skipped files, the kept copy, Google and the missing cost', () => {
   const plan = sw({ engine: 'claude', model: 'claude-sonnet-5-5' }, { engine: 'gemini', model: 'gem-flash' }, FILES.slice(0, 3));
   assert.equal(plan.message.split('What changes:\n')[1],
-    "• Gemini CLI can't read the repo: code looks are skipped, for this feature and for the Product brief.\n"
+    "• Antigravity (AGY) can't read the repo: code looks are skipped, for this feature and for the Product brief.\n"
     + '• Attached files go as text: spec.pdf and mockup.png are skipped.\n'
-    + '• Gemini CLI keeps its own copy of each step in its history on this computer.\n'
+    + '• Antigravity (AGY) keeps its own copy of each step in its history on this computer.\n'
     + "• Your feature's description, answers and attachments are sent to Google.\n"
-    + '• Gemini CLI reports no cost. Worca estimates it from list prices where it can.');
+    + '• Antigravity (AGY) reports no cost. Worca estimates it from list prices where it can.');
 });
 
 test('switchConfirm: files are listed when the new harness takes text only and some are skipped (a text of 24 KB or less goes)', () => {
@@ -502,7 +502,7 @@ test('whoInterviews: repoOnly greys the harnesses that cannot read the repo and 
   const w = whoInterviews(document, { models: MODELS9, harnesses: H9, choice: { engine: 'gemini', model: 'gem-flash' }, defaults: CATALOG9.defaults, legend: 'Who makes it', repoOnly: true });
   assert.equal(text(w.el.querySelector('legend')), 'Who makes it');
   const opts = [...w.el.querySelector('.req-who-harness').options].map((o) => [o.value, o.textContent, o.disabled]);
-  assert.deepEqual(opts, [['claude', 'Claude Code', false], ['codex', 'OpenAI Codex (beta)', false], ['gemini', "Gemini CLI (beta) · Can't read the repo", true],
+  assert.deepEqual(opts, [['claude', 'Claude Code', false], ['codex', 'OpenAI Codex (beta)', false], ['gemini', "Antigravity (AGY) (beta) · Can't read the repo", true],
     ['goose', "Goose (beta) · Can't read the repo", true]]);
   assert.equal(w.value().engine, 'claude', 'a harness that cannot make a brief is not where the box starts');
 });
@@ -617,8 +617,8 @@ test('feature page: Save to Gemini asks the switch confirm first; Cancel on it s
   dialogEl().querySelector('[data-ui="model-save"]').click();
   await settle();
   assert.equal(no.asked.length, 1);
-  assert.equal(no.asked[0].title, 'Switch this feature to Gemini CLI?');
-  assert.equal(no.asked[0].confirmLabel, 'Switch to Gemini CLI');
+  assert.equal(no.asked[0].title, 'Switch this feature to Antigravity (AGY)?');
+  assert.equal(no.asked[0].confirmLabel, 'Switch to Antigravity (AGY)');
   assert.equal(putCalls(no.calls).length, 0, 'Cancel saves nothing');
   assert.ok(dialogEl(), 'the dialog stays for another choice');
   const yes = await openFeature();
@@ -706,7 +706,7 @@ test('brief page (board 9): the box picks who makes it, Gemini is greyed with "C
   assert.equal(text(box.querySelector('.req-who legend')), 'Who makes it');
   assert.equal(box.querySelector('.req-brief-model'), null, 'the old line is gone');
   const opts = [...box.querySelector('.req-who-harness').options].map((o) => [o.value, o.textContent, o.disabled]);
-  assert.deepEqual(opts, [['claude', 'Claude Code', false], ['codex', 'OpenAI Codex (beta)', false], ['gemini', "Gemini CLI (beta) · Can't read the repo", true],
+  assert.deepEqual(opts, [['claude', 'Claude Code', false], ['codex', 'OpenAI Codex (beta)', false], ['gemini', "Antigravity (AGY) (beta) · Can't read the repo", true],
     ['goose', "Goose (beta) · Can't read the repo", true]]);
   assert.equal(box.querySelector('.req-who-model').value, 'claude-sonnet-5-5');
   assert.ok(calls.some((c) => c.url === '/api/requirements/estimates?engine=claude&model=claude-sonnet-5-5&step=brief'));
@@ -827,7 +827,7 @@ test('thread: each round says what it ran on and its cost, right-aligned, with i
   const { host } = await openFeature({ f: F9({ pending: pendingOf(4), status: 'your_turn' }), turns: [
     roundTurn(2, { notices: [STEP_NOTICE] }), answersTurn(3, 2),
     roundTurn(4, { model: 'gem-flash', modelLabel: 'Gemini Flash', engine: 'gemini', costUsd: 0.04, costKind: 'estimated',
-      notices: ["Repo not read: Gemini CLI can't read the repo.", 'Cost estimated: Gemini CLI reports none.'] })] });
+      notices: ["Repo not read: Antigravity (AGY) can't read the repo.", 'Cost estimated: Antigravity (AGY) reports none.'] })] });
   const r1 = host.querySelector('.req-round[data-round="2"]');
   assert.equal(text(r1.querySelector('.req-round-n')), 'Round 1');
   assert.equal(text(r1.querySelector('.req-step-meta')), 'GPT-5.6 Sol on OpenAI Codex · $0.03');
@@ -835,8 +835,8 @@ test('thread: each round says what it ran on and its cost, right-aligned, with i
   assert.ok(!r1.querySelector('.amber'), 'notices are never amber');
   assert.ok(r1.querySelector('ul[aria-label] li svg'), 'with the info icon');
   const q = host.querySelector('.qpanel');
-  assert.equal(text(q.querySelector('.req-step-meta')), 'Gemini Flash on Gemini CLI · ≈$0.04');
-  assert.deepEqual(noticeLines(q), ["Repo not read: Gemini CLI can't read the repo.", 'Cost estimated: Gemini CLI reports none.']);
+  assert.equal(text(q.querySelector('.req-step-meta')), 'Gemini Flash on Antigravity (AGY) · ≈$0.04');
+  assert.deepEqual(noticeLines(q), ["Repo not read: Antigravity (AGY) can't read the repo.", 'Cost estimated: Antigravity (AGY) reports none.']);
 });
 
 test('thread: an unknown cost says "cost unknown", never $0.00; a Claude round with nothing booked says only what ran it', async () => {
@@ -877,12 +877,12 @@ test('thread: a look with no files has no count; the first sentence is at most 2
 });
 
 test('thread: a look skipped for the harness is a row with its notice and no button; a look skipped for the brief adds no row', async () => {
-  const skippedEngine = turn(1, 'orientation', { engine: 'gemini', notices: ["Repo not read: Gemini CLI can't read the repo."], payload: { summary: '', files: [], skipped: 'engine' } });
+  const skippedEngine = turn(1, 'orientation', { engine: 'gemini', notices: ["Repo not read: Antigravity (AGY) can't read the repo."], payload: { summary: '', files: [], skipped: 'engine' } });
   const { host } = await openFeature({ f: F9({ orientation: { summary: '', files: [], skipped: 'engine' } }), turns: [skippedEngine] });
   const row = host.querySelector('.req-step-look');
   assert.equal(text(row.querySelector('.req-round-n')), 'Code look');
-  assert.equal(text(row.querySelector('.req-step-meta')), 'Gemini CLI');
-  assert.deepEqual(noticeLines(row), ["Repo not read: Gemini CLI can't read the repo."]);
+  assert.equal(text(row.querySelector('.req-step-meta')), 'Antigravity (AGY)');
+  assert.deepEqual(noticeLines(row), ["Repo not read: Antigravity (AGY) can't read the repo."]);
   assert.equal(row.querySelector('button'), null);
   const brief = await openFeature({ f: F9({ orientation: { summary: '', files: [], skipped: 'brief' } }),
     turns: [turn(1, 'orientation', { payload: { summary: '', files: [], skipped: 'brief' } })] });
@@ -894,7 +894,7 @@ test('thread: a model turn is one plain row "You switched this feature to <model
   const { host } = await openFeature({ turns: [roundTurn(2), answersTurn(3, 2),
     turn(4, 'model', { at: '2026-11-09T14:02:00', payload: { engine: 'gemini', model: 'gem-flash', effort: null, from: { engine: 'codex', model: 'gpt-sol' } } })] });
   const row = host.querySelector('.req-step-switch');
-  assert.equal(text(row), 'You switched this feature to gem-flash on Gemini CLI · 9 Nov, 14:02');
+  assert.equal(text(row), 'You switched this feature to gem-flash on Antigravity (AGY) · 9 Nov, 14:02');
   assert.equal(row.querySelector('button'), null);
 });
 

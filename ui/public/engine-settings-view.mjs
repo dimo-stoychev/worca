@@ -10,7 +10,7 @@ export const ENGINE_EFFORTS = Object.freeze({ claude: Object.freeze(['medium', '
   copilot: Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
   ...Object.fromEntries(SIGN_IN_ENGINE_NAMES.map((e) => [e, Object.freeze([])])),
   goose: Object.freeze(['low', 'medium', 'high', 'max']), opencode: Object.freeze(['minimal', 'low', 'medium', 'high', 'max']),
-  gemini: Object.freeze(['low', 'medium', 'high']), qwen: Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']) });
+  gemini: Object.freeze(['none', 'low', 'medium', 'high', 'xhigh', 'max']), qwen: Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']) });
 // An inherited value's label; an unset one stays null, so the field shows its bare heading.
 const engineName = (v) => (v == null ? null : engineLabel(v));
 // The run's helper jobs, named from the one job table (model-jobs.mjs MODEL_JOBS).
@@ -336,7 +336,7 @@ export function enginePatchToSettingsBody(patch) {
 
 /** Settings › Ask Worca (cascading-settings-design.md D17): the engine new chats start on, and the model each engine's
  *  chats start with. User-only; `defaults` are the catalog's built-in picks, shown as "<value> (default)". */
-export function renderAskEngineSection(host, { catalog = [], askEngine, askModels = {}, defaults = {}, onTest = null, status = null } = {}) {
+export function renderAskEngineSection(host, { catalog = [], askEngine, askEngineUnavailable = null, askModels = {}, defaults = {}, onTest = null, status = null } = {}) {
   const doc = host.ownerDocument; host.replaceChildren();
   // Every chat engine but Claude (engine-switch.mjs `chat`). The catalog lists no Codex model while this codex cannot be
   // locked down for a chat (docs/models.md#codex): a saved Codex choice then starts new chats on Claude, and the card
@@ -360,10 +360,25 @@ export function renderAskEngineSection(host, { catalog = [], askEngine, askModel
   else if (oldVersion.length > 1) sentences.push(`Chat on ${list(oldVersion.map(engineLabel))} is unavailable on these engine versions.`);
   if (broker.length || rest.length > needModel.length) sentences.push(`New chats start on ${engineLabel('claude')}.`);
   const notes = sentences.join(' ');
-  host.append(renderInheritField(doc, { id: 'askEngine', label: 'Engine for new chats', kind: 'select', level: 'user',
+  const unavail = typeof askEngineUnavailable === 'string' && askEngineUnavailable && !CHAT_ENGINE_NAMES.includes(askEngineUnavailable) ? askEngineUnavailable : null;
+  const options = [
+    { value: 'claude', label: engineLabel('claude') },
+    ...others.map((e) => ({ value: e, label: offered[e] ? engineChoiceLabel(e) : `${engineLabel(e)} (unavailable)` })),
+    ...(unavail ? [{ value: unavail, label: `${engineLabel(unavail)} (unavailable)` }] : []),
+  ];
+  const askField = renderInheritField(doc, { id: 'askEngine', label: 'Engine for new chats', kind: 'select', level: 'user',
     hint: `New chats start here. A chat can move to another engine later, from its model picker.${notes ? ` ${notes}` : ''}`,
-    options: [{ value: 'claude', label: engineLabel('claude') }, ...others.map((e) => ({ value: e, label: offered[e] ? engineChoiceLabel(e) : `${engineLabel(e)} (unavailable)` }))],
-    own: askEngine ?? undefined, inherited: { value: 'claude', source: 'default' }, format: engineName }));
+    options,
+    own: unavail || (askEngine ?? undefined), inherited: { value: 'claude', source: 'default' }, format: engineName });
+  if (unavail) {
+    const opt = [...askField.querySelectorAll('select option')].find((o) => o.value === unavail);
+    if (opt) opt.disabled = true;
+    const warn = doc.createElement('small');
+    warn.className = 'hint err ask-engine-unavailable';
+    warn.textContent = `Your saved Chat engine (${engineLabel(unavail)}) is no longer available for Chat. Pick another engine or click Use default, then Save.`;
+    askField.append(warn);
+  }
+  host.append(askField);
   applyEngineLocks(host);
   // The chat models: an engine table like the Engine & models card's, one row per engine and always listed (no switch, nothing folded).
   const rows = [];

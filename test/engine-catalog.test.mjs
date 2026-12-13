@@ -210,8 +210,8 @@ test('a custom OpenCode model: provider/model id, OpenCode\'s variants as effort
   assert.equal((await listModels('')).some((r) => r.engine === 'opencode' && r.builtin), false, 'no OpenCode built-ins');
 });
 
-test('Gemini CLI and Qwen Code models: their CLI\'s own sign-in, their own efforts — no env, no upstream', async () => {
-  for (const [engine, label, id, efforts] of [['gemini', 'Gemini CLI', 'gemini-3.8-flash', ['low', 'medium', 'high']], ['qwen', 'Qwen Code', 'qwen3-coder-plus', ['low', 'medium', 'high', 'xhigh', 'max']]]) {
+test('Antigravity (AGY) and Qwen Code models: their CLI\'s own sign-in, their own efforts — no env, no upstream', async () => {
+  for (const [engine, label, id, efforts] of [['gemini', 'Antigravity (AGY)', 'gemini-4-neon', ['none', 'low', 'medium', 'high', 'xhigh', 'max']], ['qwen', 'Qwen Code', 'qwen3-coder-plus', ['low', 'medium', 'high', 'xhigh', 'max']]]) {
     assert.deepEqual(await addGlobalModel({ id, engine }), { id, label: id, efforts, engine });
     assert.equal(engineOfModel(id), engine);
     await assert.rejects(() => addGlobalModel({ id: `${engine}-1`, engine, env: { X: '1' } }), new RegExp(`a ${engine} model takes no env`));
@@ -221,4 +221,5 @@ test('Gemini CLI and Qwen Code models: their CLI\'s own sign-in, their own effor
     await assert.rejects(() => addGlobalModel({ id: 'gpt-5.6-sol', engine }), /is a built-in model id/);
     await assert.rejects(() => updateGlobalModel(id, { env: { X: '1' } }), new RegExp(`a ${engine} model takes no env`));
   }
+  assert.deepEqual(await addGlobalModel({ id: 'gemini-4-neon-high', engine: 'gemini' }), { id: 'gemini-4-neon-high', label: 'gemini-4-neon-high', efforts: [], engine: 'gemini' });
 });

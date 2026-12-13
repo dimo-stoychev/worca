@@ -50,19 +50,6 @@ export const ENGINE_SETUP = Object.freeze({
       ],
     },
   }),
-  gemini: entry({
-    docsAnchor: 'gemini-cli-and-qwen-code', binVar: 'WORCA_GEMINI_BIN',
-    install: ['npm i -g @google/gemini-cli'],
-    installNote: 'Chat needs Gemini CLI 0.65.0 or newer.',
-    signIn: {
-      lead: 'Run it once in a terminal and sign in with Google:',
-      commands: ['gemini'],
-      notes: [
-        'Or set `GEMINI_API_KEY` (or Vertex AI\'s variables) in worca\'s environment or in `~/.gemini/.env`.',
-        'Gemini CLI has no status command: Check again finds the binary and a configured sign-in. worca never reads the credentials.',
-      ],
-    },
-  }),
   goose: entry({
     docsAnchor: 'goose', binVar: 'WORCA_GOOSE_BIN',
     install: ['brew install block-goose-cli'],
@@ -89,7 +76,7 @@ export const ENGINE_SETUP = Object.freeze({
     },
   }),
   qwen: entry({
-    docsAnchor: 'gemini-cli-and-qwen-code', binVar: 'WORCA_QWEN_BIN',
+    docsAnchor: 'qwen-code', binVar: 'WORCA_QWEN_BIN',
     install: ['npm i -g @qwen-code/qwen-code'],
     installNote: 'Chat needs Qwen Code 0.26.1 or newer.',
     signIn: {

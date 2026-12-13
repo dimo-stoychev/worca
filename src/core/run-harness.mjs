@@ -74,6 +74,7 @@ import { removeRunScratch } from './run-manifest.mjs';
 import { writesProjectOf, notWrittenText } from '../shared/graph/writes-project.mjs';
 import { manifestEngines, manifestWithoutEngines } from '../shared/graph/manifest.mjs';
 import { assembleRunContext, renderContextAudit, renderSkillAudit, MCP_GRANT_MODE, discoverProjectSettings, skillsRelFor, realDirsBelow } from './run-context.mjs';
+import { unapprovedAgyMcpStatus, agyMcpRefusalText, agyUserMcpStatus } from './mcpjson-approval.mjs';
 import { createRunLogWriter, RUN_LOG_FILE, RUN_LOG_KIND } from './run-log.mjs';
 import { createTelemetryRecorder, TELEMETRY_FILE } from './telemetry/recorder.mjs';
 import { dbPath } from './db.mjs';
@@ -3723,6 +3724,10 @@ export class RunHarness extends EventEmitter {
           ? `${P}: ${what}; the nodes that name it run on ${name}'s default model, so their cost stays unknown`
           : `${P}: ${what}; the nodes that name it run on ${name}'s default model`);
     }
+    if (name === 'gemini') {
+      const userMcpWarn = this._agyUserMcpWarning(P);
+      if (userMcpWarn) lines.push(userMcpWarn);
+    }
     return lines;
   }
 
@@ -4082,7 +4087,7 @@ export class RunHarness extends EventEmitter {
       // A start leaves the node-level checks (an mcp__ grant, a routed model) to run(); a resume judges its frozen steps.
       const nodes = Array.isArray(plan.nodes) ? plan.nodes.filter((nc) => this._stepEngine(nc) === name) : [];
       const args = { ...base, nodes, name };
-      const mcp = this._engineMcpRefusal(layer, name);
+      const mcp = this._engineMcpRefusal(layer, name) || (name === 'gemini' ? await this._engineAgyMcpRefusal() : null);
       const why = this._engineRefusal(args) || mcp;
       if (!why) continue;
       const P = enginePrefix(name, plan.steps?.[name]);
@@ -4105,9 +4110,32 @@ export class RunHarness extends EventEmitter {
   async _engineMcpGate(plan = this._harnessPlan()) {
     const layer = await this._mcpLayerToJudge((await this._resolveMcp(new Set()))?.result);
     for (const name of plan.engines) {
-      const why = this._engineMcpRefusal(layer, name);
+      const why = this._engineMcpRefusal(layer, name) || (name === 'gemini' ? await this._engineAgyMcpRefusal() : null);
       if (why) throw engineRefusal(name, why, plan.steps[name]);
     }
+  }
+
+  /** Antigravity starts every server in `.agents/mcp_config.json` automatically with no opt-out flag (#1940),
+   *  so refuse before spawning while the checkout lists any server not approved for the project. */
+  async _engineAgyMcpRefusal() {
+    if (this.isWorkspace || this._noProject || !this.projectDir) return null;
+    const primaryKey = this.members?.[0]?.projectKey;
+    const checkout = (primaryKey && this.workDirs?.get(primaryKey)) || this.projectDir;
+    const st = await unapprovedAgyMcpStatus(checkout, this.projectDir, { git: this.workMode === 'git' });
+    return st.blocked ? agyMcpRefusalText(st) : null;
+  }
+
+  /** Warning naming the user's own `~/.gemini/config/mcp_config.json` servers that Antigravity attaches on every run. */
+  _agyUserMcpWarning(P) {
+    const u = agyUserMcpStatus();
+    if (u.servers.length) {
+      const noun = u.servers.length === 1 ? 'server' : 'servers';
+      return `${P}: Antigravity (AGY) also attaches your own MCP ${noun} from ~/.gemini/config/mcp_config.json: ${u.servers.join(', ')}`;
+    }
+    if (u.error) {
+      return `${P}: could not read ~/.gemini/config/mcp_config.json (${u.error}); Antigravity (AGY) may still attach servers defined there`;
+    }
+    return null;
   }
 
   /** The registry layer an early engine check judges (before mcp.json exists): the resolved one, or on a pretend
@@ -4136,6 +4164,10 @@ export class RunHarness extends EventEmitter {
       const unattachable = getEngine(name).unattachableMcp;
       const problems = typeof unattachable === 'function' ? unattachable(written) : [];
       if (problems.length) out.push(`${P}: MCP servers not attached on ${name}: ${describeUnattachableMcp(name, problems)}`);
+      if (name === 'gemini') {
+        const userMcpWarn = this._agyUserMcpWarning(P);
+        if (userMcpWarn) out.push(userMcpWarn);
+      }
     }
     return out;
   }
@@ -4288,6 +4320,7 @@ export class RunHarness extends EventEmitter {
       if (this.claude.mock || (remote && helperEngineFor(name) !== name) || typeof adapter.preflight !== 'function') continue;
       // The run's bin belongs to the run's engine: a harness only steps reach is checked on its own default binary.
       const r = await adapter.preflight({ ...(name === dflt && this.claude.bin ? { bin: this.claude.bin } : {}), ...(name === 'codex' ? { signIn: this._codexSignIn } : {}),
+        ...(name === 'gemini' ? { models: [...await this._engineSpawnModels('gemini', null)].filter((m) => typeof m === 'string' && m) } : {}),
         ...(name === 'opencode' ? { defaultModel: await this._opencodeOnDefaultModel(), envScrub: !!guardrails?.envScrub,
           envAllowlist: guardrails?.envScrub ? guardrails.envAllowlist : undefined } : {}) });
       if (r?.refusal && !remote) throw engineRefusal(name, r.refusal, plan.steps[name]);

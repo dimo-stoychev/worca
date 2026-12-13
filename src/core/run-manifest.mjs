@@ -31,7 +31,7 @@ export const RETAIN_REASONS = Object.freeze({ COMMIT_FAILED: 'commit_failed', CH
  *  run-harness _registerEngineConfig). */
 /** A run's own temp folder: agents' throwaway clones and test homes go here, and it never outlives the run. */
 export const RUN_SCRATCH_DIR = '.scratch';   // hidden: an agent's own misplaced `scratch/` stays a rescued stray
-export const RUN_ROOT_KNOWN_SET = new Set(['CLAUDE.md', 'mcp.json', RUN_MANIFEST_FILE, '.claude', '.cursor', '.gemini', 'repos', 'work', RUN_SCRATCH_DIR]);
+export const RUN_ROOT_KNOWN_SET = new Set(['CLAUDE.md', 'mcp.json', RUN_MANIFEST_FILE, '.claude', '.cursor', '.gemini', '.agents', 'repos', 'work', RUN_SCRATCH_DIR]);
 
 /** The scratch folder of a detached run, null without a run root. PURE. */
 export function runScratchDir(runRoot) {

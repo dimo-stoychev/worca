@@ -108,6 +108,30 @@ test('project MCP tab: the repository\'s .mcp.json servers with their status, Ap
       await paintCommittedMcp(sec, { key: 'k', api: committed([]).api, doc });
       assert.equal(sec.children.length, 0);
     } },
+    { name: 'Antigravity .agents/mcp_config.json servers show Approve and block wording', run: async () => {
+      const sec = doc.createElement('div');
+      const calls = [];
+      let data = {
+        servers: [{ name: 'repoAgy', status: 'unapproved', source: '.agents/mcp_config.json' }],
+        agyServers: [{ name: 'repoAgy', status: 'unapproved' }],
+        canApprove: true,
+        error: null,
+      };
+      const api = async (method, path, body) => {
+        calls.push([method, path, body]);
+        if (method === 'POST') {
+          data = { ...data, servers: [{ name: 'repoAgy', status: 'approved', source: '.agents/mcp_config.json' }], agyServers: [{ name: 'repoAgy', status: 'approved' }] };
+        }
+        return { ok: true, status: 200, data };
+      };
+      await paintCommittedMcp(sec, { key: 'k', api, doc });
+      assert.match(sec.querySelector('h2').textContent, /\.agents\/mcp_config\.json/);
+      assert.match(sec.textContent, /Antigravity runs refuse to start until approved/);
+      sec.querySelector('button[data-approve="repoAgy"]').click();
+      await settle();
+      assert.deepEqual(calls[1], ['POST', '/api/mcp/projects/k/mcpjson/approve', { names: ['repoAgy'] }]);
+      assert.equal(sec.querySelectorAll('button').length, 0);
+    } },
   ]);
 });
 
@@ -173,7 +197,7 @@ const appPath = fileURLToPath(new URL('../ui/public/app.js', import.meta.url));
 class WSStub { constructor() { WSStub.last = this; this._l = {}; } send() {} close() {}
   addEventListener(t, fn) { (this._l[t] = this._l[t] || []).push(fn); } _open() { (this._l.open || []).forEach((fn) => fn({})); } }
 
-test('#projects/<key>/mcp opens the MCP tab (Advanced) and the pill writes that hash; Settings › Chat paints its MCP block', async () => {
+test('#projects/<key>/mcp opens the MCP tab (Advanced) and the pill writes that hash; Settings › Chat paints its MCP block; New run shows Antigravity MCP hints before Start (#1940)', async () => {
   const dom = trackDom(new JSDOM(readIndexHtml(), { url: 'http://localhost:4321/' }));
   const { window } = dom;
   window.Element.prototype.scrollIntoView = function () {};
@@ -184,8 +208,22 @@ test('#projects/<key>/mcp opens the MCP tab (Advanced) and the pill writes that 
     const s = String(u);
     calls.push(`${opts.method || 'GET'} ${s}`);
     const json = (data) => Promise.resolve({ ok: true, status: 200, json: async () => data });
+    if (s === '/api/mcp/projects/alpha-00000001/mcpjson') {
+      return json({
+        servers: [{ name: 'repoAgy', status: 'unapproved', source: '.agents/mcp_config.json' }],
+        agyServers: [{ name: 'repoAgy', status: 'unapproved' }],
+        canApprove: true,
+        error: null,
+      });
+    }
     if (s.startsWith('/api/mcp/projects/')) return json({ sets: [], includeGeneral: true, none: false, team: null, choices: [] });
-    if (s === '/api/mcp/preview') return json(PREVIEW);
+    if (s === '/api/mcp/preview') {
+      const body = opts.body ? JSON.parse(opts.body) : {};
+      return json({
+        ...PREVIEW,
+        ...(body.engine === 'gemini' ? { engineUserMcp: { engine: 'gemini', source: '~/.gemini/config/mcp_config.json', servers: ['personalSrv'] } } : {}),
+      });
+    }
     if (s === '/api/mcp/sets') return json({ sets: SETS });
     if (s.includes('/api/projects')) return json({ projects: [{ name: 'alpha', path: '/Users/me/dev/alpha', exists: true, key: 'alpha-00000001' }] });
     if (s.includes('/api/history')) return json({ pipelines: [], ghAvailable: false });
@@ -214,4 +252,20 @@ test('#projects/<key>/mcp opens the MCP tab (Advanced) and the pill writes that 
   window.location.hash = 'settings/ask';
   await settle(); await settle();
   assert.deepEqual([...d.querySelectorAll('#ask-mcp-host .chip')].map((c) => c.textContent), ['jira', 'playwright'], 'showSettingsTab paints the Ask block');
+
+  // New run: Antigravity .agents/mcp_config.json approval warning & user ~/.gemini/config/mcp_config.json servers before Start (#1940).
+  window.location.hash = 'new';
+  await new Promise((r) => setTimeout(r, 220));
+  const hint = d.getElementById('engine-mcpjson-hint');
+  assert.equal(hint.hidden, true, 'Claude does not falsely warn about .agents/mcp_config.json-only servers');
+  const engSel = d.getElementById('engineSelect');
+  engSel.value = 'gemini';
+  engSel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 220));
+  assert.equal(hint.hidden, false);
+  assert.match(hint.textContent, /\.agents\/mcp_config\.json.*repoAgy/);
+  assert.match(hint.textContent, /~\/\.gemini\/config\/mcp_config\.json: personalSrv/);
+  engSel.value = 'claude';
+  engSel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(hint.hidden, true, 'switching off Antigravity clears its hints immediately');
 });

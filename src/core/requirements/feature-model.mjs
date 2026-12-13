@@ -102,7 +102,7 @@ export function scopeOf(f) {
 /** Why the default engine cannot start a feature (null when it can), as the D4 sentence. */
 async function unreadyReason(engine, x, list) {
   if (!x.engines().includes(engine)) {
-    return engine === 'cursor' ? notReadyWords('cursor', '').startsOn : `${engineLabel(engine)} can't run Requirements, so this starts on Claude.`;
+    return (engine === 'cursor' || engine === 'gemini') ? notReadyWords(engine, '').startsOn : `${engineLabel(engine)} can't run Requirements, so this starts on Claude.`;
   }
   if (engine === 'claude') return null;
   const r = (await list()).find((e) => e.name === engine);

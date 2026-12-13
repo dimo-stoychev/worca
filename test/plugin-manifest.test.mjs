@@ -847,7 +847,7 @@ test('models: a Codex model names its engine, takes Codex efforts and refuses ro
   assert.ok(gsEnv.errors.some((e) => /a goose model takes no env/.test(e)), JSON.stringify(gsEnv.errors));
   const gsId = normalizeManifest({ name: 'p', models: [{ id: 'bare', engine: 'goose' }] });
   assert.ok(gsId.errors.some((e) => /a goose model id is provider\/model/.test(e)), JSON.stringify(gsId.errors));
-  for (const [engine, efforts] of [['gemini', ['low', 'medium', 'high']], ['qwen', ['low', 'medium', 'high', 'xhigh', 'max']]]) {
+  for (const [engine, efforts] of [['gemini', ['none', 'low', 'medium', 'high', 'xhigh', 'max']], ['qwen', ['low', 'medium', 'high', 'xhigh', 'max']]]) {
     const ok = normalizeManifest({ name: 'p', models: [{ id: 'g', engine }] });
     assert.deepEqual(ok.manifest.models[0], { id: 'g', label: 'g', engine, efforts });
     const withEnv = normalizeManifest({ name: 'p', models: [{ id: 'g', engine, env: { X: '1' } }] });

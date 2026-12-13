@@ -66,7 +66,7 @@ import { homedir, availableParallelism } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import {
   EFFORTS, effortsForEngine, defaultEffortsFor, MODEL_ENGINES, RUN_ENGINES, ASK_ENGINES, HELPER_ENGINES, OWN_SIGNIN_ENGINES, aModelOf, ownSignInNote, modelIdProblem, SUBAGENT_MODELS, isReservedModelEnvKey, assertModelCost, envFlag,
-  OPENCODE_ZEN_RE,
+  OPENCODE_ZEN_RE, AGY_FIXED_EFFORT_RE,
   assertModelUpstream, upstreamEnvConflict, modelEnvRef, codexUpstreamProblem,
   UPSTREAM_PROVIDERS, COPILOT_ACCOUNT_TYPES, DEFAULT_PROVIDER_CONCURRENCY, MAX_PROVIDER_CONCURRENCY,
   isUpstreamBaseUrl, REASONING_EFFORT_LEVELS, OPENROUTER_SORTS, isReadableModelEnvKey, maskModelEnvValue,
@@ -1503,11 +1503,19 @@ export function utilityModelsSetting() {
   const value = readSettings().utilityModels;
   return isObj(value) ? value : {};
 }
-/** Ask Worca's engine for NEW chats (cascading-settings-design.md D17): user-only; a chat can move to another engine later (#943, POST /api/ask/threads/:id/engine). */
+/** Ask Worca's engine for NEW chats (cascading-settings-design.md D17): user-only; a chat can move to another engine later (#943, POST /api/ask/threads/:id/engine).
+ *  Drops any stored engine that is no longer a Chat engine (e.g. a leftover `gemini` from Gemini CLI) so new chats fall back cleanly to Claude. */
 export function askEngineSetting() {
   if (homeGuarded()) return undefined;
   const value = readSettings().askEngine;
-  return value === null ? undefined : value;
+  return ASK_ENGINES.includes(value) ? value : undefined;
+}
+/** A saved `askEngine` that is a known run engine no longer available for Chat (e.g. `gemini` after replacing Gemini CLI with Antigravity), or null.
+ *  Surfaced in Settings › Chat so the user sees it as unavailable and picks a replacement instead of it disappearing silently. */
+export function askEngineUnavailableSetting() {
+  if (homeGuarded()) return null;
+  const value = readSettings().askEngine;
+  return typeof value === 'string' && RUN_ENGINES.includes(value) && !ASK_ENGINES.includes(value) ? value : null;
 }
 /** The Ask model slot per engine, { claude?: {model, effort}, codex?: {model, effort} } (D17). */
 export function askModelsSetting() {
@@ -2635,10 +2643,11 @@ function sanitizeGlobalModel(raw) {
   // OpenCode Zen's free models (`opencode/…`) take no reasoning variant — OpenCode 2.3.1+ refuses a `#variant`
   // outright — so a Zen entry advertises no efforts (pickers offer none, and a pick's effort never spawns).
   const zen = engine === 'opencode' && OPENCODE_ZEN_RE.test(id);
+  const agyFixed = engine === 'gemini' && AGY_FIXED_EFFORT_RE.test(id);
   return {
     id,
     label,
-    efforts: zen ? [] : (effortsForEngine(engine).length ? (efforts.length ? efforts : [...defaultEffortsFor(engine)]) : []),
+    efforts: (zen || agyFixed) ? [] : (effortsForEngine(engine).length ? (efforts.length ? efforts : [...defaultEffortsFor(engine)]) : []),
     ...(engine !== 'claude' ? { engine } : {}),
     ...(Object.keys(env).length ? { env } : {}),
     ...(cost ? { cost } : {}),

@@ -30,9 +30,8 @@ export const GOOSE_EFFORTS = ['low', 'medium', 'high', 'max'];
 export const OPENCODE_EFFORTS = ['minimal', 'low', 'medium', 'high', 'max'];
 /** Qwen Code's `model.reasoningEffort` tiers (engines/qwen.mjs), set in worca's system settings per spawn. */
 export const QWEN_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-/** Gemini CLI's thinking, set per spawn in its settings' model config overrides (engines/gemini.mjs GEMINI_THINKING): a
- *  thinking level on Gemini 3, a thinking budget on Gemini 2.5. */
-export const GEMINI_EFFORTS = ['low', 'medium', 'high'];
+/** Antigravity CLI's `--effort` values (engines/gemini.mjs): none through max. */
+export const GEMINI_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
 /** Copilot's `--reasoning-effort` values (engines/copilot.mjs COPILOT_EFFORTS; kept equal by a test). */
 export const COPILOT_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 /** A Copilot built-in's catalog id is `copilot/<the id copilot --model takes>`: the bare ids clash with Codex's built-ins
@@ -58,13 +57,17 @@ export function helperEngineFor(engine) { return RUN_ENGINES.includes(engine) &&
  *  sign-in; Goose's providers, `goose configure`; OpenCode's providers, `opencode auth login`). Cursor, Gemini CLI and
  *  Qwen Code have no effort flag either (effortsForEngine). */
 export const OWN_SIGNIN_ENGINES = [...SIGN_IN_ENGINE_NAMES];
-const OWN_SIGNIN_NOTE = Object.freeze({ cursor: 'cursor-agent connects with its own sign-in', gemini: 'gemini connects with its own sign-in',
+const OWN_SIGNIN_NOTE = Object.freeze({ cursor: 'cursor-agent connects with its own sign-in', gemini: 'Antigravity (agy) connects with its own Google sign-in',
   goose: 'Goose connects through its own providers', opencode: 'OpenCode connects through its own providers', qwen: 'qwen connects with its own sign-in' });
 /** OpenCode Zen's provider: its free models (`opencode/…`, served by opencode.ai) accept no reasoning
  *  variant at all — OpenCode 2.3.1+ refuses a `#variant` outright (`Variant unavailable for opencode/<id>: …`),
  *  where 1.x ignored it. Shared by engines/opencode.mjs (spawn argv), run-harness.mjs (never the run's default model) and settings.mjs (a Zen catalog entry
  *  advertises no efforts, so pickers and the spawn never attach a variant). */
 export const OPENCODE_ZEN_RE = /^opencode\//i;
+/** Antigravity (AGY) model slugs whose reasoning effort is baked into the model id (`*-high`, `*-xhigh`, …)
+ *  or fixed (`gemini-pro-orchestrator*`). Passing `--effort` with them is rejected by `agy` (`conflicts with --effort`
+ *  or `--effort is not supported for model`), so settings.mjs advertises empty efforts and engines/gemini.mjs omits `--effort`. */
+export const AGY_FIXED_EFFORT_RE = /(?:-(?:none|low|medium|high|xhigh|max)$|^gemini-pro-orchestrator(?:$|-))/i;
 /** 'a cursor model' / 'an opencode model', for the messages that name an engine's catalog entry. */
 export function aModelOf(engine) { return `${/^[aeiou]/i.test(String(engine)) ? 'an' : 'a'} ${engine} model`; }
 /** How an OWN_SIGNIN_ENGINES model connects, for the messages that refuse its env or upstream. */

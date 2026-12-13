@@ -3,7 +3,7 @@
 // Every case passes `now` and `tz` explicitly.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { limitResetAt, LIMIT_RESUME_MARGIN_MS } from '../src/core/recoverable-error.mjs';
+import { limitResetAt, limitScopeOf, LIMIT_RESUME_MARGIN_MS } from '../src/core/recoverable-error.mjs';
 
 const NOW = Date.parse('2026-10-11T11:00:00Z');   // 14:00 Europe/Sofia (EEST), a Sunday
 const TZ = 'Europe/Sofia';
@@ -47,6 +47,13 @@ test('relative durations', () => {
   assert.equal(at("You've hit your usage limit · try again in 2 hours 13 minutes"), iso('2026-10-11T13:13Z'));
   assert.equal(at('You hit your usage limit. Upgrade to Pro or try again in 3 days 1 hour.'), iso('2026-10-14T12:00Z'));
   assert.equal(at('session limit exhausted — resets in 2min'), iso('2026-10-11T11:02Z'));
+  // Antigravity (agy) compact Go durations and "refresh in" wording:
+  assert.equal(at('Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h0m7s.'), NOW + (3 * 3600 + 7) * 1000);
+  assert.equal(at('Quota exhausted. Resets in 4h4m40s.'), NOW + (4 * 3600 + 4 * 60 + 40) * 1000);
+  assert.equal(at('Quota exhausted. Resets in 1d2h30m.'), NOW + (86400 + 2 * 3600 + 30 * 60) * 1000);
+  assert.equal(at('You have used some of your weekly limit, it will fully refresh in 1 day, 15 hours.'), NOW + (86400 + 15 * 3600) * 1000);
+  assert.equal(at('Quota exhausted, resets at 2026-10-12T00:41:11Z'), iso('2026-10-12T00:41:11Z'));
+  assert.equal(limitScopeOf('You have exhausted your quota on this model.'), 'model');
 });
 
 test('OpenRouter free-daily: the reset it names', () => {

@@ -291,7 +291,7 @@ test('doctor reports node-pty spawn-helper state (or that node-pty is absent) an
   const r = await run(['doctor'], { home, extraEnv: { WORCA_RUN_ROOT: 'legacy' } });
   assert.equal(r.code, 0, r.stderr);
   // Under `legacy` the legacy block returns early — the check must already have run.
-  assert.match(r.stdout, /^(node-pty: not installed|node-pty spawn-helper: (ok|none for this platform|NOT executable — fix with: chmod \+x ))/m);
+  assert.match(r.stdout, /^(node-pty: not installed|node-pty spawn-helper: (ok|none for this platform|NOT executable; fix with: chmod \+x ))/m);
   assert.doesNotMatch(r.stderr, /spawn-helper check failed/);
 });
 

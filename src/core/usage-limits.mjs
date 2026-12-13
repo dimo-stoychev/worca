@@ -10,8 +10,16 @@ import { writeJsonAtomic } from './json-atomic.mjs';
 
 export const KINDS = Object.freeze(['session', 'week', 'day']);
 export const ENGINES = Object.freeze(['claude', 'codex', 'gemini']);
-/** The window a usage-limit pause fills: the one that engine has (Gemini has no session window). */
-const PAUSE_KIND = Object.freeze({ claude: 'session', codex: 'session', gemini: 'day' });
+/** The window a usage-limit pause fills: each harness's primary 5-hour session window (pauseKindOf). */
+const PAUSE_KIND = Object.freeze({ claude: 'session', codex: 'session', gemini: 'session' });
+/** The window `engine`'s pause fills: its PAUSE_KIND one. Antigravity plans differ (the Starter plan has only a
+ *  weekly limit), so a gemini reading without a session window pauses the first window it does report, never a
+ *  Session ring agy does not have. */
+function pauseKindOf(engine, windows) {
+  const kind = PAUSE_KIND[engine];
+  if (engine !== 'gemini' || !windows || Object.hasOwn(windows, kind)) return kind;
+  return KINDS.find((k) => Object.hasOwn(windows, k)) || kind;
+}
 /** Claude's window names the rings draw; any other (`seven_day_opus`, `overage`, …) is ignored. */
 const CLAUDE_KIND = Object.freeze({ five_hour: 'session', seven_day: 'week' });
 const SCALE = Object.freeze({ fraction: 100, percent: 1, 'fraction-left': 100 });
@@ -203,7 +211,7 @@ export function usageLimitsAnswer({ now = Date.now(), pauses = [] } = {}) {
   for (const [engine, r] of Object.entries(stored)) map[engine] = { observedAt: r.observedAt, windows: { ...r.windows } };
   const overridden = new Set();
   for (const p of Array.isArray(pauses) ? pauses : []) {
-    const kind = PAUSE_KIND[p?.engine];
+    const kind = pauseKindOf(p?.engine, map[p?.engine]?.windows);
     if (!kind || !isTime(p.resetsAt) || p.resetsAt <= now) continue;
     const r = map[p.engine] ??= { observedAt: isTime(p.pausedAt) ? p.pausedAt : now, windows: {} };
     const w = r.windows[kind];
@@ -223,12 +231,13 @@ export function usageLimitsAnswer({ now = Date.now(), pauses = [] } = {}) {
  * `no-sign-in`) or null (nothing to do). Gemini's quota call and Codex's rollout read use it.
  */
 export function createUsagePoller({ engine, label, run, record = recordUsageReading, log = () => {}, intervalMs = 60000,
-  now = Date.now, timers = globalThis } = {}) {
+  now = Date.now, timers = globalThis, quiet = ['no-sign-in'] } = {}) {
   let present = false;
   let timer = null;
   let inFlight = false;
   let lastCallAt = -Infinity;
   let lastWhy = null;
+  const silent = new Set(Array.isArray(quiet) ? quiet : ['no-sign-in']);
   async function tick() {
     if (!present || inFlight) return;
     inFlight = true;
@@ -238,7 +247,7 @@ export function createUsagePoller({ engine, label, run, record = recordUsageRead
       if (r?.ok) { lastWhy = null; record(engine, r.reading); }
       else if (r?.why && r.why !== lastWhy) {
         lastWhy = r.why;
-        if (r.why !== 'no-sign-in') log(`[usage] ${label}: no reading (${r.why})`);
+        if (!silent.has(r.why)) log(`[usage] ${label}: no reading (${r.why})`);
       }
     } catch { /* a display figure: never into the server */ }
     finally { inFlight = false; }

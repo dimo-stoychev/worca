@@ -1296,7 +1296,7 @@ if (!ONLY_A6 && !ONLY_9C) {
   await A.send('Emulation.clearDeviceMetricsOverride');
 }
 // ---- 9c: choosing the harness and model (boards 1-9), in mock mode. The mock offers Claude, Codex, Copilot and (greyed for the
-// repo) Gemini CLI, but the catalog has no Gemini model, so this section seeds one the way a user would: a model of the global
+// repo) Qwen Code, but the catalog has no Qwen model, so this section seeds one the way a user would: a model of the global
 // catalog that names its harness. A project of its own (git, one commit, no brief) lets a new feature start with a code look.
 // Nothing here makes a real model call. Runs alone with --only=9c.
 if (!ONLY_A6 && !ONLY_A61) {
@@ -1304,7 +1304,7 @@ if (!ONLY_A6 && !ONLY_A61) {
   // settingsFile() is under HOME / USERPROFILE (settings.mjs defaultRoot), not WORCA_HOME: this write reaches the proof's temp home
   // only because the top of this file points WORCA_HOME, HOME and USERPROFILE at it. Never run this section without that.
   const cur = readSettings();
-  writeFileSync(settingsFile(), JSON.stringify({ ...cur, models: [...(Array.isArray(cur.models) ? cur.models : []), { id: 'gemini-3-pro', label: 'Gemini 3 Pro', engine: 'gemini' }] }, null, 2));
+  writeFileSync(settingsFile(), JSON.stringify({ ...cur, models: [...(Array.isArray(cur.models) ? cur.models : []), { id: 'qwen3-coder-plus', label: 'Qwen3 Coder Plus', engine: 'qwen' }] }, null, 2));
   const dir9c = path.join(home, 'orders9c');
   await mkdir(dir9c, { recursive: true });
   const g9 = (...a) => execFileSync('git', a, { cwd: dir9c, stdio: 'ignore' });
@@ -1339,8 +1339,10 @@ if (!ONLY_A6 && !ONLY_A61) {
     who.legend === 'Who interviews' && who.labels.join('|') === 'Harness|Model|Effort' && /\$|no estimate|cost unknown/i.test(who.note), JSON.stringify(who));
   const harnesses = await opts(`${WHO} .req-who-harness`);
   const harnessText = await A.evalJs(`[...document.querySelector('${WHO} .req-who-harness').options].map((o) => o.textContent).join(' | ')`);
-  check('9c D6: the harness list offers Claude, Codex and Gemini CLI, and never Cursor',
-    ['claude', 'codex', 'gemini'].every((e) => harnesses.includes(e)) && !harnesses.includes('cursor') && !/cursor/i.test(harnessText), harnessText);
+  // Antigravity (the gemini slot) and Cursor are not Chat engines, so neither is offered.
+  check('9c D6: the harness list offers Claude, Codex and Qwen Code, and never Cursor or Antigravity',
+    ['claude', 'codex', 'qwen'].every((e) => harnesses.includes(e)) && !harnesses.includes('cursor') && !harnesses.includes('gemini')
+      && !/cursor|antigravity/i.test(harnessText), harnessText);
   const claudeModels = await opts(`${WHO} .req-who-model`);
   await setSel(`${WHO} .req-who-harness`, 'codex');
   const codexModels = await opts(`${WHO} .req-who-model`);
@@ -1399,21 +1401,21 @@ if (!ONLY_A6 && !ONLY_A61) {
   check('9c board 5: Show what it found opens the card "Code look: what Worca found"',
     await until(() => A.evalJs(`(() => { const c = document.querySelector('#requirements-host .req-orient'); return !!c && c.open && c.querySelector('summary')?.textContent.startsWith('Code look: what Worca found'); })()`), 4000));
 
-  // The model button and its dialog (boards 3, 4); the confirm on Codex -> Gemini
+  // The model button and its dialog (boards 3, 4); the confirm on Codex -> Qwen Code
   await click('#requirements-host [data-ui="model-btn"]');
   check('9c board 3: the model button opens the dialog "Model for this feature" on the feature\'s harness',
     await until(async () => (await dlgTitle()) === 'Model for this feature', 6000) && (await A.evalJs(`${DLG}.querySelector('.req-who-harness').value`)) === 'codex');
-  const gem = await setSel('.req-dlg-wrap .req-who-harness', 'gemini');
-  check('9c board 3: choosing Gemini CLI refills Model with the Gemini model', gem === 'gemini' && (await A.evalJs(`${DLG}.querySelector('.req-who-model').value`)) === 'gemini-3-pro');
+  const qw = await setSel('.req-dlg-wrap .req-who-harness', 'qwen');
+  check('9c board 3: choosing Qwen Code refills Model with the Qwen model', qw === 'qwen' && (await A.evalJs(`${DLG}.querySelector('.req-who-model').value`)) === 'qwen3-coder-plus');
   await shot('9c-board3-model-dialog');
   await click('.req-dlg-wrap [data-ui="model-save"]');
-  check('9c board 4: Save on Codex -> Gemini CLI asks the switch confirm: title, what changes (no repo, kept copy) and Switch to Gemini CLI',
+  check('9c board 4: Save on Codex -> Qwen Code asks the switch confirm: title, what changes (no repo, kept copy) and Switch to Qwen Code',
     await until(() => A.evalJs(`(() => { const m = document.getElementById('confirm-modal'); if (!m || m.classList.contains('hidden')) return false;
       const t = document.getElementById('confirm-message').textContent;
-      return document.getElementById('confirm-title').textContent === 'Switch this feature to Gemini CLI?'
-        && t.includes("Gemini CLI can't read the repo: code looks are skipped, for this feature and for the Product brief.")
-        && t.includes('Gemini CLI keeps its own copy of each step in its history on this computer.')
-        && document.getElementById('confirm-ok').textContent === 'Switch to Gemini CLI'; })()`), 8000));
+      return document.getElementById('confirm-title').textContent === 'Switch this feature to Qwen Code?'
+        && t.includes("Qwen Code can't read the repo: code looks are skipped, for this feature and for the Product brief.")
+        && t.includes('Qwen Code keeps its own copy of each step in its history on this computer.')
+        && document.getElementById('confirm-ok').textContent === 'Switch to Qwen Code'; })()`), 8000));
   await shot('9c-board4-switch-confirm');
   await click('#confirm-cancel');
   check('9c board 4: Cancel saves nothing (the feature stays on Codex) and leaves the dialog open',

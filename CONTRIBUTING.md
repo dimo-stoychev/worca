@@ -113,6 +113,34 @@ environment, Settings › Runs › Machine load) lowers that. Timing-budget test
 stretch their budgets by the machine's load locally (`test/helpers/load-budget.mjs`);
 CI keeps them strict.
 
+### Watch a suite's progress
+
+Two optional switches for a local suite run (`npm test`, one tier or one shard; never a file list, never CI).
+Set them for one run or in your shell profile:
+
+- `WORCA_TEST_PROGRESS=1` keeps a small progress file while the suite runs, for a status line to show:
+  `worca tests 62% ▓▓▓▓▓▓░░░░ 19,840/~32,114 1 failed ~4m left`
+- `WORCA_TEST_NOTIFY=1` shows a macOS notification when the suite ends, with a sound if it failed. macOS lists it
+  under Script Editor: if none appears, allow that app in System Settings › Notifications.
+
+To see progress in Claude Code, copy `tools/statusline-test-progress.sh` into your own status line script and follow
+its first lines. It is a copy on purpose: your script never calls anything in this repository. Add
+`"refreshInterval": 2` to `statusLine` in `~/.claude/settings.json`, or the line only moves when the chat does. When the
+copy is out of date the line says `tests: update the status line snippet`: paste the current one over it.
+
+The percentage weighs each file by its time in `test/timings.json`, and the time left follows this run's own pace. The
+total is the test count of your earlier runs (`~/.cache/worca-tests/counts.json`), corrected as files finish, so your
+first run shows no total.
+
+Any project's test runner can show up in the same line. It writes `/tmp/test-progress-<uid>/<pid>.json` (in a folder
+only you can write to), at least once every two minutes, and removes it at the end:
+
+```json
+{"v":1,"label":"worca","pid":4242,"percent":62,"done":19840,"total":32114,"failed":1,"etaSec":240,"updatedAt":1797150000000}
+```
+
+`updatedAt` is in milliseconds; `total` and `etaSec` may be `null`. `WORCA_TEST_PROGRESS_DIR` moves the folder.
+
 CI runs on every pull request and every push to `dev`: the fast tier on every code change,
 the slow tier when the change touches what it exercises (`test/tiers.json`;
 `npm run test:fast` and `npm run test:slow` run one tier locally). A docs-only

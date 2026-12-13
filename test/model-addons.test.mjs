@@ -16,6 +16,7 @@ import { ENGINE_NAMES } from '../src/shared/engine-switch.mjs';
 import { COPILOT_TOOL_NAMES } from '../src/core/engines/copilot.mjs';
 import { GOOSE_TOOL_NAMES } from '../src/core/engines/goose.mjs';
 import { claudeToolName } from '../src/core/engines/gemini-family.mjs';
+import { AGY_TOOL_NAMES } from '../src/core/engines/gemini.mjs';
 import { QWEN_BUILTIN_TOOLS } from '../src/core/engines/qwen.mjs';
 
 const scratch = [];
@@ -559,7 +560,8 @@ test('content: sonnet-5, sonnet-4-6 and haiku-4-5 share one unattended file (one
 const HARNESS_TOOLS = {
   copilot: [['bash', 'Bash'], ['view', 'Read'], ['rg', 'Grep'], ['grep', 'Grep'], ['glob', 'Glob'], ['create', 'Write'], ['apply_patch', 'Edit'], ['edit', 'Edit'], ['str_replace', 'Edit']],
   goose: [['shell', 'Bash'], ['write', 'Write'], ['edit', 'Edit']],
-  gemini: [['run_shell_command', 'Bash'], ['read_file', 'Read'], ['write_file', 'Write'], ['replace', 'Edit'], ['grep_search', 'Grep'], ['search_file_content', 'Grep'], ['glob', 'Glob']],
+  gemini: [['run_command', 'Bash'], ['view_file', 'Read'], ['read_file', 'Read'], ['write_to_file', 'Write'], ['write_file', 'Write'], ['replace_file_content', 'Edit'],
+    ['multi_replace_file_content', 'Edit'], ['edit_file', 'Edit'], ['grep_search', 'Grep'], ['find_by_name', 'Glob']],
   qwen: [['run_shell_command', 'Bash'], ['read_file', 'Read'], ['write_file', 'Write'], ['edit', 'Edit'], ['grep_search', 'Grep'], ['glob', 'Glob']],
   codex: [['apply_patch', 'Edit']],
 };
@@ -567,7 +569,7 @@ const HARNESS_TOOLS = {
 test('content: every tool a harness file names is a real tool of that harness', () => {
   for (const [name, claude] of HARNESS_TOOLS.copilot) assert.equal(COPILOT_TOOL_NAMES[name], claude, `copilot ${name}`);
   for (const [name, claude] of HARNESS_TOOLS.goose) assert.equal(GOOSE_TOOL_NAMES[name], claude, `goose ${name}`);
-  for (const [name, claude] of HARNESS_TOOLS.gemini) assert.equal(claudeToolName(name), claude, `gemini ${name}`);
+  for (const [name, claude] of HARNESS_TOOLS.gemini) assert.equal(AGY_TOOL_NAMES[name], claude, `gemini ${name}`);
   for (const [name, claude] of HARNESS_TOOLS.qwen) {
     assert.ok(QWEN_BUILTIN_TOOLS.includes(name), `qwen ${name}`);
     assert.equal(claudeToolName(name), claude, `qwen ${name}`);

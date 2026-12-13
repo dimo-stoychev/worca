@@ -31,6 +31,7 @@ import { routeUpstream } from '../broker-routing.mjs';
 import { resolveBillTo } from '../billing.mjs';
 import { harnessesOf } from '../../shared/connections.mjs';
 import { opencodeModelIds } from '../engines/opencode.mjs';
+import { agyModels } from '../engines/gemini.mjs';
 
 export { copilotCatalogId };
 
@@ -597,6 +598,64 @@ export async function importOpencodeModels(ids, { add = addGlobalModel } = {}) {
     if (current) {
       if (current.engine !== 'opencode') skipped.push({ id, why: `"${current.id}" already exists and is not an OpenCode model` });
       continue;   // an OpenCode entry already in the catalog: nothing to refresh, so no "updated" either
+    }
+    try {
+      await add(entry);
+      created.push(entry.id);
+    } catch (err) {
+      skipped.push({ id, why: String((err && err.message) || err) });
+    }
+  }
+  return { created, updated: [], skipped };
+}
+
+// ── Antigravity (AGY): models from `agy models` ─────────────────────────────
+
+function agyVendorOf(id) {
+  const lc = String(id || '').toLowerCase();
+  if (lc.startsWith('claude-')) return 'Anthropic';
+  if (lc.startsWith('gemini-')) return 'Google';
+  if (lc.startsWith('gpt-')) return 'OpenAI';
+  return 'Antigravity';
+}
+
+/** The models `agy models` lists, each with `inCatalog` (the Add-model sheet marks the ones already there). */
+export async function geminiModelsForImport({ listModels: list = agyModels } = {}) {
+  const rows = await list();
+  const have = new Set(listGlobalModels().map((m) => m.id.toLowerCase()));
+  return rows.map((m) => ({
+    id: m.id,
+    provider: agyVendorOf(m.id),
+    name: m.name || m.id,
+    catalogId: m.id,
+    inCatalog: have.has(m.id.toLowerCase()),
+  }));
+}
+
+function catalogEntryForGeminiModel(m) {
+  return { id: m.id, label: `${m.name || m.id} (AGY)`, engine: 'gemini' };
+}
+
+/**
+ * Import Antigravity (`agy models`) entries into the catalog under the `gemini` engine slot.
+ * @param {string[]} ids
+ * @param {{add?: (entry: object) => Promise<unknown>, listModels?: () => Promise<Array<{id:string, name:string}>>}} [deps]
+ * @returns {Promise<{created:string[], updated:string[], skipped:Array<{id:string, why:string}>}>}
+ */
+export async function importGeminiModels(ids, { add = addGlobalModel, listModels: list = agyModels } = {}) {
+  const wanted = new Set((Array.isArray(ids) ? ids : []).map((s) => String(s).trim()).filter(Boolean));
+  if (!wanted.size) throw new Error('pick at least one model to import');
+  const rows = await geminiModelsForImport({ listModels: list });
+  const byId = new Map(rows.map((m) => [m.id, m]));
+  const created = []; const skipped = [];
+  for (const id of wanted) {
+    const m = byId.get(id);
+    if (!m) { skipped.push({ id, why: 'your agy CLI does not list it' }); continue; }
+    const entry = catalogEntryForGeminiModel(m);
+    const current = m.inCatalog ? listGlobalModels().find((x) => x.id.toLowerCase() === entry.id.toLowerCase()) : null;
+    if (current) {
+      if (current.engine !== 'gemini') skipped.push({ id, why: `"${current.id}" already exists and is not an Antigravity (AGY) model` });
+      continue;
     }
     try {
       await add(entry);

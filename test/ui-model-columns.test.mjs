@@ -51,7 +51,7 @@ test('the panel: a non-modal dialog on <body> with inherit and the host\'s hint,
   const heads = [...p.querySelectorAll('.mdl-col-h')].map((h) => h.textContent);
   assert.deepEqual(heads, ['Harness', 'Provider', 'Model · 1']);
   ['harness', 'provider', 'model'].forEach((c, i) => assert.equal(r.doc.getElementById(r.col(c).querySelector('[role="listbox"]').getAttribute('aria-labelledby')).textContent, heads[i]));
-  assert.deepEqual(r.names('harness'), ['Claude Code', 'GitHub Copilot', 'Gemini CLI', 'Goose', 'OpenCode', 'Qwen Code'], 'Codex (signed out) and Cursor (behind the broker) are not listed');
+  assert.deepEqual(r.names('harness'), ['Claude Code', 'GitHub Copilot', 'Antigravity (AGY)', 'Goose', 'OpenCode', 'Qwen Code'], 'Codex (signed out) and Cursor (behind the broker) are not listed');
   assert.deepEqual(r.rows('harness').filter((x) => x.querySelector('.badge')).map((x) => [x.dataset.key, x.querySelector('.badge').textContent]), [['claude', 'Default']]);
   assert.ok(r.row('harness', 'claude').querySelector('.mdl-mark.sm img'));
   assert.deepEqual(r.rows('provider').map((x) => { const s = x.querySelector('.mdl-st'); return `${s.className}:${s.textContent}`; }),
@@ -95,11 +95,11 @@ test('keys: Up/Down/Home/End in a column, Right/Enter into the next, Left back; 
 test('a harness with no models: No models yet on its sign-in, an empty Model column with Add model for that harness; Right goes nowhere', () => {
   const r = rig(); r.open();
   r.row('harness', 'gemini').click();
-  const st = r.row('provider', 'Gemini CLI sign-in').querySelector('.mdl-st');
-  assert.deepEqual([r.names('provider'), st.className, st.textContent], [['Gemini CLI sign-in'], 'mdl-st off', 'No models yet']);
+  const st = r.row('provider', 'Antigravity sign-in').querySelector('.mdl-st');
+  assert.deepEqual([r.names('provider'), st.className, st.textContent], [['Antigravity sign-in'], 'mdl-st off', 'No models yet']);
   assert.deepEqual([r.col('model').querySelector('.mdl-col-h').textContent, r.rows('model'), r.col('model').querySelector('.mdl-cols-empty').textContent], ['Model', [], 'No models yet.']);
-  r.row('provider', 'Gemini CLI sign-in').click(); r.key('ArrowRight');
-  assert.equal(r.doc.activeElement, r.row('provider', 'Gemini CLI sign-in'));
+  r.row('provider', 'Antigravity sign-in').click(); r.key('ArrowRight');
+  assert.equal(r.doc.activeElement, r.row('provider', 'Antigravity sign-in'));
   const add = r.col('model').querySelector('button.mdl-cols-add');
   assert.deepEqual([add.className, add.textContent], ['btn btn-sm btn-quiet mdl-cols-add', 'Add model']);
   add.click();
@@ -117,7 +117,7 @@ test('a model that needs a key is disabled with its reason and does not pick', (
 });
 test('a harness that is not ready is listed only as the default harness or the pick\'s own: Not ready with its reason; a broker-locked one is disabled and the keys pass it by', () => {
   const pinned = rig({ value: { model: 'gpt-6.1-sol', engine: 'codex' } }); pinned.open();
-  assert.deepEqual(pinned.names('harness'), ['Claude Code', 'OpenAI Codex', 'GitHub Copilot', 'Gemini CLI', 'Goose', 'OpenCode', 'Qwen Code']);
+  assert.deepEqual(pinned.names('harness'), ['Claude Code', 'OpenAI Codex', 'GitHub Copilot', 'Antigravity (AGY)', 'Goose', 'OpenCode', 'Qwen Code']);
   const s = pinned.row('provider', 'ChatGPT sign-in').querySelector('.mdl-st');
   assert.deepEqual([s.className, s.textContent, s.title], ['mdl-st off', 'Not ready', 'Codex is not signed in.']);
   const dflt = rig(); dflt.open({ defaultEngine: 'codex' });
@@ -138,7 +138,7 @@ test('readiness that lands after the open fills the words, drops the harnesses t
   r.key('ArrowDown');
   late.land();
   assert.deepEqual([r.row('provider', 'Claude sign-in').querySelector('.mdl-st').textContent, r.doc.activeElement.dataset.key, r.row('harness', 'cursor'), r.row('harness', 'codex')], ['Ready', 'claude', undefined, undefined]);
-  assert.deepEqual(r.names('harness'), ['Claude Code', 'GitHub Copilot', 'Gemini CLI', 'Goose', 'OpenCode', 'Qwen Code']);
+  assert.deepEqual(r.names('harness'), ['Claude Code', 'GitHub Copilot', 'Antigravity (AGY)', 'Goose', 'OpenCode', 'Qwen Code']);
   const gone = lateRows(); const g = rig({ engines: gone.get }); g.open();
   g.key('Escape'); gone.land();
   assert.equal(g.pop(), null);

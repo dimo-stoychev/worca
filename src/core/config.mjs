@@ -142,7 +142,9 @@ export const COPILOT_BUILTIN_MODELS = Object.freeze(COPILOT_MODEL_LABELS.map(([i
 })));
 const engineTag = (m) => (m && MODEL_ENGINES.includes(m.engine) ? m.engine : 'claude');
 // No `/`: a provider/model id (Goose's `claude-acp/sonnet`, an OpenRouter-style `anthropic/claude-…`) is never a Claude Code id.
+// Effort-suffixed Antigravity 3P slugs (`claude-opus-5-5-high`, `claude-sonnet-5-5-low`) are also not Claude Code built-ins.
 const CLAUDE_ID_RE = /^(claude-|opus|sonnet|haiku|fable)[^/]*$/i;
+const isBareClaudeId = (id) => CLAUDE_ID_RE.test(id) && !/-(?:none|low|medium|high|xhigh|max)$/i.test(id);
 
 /** @deprecated config moved to the DB (project_config). Kept for import-compat only. */
 export function configDir(projectDir) { return String(projectDir ?? ''); }
@@ -825,7 +827,7 @@ export function enginesOfModel(modelId, { projectDir = null } = {}) {
   const hit = catalogRowOf(modelId, projectDir);
   if (hit) return hit.harnesses;
   const id = typeof modelId === 'string' ? modelId.trim() : '';
-  return id && CLAUDE_ID_RE.test(id) ? ['claude'] : null;
+  return id && isBareClaudeId(id) ? ['claude'] : null;
 }
 
 /** The connection `modelId` reaches its endpoint over (src/shared/connections.mjs), or null for an unknown id. */
@@ -833,7 +835,7 @@ export function modelConnection(modelId, { projectDir = null } = {}) {
   const hit = catalogRowOf(modelId, projectDir);
   if (hit) return hit.connection;
   const id = typeof modelId === 'string' ? modelId.trim() : '';
-  return id && CLAUDE_ID_RE.test(id) ? { kind: 'signin', engine: 'claude' } : null;
+  return id && isBareClaudeId(id) ? { kind: 'signin', engine: 'claude' } : null;
 }
 
 /** Whether a run on `engine` can run `modelId`: true / false, or null for an id no catalog layer knows. */

@@ -260,11 +260,21 @@ test("each engine's pause fills the window it has", () => {
   assert.deepEqual(usageLimitsAnswer({ now: T0, pauses: [{ engine: 'codex', resetsAt: T0 + H, pausedAt: T0 }] }).harnesses[0].windows,
     [{ kind: 'session', pct: 100, resetsAt: T0 + H }]);
   assert.deepEqual(usageLimitsAnswer({ now: T0, pauses: [{ engine: 'gemini', resetsAt: T0 + H, pausedAt: T0 }] }),
-    { harnesses: [{ engine: 'gemini', observedAt: T0, windows: [{ kind: 'day', pct: 100, resetsAt: T0 + H }] }] });
-  recordUsageReading('gemini', { observedAt: T0, windows: [{ kind: 'day', pct: 52, resetsAt: T0 + 5 * H }] }, { now: T0 });
+    { harnesses: [{ engine: 'gemini', observedAt: T0, windows: [{ kind: 'session', pct: 100, resetsAt: T0 + H }] }] });
+  recordUsageReading('gemini', { observedAt: T0, windows: [{ kind: 'session', pct: 52, resetsAt: T0 + 5 * H }] }, { now: T0 });
   const pauses = [{ engine: 'gemini', resetsAt: T0 + H, pausedAt: T0 }];
-  assert.deepEqual(usageLimitsAnswer({ now: T0, pauses }).harnesses[0].windows, [{ kind: 'day', pct: 100, resetsAt: T0 + H }]);
-  assert.deepEqual(usageLimitsAnswer({ now: T0 + H, pauses }).harnesses[0].windows, [{ kind: 'day', pct: 52, resetsAt: T0 + 5 * H }]);
+  assert.deepEqual(usageLimitsAnswer({ now: T0, pauses }).harnesses[0].windows, [{ kind: 'session', pct: 100, resetsAt: T0 + H }]);
+  assert.deepEqual(usageLimitsAnswer({ now: T0 + H, pauses }).harnesses[0].windows, [{ kind: 'session', pct: 52, resetsAt: T0 + 5 * H }]);
+});
+
+test('a gemini pause fills the week ring when the plan reports only a weekly limit', () => {
+  recordUsageReading('gemini', { observedAt: T0, windows: [{ kind: 'week', pct: 40, resetsAt: T0 + 100 * H }] }, { now: T0 });
+  const pauses = [{ engine: 'gemini', resetsAt: T0 + 2 * H, pausedAt: T0 }];
+  assert.deepEqual(usageLimitsAnswer({ now: T0, pauses }).harnesses[0].windows, [{ kind: 'week', pct: 100, resetsAt: T0 + 2 * H }]);
+  // Claude keeps its session window whatever its reading holds.
+  recordUsageReading('claude', { observedAt: T0, windows: [{ kind: 'week', pct: 12, resetsAt: T0 + 100 * H }] }, { now: T0 });
+  const claude = usageLimitsAnswer({ now: T0, pauses: [{ engine: 'claude', resetsAt: T0 + H, pausedAt: T0 }] }).harnesses.find((h) => h.engine === 'claude');
+  assert.ok(claude.windows.some((w) => w.kind === 'session' && w.pct === 100));
 });
 
 test('a pause without a reset adds nothing', () => {

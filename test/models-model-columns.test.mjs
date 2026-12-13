@@ -35,7 +35,7 @@ test('harnessTree: a harness whose readiness row says not ready is left out; the
 test('harnessTree: the listed harnesses in order; providers are modelGroups of what it runs plus its own sign-in; a two-harness model on both', () => {
   const t = tree({ defaultEngine: 'codex' });
   assert.deepEqual(t.map((h) => [h.engine, h.name, h.isDefault]), [['claude', 'Claude Code', false], ['codex', 'OpenAI Codex', true], ['copilot', 'GitHub Copilot', false],
-    ['gemini', 'Gemini CLI', false], ['goose', 'Goose', false], ['opencode', 'OpenCode', false], ['qwen', 'Qwen Code', false]]);
+    ['gemini', 'Antigravity (AGY)', false], ['goose', 'Goose', false], ['opencode', 'OpenCode', false], ['qwen', 'Qwen Code', false]]);
   assert.deepEqual(provs(t, 'claude'), [
     ['Claude sign-in', 'ok:Ready', ['claude-opus-5-5|Opus 5.5||false']],
     ['Anthropic-compatible', 'need:Needs key', ['ant-sonnet|Sonnet via gateway|Needs key|true']],
@@ -44,7 +44,7 @@ test('harnessTree: the listed harnesses in order; providers are modelGroups of w
   assert.deepEqual(provs(t, 'codex'), [['ChatGPT sign-in', 'off:Not ready', ['gpt-6.1-sol|GPT-6.1 Sol||false']],
     ['OpenAI-compatible', 'ok:Ready', ['openai-gpt-6.1-sol|GPT-6.1 Sol|also on Claude Code|false']]]);
   assert.equal(of(t, 'codex').providers[0].status.title, 'Codex is not signed in.');
-  assert.deepEqual(provs(t, 'gemini'), [['Gemini CLI sign-in', 'off:No models yet', []]]);
+  assert.deepEqual(provs(t, 'gemini'), [['Antigravity sign-in', 'off:No models yet', []]]);
   assert.deepEqual(provs(t, 'copilot'), [['Copilot sign-in', null, ['copilot/claude-sonnet-5-5|Claude Sonnet 5.5||false']]], 'no readiness row: no word');
   assert.equal(of(t, 'claude').providers[3].models[1].title, 'Its provider is not set up yet. Set it up on the Providers tab.');
 });
