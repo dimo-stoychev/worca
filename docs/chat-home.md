@@ -89,7 +89,7 @@ while more sits below it.
   workspace's icon for a workspace, the name, the count of the loaded chats and a chevron), newest first inside, then
   "No project" and "Several projects". View ⌄ › Group by still offers Date, Topic and None; the view is kept per
   browser (`worca-cc.chats.view.v2`; an older stored view is read once with Group by set to Project). Under project
-  grouping a row's second line drops the project name: `state · cost · time`.
+  grouping a row's second line drops the project name. A chat row shows no cost or time.
 - **Rows.** The Runs list's anatomy: a state column, a title that ellipsizes, a row ⋯ menu, a selection bar
   (⌘/Ctrl-click, Shift-click and a touch long-press select, as in the Runs list), the runs a chat started under it, and
   the shared list keys. The chat whose new reply lights the Chat row's dot carries a small dot of its own. "Show more"

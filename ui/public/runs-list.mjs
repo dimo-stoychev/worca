@@ -569,6 +569,7 @@ export function memberCostUsd(...xs) {
 
 /** The row's hover text (spec §2.4). `cost` null: the engine reports none (engineReportsCost). */
 export function costTitle(r) {
+  if (r.kind === 'chat' || r.kind === 'chat-group') return '';   // a chat row shows no cost, not even on hover
   if (r.kind === 'chain' || r.kind === 'chat-group') return `Group total ${fmtUsd(r.costUsd || 0)}`;
   return r.cost == null ? 'Cost unknown' : `Cost ${fmtUsd(r.cost)}`;
 }
@@ -1053,7 +1054,8 @@ function renderItem(doc, r, { section = '', level = 'top', checked, selecting, s
   const a = doc.createElement('a');
   a.className = `runs-row runs-row-${r.kind}`;
   a.setAttribute('href', r.href);
-  a.title = costTitle(r);   // §2.4: the PR chip keeps its own title
+  const costText = costTitle(r);   // §2.4: the PR chip keeps its own title
+  if (costText) a.title = costText;
   for (const [k, v] of Object.entries({ rowKey: r.key, kind: r.kind, state: r.model.state, pipelineId: r.pipelineId, projectKey: r.projectKey,
     groupId: r.kind === 'chain' ? r.groupId : '' })) if (v) a.dataset[k] = v;
   if (r.runId) a.dataset.runId = r.runId;   // this exact line: test/ui-guide-hops.test.mjs reads it as the guide hop's painter

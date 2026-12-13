@@ -53,11 +53,11 @@ test('Today starts at local midnight: a chat at 00:00 today is Today, one a mill
 test('row: state column and sub line; busy rows carry their reason', () => {
   const idle = chatRow(thread('a'), { scopeName: () => 'worka-cc', now: NOW });
   assert.equal(idle.model.icon, 'chat');
-  assert.equal(idle.model.line, 'worka-cc · $0.40 · 11:00');
+  assert.equal(idle.model.line, 'worka-cc');
   const live = chatRow(thread('b', { inFlight: true, totals: { costUsd: 1.84 } }), { scopeName: () => 'worka-cc', now: NOW });
   assert.equal(live.model.dot, 'green');
   assert.equal(live.busy, 'replying');
-  assert.equal(live.model.line, 'worka-cc · Replying · $1.84 · 11:00');
+  assert.equal(live.model.line, 'worka-cc · Replying');
   const needs = chatRow(thread('c', { waiting: true, trackingRuns: 1 }), { now: NOW });
   assert.equal(needs.model.symbol, 'question');
   assert.equal(needs.needs, true);
@@ -102,7 +102,7 @@ test('row: Replying and Running a command keep the green pulse; Following draws 
   ].map(([name, o, want]) => ({ name, run: () => {
     const r = chatRow(thread('b', o), { scopeName: () => 'worka-cc', now: NOW });
     assert.deepEqual(dotOf(r), want);
-    if (want.state === 'following') assert.equal(r.model.line, 'worka-cc · Following a run · $0.40 · 11:00', 'the sub line keeps its word');
+    if (want.state === 'following') assert.equal(r.model.line, 'worka-cc · Following a run', 'the sub line keeps its word');
   } })));
 });
 
@@ -186,7 +186,7 @@ test('a group row folds its chats, sits in its newest chat\'s section, counts th
   assert.equal(g.title, 'Release prep');
   assert.equal(g.count, '2');
   assert.deepEqual(g.members.map((r) => r.id), ['b', 'a']);
-  assert.match(g.model.line, /^2 projects · /);
+  assert.match(g.model.line, /^2 projects$/);
   assert.equal(g.open, false);
   assert.ok(!m.sections.find((s) => s.id === 'week').rows.some((r) => r.id === 'a'), 'a member is not listed twice');
 });
@@ -222,7 +222,7 @@ test('chatGroupRow: a chat with no project adds none; the server count wins; a p
   const rows = [chatRow(thread('a', { scope: { projectKey: 'worka-1' } }), { scopeName: (s) => s.projectKey }),
     chatRow(thread('b', { scope: null, pinnedAt: daysAgo(1) }), { scopeName: (s) => s.projectKey })];
   const g = chatGroupRow(G(GID, 'Release prep', { count: 4, total: 5 }), rows, { now: NOW });
-  assert.match(g.model.line, /^worka-1 · /);
+  assert.match(g.model.line, /^worka-1$/);
   assert.equal(g.count, '4');
   assert.equal(g.memberCount, 4);
   assert.equal(g.total, 5);
@@ -362,14 +362,14 @@ test('a broken v2 falls back to defaults', () => {
 
 test('project grouping drops the project name from the row line; date keeps it', () => {
   const t = thread('a');
-  assert.equal(chatRow(t, { scopeName: () => 'worka-cc', now: NOW, groupBy: 'project' }).model.line, '$0.40 · 11:00');
+  assert.equal(chatRow(t, { scopeName: () => 'worka-cc', now: NOW, groupBy: 'project' }).model.line, '');
   for (const groupBy of ['date', 'topic', 'none', undefined]) {
-    assert.equal(chatRow(t, { scopeName: () => 'worka-cc', now: NOW, groupBy }).model.line, 'worka-cc · $0.40 · 11:00', String(groupBy));
+    assert.equal(chatRow(t, { scopeName: () => 'worka-cc', now: NOW, groupBy }).model.line, 'worka-cc', String(groupBy));
   }
   const by = (view) => buildChatsModel({ threads: [t], view, scopeName: () => 'worka-cc', now: NOW }).sections[0].rows[0].model.line;
-  assert.equal(by({ groupBy: 'project' }), '$0.40 · 11:00');
-  assert.equal(by({ groupBy: 'date' }), 'worka-cc · $0.40 · 11:00');
-  assert.equal(by({ groupBy: 'project', show: 'needs' }), 'worka-cc · $0.40 · 11:00', 'a flat Show list has no project heads: it keeps the name');
+  assert.equal(by({ groupBy: 'project' }), '');
+  assert.equal(by({ groupBy: 'date' }), 'worka-cc');
+  assert.equal(by({ groupBy: 'project', show: 'needs' }), 'worka-cc', 'a flat Show list has no project heads: it keeps the name');
 });
 
 test('project sections carry icon and chev; workspace groups get the workspace icon', () => {

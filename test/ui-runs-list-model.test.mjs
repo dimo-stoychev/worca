@@ -567,6 +567,8 @@ test('§2.4 cost: a row says its own cost, a group its total; live cost counts; 
   assert.equal(groupCostUsd(g, { p3: 0.3 }), 2.3, 'a live member not yet in byPipeline counts');
   assert.equal(groupCostUsd({ members: [{ cost: 1 }, { cost: 0.5 }] }), 1.5, 'a plain chain sums its members');
   assert.equal(costTitle({ kind: 'chain', costUsd: 2.4 }), 'Group total $2.40');
+  assert.equal(costTitle({ kind: 'chat', cost: 0.4 }), '');
+  assert.equal(costTitle({ kind: 'chat-group', costUsd: 0.4 }), '');
   const host = doc.createElement('div');
   host.append(...renderRunsList(doc, buildRunsModel({ history: [histIt('h1', { cost: 1.23 })], now: NOW })));
   assert.equal(host.querySelector('a.runs-row').title, 'Cost $1.23');
@@ -777,14 +779,15 @@ test('whenLabel: rowTime style with the clock after a non-today day (F-9)', () =
 
 test('#948 s2 renderRunsList: a bare section has no head, emptyByShow / loadingText / offlineText notes, retry on the offline note, moreLabel', () => {
   const chatRowItem = { key: 'chat:a', id: 'a', kind: 'chat', title: 'Chat a', href: '#chat/a', labels: [], cost: 0.4, activityMs: NOW - 60000,
-    model: { state: 'idle', word: 'Idle', line: 'worka-cc · $0.40 · 11:00', dot: 'grey', pulse: false, symbol: null, icon: 'chat' } };
+    model: { state: 'idle', word: 'Idle', line: 'worka-cc · Replying', dot: 'grey', pulse: false, symbol: null, icon: 'chat' } };
   const flat = { sections: [{ id: 'all', title: 'Chats', rows: [chatRowItem], count: 1, bare: true, more: true, moreLabel: 'Show more' }],
     view: { show: 'all' }, now: NOW, total: 1, shown: 1, spansProjects: false };
   const host = doc.createElement('div');
   host.append(...renderRunsList(doc, flat));
   assert.equal(host.querySelectorAll('.runs-sec-head').length, 0);
   assert.equal(host.querySelectorAll('.runs-item').length, 1);
-  assert.equal(host.querySelector('.runs-row-sub').textContent, 'worka-cc · $0.40 · 11:00', 'a chat row reads its model line');
+  assert.equal(host.querySelector('a.runs-row').getAttribute('title'), null, 'a chat row has no cost hover');
+  assert.equal(host.querySelector('.runs-row-sub').textContent, 'worka-cc · Replying', 'a chat row reads its model line');
   assert.equal(host.querySelector('.runs-older').textContent, 'Show more');
   const empty = (show, total = 0) => ({ sections: [], view: { show }, now: NOW, total, shown: 0, spansProjects: false });
   assert.equal(renderRunsList(doc, empty('archived'), { emptyByShow: { archived: 'No archived chats.' } }).at(-1).textContent, 'No archived chats.');
@@ -873,17 +876,17 @@ test('#955 a chat inside a one-project topic group does not repeat the project; 
     model: { state: 'idle', word: 'Idle', line, dot: 'grey', pulse: false, symbol: null, icon: 'chat' } });
   const group = (where, members) => ({ key: `cgroup:${where}`, id: where, groupId: where, kind: 'chat-group', title: 'Topic', href: '#chat',
     memberNoun: 'chats', members, count: String(members.length), memberCount: members.length, open: true, groupName: where, labels: [],
-    model: { state: 'idle', word: 'Idle', line: `${where} · 11:00`, dot: 'grey', pulse: false, symbol: null, icon: 'chat' } });
+    model: { state: 'idle', word: 'Idle', line: where, dot: 'grey', pulse: false, symbol: null, icon: 'chat' } });
   const flat = { sections: [{ id: 'all', title: 'Chats', rows: [
-    group('worka-cc', [chat('a', 'worka-cc · $0.40 · 11:00'), chat('b', 'worka-cc')]),
-    group('2 projects', [chat('c', 'worka-cc · 10:00')]),
+    group('worka-cc', [chat('a', 'worka-cc · Replying'), chat('b', 'worka-cc')]),
+    group('2 projects', [chat('c', 'worka-cc')]),
   ], count: 2, bare: true }], view: { show: 'all' }, now: NOW, total: 2, shown: 2, spansProjects: false };
   const host = doc.createElement('div');
   host.append(...renderRunsList(doc, flat));
   const sub = (k) => host.querySelector(`.runs-item[data-row-key="chat:${k}"] .runs-row-sub`).textContent;
-  assert.equal(sub('a'), '$0.40 · 11:00');
+  assert.equal(sub('a'), 'Replying');
   assert.equal(sub('b'), '');
-  assert.equal(sub('c'), 'worka-cc · 10:00');
+  assert.equal(sub('c'), 'worka-cc');
 });
 
 test('#1067 a row\'s ring moves in place: the state replay after a first paint from hello alone reaches the ring', () => {

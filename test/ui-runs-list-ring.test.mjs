@@ -201,7 +201,7 @@ test('the Chats list: a chat keeps its own icon, its runs wear the ring, and a c
   assert.equal(run.querySelector('.runs-row-sub, .runs-stage, .runs-row-prog'), null);
   // A chat whose run has ended keeps its line; the run's glyph says In review, so no PR icon repeats it.
   const b = itemOf(host, 'chat:b');
-  assert.match(subOf(b), /^\$1\.90/, 'grouped by project: the sub line drops the project');
+  assert.ok(!subOf(b), 'grouped by project: no project name, and a chat row never shows cost or time');
   const done = b.querySelector('.runs-members > .runs-item');
   assert.equal(done.querySelector('.status-ring').dataset.form, 'in-review');
   assert.equal(done.querySelector('.runs-pr'), null);

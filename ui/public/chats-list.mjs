@@ -1,10 +1,9 @@
 // The Chats column's model (issue #948 slice 2): the view (Show / Sort by / Group by, per browser),
 // the chat rows in the Runs list's item shape (runs-list.mjs renderRunsList draws them), the sections Pinned then the
 // Runs list's day sections, the busy rule for Archive and the row ⋯ items. Pure: no DOM, no fetch; chats-column.mjs mounts it.
-import { timeMs, rowTime, DAY_BUCKETS, dayBucket, DATE_GROUP_TITLE } from './runs-list.mjs';
+import { timeMs, DAY_BUCKETS, dayBucket, DATE_GROUP_TITLE } from './runs-list.mjs';
 import { viewMenuItems } from './runs-view-menu.mjs';
 import { keyHint } from './list-keys.mjs';
-import { fmtUsd } from './graph/run-decor.mjs';
 import { chatBusyReason, CHAT_BUSY, chatGroupBusyText } from '../../src/shared/chat-busy.mjs';
 
 // v2 (the sidebar merge): Project became the default. A v1 view is read once, its Group by reset to Project (D5).
@@ -120,8 +119,7 @@ export function chatRow(t, { scopeName = () => '', now = Date.now(), groupBy = '
   const scope = t.scope || null;
   const groupKey = scope ? scope.projectKey || scope.workspaceId || '' : '';
   const groupName = groupKey ? scopeName(scope) || groupKey : 'No project';
-  const line = [groupBy === 'project' ? '' : groupName, s.line, cost != null ? fmtUsd(cost) : '', Number.isFinite(activityMs) ? rowTime(activityMs, now) : '']
-    .filter(Boolean).join(' · ');
+  const line = [groupBy === 'project' ? '' : groupName, s.line].filter(Boolean).join(' · ');   // no cost or time on a chat row
   const groupKind = scope ? (scope.projectKey ? 'project' : scope.workspaceId ? 'workspace' : '') : '';
   return {
     key: `chat:${t.id}`, id: t.id, kind: 'chat', title: t.title || 'New chat', href: `#chat/${t.id}`,
@@ -165,8 +163,7 @@ export function chatGroupRow(g, members, { now = Date.now() } = {}) {
   const cost = costs.length ? costs.reduce((a, b) => a + b, 0) : null;
   const ms = members.map((m) => m.activityMs).filter(Number.isFinite);
   const activityMs = ms.length ? Math.max(...ms) : undefined;
-  const line = [where, s.line, cost != null ? fmtUsd(cost) : '', Number.isFinite(activityMs) ? rowTime(activityMs, now) : '']
-    .filter(Boolean).join(' · ');
+  const line = [where, s.line].filter(Boolean).join(' · ');
   return {
     key: `cgroup:${g.id}`, id: g.id, groupId: g.id, kind: 'chat-group', title: g.name, href: '#chat', memberNoun: 'chats',
     nameSource: g.nameSource || 'user', members, count: String(n), memberCount: n,

@@ -440,7 +440,7 @@ test('a group row: count, ⌄ expands to indented members, "2 projects"; ↵ fol
   const { col, doc } = await bootOn({ list: GROUPED, groups: [{ id: GID, name: 'Release prep', nameSource: 'user', createdAt: iso(5 * DAY), count: 2 }] });
   const g = col.querySelector(`.runs-item[data-row-key="cgroup:${GID}"]`);
   assert.equal(g.querySelector('.runs-count').textContent, '2');
-  assert.match(g.querySelector('.runs-row-sub').textContent, /^2 projects · /);
+  assert.match(g.querySelector('.runs-row-sub').textContent, /^2 projects$/);
   const exp = g.querySelector('.runs-expand');
   assert.equal(exp.getAttribute('aria-label'), 'Show the 2 chats in Release prep');
   exp.click();
