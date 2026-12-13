@@ -43,12 +43,14 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
   // Head, chip, list, bar: the Runs markup (index.html #runs-list-pane and #runs-bulk), built here because ask-panel
   // builds the whole aside in JS.
   const head = el('div', 'runs-head');
-  const viewBtn = el('button', 'btn btn-sm btn-quiet runs-view-btn', 'View ');
+  const viewBtn = el('button', 'btn btn-sm btn-quiet btn-icon runs-view-btn');
   viewBtn.type = 'button';
   viewBtn.id = `${p}-view-btn`;
   viewBtn.setAttribute('aria-haspopup', 'menu');
   viewBtn.setAttribute('aria-expanded', 'false');
-  viewBtn.append(icon(doc, 'chevron-down', 14));
+  viewBtn.setAttribute('aria-label', 'View');
+  viewBtn.title = 'View';
+  viewBtn.append(icon(doc, 'sliders', 14));
   // New chat comes after View, as New run does in the Runs list's head (`newButton`: the panel's own button); the page's
   // How it works button ends the head (`howtoButton`: how-it-works.mjs's, named for Chat or Design as the route goes).
   // The sidebar's head (`variant: 'side'`): Chats, search, View, New; it has no How it works (the Chat page's head does).

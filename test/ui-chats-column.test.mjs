@@ -102,6 +102,14 @@ test('the sidebar\'s head is Chats, search, View, + New; Pinned, then the Runs d
   const head = col.querySelector('.runs-head');
   assert.ok(head.classList.contains('side-chats-head'));
   assert.deepEqual([...head.children].map((n) => n.getAttribute('aria-label') || n.textContent.trim()), ['Chats', 'Search chats', 'View', 'New chat']);
+  const view = head.querySelector('.runs-view-btn');
+  assert.equal(view.textContent.trim(), '', 'the View trigger shows no text, only an icon');
+  assert.ok(view.querySelector('svg'), 'the sliders icon');
+  assert.ok(view.classList.contains('btn-icon'), 'same square hit area as the other header icons');
+  assert.equal(view.getAttribute('aria-label'), 'View');
+  assert.equal(view.title, 'View');
+  assert.equal(view.getAttribute('aria-haspopup'), 'menu');
+  assert.equal(view.getAttribute('aria-expanded'), 'false');
   const last = head.lastElementChild;
   assert.ok(last.matches('[data-side-new].side-chats-new'), 'the sidebar\'s New ends the head');
   assert.equal(last.textContent.trim(), 'New', 'its + is an icon, never a typed character');
