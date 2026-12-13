@@ -134,3 +134,79 @@ not valid, the gate uses the plugin's default for that file and records a warnin
 
 A PR never changes its own criteria. The gate reads them from the base branch only, so a PR that edits
 `.worca/pr-review/` is judged by the old rules, and its edit applies from the next PR on.
+
+## Reviewing in CI (GitHub Actions)
+
+The workflow `.github/workflows/pr-review.yml` reviews same-repository pull requests headless with Worca and reports
+in a check named `PR review`. It is behind the `prReview` Labs flag and does nothing until the repository sets
+`PR_REVIEW_IMAGE` and `PR_REVIEW_PLUGIN_REF`.
+
+### Jobs
+
+No job holds the pull request's content together with a write token.
+
+- **Review**: a read-only token, the model key and the PR checkout. It runs the review and writes the outcome.
+- **Post**: a write token for pull requests and checks, no model key and no PR checkout. It posts the verdict and sets the check.
+- **Evidence**: not built yet; the Review job already mounts an empty `/work/evidence` folder for it.
+
+### Events
+
+The trigger is `pull_request_target`, on three events: opened, ready for review, and the trigger label added. A new
+push is not reviewed until the label is added again or the pull request is reopened as ready.
+
+A newer triggering event cancels the older review of the same pull request. An unrelated label never does.
+
+Pull requests from forks are not reviewed. The `PR review` check ends neutral and says why.
+
+### Settings
+
+Repository variables (the secret is listed after them):
+
+| Name | Default | Meaning |
+| --- | --- | --- |
+| `PR_REVIEW_IMAGE` | none, required | The Worca image, pinned by digest. |
+| `PR_REVIEW_PLUGIN_REF` | none, required | The commit of the plugin, a full SHA. |
+| `PR_REVIEW_PLUGIN_REPO` | `worca-org/worca` | The repository that holds the plugin. |
+| `PR_REVIEW_WORKFLOW` | `wfp_pr-review_default` | The workflow to run. |
+| `PR_REVIEW_LABEL` | `worca-review` | The trigger label. |
+| `PR_REVIEW_COST_LIMIT_USD` | `5` | The most one review may cost. |
+| `PR_REVIEW_EGRESS_ALLOW` | `api.anthropic.com` | The hosts the run may reach. |
+
+Secret: `PR_REVIEW_ANTHROPIC_API_KEY`. Give `PR_REVIEW_ANTHROPIC_API_KEY` a key of its own with a spend limit: the egress proxy covers programs that honour `HTTPS_PROXY`, not raw sockets.
+
+To pin the image, run `docker buildx imagetools inspect ghcr.io/worca-org/worca:VERSION` (VERSION is the release you
+want) and use the digest it prints. Pin the plugin by its full commit SHA.
+
+In CI the workflow must come from an installed plugin. A project's own workflow is named with `PR_REVIEW_WORKFLOW`
+and shipped in a plugin of its own.
+
+### Cost
+
+When the cost limit is reached the run stops and the check ends neutral.
+
+### How the run ends
+
+| Situation | Check | Title |
+| --- | --- | --- |
+| Pull request from a fork | neutral | Not reviewed: pull requests from forks are not reviewed |
+| No outcome file, or null | neutral | Review not available |
+| Outcome invalid | failure | The review result did not validate |
+| Stopped, paused | neutral | Review stopped: the cost limit or an error paused it |
+| Stopped, failed | neutral | Review not available |
+| No review (gate skip or none written) | neutral | No review: the gate skipped this pull request or the run wrote none |
+| Verdict, post exit 2 | failure | The review result did not validate |
+| Verdict, post exit 1 | neutral | Review not posted |
+| Verdict posted, `request_changes` | failure | Changes requested |
+| Verdict posted, otherwise | success | Reviewed |
+
+An outage never fails the check.
+
+### Making the check required
+
+In the repository's branch protection (or ruleset) for the base branch, add `PR review` to the required status checks.
+Do this once the review is measured. The check is published on the head commit of the event, and a push starts no
+run, so after a new push the check stays "Expected" until the label is added again.
+
+### Replies
+
+Replies are not available in CI yet.

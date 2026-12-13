@@ -1,0 +1,202 @@
+# Reviews a same-repository pull request with Worca, headless, and posts the result as a check run.
+#
+# Why pull_request_target: this workflow file and the plugin scripts come from the base branch, so a
+# pull request cannot change its own reviewer. The PR code is checked out only in the Review job,
+# read-only, and is never built or run. The Post job holds the write token and never sees PR code.
+# The workflow does nothing until the repository variables PR_REVIEW_IMAGE and PR_REVIEW_PLUGIN_REF are set.
+name: PR review
+
+on:
+  pull_request_target:
+    types: [opened, ready_for_review, labeled]
+
+permissions: {}
+
+concurrency:
+  group: pr-review-${{ github.event.pull_request.number }}-${{ (github.event_name == 'pull_request_target' && vars.PR_REVIEW_IMAGE != '' && github.event.pull_request.draft == false && (github.event.action != 'labeled' || github.event.label.name == (vars.PR_REVIEW_LABEL || 'worca-review'))) && 'review' || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Review
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    if: ${{ github.event_name == 'pull_request_target' && vars.PR_REVIEW_IMAGE != '' && github.event.pull_request.draft == false && (github.event.action != 'labeled' || github.event.label.name == (vars.PR_REVIEW_LABEL || 'worca-review')) && github.event.pull_request.head.repo.full_name == github.repository }}
+    permissions:
+      contents: read
+    env:
+      PR_URL: ${{ github.event.pull_request.html_url }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+      PR_REVIEW_IMAGE: ${{ vars.PR_REVIEW_IMAGE }}
+      PR_REVIEW_PLUGIN_REF: ${{ vars.PR_REVIEW_PLUGIN_REF }}
+      PR_REVIEW_COST_LIMIT_USD: ${{ vars.PR_REVIEW_COST_LIMIT_USD || '5' }}
+      PR_REVIEW_WORKFLOW: ${{ vars.PR_REVIEW_WORKFLOW || 'wfp_pr-review_default' }}
+    steps:
+      - name: Check the pins and settings
+        run: |
+          bad=0
+          if ! printf '%s' "$PR_REVIEW_IMAGE" | grep -Eq '^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$'; then
+            echo "PR review: PR_REVIEW_IMAGE must be pinned by digest (…@sha256:<64 hex>)"; bad=1
+          fi
+          if ! printf '%s' "$PR_REVIEW_PLUGIN_REF" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "PR review: PR_REVIEW_PLUGIN_REF must be a full commit SHA"; bad=1
+          fi
+          if ! printf '%s' "$PR_REVIEW_COST_LIMIT_USD" | grep -Eq '^[0-9]+(\.[0-9]+)?$'; then
+            echo "PR review: PR_REVIEW_COST_LIMIT_USD must be a number"; bad=1
+          fi
+          if ! printf '%s' "$PR_REVIEW_WORKFLOW" | grep -Eq '^[A-Za-z0-9_-]{1,100}$'; then
+            echo "PR review: PR_REVIEW_WORKFLOW must be a workflow id"; bad=1
+          fi
+          exit $bad
+
+      - name: Check out the PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out the plugin CI scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ vars.PR_REVIEW_PLUGIN_REPO || 'worca-org/worca' }}
+          ref: ${{ vars.PR_REVIEW_PLUGIN_REF }}
+          path: pr-review-plugin
+          sparse-checkout: plugins/pr-review
+          persist-credentials: false
+
+      - name: Install the plugin
+        run: |
+          mkdir -p "$RUNNER_TEMP/worca"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/worca:/work" \
+            -e HOME=/work/home -e WORCA_HOME=/work/home -e WORCA_FLAGS=prReview \
+            -e PR_REVIEW_PLUGIN_REF -e PR_REVIEW_COST_LIMIT_USD \
+            "$PR_REVIEW_IMAGE" sh -c '
+              set -e
+              mkdir -p /work/home
+              worca plugin install pr-review --ref "$PR_REVIEW_PLUGIN_REF" --yes
+              worca config set pipeline-cost-limit "$PR_REVIEW_COST_LIMIT_USD"
+            '
+
+      - name: Write the task text
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/worca:/work" \
+            -v "$GITHUB_EVENT_PATH:/work/event.json:ro" \
+            -v "$GITHUB_WORKSPACE/pr-review-plugin/plugins/pr-review:/plugin:ro" \
+            -e HOME=/work/home -e WORCA_HOME=/work/home -e WORCA_FLAGS=prReview \
+            "$PR_REVIEW_IMAGE" sh -c '
+              node /plugin/ci/review-task.mjs --worca-app "$(npm root -g)/@worca/app" --event /work/event.json --out /work/task.md
+            '
+
+      - name: Review
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.PR_REVIEW_ANTHROPIC_API_KEY }}
+          WORCA_FLAGS: prReview
+          WORCA_EGRESS_MODE: allow
+          WORCA_EGRESS_ALLOW: ${{ vars.PR_REVIEW_EGRESS_ALLOW || 'api.anthropic.com' }}
+        run: |
+          # The folder the next plan fills with evidence; empty for now.
+          mkdir -p "$RUNNER_TEMP/pr-review-evidence"
+          set +e
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/worca:/work" \
+            -v "$GITHUB_WORKSPACE/pr:/work/pr" \
+            -v "$RUNNER_TEMP/pr-review-evidence:/work/evidence:ro" \
+            -e HOME=/work/home -e WORCA_HOME=/work/home -e WORCA_FLAGS \
+            -e ANTHROPIC_API_KEY -e WORCA_EGRESS_MODE -e WORCA_EGRESS_ALLOW \
+            -e PR_REVIEW_WORKFLOW \
+            "$PR_REVIEW_IMAGE" sh -c '
+              worca --project /work/pr --file /work/task.md --workflow "$PR_REVIEW_WORKFLOW" --no-human --yes --no-checkout-settings
+            ' 2>&1 | tee "$RUNNER_TEMP/worca/run.log"
+          echo "${PIPESTATUS[0]}" > "$RUNNER_TEMP/worca/run.exit"
+          exit 0
+        shell: bash
+
+      - name: Export the verdict
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/worca:/work" \
+            -v "$GITHUB_WORKSPACE/pr-review-plugin/plugins/pr-review:/plugin:ro" \
+            -e HOME=/work/home -e WORCA_HOME=/work/home -e WORCA_FLAGS=prReview \
+            "$PR_REVIEW_IMAGE" sh -c '
+              node /plugin/ci/export-verdict.mjs --worca-app "$(npm root -g)/@worca/app" --log /work/run.log --exit "$(cat /work/run.exit)" --out /work/result
+            '
+
+      - name: Upload the result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr-review-result
+          path: ${{ runner.temp }}/worca/result/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  post:
+    name: Post review
+    needs: review
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: ${{ !cancelled() && github.event_name == 'pull_request_target' && vars.PR_REVIEW_IMAGE != '' && github.event.pull_request.draft == false && (github.event.action != 'labeled' || github.event.label.name == (vars.PR_REVIEW_LABEL || 'worca-review')) }}
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
+    env:
+      PR_URL: ${{ github.event.pull_request.html_url }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      REPO: ${{ github.repository }}
+      FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository && 'true' || 'false' }}
+      PR_REVIEW_IMAGE: ${{ vars.PR_REVIEW_IMAGE }}
+      PR_REVIEW_PLUGIN_REF: ${{ vars.PR_REVIEW_PLUGIN_REF }}
+    steps:
+      - name: Check the pins
+        run: |
+          bad=0
+          if ! printf '%s' "$PR_REVIEW_IMAGE" | grep -Eq '^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$'; then
+            echo "PR review: PR_REVIEW_IMAGE must be pinned by digest (…@sha256:<64 hex>)"; bad=1
+          fi
+          if ! printf '%s' "$PR_REVIEW_PLUGIN_REF" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "PR review: PR_REVIEW_PLUGIN_REF must be a full commit SHA"; bad=1
+          fi
+          exit $bad
+
+      # Trusted plugin scripts from the pinned ref, never PR code (no install path is printed by `worca plugin`).
+      - name: Check out the plugin CI scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ vars.PR_REVIEW_PLUGIN_REPO || 'worca-org/worca' }}
+          ref: ${{ vars.PR_REVIEW_PLUGIN_REF }}
+          path: pr-review-plugin
+          sparse-checkout: plugins/pr-review
+          persist-credentials: false
+
+      - name: Download the result
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: pr-review-result
+          path: ${{ runner.temp }}/result
+
+      - name: Post the check run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/result"
+          docker run --rm \
+            -v "$RUNNER_TEMP/result:/work/result:ro" \
+            -v "$GITHUB_WORKSPACE/pr-review-plugin/plugins/pr-review:/plugin:ro" \
+            -e GH_TOKEN -e WORCA_FLAGS=prReview -e HOME=/tmp/home -e WORCA_HOME=/tmp/home \
+            -e PR_URL -e HEAD_SHA -e REPO -e FORK \
+            "$PR_REVIEW_IMAGE" sh -c '
+              node /plugin/ci/post-check.mjs --result /work/result --pr "$PR_URL" --head "$HEAD_SHA" --repo "$REPO" --fork "$FORK"
+            '
+
+      - name: Publish a neutral check when posting broke
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$REPO/check-runs" -f name='PR review' -f head_sha="$HEAD_SHA" -f status=completed -f conclusion=neutral -f 'output[title]=Review not available' -f 'output[summary]=The review could not be posted. It does not block the merge.'

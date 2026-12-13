@@ -76,3 +76,11 @@ test('docs: answers to the review are documented', () => {
   for (const s of ['pull_request_review_comment', 'replyWorkflowId']) assert.ok(auto.includes(s), s);
   assert.ok(read('plugins/pr-review/README.md').includes('prReviewReply'));
 });
+
+test('docs: CI review is documented', () => {
+  const page = read('docs/pr-review.md');
+  for (const s of ['Reviewing in CI (GitHub Actions)', 'PR_REVIEW_IMAGE', 'PR_REVIEW_PLUGIN_REF', 'PR_REVIEW_ANTHROPIC_API_KEY', 'spend limit', 'neutral', 'pull_request_target']) assert.ok(page.includes(s), s);
+  assert.ok(read('CONTRIBUTING.md').includes('| `pr-review.yml` |'));
+  assert.ok(read('docs/git-automations.md').includes('pr-review.md#reviewing-in-ci-github-actions'));
+  assert.doesNotMatch(read('plugins/pr-review/README.md'), /@[A-Za-z0-9-]+/);
+});
