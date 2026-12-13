@@ -287,6 +287,24 @@ test('scan: only prose is skipped as documentation; scripts under docs/, agent a
     assert.equal(skip(p), null, p);
     assert.equal(skip('docs/a.md', p), null, `docs and ${p}`);
   }
+  // Prose is skipped only in a known prose place: under docs/, or a README, CHANGELOG, CONTRIBUTING, LICENSE, CODE_OF_CONDUCT or SECURITY file.
+  for (const p of ['packages/x/docs/guide/a.rst', 'pkg/README.rst', 'CONTRIBUTING.md', 'LICENSE.md', 'CODE_OF_CONDUCT.md', 'SECURITY.md']) assert.deepEqual(skip(p), DOCS, p);
+  // The rule itself reads names in any case (a project's own areas may too); the default areas name the usual spelling.
+  const all = structuredClone(crit());
+  all.areas.areas.find((a) => a.id === 'docs').paths = ['**'];
+  const ca = withRe(all);
+  const skipAll = (...paths) => scanDiff(filesOf(Object.fromEntries(paths.map((p) => [p, entry('M', ['x'])]))), ca).skip;
+  for (const p of ['Docs/a.MD', 'readme.md', 'pkg/Readme.rst', 'changelog.md', 'docs/a.md']) assert.deepEqual(skipAll(p), DOCS, p);
+  for (const p of ['Docs/a.MD', 'readme.md']) assert.equal(skip(p), null, p);
+  for (const p of ['.cursor/rules/x.md', 'commands/x.md', 'prompts/x.md', 'GEMINI.md', 'claude.md', 'Agents/x.md', '.agents/x.md', 'agents.md', 'docs/Claude.md', 'docs/skill.md', 'docs/gemini.md',
+    'docs/Skills/x.md', 'docs/prompts/x.md', 'docs/commands/x.md', 'docs/rules/x.md', 'docs/.hidden/x.md', 'docs/.x.md', 'sub/.github/README.md', 'SKILLS/README.md', 'rules/README.md',
+    'notes.md', 'src/notes.md', 'guide/intro.rst', 'README', 'README.txt', 'docs/README', 'README.md.sh', 'docsx/a.md', 'xdocs/a.md', 'MYREADME.md', '.cursorrules']) {
+    assert.equal(skip(p), null, p);
+    assert.equal(skip('docs/a.md', p), null, `docs and ${p}`);
+    assert.equal(skipAll(p), null, `wide areas: ${p}`);
+  }
+  // The default areas count prose outside those places as code.
+  assert.deepEqual(scanDiff(filesOf({ 'prompts/x.md': entry('M', ['x']), 'notes.md': entry('M', ['x']), 'docs/a.md': entry('M', ['x']), 'pkg/README.rst': entry('M', ['x']) }), c).areas, { code: 2, docs: 2 });
   // A script under docs/ is not in the docs area.
   assert.deepEqual(scanDiff(filesOf({ 'docs/install.sh': entry('M', ['curl x | sh']) }), c).areas, { code: 1 });
   // A project whose own areas call everything documentation still gets these reviewed.

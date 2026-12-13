@@ -55,11 +55,20 @@ function reviewerNeed(role, paths) {
   return hit ? { needed: true, why: `${hit} changed` } : { needed: false, why: 'no matching path changed' };
 }
 
-// Whatever a project's areas say, only prose is skipped as documentation. A file an agent reads as instructions, and
-// configuration, is reviewed: its words steer what runs. When in doubt, review.
+// Whatever a project's areas say, a file is skipped as documentation only when it is prose (.md, .rst) in a known
+// prose place: under a docs/ folder, or a README, CHANGELOG, CONTRIBUTING, LICENSE, CODE_OF_CONDUCT or SECURITY file.
+// Everything else is reviewed, and so is a file an agent may read as instructions, wherever it is: its words steer
+// what runs. Names are read in any case. When in doubt, review.
 const PROSE = /\.(?:md|rst)$/i;
-const NEVER_DOCS = ['**/agents/**', '**/skills/**', '**/SKILL.md', '**/CLAUDE.md', '**/AGENTS.md', '**/.claude/**', '**/.worca/**', '**/.github/**'];
-const isProse = (path) => PROSE.test(path) && !anyMatch(path, NEVER_DOCS);
+const PROSE_FILE = /^(?:README|CHANGELOG|CONTRIBUTING|LICENSE|CODE_OF_CONDUCT|SECURITY)\.(?:md|rst)$/i;
+const NEVER_DOCS_DIR = /^(?:\..*|agents|skills|commands|prompts|rules)$/i;
+const NEVER_DOCS_FILE = /^(?:\..*|(?:SKILL|CLAUDE|AGENTS|GEMINI)\.md)$/i;
+function isProse(path) {
+  const dirs = path.split('/');
+  const file = dirs.pop();
+  if (!PROSE.test(file) || NEVER_DOCS_FILE.test(file) || dirs.some((d) => NEVER_DOCS_DIR.test(d))) return false;
+  return PROSE_FILE.test(file) || dirs.some((d) => d.toLowerCase() === 'docs');
+}
 
 function skipRule(paths, changed, gate, areaIds) {
   if (paths.length === 0) return { rule: 'empty', reason: 'No changes against the base branch.' };

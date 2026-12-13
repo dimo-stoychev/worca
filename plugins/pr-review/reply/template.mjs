@@ -25,10 +25,12 @@ export function renderReply(text, values) {
   return out.length > MAX_CHARS ? out.slice(0, MAX_CHARS) : out;
 }
 
-/** Model text is posted to a pull request. A zero-width space after the character that starts one keeps the text from
- *  being an at-mention, an HTML tag or comment, a link or image, a bare address, an issue reference or a character
- *  reference. No rule looks at the text around it, so a backtick or a second "@" in front changes nothing, and
- *  `path:line` references and inline code read as they were written. */
+/** Model text is posted to a pull request. Every line ending becomes "\n" first. Then a zero-width space after the
+ *  character that starts one keeps the text from being an at-mention, an HTML tag or comment, a link or image, a bare
+ *  address, an issue reference ("#" or "GH-" before a number) or a character reference. No rule looks at the text
+ *  around it, so a backtick or a second "@" in front changes nothing, and `path:line` references and inline code read
+ *  as they were written. A bare commit id is left alone: it can only link to a commit of the same repository. */
 export function cleanText(text) {
-  return String(text ?? '').replace(/@|<(?=[A-Za-z/!?])|\](?=[([:])|:(?=\/\/)|www(?=\.)|#(?=\d)|&(?=[#A-Za-z])/gi, '$&\u200b');
+  return String(text ?? '').replace(/\r\n?/g, '\n')
+    .replace(/@|<(?=[A-Za-z/!?])|\](?=[([:])|:(?=\/\/)|www(?=\.)|#(?=\d)|GH-(?=\d)|&(?=[#A-Za-z])/gi, '$&\u200b');
 }

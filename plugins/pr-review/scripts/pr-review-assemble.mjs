@@ -30,9 +30,9 @@ function challengeVerdict(dir) {
   return v;
 }
 
-// Whether the head or the base has a file at `path`: a location must name a file of the repository or of the change.
+// Whether the head or the base has a file at `path`: a location must name a file (not a folder) of the repository or of the change.
 function inRepoOf(cwd, base) {
-  const has = (rev, path) => spawnSync('git', ['cat-file', '-e', `${rev}:${path}`], { cwd }).status === 0;
+  const has = (rev, path) => spawnSync('git', ['cat-file', '-t', `${rev}:${path}`], { cwd, encoding: 'utf8' }).stdout?.trim() === 'blob';
   return (path) => has('HEAD', path) || (Boolean(base) && has(base, path));
 }
 
@@ -102,7 +102,7 @@ export default async function ({ inputs, outputs, params, ctx, log }) {
   const percents = Object.entries(s.lenses).filter(([, l]) => l.applies).map(([k, l]) => `${k} ${l.percent}%`).join(', ');
   writeFileSync(outputs.review.path, [
     rendered, '', '## Points', '',
-    ...(issues.length ? issues.flatMap((i) => [`### ${i.title}`, '', `Severity: ${i.severity}`, `Location: ${i.location}`,
+    ...(issues.length ? issues.flatMap((i) => [`### ${i.title}`, '', `Severity: ${i.severity}`, `Location: ${i.location ? `\`${i.location}\`` : '(none)'}`,
       `Consequence: ${i.consequence}`, `Evidence: ${i.evidence || '(none given)'}`, '']) : ['No points.', '']),
     '## Audit', '',
     `Verdict: ${verdict}`,

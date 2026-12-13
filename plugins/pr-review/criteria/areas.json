@@ -41,8 +41,8 @@
     {
       "id": "docs",
       "paths": [
-        "**/*.md",
-        "**/*.rst"
+        "**/docs/**/*.{md,rst}",
+        "**/{README,CHANGELOG,CONTRIBUTING,LICENSE,CODE_OF_CONDUCT,SECURITY}.{md,rst}"
       ]
     },
     {

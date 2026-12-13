@@ -105,9 +105,13 @@ The first step is the script `prReviewGate`. It runs before any model and costs 
 1. It diffs the PR against its base and writes the diff to a file for the reviewers.
 2. It runs the tripwire checks and the size and question checks from the criteria, before any model sees the code.
 3. It applies the skip rules. A PR that only changes docs, matches a skip path, or changes more lines than the limit
-   is skipped, and the workflow ends there. Docs means prose only: `.md` and `.rst` files. Files an agent reads as
-   instructions (an `agents` or `skills` folder, `SKILL.md`, `CLAUDE.md`, `AGENTS.md`) and the `.claude`, `.worca` and
-   `.github` folders are always reviewed, whatever a project's `areas.json` says.
+   is skipped, and the workflow ends there. Docs means prose in a known prose place: `.md` and `.rst` files under a `docs` folder, and
+   `README`, `CHANGELOG`, `CONTRIBUTING`, `LICENSE`, `CODE_OF_CONDUCT` and `SECURITY` files with one of those
+   endings, at any level. Every other file is reviewed. So is a file an agent may read as instructions, wherever it
+   is: anything in a folder whose name starts with a dot (`.claude`, `.cursor`, `.worca`, `.github`) or is named
+   `agents`, `skills`, `commands`, `prompts` or `rules`, and `SKILL.md`, `CLAUDE.md`, `AGENTS.md` and `GEMINI.md`.
+   These names are read in any case, and the rule holds whatever a project's `areas.json` says. The default
+   `areas.json` counts the same prose places as the `docs` area.
 4. It chooses the reviewers: each lens is always on, or only when a changed file matches its paths.
 5. It decides whether the change needs a live check, from the paths that changed.
 
@@ -227,17 +231,22 @@ code rules drop an issue, each with a reason:
 | `unknown severity` | The severity is not `critical`, `major`, `minor` or `suggestion`. |
 | `no location` | The location is empty. |
 | `no consequence` | The issue has no `consequence` and its detail has no `Consequence:` line. |
-| `location is not a file in the repository` | The location is an absolute path, a home path, has a `..` step, or names no file of the head or the base. |
 | `duplicate of <title>` | Another issue has the same location and title. The one with the higher severity stays. |
 | `below minSeverity` | The severity is under the node's `minSeverity`. |
 | `over the limit` | More than 50 issues were kept. The most severe 50 stay. |
 
+A location that cannot be used never drops an issue. The first `path:line` of the location is read (a column after it
+and a second location are left out). When it is an absolute path, a home path, has a `..` step, or names no file of
+the head or the base, the issue is kept without a location and is posted in the review body instead of on a line.
+
 Each posted issue's title starts with its area, for example `Security · Token compared with ==`. Its detail ends with
 the consequence. The text the model wrote is posted as plain text: a zero-width space keeps an at-mention, a link, an
 image, a bare address, an issue reference and an HTML tag or comment from taking effect, so nobody is notified and
-nothing is embedded. `path:line` references and inline code read as written. A title, a location, a consequence and
-the evidence are one line each. A code block the detail leaves open is closed. Titles are cut to 300 characters,
-details to 3000 and evidence to 500.
+nothing is embedded. `path:line` references and inline code read as written, and a bare commit id is left alone (it
+can only link to a commit of the same repository). Code inside a fenced code block is posted exactly as written, so a
+suggested change can be copied; a blank line inside a block holds one space. The location is posted in a code span.
+A title, a location, a consequence and the evidence are one line each. A code block the detail leaves open is closed.
+Titles are cut to 300 characters, details to 3000 and evidence to 500.
 
 ### The score
 
