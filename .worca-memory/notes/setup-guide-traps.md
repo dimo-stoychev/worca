@@ -2,7 +2,7 @@
 name: setup-guide-traps
 description: Planning, building or reviewing the setup guide (ui/public/setup-assistant/**, /api/setup/detect, its CDP proof): traps that read differently from how they beha
 paths: ui/public/setup-assistant/**, ui/public/setup-assistant.mjs, src/core/setup/**, tools/verify-setup-guide-cdp.mjs, tools/button-audit.mjs, test/ui-setup-*.test.mjs
-updated: 2026-12-13T09:38:45.421Z
+updated: 2026-12-13T12:12:50.829Z
 author: Denislav Prinov
 ---
 
@@ -47,5 +47,11 @@ Checked at `bab6a1a58` (2026-12-13, refine of the "New setup guide" plan). Each 
   long-label rule (one anchored regex at `tools/button-audit.mjs:84`, not a list). `renderResults` writes "{host}: OK
   ({ms} ms)" / "{host}: FAIL, {error}". A catalog row's `engine` is only the first of its `harnesses` (use `runsOn`); its
   source is `bridged`. `test/ui-secret-vault.test.mjs` calls `vaultChoiceSection` twice (:183 and :261).
+- **The rig's `flush()` runs every queued timer whatever its delay** (`test/helpers/setup-guide-rig.mjs` `queue`). So a
+  mutant that only changes a delay (the 9-minute pass repaint) stays green: pin a delay with `h.queue.map((t) => t.ms)`.
+  A guard on a value the card does not draw yet (a Copilot list while a tenant sign-in is pending) needs `h.state()`.
+- **An app boot that walks the guide must list Claude's built-ins in `/api/config` `models`** (`custom: false`). The
+  Models gate stays shut on an empty catalog, and `.sg-primary:not([disabled])` walks stop there with no error
+  (`test/ui-onboarding-shell.test.mjs` `boot({ catalog })`).
 - **The design bundle's boards hold no text:** each is a `<dc-import name="Main" preset="…">`; all copy sits in one
   shared template and logic file inside the bundle (unpack it and grep that file for a card's words).
