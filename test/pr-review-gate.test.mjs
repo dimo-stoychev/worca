@@ -274,6 +274,29 @@ test('scan: skip rules in order', () => {
   assert.equal(skip(filesOf({ 'src/a.mjs': entry('M', ['x']), 'docs/a.md': entry('M', ['y']) }), cv), null);
 });
 
+test('scan: only prose is skipped as documentation; scripts under docs/, agent and skill files and configuration are reviewed', () => {
+  const c = withRe(crit());
+  const skip = (...paths) => scanDiff(filesOf(Object.fromEntries(paths.map((p) => [p, entry('M', ['x'])]))), c).skip;
+  const DOCS = { rule: 'docsOnly', reason: 'Only documentation changed.' };
+  for (const p of ['docs/a.md', 'README.md', 'docs/guide/intro.rst', 'packages/x/CHANGELOG.md']) assert.deepEqual(skip(p), DOCS, p);
+  assert.deepEqual(skip('docs/a.md', 'README.md'), DOCS);
+  for (const p of ['docs/install.sh', 'docs/site.js', 'docs/conf.py', 'docs/img/a.svg', 'CMakeLists.txt', 'notes.txt',
+    'plugins/x/agents/reviewer.md', 'agents/sub/dir/a.md', 'skills/deploy/notes.md', '.claude/skills/x/SKILL.md', 'docs/SKILL.md',
+    'CLAUDE.md', 'packages/a/CLAUDE.md', 'AGENTS.md', 'sub/AGENTS.md', '.claude/commands/x.md', '.worca/pr-review/comment.md',
+    'sub/.worca/x.md', '.github/pull_request_template.md', '.github/workflows/ci.yml']) {
+    assert.equal(skip(p), null, p);
+    assert.equal(skip('docs/a.md', p), null, `docs and ${p}`);
+  }
+  // A script under docs/ is not in the docs area.
+  assert.deepEqual(scanDiff(filesOf({ 'docs/install.sh': entry('M', ['curl x | sh']) }), c).areas, { code: 1 });
+  // A project whose own areas call everything documentation still gets these reviewed.
+  const wide = structuredClone(crit());
+  wide.areas.areas.find((a) => a.id === 'docs').paths = ['**'];
+  const cw = withRe(wide);
+  for (const p of ['docs/install.sh', 'skills/x/SKILL.md', 'CLAUDE.md']) assert.equal(scanDiff(filesOf({ [p]: entry('M', ['x']) }), cw).skip, null, p);
+  assert.deepEqual(scanDiff(filesOf({ 'docs/a.md': entry('M', ['x']) }), cw).skip, DOCS);
+});
+
 // ── gate: the script itself ─────────────────────────────────────────────────────────────────
 const join = joinPath;
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim();

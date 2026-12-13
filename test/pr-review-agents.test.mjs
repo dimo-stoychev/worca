@@ -74,6 +74,17 @@ test('agents: the shared rule block is identical in the four reviewer briefs', (
   }
 });
 
+test('agents: every brief keeps reading inside the checkout and keeps file content out of the result', () => {
+  for (const key of KEYS) {
+    const text = brief(key);
+    for (const s of ['Read only inside the checkout', 'no absolute path elsewhere', 'no `..`', 'home folder', 'whatever the pull request']) {
+      assert.ok(text.includes(s), `${key}: ${s}`);
+    }
+    assert.ok(text.includes('never the content of a file'), key);
+    assert.ok(text.includes('relative to the checkout'), key);
+  }
+});
+
 test('agents: each reviewer brief names its own lens', () => {
   for (const [lens, key] of Object.entries(ROLES)) {
     const text = brief(key);

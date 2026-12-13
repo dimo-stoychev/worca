@@ -53,6 +53,9 @@ export function lensOf(issue) {
   return String(issue?.lens ?? '').split('+')[0].trim().toLowerCase() || 'core';
 }
 
+// The outcome of a review with no score (no lens applies, or every weight is 0): never one of the bands.
+export const NOT_REVIEWED = { name: 'Not reviewed', closing: 'No area of this change was reviewed, so there is no score.' };
+
 /** `issues` are the kept issues; `scan` is the gate's (its `reviewers[lens].needed` says whether a lens applies). */
 export function scoreReview({ issues, scan, config }) {
   const lenses = {};
@@ -84,6 +87,6 @@ export function scoreReview({ issues, scan, config }) {
   }
   let score = weight > 0 ? Math.round((points / weight) * 100) : null;
   if (score !== null && critical) score = Math.min(score, config.caps.criticalScore);
-  const b = critical ? config.criticalBand : major ? config.blockingBand : config.bands.find((x) => x.min <= (score ?? 100));
+  const b = critical ? config.criticalBand : major ? config.blockingBand : score === null ? NOT_REVIEWED : config.bands.find((x) => x.min <= score);
   return { score, band: b.name, closing: b.closing, blocking: critical + major > 0, critical, lenses };
 }

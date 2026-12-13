@@ -122,6 +122,16 @@ test('walk: a kept major reaches the review as request_changes', { timeout: 1200
   assert.equal(buildReview([rows[0]], { files: ['src/feature.mjs'] }).event, 'COMMENT');
 });
 
+test('walk: a challenge result with no list of issues stops the run and posts nothing', { timeout: 120000 }, async () => {
+  for (const challenge of [{}, { summary: 'All clear.', findings: [] }]) {
+    const r = await walk(`wf_pr_review_walk_open_${Object.keys(challenge).length}`, codeRepo(), { challenge });
+    assert.notEqual(r.res.status, 'done', JSON.stringify(challenge));
+    assert.notEqual(r.state.endReached, true);
+    assert.match(JSON.stringify([r.res, r.state.steps.filter((s) => s.nodeId === 'n_asm')]), /is not a challenge result/);
+    assert.deepEqual(posted(r), []);
+  }
+});
+
 test('walk: a docs-only change ends at End through skipped and starts nothing else', { timeout: 120000 }, async () => {
   docs = await walk('wf_pr_review_walk_docs', repoWith('docs/notes.md', '# Notes\n\nSome words.\n'));
   assert.equal(docs.res.status, 'done', String(docs.res.detail));

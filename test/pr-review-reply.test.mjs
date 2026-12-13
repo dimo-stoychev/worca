@@ -182,7 +182,8 @@ test('assemble: an invalid disposition becomes kept; summary is used when reply 
   const r = await replyAssemble(a.env);
   assert.equal(r.summary, 'kept: Unchecked input');
   const text = readFileSync(join(a.out, 'reply.md'), 'utf8');
-  assert.match(text, /^Hi `@someone` &lt;!-- pr-review:issue 111111111111 -->\n\nThis point still stands\./);
+  assert.match(text, /^Hi @\u200bsomeone <\u200b!-- pr-review:issue 111111111111 -->\n\nThis point still stands\./);
+  assert.doesNotMatch(text, /@\w/);
   assert.doesNotMatch(text, /<!--/);
   assert.match(text, /## Audit[\s\S]*Disposition: kept[\s\S]*Template: default/);
   assert.equal((await replyAssemble(asmEnv({ verdict: { reply: 'x', disposition: 'Fixed' } }).env)).verdict.issues[0].status, 'fixed');

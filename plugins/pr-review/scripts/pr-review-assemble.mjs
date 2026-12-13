@@ -1,11 +1,12 @@
 // plugins/pr-review/scripts/pr-review-assemble.mjs — the `prReviewAssemble` script: merge what survived the
 // challenge, score it, render the comment from the template and write the review verdict. score.json and the
 // template come from the BASE branch (never the pull request's own copies), with the plugin's defaults behind them.
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readBaseFile, DEFAULTS_DIR } from '../gate/criteria.mjs';
 import { mergeIssues, cleanText } from '../assemble/merge.mjs';
-import { scoreReview, validateScoreConfig } from '../assemble/score.mjs';
+import { scoreReview, validateScoreConfig, SEVERITIES } from '../assemble/score.mjs';
 import { validateTemplate, renderComment, renderAreas, countPhrase } from '../assemble/template.mjs';
 
 const MAX_BYTES = 256 * 1024;
@@ -16,9 +17,23 @@ function challengeVerdict(dir) {
   const hits = readdirSync(dir).map((f) => ({ f, m: /^pr-challenge-cycle(\d+)\.json$/.exec(f) })).filter((x) => x.m)
     .sort((a, b) => Number(b.m[1]) - Number(a.m[1]));
   if (!hits.length) throw new Error('prReviewAssemble: no challenge verdict in the run folder: the workflow must run prReviewChallenge before assemble');
-  try { return JSON.parse(readFileSync(join(dir, hits[0].f), 'utf8')); } catch (err) {
+  let v;
+  try { v = JSON.parse(readFileSync(join(dir, hits[0].f), 'utf8')); } catch (err) {
     throw new Error(`prReviewAssemble: ${hits[0].f} is not valid JSON (${err.message})`);
   }
+  // Anything but a list of issues with known severities stops the run: a result with no list must never read as "no issues".
+  const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+  const bad = !isObj(v) ? 'it is not a JSON object'
+    : !Array.isArray(v.issues) ? '"issues" is not a list'
+      : v.issues.some((i) => !isObj(i) || !SEVERITIES.includes(String(i.severity ?? '').toLowerCase())) ? 'an issue has no known severity' : null;
+  if (bad) throw new Error(`prReviewAssemble: ${hits[0].f} is not a challenge result (${bad}), so no review is written`);
+  return v;
+}
+
+// Whether the head or the base has a file at `path`: a location must name a file of the repository or of the change.
+function inRepoOf(cwd, base) {
+  const has = (rev, path) => spawnSync('git', ['cat-file', '-e', `${rev}:${path}`], { cwd }).status === 0;
+  return (path) => has('HEAD', path) || (Boolean(base) && has(base, path));
 }
 
 function readScan(inputs) {
@@ -73,7 +88,7 @@ export default async function ({ inputs, outputs, params, ctx, log }) {
   const config = baseFile({ ...from, file: 'score.json', fallback: 'score.json', check: checkScore });
   const template = baseFile({ ...from, file: params.template, fallback: 'comment.md', check: checkTemplate });
 
-  const { issues, dropped } = mergeIssues(challenge, { minSeverity: params.minSeverity });
+  const { issues, dropped } = mergeIssues(challenge, { minSeverity: params.minSeverity, inRepo: inRepoOf(ctx.cwd, scan.base) });
   const s = scoreReview({ issues, scan, config: config.value });
   const counts = { critical: 0, major: 0, minor: 0, suggestion: 0 };
   for (const i of issues) counts[i.severity] += 1;

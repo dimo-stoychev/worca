@@ -25,9 +25,10 @@ export function renderReply(text, values) {
   return out.length > MAX_CHARS ? out.slice(0, MAX_CHARS) : out;
 }
 
-/** Model text is posted to a pull request: at-mentions are backticked (no pings), "<!--" is escaped (no forged markers). */
+/** Model text is posted to a pull request. A zero-width space after the character that starts one keeps the text from
+ *  being an at-mention, an HTML tag or comment, a link or image, a bare address, an issue reference or a character
+ *  reference. No rule looks at the text around it, so a backtick or a second "@" in front changes nothing, and
+ *  `path:line` references and inline code read as they were written. */
 export function cleanText(text) {
-  return String(text ?? '')
-    .replace(/<!--/g, '&lt;!--')
-    .replace(/(^|[^`\w@])@([A-Za-z0-9_][\w./-]*)/g, '$1`@$2`');
+  return String(text ?? '').replace(/@|<(?=[A-Za-z/!?])|\](?=[([:])|:(?=\/\/)|www(?=\.)|#(?=\d)|&(?=[#A-Za-z])/gi, '$&\u200b');
 }

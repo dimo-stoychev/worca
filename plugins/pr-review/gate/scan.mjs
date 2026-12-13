@@ -55,9 +55,15 @@ function reviewerNeed(role, paths) {
   return hit ? { needed: true, why: `${hit} changed` } : { needed: false, why: 'no matching path changed' };
 }
 
+// Whatever a project's areas say, only prose is skipped as documentation. A file an agent reads as instructions, and
+// configuration, is reviewed: its words steer what runs. When in doubt, review.
+const PROSE = /\.(?:md|rst)$/i;
+const NEVER_DOCS = ['**/agents/**', '**/skills/**', '**/SKILL.md', '**/CLAUDE.md', '**/AGENTS.md', '**/.claude/**', '**/.worca/**', '**/.github/**'];
+const isProse = (path) => PROSE.test(path) && !anyMatch(path, NEVER_DOCS);
+
 function skipRule(paths, changed, gate, areaIds) {
   if (paths.length === 0) return { rule: 'empty', reason: 'No changes against the base branch.' };
-  if (gate.skip.docsOnly && areaIds.every((a) => a === 'docs')) return { rule: 'docsOnly', reason: 'Only documentation changed.' };
+  if (gate.skip.docsOnly && areaIds.every((a) => a === 'docs') && paths.every(isProse)) return { rule: 'docsOnly', reason: 'Only documentation changed.' };
   if (gate.skip.paths.length > 0 && paths.every((p) => anyMatch(p, gate.skip.paths))) {
     return { rule: 'paths', reason: 'Only paths the criteria skip changed.' };
   }

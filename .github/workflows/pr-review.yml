@@ -131,6 +131,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # The checkout above leaves HEAD detached. A run starts from the checkout's current branch, and with none it
+      # may start from the default branch and find nothing to review. Refs only: no file of the checkout is touched.
+      - name: Put the PR head on a branch
+        run: |
+          test "$(git -C pr rev-parse HEAD)" = "$HEAD_SHA"
+          git -C pr update-ref refs/heads/pr-review-head "$HEAD_SHA"
+          git -C pr symbolic-ref HEAD refs/heads/pr-review-head
+
       - name: Check out the plugin CI scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

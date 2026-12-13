@@ -105,7 +105,9 @@ The first step is the script `prReviewGate`. It runs before any model and costs 
 1. It diffs the PR against its base and writes the diff to a file for the reviewers.
 2. It runs the tripwire checks and the size and question checks from the criteria, before any model sees the code.
 3. It applies the skip rules. A PR that only changes docs, matches a skip path, or changes more lines than the limit
-   is skipped, and the workflow ends there.
+   is skipped, and the workflow ends there. Docs means prose only: `.md` and `.rst` files. Files an agent reads as
+   instructions (an `agents` or `skills` folder, `SKILL.md`, `CLAUDE.md`, `AGENTS.md`) and the `.claude`, `.worca` and
+   `.github` folders are always reviewed, whatever a project's `areas.json` says.
 4. It chooses the reviewers: each lens is always on, or only when a changed file matches its paths.
 5. It decides whether the change needs a live check, from the paths that changed.
 
@@ -211,7 +213,8 @@ engine or a model: the run's defaults apply. A node on another engine fails with
 ## Assemble, score and the comment
 
 The script `prReviewAssemble` is the last step before End. It reads the challenge's verdict, scores the review, renders
-the comment and writes the `impl-review` verdict, which is the review Worca posts. It uses no model.
+the comment and writes the `impl-review` verdict, which is the review Worca posts. It uses no model. The challenge's
+verdict must hold a list `issues`, each with a known severity: anything else stops the run and nothing is posted.
 
 ### What is posted
 
@@ -224,13 +227,17 @@ code rules drop an issue, each with a reason:
 | `unknown severity` | The severity is not `critical`, `major`, `minor` or `suggestion`. |
 | `no location` | The location is empty. |
 | `no consequence` | The issue has no `consequence` and its detail has no `Consequence:` line. |
+| `location is not a file in the repository` | The location is an absolute path, a home path, has a `..` step, or names no file of the head or the base. |
 | `duplicate of <title>` | Another issue has the same location and title. The one with the higher severity stays. |
 | `below minSeverity` | The severity is under the node's `minSeverity`. |
 | `over the limit` | More than 50 issues were kept. The most severe 50 stay. |
 
 Each posted issue's title starts with its area, for example `Security · Token compared with ==`. Its detail ends with
-the consequence. In the text the model wrote, an at-mention is put in backticks, so nobody is notified, and an HTML
-comment opener is escaped. Titles are cut to 300 characters and details to 8000.
+the consequence. The text the model wrote is posted as plain text: a zero-width space keeps an at-mention, a link, an
+image, a bare address, an issue reference and an HTML tag or comment from taking effect, so nobody is notified and
+nothing is embedded. `path:line` references and inline code read as written. A title, a location, a consequence and
+the evidence are one line each. A code block the detail leaves open is closed. Titles are cut to 300 characters,
+details to 3000 and evidence to 500.
 
 ### The score
 
@@ -246,7 +253,7 @@ has the weight 10.
 
 The band is the line next to the score: "Looks good" from 90, "Nearly there" from 75, "Needs some work" from 50,
 "Worth reworking together" below. Any major issue gives "Needs a change before merge". Any critical issue gives
-"Hold: critical finding".
+"Hold: critical finding". When no lens applies there is no score, and the line reads "Not reviewed".
 
 ### The comment template
 
@@ -317,7 +324,7 @@ in a check named `PR review`. It is behind the `prReview` Labs flag and does not
 
 No job holds the pull request's content together with a write token.
 
-- **Review**: a read-only token, the model key and the PR checkout. It runs the review and writes the outcome.
+- **Review**: a read-only token, the model key and the PR checkout. It puts the checked-out head on a local branch (refs only, no file is touched), so the run starts from the head, then runs the review and writes the outcome.
 - **Post**: a write token for pull requests and checks, no model key and no PR checkout. It posts the verdict and sets the check.
 - **Evidence**: builds and runs the PR's code with no secret and checks it in a headless browser. See [Browser evidence (CI)](#browser-evidence-ci).
 
