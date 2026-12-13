@@ -2,7 +2,7 @@
 name: setup-guide-traps
 description: Planning, building or reviewing the setup guide (ui/public/setup-assistant/**, /api/setup/detect, its CDP proof): traps that read differently from how they beha
 paths: ui/public/setup-assistant/**, ui/public/setup-assistant.mjs, src/core/setup/**, tools/verify-setup-guide-cdp.mjs, tools/button-audit.mjs, test/ui-setup-*.test.mjs
-updated: 2026-12-13T12:12:50.829Z
+updated: 2026-12-13T13:23:27.662Z
 author: Denislav Prinov
 ---
 
@@ -55,3 +55,21 @@ Checked at `bab6a1a58` (2026-12-13, refine of the "New setup guide" plan). Each 
   (`test/ui-onboarding-shell.test.mjs` `boot({ catalog })`).
 - **The design bundle's boards hold no text:** each is a `<dc-import name="Main" preset="…">`; all copy sits in one
   shared template and logic file inside the bundle (unpack it and grep that file for a card's words).
+
+Found by the cycle-1 implementation review (2026-12-13) of `ui/public/setup-assistant/guide.mjs`; each stayed green in
+every scoped test and the mutation sweeps:
+- **A flow started from Ready or Applying bypasses the shared "Working…" foot.** `paintFoot` branches to the screen
+  foot (`S.step === 'apply' || 'ready'`) BEFORE the `S.applying || S.netJob` line, and `startApply` has no in-flight
+  guard and repaints only head and foot. So Ready's Try again left Finish, Back, Share and itself live (3 POSTs from two
+  presses; Back during the POST, then the late 202's `attach` → `goTo('apply')`). Any new button on a screen that starts
+  a request must move the step off the screen first or check `S.applying` in the screen foot AND the body.
+- **`syncImports` re-adds role-named ids for Copilot only.** An action that rewrites `access.openaiImportModels` (the
+  checklist's Clear, a reset) must keep the ids a role names itself, or Apply is refused "unknown model" while the row
+  still shows checked and disabled ("In use on Roles" is `r.fixed`, not the list).
+- **A gate keyed on an answer whose control is drawn on one tab only can dead-end a step.** `access.copilot` is set by a
+  fix entry (`answers.mjs` `initialAnswers`) but the Copilot card exists on the Claude tab only: with `picked` =
+  `['codex']` the gate says "Sign in to GitHub Copilot to continue" over "Not for OpenAI Codex yet". Every gate reason
+  must name a control the step draws for the tabs it has.
+- **A browser reports a failed dynamic `import()` (404, 500, stale cache) as a `TypeError`**, the same as the
+  "module not there yet" case the parallel-task scaffolding (`optionalModule`) treats as a stub; and `nextGate` passes on
+  answers alone, so a stub step lets Continue and Apply through. Once every module exists, import the painters statically.
