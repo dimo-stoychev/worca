@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "cases": {
+    "real-style": { "aaaaaaaaaaaa": "valid", "bbbbbbbbbbbb": "invalid" }
+  }
+}

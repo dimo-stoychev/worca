@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "minCatchRate": 0.8,
+  "maxUnexpectedPerReview": 1,
+  "minValidShare": 0.8,
+  "maxOutages": 0
+}

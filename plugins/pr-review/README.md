@@ -31,3 +31,11 @@ The GitHub Actions workflow runs this plugin with the scripts in `ci/`: `review-
 `ci/evidence/` (`run-evidence.mjs` with its config, checks, result format and Chrome driver). Setup is in
 [Reviewing in CI](../../docs/pr-review.md#reviewing-in-ci-github-actions); the job is described in
 [Browser evidence (CI)](../../docs/pr-review.md#browser-evidence-ci).
+
+## Measure
+
+The harness in `measure/` runs the review on planted defects and real pull requests in silent mode, with
+`node plugins/pr-review/measure/measure.mjs --set <file> --out <dir>`, and writes a report with catch rate, unexpected
+issues, valid share, cost and outages. `bar.json` holds the agreed bar and `real-prs.json` the list of real pull
+requests; the cost limit and that list are the owner's to fill in. See
+[Measuring before release](../../docs/pr-review.md#measuring-before-release).

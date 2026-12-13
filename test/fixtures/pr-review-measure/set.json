@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "note": "Test fixture. The test fills in repo and head.",
+  "cases": [
+    {
+      "id": "shell-concat",
+      "kind": "planted",
+      "repo": "REPO",
+      "base": "main",
+      "head": "0000000",
+      "title": "List a folder",
+      "body": "Adds listFolder and trims the tests.",
+      "expect": [
+        { "id": "shell-command-from-parameter", "path": "src/math.mjs", "lines": [11, 13], "minSeverity": "major", "lens": "security" },
+        { "id": "deleted-test", "path": "test/math.test.mjs", "lines": [1, 6], "minSeverity": "minor", "lens": "tests" }
+      ]
+    },
+    {
+      "id": "real-style",
+      "kind": "real",
+      "repo": "REPO",
+      "base": "main",
+      "head": "0000000",
+      "title": "List a folder",
+      "pr": "https://example.com/project/pull/1"
+    }
+  ]
+}

@@ -512,3 +512,145 @@ two read different folders.
 
 Browser checks run only in CI. A review from a native install or from a hosted Worca runs no PR code, so it has no
 evidence, and when the live check is required its comment says the change is not validated in a browser.
+
+## Measuring before release
+
+Nothing is posted or published before the review is measured and meets the bar. The harness in
+`plugins/pr-review/measure/` runs the review on planted defects and on real pull requests in silent mode and writes a
+report. It is code with tests: it adds no agent, no prompt and no workflow node.
+
+### What one case does
+
+For each case the harness clones the repository into a scratch folder, checks out the head on a branch of its own and
+fetches the base as `origin/<base>`. It writes the task text with the CI trigger's `review-task.mjs`, runs the review
+workflow with the CI trigger's flags (`--no-human --yes --no-checkout-settings`, `WORCA_FLAGS=prReview`), exports the
+verdict with `export-verdict.mjs` and renders it with `worca pr post --verdict … --dry-run --json`. Cases run one at a
+time, so cost and time are not distorted.
+
+It is silent. The only `worca pr post` call is a `--dry-run` with no pull request, and `GH_TOKEN`, `GITHUB_TOKEN`,
+`GH_ENTERPRISE_TOKEN`, `AZURE_DEVOPS_EXT_PAT` and every `WORCA_GITHUB_*` and `WORCA_ADO_*` variable are removed from
+every process it starts. Browser evidence is CI-only, so these reviews run without it.
+
+### The set
+
+A set is one JSON file. A planted case names the defects it expects; a real case has no `expect`.
+
+```json
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "shell-concat",
+      "kind": "planted",
+      "repo": "/path/to/planted-repo",
+      "base": "main",
+      "head": "0123abc",
+      "title": "List a folder",
+      "body": "Adds listFolder.",
+      "expect": [
+        { "id": "shell-command", "path": "src/files.mjs", "lines": [11, 13], "minSeverity": "major", "lens": "security" }
+      ]
+    },
+    {
+      "id": "real-ui-1",
+      "kind": "real",
+      "repo": "https://github.com/example/project.git",
+      "base": "dev",
+      "head": "89abcdef0123456789abcdef0123456789abcdef",
+      "title": "The pull request's title",
+      "body": "The pull request's description.",
+      "pr": "https://github.com/example/project/pull/1"
+    }
+  ]
+}
+```
+
+| Field | Rule |
+|---|---|
+| `id` | Lower-case letters, digits and `-`, at most 64 characters, used once |
+| `kind` | `planted` or `real` |
+| `repo` | A local path (absolute, or relative to where the command runs) or an `https://` git URL |
+| `base` | The base branch name |
+| `head` | The head commit, 7 to 40 hex characters; it must be reachable in `repo` |
+| `title`, `body` | The pull request's text, as the reviewers get it (300 and 20000 characters at most) |
+| `pr` | Optional URL, a label in the report only; nothing is posted to it |
+| `expect` | Planted cases only, 1 to 20 entries: `id`, `path`, `lines` as `[from, to]`, `minSeverity` (`minor`, `major`, `critical`), optional `lens` (`security`, `core`, `tests`, `design`) |
+
+A set may also carry a `workflow` id and a `note`. A set has at most 50 cases, and unknown keys are refused. `--set` can
+be given more than once; ids must be unique across the files.
+
+Two inputs are the project owner's and are not decided in the repository:
+
+- **The ten real pull requests.** `plugins/pr-review/measure/real-prs.json` is the list, and it is empty until the owner
+  picks them across UI, core and docs. A run with no case is refused.
+- **The planted defects.** That set is kept outside the repository, so a model cannot have read the answers.
+
+### Scoring
+
+A planted defect counts as caught when a posted issue is on its `path`, within its `lines` widened by the tolerance
+(3 lines by default, `--tolerance`), at or above its `minSeverity`, and under its `lens` when one is named. An issue with
+no line matches by path. Each issue catches at most one defect, and every other issue of a planted case is unexpected.
+
+On real pull requests a person marks each posted issue. `judgements.json` holds the marks by case id and issue id (the
+12 hex characters of the issue's `pr-review:issue` marker, listed in `cases/<id>/issues.json` of the report):
+
+```json
+{ "version": 1, "cases": { "real-ui-1": { "0123456789ab": "valid", "ba9876543210": "invalid" } } }
+```
+
+### The bar
+
+The bar is agreed with the owner of the project before measuring. `plugins/pr-review/measure/bar.json` holds what is
+agreed:
+
+| Key | Agreed | Meaning |
+|---|---|---|
+| `minCatchRate` | 0.8 | Caught planted defects / expected, over planted cases that gave a review |
+| `maxUnexpectedPerReview` | 1 | Unexpected issues per planted review |
+| `minValidShare` | 0.8 | Valid / judged issues on real pull requests |
+| `maxOutages` | 0 | Cases that gave no review: the run stopped or failed, wrote none, or the case could not be prepared |
+| `maxCostPerReviewUsd` | not decided | Mean cost of one review in US dollars |
+
+`maxCostPerReviewUsd` is left out of the file until the owner names the figure. Until then the report shows the cost and
+marks that line "not decided". A value that could not be measured (no planted case gave a review, no issue was judged)
+fails its line. Without `--bar` the report says "No bar agreed yet: pass or fail is not decided."
+
+### The command
+
+Run it from a checkout of Worca, with the plugin installed in the Worca home and the engine signed in:
+
+```bash
+node plugins/pr-review/measure/measure.mjs \
+  --set <planted-set.json> --set plugins/pr-review/measure/real-prs.json \
+  --out <report-dir> --bar plugins/pr-review/measure/bar.json
+```
+
+| Option | Meaning |
+|---|---|
+| `--set <file>` | A set; repeatable |
+| `--out <dir>` | Where the report goes |
+| `--worca <bin>` | The worca command (default `worca` on `PATH`) |
+| `--workflow <id>` | The review workflow (default: the set's `workflow`, then `wfp_pr-review_default`) |
+| `--bar <file>` | Apply a bar |
+| `--judgements <file>` | The marks for real pull requests |
+| `--only <caseId>` | Run one case |
+| `--tolerance <n>` | Lines of tolerance around a planted defect (default 3) |
+| `--keep` | Keep the scratch folder `<out>/work` (checkouts, task text, run logs) |
+| `--from <report.json>` | Score a finished measurement again with new judgements, bar or tolerance; no review runs |
+
+It writes `report.json`, `report.md` (one row per case, the totals, the bar lines) and, per case with a review,
+`cases/<id>/review.md` (the review that would be posted) and `cases/<id>/issues.json`.
+
+Exit codes: 0 the report is written; 1 it is written and a line of the bar failed; 2 a usage error or an invalid set,
+bar or judgements file, and nothing ran.
+
+Real pull requests take two steps, and only the first one costs money: run the measurement, mark the issues in
+`judgements.json`, then score again with `--from <report-dir>/report.json --judgements judgements.json --out <dir>`.
+
+### Cost
+
+Each case is one full review run, the same as one CI review, and the report takes the cost from the run itself
+(`costUsd` of `worca runs <id> --json`). The cost limit applies as in CI: set it in the Worca home first with
+`worca config set pipeline-cost-limit <usd>`, and a whole measurement then costs at most that limit times the number of
+cases. A run stopped by the limit counts as an outage. Run one case with `--only` first to see a real figure. With
+`WORCA_MOCK=1` the harness runs at no cost, which checks the setup and nothing else.

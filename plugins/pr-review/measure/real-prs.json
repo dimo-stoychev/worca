@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "note": "The ten real pull requests of the measurement, across UI, core and docs. The list is empty until the owner picks them: add one case per pull request with kind real, its repo, base, head, title, body and pr. See docs/pr-review.md, Measuring before release.",
+  "cases": []
+}

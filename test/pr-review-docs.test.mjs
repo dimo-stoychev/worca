@@ -111,3 +111,12 @@ test('docs: assemble, the score and the template are documented', () => {
   assert.doesNotMatch(page, /is not part of the plugin yet/);
   assert.ok(read('plugins/pr-review/README.md').includes('prReviewAssemble'));
 });
+
+test('docs: the measurement harness is documented', () => {
+  const page = read('docs/pr-review.md');
+  for (const s of ['Measuring before release', 'measure.mjs', '--dry-run', 'bar.json', 'judgements.json', 'real-prs.json', 'maxCostPerReviewUsd', '--from']) {
+    assert.ok(page.includes(s), s);
+  }
+  const readme = read('plugins/pr-review/README.md');
+  assert.ok(readme.includes('measure/') && readme.includes('#measuring-before-release'));
+});

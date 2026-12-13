@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "note": "The agreed bar. maxCostPerReviewUsd (the mean cost of one review, in US dollars) is not decided yet: the owner adds it here before the measurement counts. Until then the report shows the cost and marks that line as not decided.",
+  "minCatchRate": 0.8,
+  "maxUnexpectedPerReview": 1,
+  "minValidShare": 0.8,
+  "maxOutages": 0
+}
