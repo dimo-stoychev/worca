@@ -5095,6 +5095,8 @@ function setRunEngine(engine) {
   // pickers open, and what heals a soft pick it cannot run — repaint them for the new engine. The Sets picker too:
   // another engine names set skills as its .agents/skills mount would.
   if (prev !== state.engine) {
+    if (state.engine !== 'gemini') state.engineUserMcp = null;
+    renderEngineMcpHint();
     void renderWorkflowConfig(state.workflowId);
     if (currentView() === 'new') schedulePolicyLine();
   }
@@ -24158,27 +24160,76 @@ function schedulePolicyLine() {
   clearTimeout(policyLineTimer);
   policyLineTimer = setTimeout(() => { void paintPolicyLine(); void paintMcpRuns(); void paintMcpjsonHint(); }, 150);
 }
-// A run leaves out the repository's .mcp.json servers nobody approved, on every engine: say so before Start, with
-// the project's Sets tab, where Approve is (src/core/mcpjson-approval.mjs).
+// A run leaves out the repository's .mcp.json servers nobody approved, on every engine; Antigravity also refuses
+// unapproved `.agents/mcp_config.json` servers and automatically attaches `~/.gemini/config/mcp_config.json` servers.
+// Surface all of these before Start, linking to the project's Sets tab where Approve lives (src/core/mcpjson-approval.mjs).
 let mcpjsonHintSeq = 0;
+let mcpjsonHintState = { key: null, data: null };
+function renderEngineMcpHint() {
+  if (!el.engineMcpjsonHint) return;
+  const { key, data } = mcpjsonHintState;
+  const isAgy = state.engine === 'gemini';
+  const parts = [];
+  const pushPart = (...nodes) => {
+    if (parts.length) parts.push(' ');
+    parts.push(...nodes);
+  };
+  const approveLink = (count) => Object.assign(document.createElement('a'), {
+    href: `#projects/${encodeURIComponent(key)}/mcp`,
+    textContent: `Approve ${count === 1 ? 'it' : 'them'} on the project’s Sets tab`,
+  });
+  const agyServers = Array.isArray(data?.agyServers) ? data.agyServers : [];
+  const agyNameSet = new Set(agyServers.map((s) => s.name));
+  if (isAgy && data?.agyError) {
+    pushPart(`Antigravity runs are blocked: .agents/mcp_config.json could not be read (${data.agyError}).`);
+  } else if (isAgy && agyServers.length) {
+    const agyUnapproved = agyServers.filter((s) => s.status === 'unapproved').map((s) => s.name);
+    const agyDisabled = agyServers.filter((s) => s.status === 'disabled').map((s) => s.name);
+    if (agyUnapproved.length) {
+      pushPart(
+        `${agyUnapproved.length === 1 ? '1 server' : `${agyUnapproved.length} servers`} in .agents/mcp_config.json will block Antigravity from starting (${agyUnapproved.join(', ')}). `,
+        ...(key ? [approveLink(agyUnapproved.length), '.'] : []),
+      );
+    }
+    if (agyDisabled.length) {
+      pushPart(`Antigravity cannot skip disabled ${agyDisabled.length === 1 ? 'server' : 'servers'} in .agents/mcp_config.json (${agyDisabled.join(', ')}).`);
+    }
+  }
+  const mcpOnlyUnapproved = (data?.servers || [])
+    .filter((s) => s.status === 'unapproved' && s.source !== '.agents/mcp_config.json' && !(isAgy && agyNameSet.has(s.name)))
+    .map((s) => s.name);
+  if (mcpOnlyUnapproved.length) {
+    pushPart(
+      `${mcpOnlyUnapproved.length === 1 ? '1 server' : `${mcpOnlyUnapproved.length} servers`} from the repository’s .mcp.json won’t start (${mcpOnlyUnapproved.join(', ')}). `,
+      ...(key ? [approveLink(mcpOnlyUnapproved.length)] : []),
+    );
+  }
+  const userMcp = isAgy ? state.engineUserMcp : null;
+  if (userMcp && Array.isArray(userMcp.servers) && userMcp.servers.length) {
+    const n = userMcp.servers.length;
+    pushPart(`Antigravity will also attach your own MCP ${n === 1 ? 'server' : 'servers'} from ${userMcp.source || '~/.gemini/config/mcp_config.json'}: ${userMcp.servers.join(', ')}.`);
+  } else if (userMcp && userMcp.error) {
+    pushPart(`Could not read ${userMcp.source || '~/.gemini/config/mcp_config.json'} (${userMcp.error}); Antigravity may still attach servers defined there.`);
+  }
+  el.engineMcpjsonHint.hidden = !parts.length;
+  if (parts.length) el.engineMcpjsonHint.replaceChildren(...parts);
+  else el.engineMcpjsonHint.replaceChildren();
+}
 async function paintMcpjsonHint() {
   if (!el.engineMcpjsonHint) return;
   const seq = ++mcpjsonHintSeq;
   const scope = currentRunScopeId();
   const key = scope.startsWith('project:') ? scope.slice('project:'.length) : null;
-  let names = [];
+  let data = null;
   if (key) {
     try {
       const r = await fetch(`/api/mcp/projects/${encodeURIComponent(key)}/mcpjson`);
-      const d = r.ok ? await safeJson(r) : null;
-      names = (d?.servers || []).filter((s) => s.status === 'unapproved').map((s) => s.name);
+      data = r.ok ? await safeJson(r) : null;
     } catch {}
   }
   if (seq !== mcpjsonHintSeq) return;
-  el.engineMcpjsonHint.hidden = !names.length;
-  if (!names.length) return;
-  const link = Object.assign(document.createElement('a'), { href: `#projects/${encodeURIComponent(key)}/mcp`, textContent: `Approve ${names.length === 1 ? 'it' : 'them'} on the project’s Sets tab` });
-  el.engineMcpjsonHint.replaceChildren(`${names.length === 1 ? '1 server' : `${names.length} servers`} from the repository’s .mcp.json won’t start (${names.join(', ')}). `, link);
+  mcpjsonHintState = { key, data };
+  renderEngineMcpHint();
 }
 /** The models the run will pick: the Agents accordion's model triggers, else the legacy per-role config. */
 function selectedRunModels() {
@@ -24221,7 +24272,9 @@ async function paintMcpRuns() {
   }
   const rows = valid ? data.copies.length + data.skipped.length + (skills ? skills.mounted.length + skills.skipped.length : 0) : 0;
   state.mcpPreview = rows > 0 ? { ...data, skills, workspace: kind === 'workspace' } : null;
+  state.engineUserMcp = state.engine === 'gemini' && data && data.engineUserMcp ? data.engineUserMcp : null;
   renderMcpRuns();
+  renderEngineMcpHint();
 }
 function renderMcpRuns() {
   // §6.1: a memory-defrag run starts no registry servers, so the control hides for it.

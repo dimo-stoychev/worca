@@ -3,12 +3,16 @@
 // action that names them in the project's untracked .claude/settings.local.json.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, symlink } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { committedMcpStatus, approveCommittedMcp, localSettingsTracked } from '../src/core/mcpjson-approval.mjs';
+import {
+  committedMcpStatus, approveCommittedMcp, localSettingsTracked,
+  unapprovedAgyMcpStatus, agyUserMcpStatus,
+} from '../src/core/mcpjson-approval.mjs';
+import { writeProjectFiles } from '../src/core/engines/project-files.mjs';
 
 // The machine's own global gitignore must not decide what these repositories ignore.
 process.env.GIT_CONFIG_GLOBAL = '/dev/null';
@@ -81,4 +85,51 @@ test('approve: outside a git repository it still writes the file', async () => {
   assert.equal(localSettingsTracked(p.dir), false);
   await approveCommittedMcp(p.dir, ['b']);
   assert.deepEqual(await readLocal(p), { enabledMcpjsonServers: ['b'] });
+});
+
+test('Antigravity .agents/mcp_config.json: listed in committedMcpStatus, approvable via settings.local.json, and Worca-owned files ignored', async () => {
+  const dir = await tmp('worca-agymcp-');
+  const home = await tmp('worca-agymcp-home-');
+  git(dir, 'init', '-q');
+  await mkdir(join(dir, '.agents'), { recursive: true });
+  await writeFile(join(dir, '.agents', 'mcp_config.json'), JSON.stringify({ mcpServers: { repoAgy: { command: 'node' } } }));
+
+  const s1 = await committedMcpStatus(dir, { homeDir: home });
+  assert.deepEqual(s1.servers, [{ name: 'repoAgy', status: 'unapproved', source: '.agents/mcp_config.json' }]);
+  assert.deepEqual(s1.agyServers, [{ name: 'repoAgy', status: 'unapproved' }]);
+  assert.equal(s1.canApprove, true);
+  assert.equal((await unapprovedAgyMcpStatus(dir, dir, { homeDir: home })).blocked, true);
+
+  await approveCommittedMcp(dir, ['repoAgy']);
+  const s2 = await committedMcpStatus(dir, { homeDir: home });
+  assert.deepEqual(s2.agyServers, [{ name: 'repoAgy', status: 'approved' }]);
+  assert.equal((await unapprovedAgyMcpStatus(dir, dir, { homeDir: home })).blocked, false);
+
+  // Worca-owned `.agents/mcp_config.json` is skipped by both status and refusal check.
+  const owned = await tmp('worca-agymcp-owned-');
+  const prevHome = process.env.WORCA_HOME;
+  process.env.WORCA_HOME = home;
+  try {
+    writeProjectFiles('gemini', owned, { '.agents/mcp_config.json': JSON.stringify({ mcpServers: { worcaSrv: { command: 'node' } } }) }, { git: false });
+    assert.deepEqual(await committedMcpStatus(owned, { homeDir: home }), { servers: [], canApprove: false, error: null });
+    assert.equal((await unapprovedAgyMcpStatus(owned, owned, { homeDir: home, git: false })).blocked, false);
+  } finally {
+    if (prevHome === undefined) delete process.env.WORCA_HOME; else process.env.WORCA_HOME = prevHome;
+  }
+
+  // Symlinked .agents/mcp_config.json reports agyError and blocks.
+  const sym = await tmp('worca-agymcp-sym-');
+  await mkdir(join(sym, '.agents'), { recursive: true });
+  await symlink(join(dir, '.agents', 'mcp_config.json'), join(sym, '.agents', 'mcp_config.json'));
+  const ss = await committedMcpStatus(sym, { homeDir: home });
+  assert.match(ss.agyError, /symlink/);
+  assert.equal((await unapprovedAgyMcpStatus(sym, sym, { homeDir: home, git: false })).blocked, true);
+
+  // User ~/.gemini/config/mcp_config.json: names only, sorted; malformed JSON returns error.
+  assert.deepEqual(agyUserMcpStatus({ homeDir: home }), { servers: [], error: null });
+  await mkdir(join(home, '.gemini', 'config'), { recursive: true });
+  await writeFile(join(home, '.gemini', 'config', 'mcp_config.json'), JSON.stringify({ mcpServers: { z: { command: 'z' }, a: { url: 'http://x' } } }));
+  assert.deepEqual(agyUserMcpStatus({ homeDir: home }), { servers: ['a', 'z'], error: null });
+  await writeFile(join(home, '.gemini', 'config', 'mcp_config.json'), '{ bad');
+  assert.equal(agyUserMcpStatus({ homeDir: home }).error, 'invalid JSON');
 });

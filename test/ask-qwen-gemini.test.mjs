@@ -113,6 +113,20 @@ test('a Qwen chat takes only Qwen models', async () => {
   assert.equal(chatEngine({ model: 'x', engine: 'gemini' }), 'claude', 'non-chat engines fall back to claude');
 });
 
+test('a leftover settings.json askEngine="gemini" from Gemini CLI falls back cleanly to Claude (#1941)', async () => {
+  const { askEngineSetting } = await import('../src/core/settings.mjs');
+  const { resolveSetting } = await import('../src/core/settings-cascade.mjs');
+  const file = join(scratchHome, '.worca-cc', 'settings.json');
+  try {
+    mkdirSync(join(scratchHome, '.worca-cc'), { recursive: true });
+    writeFileSync(file, JSON.stringify({ askEngine: 'gemini' }));
+    assert.equal(askEngineSetting(), undefined);
+    assert.equal(resolveSetting('askEngine').value, 'claude');
+  } finally {
+    rmSync(file, { force: true });
+  }
+});
+
 test('the prompt: worca\'s file tools, no sub-agents, images (and PDFs) as blocks of read_attachment, the engine named', () => {
   for (const E of ENGINES_UNDER_TEST) {
     const rules = engineSystemRules(E.engine);

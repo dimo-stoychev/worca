@@ -42,7 +42,7 @@ function fakeBin(dir, name, { lines, exit = 0, stderr = '', resumeError = null, 
   const record = 'const fs=require("fs"),p=require("path");const r=(f)=>{try{return f?fs.readFileSync(f,"utf8"):null}catch{return null}};' +
     'const a=process.argv.slice(1);const si=a.indexOf("--settings");const pi=a.indexOf("--admin-policy");' +
     `fs.writeFileSync(${JSON.stringify(rec)},JSON.stringify({args:a,env:process.env,cwd:process.cwd(),stdin:fs.readFileSync(0,"utf8"),` +
-    'mcpConfig:r(p.join(process.cwd(),".agents","mcp_config.json")),settings:si>=0?r(a[si+1]):null,policy:pi>=0?r(a[pi+1]):null,system:r(process.env.QWEN_CODE_SYSTEM_SETTINGS_PATH)}))';
+    'mcpConfig:r(p.join(process.cwd(),".agents","mcp_config.json")),userMcpConfig:r(p.join(process.env.HOME||"",".gemini","config","mcp_config.json")),settings:si>=0?r(a[si+1]):null,policy:pi>=0?r(a[pi+1]):null,system:r(process.env.QWEN_CODE_SYSTEM_SETTINGS_PATH)}))';
   // loginStatus {exit, stderr}: `login --status` answers anything else (agy exits 2 on a flag it does not know).
   const loginBranch = loginStatus
     ? `if [ "$1" = "login" ] && [ "$2" = "--status" ]; then echo ${JSON.stringify(loginStatus.stderr || '')} >&2; exit ${loginStatus.exit}; fi\n`

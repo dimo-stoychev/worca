@@ -1062,17 +1062,26 @@ export async function mountProjectMcp(sec, { key, name, api, doc = globalThis.do
   await paintMcpResolution(servers, { target: { projectKey: key }, title: `Servers in runs on ${name}`, skillsTitle: `Skills in runs on ${name}`, api, doc });
 }
 
-// ── the repository's own .mcp.json (src/core/mcpjson-approval.mjs): a run starts only the approved ones, on every
-// engine, so an unapproved one gets an Approve button ──
+// ── the repository's own .mcp.json and .agents/mcp_config.json (src/core/mcpjson-approval.mjs): a run starts only the
+// approved ones, on every engine, so an unapproved one gets an Approve button ──
 const COMMITTED_STATUS = { approved: 'approved', unapproved: 'not approved: runs leave it out', disabled: 'turned off in Claude Code settings' };
 export async function paintCommittedMcp(sec, { key, api, doc = globalThis.document }) {
   const r = await api('GET', `/api/mcp/projects/${enc(key)}/mcpjson`);
   if (!r.ok) { sec.replaceChildren(h(doc, 'small', 'hint err', r.data?.error || `HTTP ${r.status}`)); return; }
-  const { servers = [], canApprove, error } = r.data || {};
-  if (!servers.length && !error) { sec.replaceChildren(); return; }
+  const { servers = [], canApprove, error, agyServers = [], agyError = null } = r.data || {};
+  if (!servers.length && !error && !agyError) { sec.replaceChildren(); return; }
+  const agyNames = new Set(agyServers.map((s) => s.name));
+  const hasAgy = agyNames.size > 0 || !!agyError;
+  const hasMcpJson = !!error || servers.some((s) => s.source !== '.agents/mcp_config.json');
+  const title = hasAgy && hasMcpJson
+    ? 'Servers in the repository’s .mcp.json and .agents/mcp_config.json'
+    : hasAgy
+      ? 'Servers in the repository’s .agents/mcp_config.json'
+      : 'Servers in the repository’s .mcp.json';
   const card = h(doc, 'section', 'card mcp-resolution mcp-committed');
-  card.appendChild(h(doc, 'h2', '', 'Servers in the repository’s .mcp.json'));
+  card.appendChild(h(doc, 'h2', '', title));
   if (error) card.appendChild(h(doc, 'p', 'hint err', `.mcp.json could not be read: ${error}`));
+  if (agyError) card.appendChild(h(doc, 'p', 'hint err', `.agents/mcp_config.json could not be read: ${agyError}`));
   const msg = h(doc, 'small', 'hint err mcp-committed-msg');
   const approve = async (names) => {
     const w = await api('POST', `/api/mcp/projects/${enc(key)}/mcpjson/approve`, { names });
@@ -1081,7 +1090,16 @@ export async function paintCommittedMcp(sec, { key, api, doc = globalThis.docume
   };
   for (const s of servers) {
     const row = h(doc, 'div', 'mcp-res-row');
-    row.append(h(doc, 'span', 'mono', s.name), h(doc, 'span', `hint${s.status === 'approved' ? '' : ' mcp-res-skip'}`, COMMITTED_STATUS[s.status] || s.status));
+    const inAgy = agyNames.has(s.name);
+    const statusText = inAgy && s.status === 'unapproved'
+      ? (s.source === '.agents/mcp_config.json'
+        ? 'not approved: Antigravity runs refuse to start until approved'
+        : 'not approved: runs leave it out; Antigravity runs refuse to start')
+      : inAgy && s.status === 'disabled'
+        ? 'turned off in Claude Code settings; Antigravity runs cannot skip it'
+        : (COMMITTED_STATUS[s.status] || s.status);
+    const label = s.source ? `${s.name} (${s.source})` : s.name;
+    row.append(h(doc, 'span', 'mono', label), h(doc, 'span', `hint${s.status === 'approved' ? '' : ' mcp-res-skip'}`, statusText));
     const cell = h(doc, 'span');
     if (s.status === 'unapproved' && canApprove) {
       const b = button(doc, 'btn btn-sm', 'Approve', { approve: s.name });

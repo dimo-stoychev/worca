@@ -300,6 +300,7 @@ export async function runClaude(o = {}) {
     resumeSessionId,
     mcpConfigPath,
     mcpServerGrants,
+    mcpjsonProjectDir,
     permissionRules,
     envScrub,
     envAllowlist,

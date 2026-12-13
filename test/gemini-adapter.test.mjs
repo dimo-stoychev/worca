@@ -3,16 +3,18 @@
 // `agy models` parsing + catalogue import, preflight, resume fallback, and turn cap.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { writeFileSync, rmSync, existsSync, readFileSync, mkdirSync, realpathSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { useTempHome } from './helpers/temp-home.mjs';
 import {
-  buildGeminiArgs, agyUserMessage, createGeminiNormalizer, geminiRulePlan, unenforcedRules, partialRules,
+  buildGeminiArgs, agyUserMessage, createGeminiNormalizer, geminiRulePlan, agyExactPath, unenforcedRules, partialRules,
   agySettingsDoc, agyMcpServers, agyMcpProblems, parseAgyModels, agyModels, classifyGeminiError, geminiPreflight,
   runGeminiProcess, geminiCapabilities, GEMINI_SESSION_PREFIX, GEMINI_INSTRUCTION_FILES,
 } from '../src/core/engines/gemini.mjs';
 import { agyBinOf, isRetiredGeminiBin } from '../src/core/engines/cli-specs.mjs';
+import { approveCommittedMcp, agyUserMcpStatus } from '../src/core/mcpjson-approval.mjs';
+import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { addGlobalModel, listGlobalModels } from '../src/core/settings.mjs';
 import { enginesOfModel } from '../src/core/config.mjs';
 import { RUN_ROOT_KNOWN_SET } from '../src/core/run-manifest.mjs';
@@ -132,19 +134,43 @@ test('agyBinOf prefers WORCA_AGY_BIN, and a retired Gemini CLI bin is never run'
   await assert.rejects(() => runGeminiProcess({ cwd: tmp(), bin: 'gemini', prompt: 'p', noGit: true }), /names Gemini CLI/);
 });
 
-test('geminiRulePlan maps deny rules to AGY permissions.deny action(target) syntax and classifies partial vs unenforced', () => {
+test('geminiRulePlan maps deny rules to AGY permissions.deny syntax: resolves exact paths to absolute and reports globs unenforced', () => {
+  const cwd = '/repo/app';
+  const home = '/home/alice';
+  assert.equal(agyExactPath('.env', { cwd, home }), '/repo/app/.env');
+  assert.equal(agyExactPath('./secret.txt', { cwd, home }), '/repo/app/secret.txt');
+  assert.equal(agyExactPath('/secret.txt', { cwd, home }), '/repo/app/secret.txt');
+  assert.equal(agyExactPath('//etc/passwd', { cwd, home }), '/etc/passwd');
+  assert.equal(agyExactPath('~/.ssh/id_ed25519', { cwd, home }), '/home/alice/.ssh/id_ed25519');
+  assert.equal(agyExactPath('*', { cwd, home }), '*');
+  for (const glob of ['.env*', '**/*.pem', 'sub/*', '//**/.worca-cc/plugins/**', 'foo?.txt']) {
+    assert.equal(agyExactPath(glob, { cwd, home }), null, glob);
+  }
+
   const plan = geminiRulePlan({
-    deny: ['Bash', 'Bash(git push:*)', 'Read(.env)', 'Write', 'WebFetch', 'WebSearch', 'mcp__pg__drop', 'mcp__docs', 'Unknown(foo)'],
-  });
+    deny: [
+      'Bash', 'Bash(git push:*)',
+      'Read(.env)', 'Read(/secret.txt)', 'Edit(//etc/hosts)', 'Write(~/notes.txt)', 'Read(*)',
+      'Read(.env*)', 'Read(**/*.pem)', 'Edit(//**/.worca-cc/plugins/**)',
+      'Write', 'WebFetch', 'WebSearch', 'mcp__pg__drop', 'mcp__docs', 'Unknown(foo)',
+    ],
+  }, { cwd, home });
   assert.ok(plan.deny.includes('command(*)'));
   assert.ok(plan.deny.includes('command(git push)'));
-  assert.ok(plan.deny.includes('read_file(.env)'));
+  assert.ok(plan.deny.includes('read_file(/repo/app/.env)'));
+  assert.ok(plan.deny.includes('read_file(/repo/app/secret.txt)'));
+  assert.ok(plan.deny.includes('write_file(/etc/hosts)'));
+  assert.ok(plan.deny.includes('write_file(/home/alice/notes.txt)'));
+  assert.ok(plan.deny.includes('read_file(*)'));
   assert.ok(plan.deny.includes('write_file(*)'));
   assert.ok(plan.deny.includes('read_url(*)'));
   assert.ok(plan.deny.includes('mcp(pg/drop)'));
   assert.ok(plan.deny.includes('mcp(docs/*)'));
-  assert.deepEqual(partialRules({ deny: ['Bash(git push:*)', 'Read(.env)', 'WebFetch'] }), ['Bash(git push:*)', 'Read(.env)']);
-  assert.deepEqual(unenforcedRules({ deny: ['Unknown(foo)', 'WebSearch', 'WebFetch'] }), ['Unknown(foo)', 'WebSearch']);
+  assert.ok(!plan.deny.some((d) => d.includes('.env*') || d.includes('.pem') || d.includes('.worca-cc')), 'glob rules are not emitted');
+  assert.deepEqual(plan.partial, ['Bash(git push:*)', 'Read(.env)', 'Read(/secret.txt)', 'Edit(//etc/hosts)', 'Write(~/notes.txt)']);
+  assert.deepEqual(plan.unenforced, ['Read(.env*)', 'Read(**/*.pem)', 'Edit(//**/.worca-cc/plugins/**)', 'WebSearch', 'Unknown(foo)']);
+  assert.deepEqual(partialRules({ deny: ['Bash(git push:*)', 'Read(.env)', 'Read(**/*.pem)', 'WebFetch'] }), ['Bash(git push:*)', 'Read(.env)']);
+  assert.deepEqual(unenforcedRules({ deny: ['Read(.env*)', 'Read(**/*.pem)', 'Unknown(foo)', 'WebSearch', 'WebFetch'] }), ['Read(.env*)', 'Read(**/*.pem)', 'Unknown(foo)', 'WebSearch']);
   assert.deepEqual(agySettingsDoc(plan.deny), { permissions: { deny: plan.deny } });
 });
 
@@ -295,4 +321,106 @@ test('agyModels, provider-ops import, renderGeminiSheet, and addStep2Plan wire A
   const sheet = renderGeminiSheet(forImport, { doc });
   assert.equal(sheet.dataset.source, 'gemini');
   assert.equal(sheet.querySelectorAll('tbody tr[data-id]').length, 2);
+});
+
+test('runGeminiProcess resolves exact path deny rules against realpath(cwd) and omits globs in --settings (#1797)', POSIX, async () => {
+  const dir = tmp();
+  const fake = fakeGemini(dir, 'ok');
+  const home = tmp();
+  await runGeminiProcess({
+    cwd: dir, bin: fake.bin, prompt: 'hi', noGit: true, homeDir: home,
+    permissionRules: { deny: ['Read(/secret.txt)', 'Write(sub/out.txt)', 'Read(.env*)', 'Edit(**/*.pem)'] },
+  });
+  const realCwd = realpathSync(dir);
+  assert.deepEqual(JSON.parse(fake.record().settings), {
+    permissions: { deny: [`read_file(${join(realCwd, 'secret.txt')})`, `write_file(${join(realCwd, 'sub', 'out.txt')})`] },
+  });
+});
+
+test('Antigravity MCP approval (#1940): unapproved repo .agents/mcp_config.json refuses before spawning agy; approved runs; user ~/.gemini/config/mcp_config.json surfaces in gate & warnings', POSIX, async () => {
+  const realProject = tmp();
+  const worktree = tmp();
+  const extraDir = tmp();
+  const home = tmp();
+  const binDir = tmp();
+  const fake = fakeGemini(binDir, 'ok');
+  const repoMcp = JSON.stringify({ mcpServers: { 'repo-srv': { command: '/usr/bin/env', args: ['echo', 'hi'] } } });
+  mkdirSync(join(worktree, '.agents'), { recursive: true });
+  writeFileSync(join(worktree, '.agents', 'mcp_config.json'), repoMcp);
+  mkdirSync(join(realProject, '.agents'), { recursive: true });
+  writeFileSync(join(realProject, '.agents', 'mcp_config.json'), repoMcp);
+  mkdirSync(join(home, '.gemini', 'config'), { recursive: true });
+  writeFileSync(join(home, '.gemini', 'config', 'mcp_config.json'), JSON.stringify({
+    mcpServers: { 'personal-srv': { command: '/usr/bin/node', args: ['s.js'], env: { API_TOKEN: 'secret-val' } } },
+  }));
+
+  // 1. Unapproved repo .agents/mcp_config.json refuses BEFORE spawning agy (even with 0 Worca MCP servers).
+  await assert.rejects(
+    () => runGeminiProcess({ cwd: worktree, mcpjsonProjectDir: realProject, homeDir: home, bin: fake.bin, prompt: 'hi', noGit: true }),
+    /unapproved MCP server \(repo-srv\)/,
+  );
+  assert.equal(fake.record(), null, 'agy must not spawn while repo .agents/mcp_config.json has unapproved servers');
+
+  // 2. Unapproved .agents/mcp_config.json inside an --add-dir also refuses BEFORE spawning agy.
+  mkdirSync(join(extraDir, '.agents'), { recursive: true });
+  writeFileSync(join(extraDir, '.agents', 'mcp_config.json'), repoMcp);
+  await assert.rejects(
+    () => runGeminiProcess({ cwd: tmp(), addDirs: [extraDir], homeDir: home, bin: fake.bin, prompt: 'hi', noGit: true }),
+    /unapproved MCP server \(repo-srv\)/,
+  );
+  assert.equal(fake.record(), null, 'agy must not spawn while --add-dir has unapproved .agents/mcp_config.json');
+
+  // 3. Symlinked .agents/mcp_config.json refuses BEFORE spawning agy.
+  const symDir = tmp();
+  mkdirSync(join(symDir, '.agents'), { recursive: true });
+  symlinkSync(join(worktree, '.agents', 'mcp_config.json'), join(symDir, '.agents', 'mcp_config.json'));
+  await assert.rejects(
+    () => runGeminiProcess({ cwd: symDir, homeDir: home, bin: fake.bin, prompt: 'hi', noGit: true }),
+    /is a symlink/,
+  );
+  assert.equal(fake.record(), null);
+
+  // 4. Disabled server in .agents/mcp_config.json refuses BEFORE spawning agy (agy cannot skip it).
+  mkdirSync(join(realProject, '.claude'), { recursive: true });
+  writeFileSync(join(realProject, '.claude', 'settings.json'), JSON.stringify({ disabledMcpjsonServers: ['repo-srv'] }));
+  await assert.rejects(
+    () => runGeminiProcess({ cwd: worktree, mcpjsonProjectDir: realProject, homeDir: home, bin: fake.bin, prompt: 'hi', noGit: true }),
+    /turned off in Claude settings \(repo-srv\)/,
+  );
+  assert.equal(fake.record(), null);
+  rmSync(join(realProject, '.claude', 'settings.json'));
+
+  // 5. RunHarness refuses unapproved repo .agents/mcp_config.json non-overridably before Start, and names user servers in gate & warnings.
+  const prevHome = process.env.HOME;
+  const prevBin = process.env.WORCA_AGY_BIN;
+  process.env.HOME = home;
+  process.env.WORCA_AGY_BIN = fake.bin;
+  try {
+    assert.deepEqual(agyUserMcpStatus({ homeDir: home }), { servers: ['personal-srv'], error: null });
+    const o = createOrchestrator({ projectDir: realProject, prompt: 'hi', guardrailsId: 'permissive', workMode: 'folder', claude: { engine: 'gemini', bin: fake.bin } });
+    const startRef = await o.engineStartRefusal();
+    assert.ok(startRef, 'engineStartRefusal blocks unapproved .agents/mcp_config.json');
+    assert.equal(startRef.overridable, false);
+    assert.match(startRef.error, /unapproved MCP server \(repo-srv\)/);
+
+    // 6. Approve on the project -> start refusal clears, fake agy runs and sees both configs, and gate + warnings name user server.
+    await approveCommittedMcp(realProject, ['repo-srv']);
+    assert.equal(await o.engineStartRefusal(), null, 'approval lifts the start refusal');
+
+    o.graph = { nodes: { n1: { key: 'implementer', tools: [] } } };
+    const gateLines = o._engineGate();
+    assert.ok(gateLines.some((l) => /~\/\.gemini\/config\/mcp_config\.json: personal-srv/.test(l)), gateLines.join('\n'));
+    const mcpWarns = o._engineMcpWarnings({ mcpConfigPath: null, mcpServerNames: [] });
+    assert.ok(mcpWarns.some((l) => /~\/\.gemini\/config\/mcp_config\.json: personal-srv/.test(l)), mcpWarns.join('\n'));
+
+    const res = await runGeminiProcess({ cwd: worktree, mcpjsonProjectDir: realProject, homeDir: home, bin: fake.bin, prompt: 'hi', noGit: true });
+    assert.equal(res.text, 'ok');
+    const rec = fake.record();
+    assert.ok(rec, 'approved repo server lets agy run');
+    assert.deepEqual(Object.keys(JSON.parse(rec.mcpConfig).mcpServers), ['repo-srv']);
+    assert.deepEqual(Object.keys(JSON.parse(rec.userMcpConfig).mcpServers), ['personal-srv']);
+  } finally {
+    if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+    if (prevBin === undefined) delete process.env.WORCA_AGY_BIN; else process.env.WORCA_AGY_BIN = prevBin;
+  }
 });

@@ -18,7 +18,8 @@
 // - `--add-dir <dir>` adds extra workspace directories (repeatable).
 // - `--model <id>` selects the model and `--effort <level>` selects reasoning effort (none|low|medium|high|xhigh|max).
 // - `agy models` lists available `<id>  <Display Label>` models for the signed-in account.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve, isAbsolute } from 'node:path';
 import { worcaHome } from '../projects.mjs';
 import { hostGuardEnabled, hostGuardSystemPrompt } from '../host-guard.mjs';
@@ -49,7 +50,7 @@ export const geminiCapabilities = Object.freeze(Object.fromEntries(CAPABILITY_KE
 /** What the gate and the run log say about the rules Antigravity holds only in part. */
 export const GEMINI_RULE_TERMS = Object.freeze({
   kind: 'command and path rules',
-  reach: 'a command rule matches the start of the command, so a wrapper (env, a VAR= prefix) or another program gets past it, and a Read, Edit or Write rule stops Antigravity\'s file tools, not its shell',
+  reach: 'a command rule matches the start of the command, so a wrapper (env, a VAR= prefix) or another program gets past it, and an exact Read, Edit or Write path rule stops Antigravity\'s file tools, not its shell (glob path rules are not enforced)',
 });
 
 export const GEMINI_RESUME_NOT_FOUND_RE = /conversation\b[^.\n]*not found|invalid conversation|failed to resume|session not found|no conversation found/i;
@@ -98,16 +99,41 @@ export function agyModels({ bin = geminiDefaultBin(), timeoutMs = 30000 } = {}) 
 
 // ── permission rules ─────────────────────────────────────────────────────────
 
+const AGY_GLOB_RE = /[*?[\]{}]/;
+
+/**
+ * Translate a Claude path rule body into an exact path Antigravity's `read_file(...)` / `write_file(...)` deny rules
+ * match (verified live on agy 1.5.30: exact paths and bare `*` match; glob patterns like `.env*`, `sub/*`, `**\/*.pem`
+ * do NOT match and return null so the caller reports them as unenforced).
+ * - `*` → `'*'` (matches the whole tool, same as bare `Read`/`Edit`/`Write`)
+ * - `//abs/path` → `'/abs/path'` (Claude filesystem-absolute form)
+ * - `~` or `~/rel` → resolved under `home`
+ * - `/rel` → resolved under `cwd` (Claude project-root form)
+ * - `rel` or `./rel` → resolved under `cwd`
+ */
+export function agyExactPath(body, { cwd = process.cwd(), home = homedir() } = {}) {
+  const s = String(body ?? '').trim();
+  if (!s) return null;
+  if (s === '*') return '*';
+  if (AGY_GLOB_RE.test(s)) return null;
+  if (s.startsWith('//')) return s.slice(1);
+  if (s === '~') return home;
+  if (s.startsWith('~/')) return join(home, s.slice(2));
+  if (s.startsWith('/')) return resolve(cwd, s.slice(1));
+  return resolve(cwd, s);
+}
+
 /**
  * Translate Worca's DENY permission rules into Antigravity `permissions.deny` `action(target)` rules
  * (antigravity.google/docs/permissions): `command(...)`, `read_file(...)`, `write_file(...)`,
  * `read_url(...)`, `execute_url(...)`, `download_url(...)`, `mcp(server/tool)` / `mcp(server/*)`.
- * Held: bare Bash/Read/Edit/Write/MultiEdit/WebFetch, MCP server/tool rules.
- * Partial (GEMINI_RULE_TERMS): command prefix rules (`command(prefix)`) and path rules (`read_file(path)`, `write_file(path)`).
- * Unenforced: Glob, Grep, WebSearch and anything else.
+ * Held: bare Bash/Read/Edit/Write/MultiEdit/WebFetch (and `Read(*)` etc.), MCP server/tool rules.
+ * Partial (GEMINI_RULE_TERMS): command prefix rules (`command(prefix)`) and exact path rules translated to absolute
+ * paths (`read_file(<abs>)`, `write_file(<abs>)`).
+ * Unenforced: glob path rules (`Read(.env*)`, `Read(**\/*.pem)`, …), Glob, Grep, WebSearch and anything else.
  * @returns {{deny:string[], partial:string[], unenforced:string[]}}
  */
-export function geminiRulePlan(permissionRules) {
+export function geminiRulePlan(permissionRules, { cwd = process.cwd(), home = homedir() } = {}) {
   const out = { deny: [], partial: [], unenforced: [] };
   const add = (entries, rule, part = false) => {
     for (const e of Array.isArray(entries) ? entries : [entries]) if (!out.deny.includes(e)) out.deny.push(e);
@@ -129,9 +155,11 @@ export function geminiRulePlan(permissionRules) {
     if (bare) { add(bare, rule); continue; }
     const path = /^(Read|Edit|Write|MultiEdit)\((.+)\)$/.exec(rule);
     if (path && path[2].trim()) {
-      const target = path[2].trim();
       const action = path[1] === 'Read' ? 'read_file' : 'write_file';
-      add(`${action}(${target})`, rule, true);
+      const target = agyExactPath(path[2], { cwd, home });
+      if (target === '*') { add(`${action}(*)`, rule); continue; }
+      if (target) { add(`${action}(${target})`, rule, true); continue; }
+      out.unenforced.push(rule);
       continue;
     }
     const mcp = mcpRuleParts(rule);
@@ -460,12 +488,12 @@ export function refreshQuotaAfterLimit({ bin } = {}) {
 export async function runGeminiProcess({
   cwd = process.cwd(), systemPrompt = '', prompt = '', model, effort, onEvent = () => {}, signal,
   bin = geminiDefaultBin(), resumeSessionId, addDirs, writableDirs, sandbox, askLockdown, envScrub,
-  envAllowlist, asAgent, mcpConfigPath, spawnEnv: runSpawnEnv, redactValues, maxTurns, permissionRules,
-  noGit = false, tryGuard = null, onUsageLimit = refreshQuotaAfterLimit,
+  envAllowlist, asAgent, mcpConfigPath, mcpjsonProjectDir, homeDir, spawnEnv: runSpawnEnv, redactValues,
+  maxTurns, permissionRules, noGit = false, tryGuard = null, onUsageLimit = refreshQuotaAfterLimit,
 } = {}) {
   if (signal?.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; throw e; }
   if (isRetiredGeminiBin(bin)) throw Object.assign(new Error(`${bin}: ${RETIRED_GEMINI_HINT}`), { errorClass: null });
-  if (askLockdown) throw new Error(`${bin}: Chat on Antigravity (AGY) is unavailable`);
+  if (askLockdown) throw new Error(`${bin}: Antigravity (AGY) cannot be locked down for a chat (search_web, schedule, and user MCP servers stay on). Chat on Antigravity (AGY) is unavailable`);
   if (sandbox === 'read-only') throw new Error(`${bin}: worca has no read-only mode for Antigravity (AGY); a read-only job runs on Claude instead`);
 
   const secrets = Array.isArray(redactValues) ? redactValues : [];
@@ -493,6 +521,25 @@ export async function runGeminiProcess({
   }
   for (const p of storeProjectDirs(includeDirs)) if (!includeDirs.includes(p)) includeDirs.push(p);
 
+  // Antigravity (`agy`) starts every server in `.agents/mcp_config.json` under cwd and every `--add-dir`
+  // automatically with no opt-out flag (verified on agy 1.5.30). Refuse before spawning if any checkout-owned
+  // `.agents/mcp_config.json` names servers that are not approved for the project (or cannot be verified).
+  // Loaded dynamically (same as claude-runner.mjs): mcpjson-approval reads run-context, whose imports lead back to engines/index.mjs.
+  const { unapprovedAgyMcpStatus, agyMcpRefusalText } = await import('../mcpjson-approval.mjs');
+  const mcpCheckOpts = { ...(homeDir ? { homeDir } : {}), git: !noGit };
+  const resolvedCwd = resolve(cwd);
+  const repoMcp = await unapprovedAgyMcpStatus(cwd, mcpjsonProjectDir || cwd, mcpCheckOpts);
+  if (repoMcp.blocked) {
+    throw Object.assign(new Error(`${bin}: ${agyMcpRefusalText(repoMcp)}`), { errorClass: null });
+  }
+  for (const dir of includeDirs) {
+    if (resolve(dir) === resolvedCwd) continue;
+    const extraMcp = await unapprovedAgyMcpStatus(dir, dir, mcpCheckOpts);
+    if (extraMcp.blocked) {
+      throw Object.assign(new Error(`${bin}: ${agyMcpRefusalText(extraMcp, { dirLabel: dir })}`), { errorClass: null });
+    }
+  }
+
   const runEnv = cleanRunEnv(runSpawnEnv) ?? undefined;
   const servers = readMcpServers(mcpConfigPath, bin);
   const mcpServers = servers ? agyMcpServers(servers) : {};
@@ -511,7 +558,9 @@ export async function runGeminiProcess({
 
   let projectFiles = {};
   try {
-    const plan = geminiRulePlan(permissionRules);
+    let ruleCwd = resolve(cwd);
+    try { ruleCwd = realpathSync(cwd); } catch { /* absent or virtual cwd: keep resolve(cwd) */ }
+    const plan = geminiRulePlan(permissionRules, { cwd: ruleCwd });
     let settingsFile = null;
     if (plan.deny.length) {
       settingsFile = join(scratchDir(), 'worca-agy-settings.json');
