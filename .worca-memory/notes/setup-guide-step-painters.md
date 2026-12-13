@@ -2,7 +2,7 @@
 name: setup-guide-step-painters
 description: Traps when writing a setup guide step painter (ui/public/setup-assistant/step-*.mjs) over the guide.mjs shell
 paths: ui/public/setup-assistant/**, test/ui-setup-guide*.test.mjs
-updated: 2026-12-13T11:01:24.686Z
+updated: 2026-12-13T11:09:19.167Z
 author: Denislav Prinov
 ---
 
@@ -18,6 +18,18 @@ the guide its own `.setup-card .sg-…` rule instead.
 `focusKey` puts focus back, but in a browser the caret and selection are lost on each key. Text inputs call
 `ctx.edit(mutate, { untest: true, repaint: false })` (the foot still repaints, so the gate and the second button
 follow). Use a full repaint only for picks that change the markup (a seg, a select that shows other fields).
+
+**Repeated buttons need a `data-value`, or a click moves the focus to the first one** (Harness step). The shell finds
+the focused control again after every repaint by `focusKey` (`guide.mjs`): the tag, its `sg-` classes and
+`dataset.value || dataset.step`. Tiles, chips, seg buttons and per-card "Check again" all share their classes. Without
+a distinct `data-value`, clicking the second tile refocuses the FIRST. Set `b.dataset.value = <id>` beside any
+`data-harness`/`data-level` hook, and pin it with a row that focuses a NON-first item, clicks it, then asserts
+`doc.activeElement`. A first-item row stays green with the value deleted.
+
+**The CSS row reads every line holding `.sg-`.** `test/ui-setup-guide.test.mjs` "CSS: 920 px card…" requires each
+`setup-wizard.css` line that contains `.sg-` and does not start with `/*` to start with `.setup-card`/`.setup-modal`.
+A comment's CONTINUATION line naming a class (`   the cards (.sg-look-card) …`) fails it. Name classes only on a
+comment's first line.
 
 **Old-row ports gated on a later step.** The old dialog's rows often finish on Preferences, Review or Applying. Those
 painters land in later tasks, but the shell's flows work without them. Assert the shell's facts instead:
