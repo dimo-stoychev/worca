@@ -3,6 +3,13 @@
 Review workflow `wfp_pr-review_default` with a gate script and criteria files. Needs the `prReview` flag.
 See [PR review](../../docs/pr-review.md).
 
+## Reviewers
+
+After the gate, four reviewer agents read the change, each through one lens: `prReviewSecurity`, `prReviewCore`,
+`prReviewTests` and `prReviewDesign`. The agent `prReviewChallenge` then keeps only the issues the code supports.
+All five read the code and run nothing. Roles, rules and how to tune, remove or add a role are in
+[Reviewers and the challenge](../../docs/pr-review.md#reviewers-and-the-challenge).
+
 ## Reply
 
 The workflow `wfp_pr-review_reply` runs the agent `prReviewReply` when someone answers a review thread Worca started.

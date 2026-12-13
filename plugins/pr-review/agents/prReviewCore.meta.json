@@ -1,0 +1,34 @@
+{
+  "key": "prReviewCore",
+  "metaVersion": 2,
+  "displayName": "PR review: core",
+  "description": "Reviews a pull request for correctness and broken contracts, in the real code.",
+  "domain": "coding",
+  "agentFile": "prReviewCore.md",
+  "runnerType": "verifier",
+  "needsRepo": true,
+  "wantsRequest": true,
+  "mockRole": "reviewer",
+  "promptHints": "Review the pull request through your lens, in the real code: read the changed function, its callers and its tests first.",
+  "inputs": [
+    {
+      "id": "diff",
+      "type": "md"
+    },
+    {
+      "id": "scan",
+      "type": "json"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "review",
+      "type": "md",
+      "when": "always",
+      "filename": "pr-core-review-cycle{cycle}.md"
+    }
+  ],
+  "verdict": {
+    "filename": "pr-core-review-cycle{cycle}.json"
+  }
+}

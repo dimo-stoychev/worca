@@ -1,0 +1,25 @@
+{
+  "key": "prReviewChallenge",
+  "metaVersion": 2,
+  "displayName": "PR review: challenge",
+  "description": "Tries to refute every review issue against the real code and keeps only what it can support.",
+  "domain": "coding",
+  "agentFile": "prReviewChallenge.md",
+  "runnerType": "verifier",
+  "needsRepo": true,
+  "wantsRequest": true,
+  "mockRole": "reviewer",
+  "promptHints": "Try to refute every issue against the real code; keep only what you can support.",
+  "inputs": [
+    { "id": "security", "type": "md" },
+    { "id": "core", "type": "md" },
+    { "id": "tests", "type": "md" },
+    { "id": "design", "type": "md" },
+    { "id": "diff", "type": "md" },
+    { "id": "scan", "type": "json" }
+  ],
+  "outputs": [
+    { "id": "challenged", "type": "md", "when": "always", "filename": "pr-challenged-cycle{cycle}.md" }
+  ],
+  "verdict": { "filename": "pr-challenge-cycle{cycle}.json" }
+}

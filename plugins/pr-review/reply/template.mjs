@@ -25,7 +25,7 @@ export function renderReply(text, values) {
   return out.length > MAX_CHARS ? out.slice(0, MAX_CHARS) : out;
 }
 
-/** Model text is posted to a pull request: @names are backticked (no pings), "<!--" is escaped (no forged markers). */
+/** Model text is posted to a pull request: at-mentions are backticked (no pings), "<!--" is escaped (no forged markers). */
 export function cleanText(text) {
   return String(text ?? '')
     .replace(/<!--/g, '&lt;!--')

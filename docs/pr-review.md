@@ -135,6 +135,80 @@ not valid, the gate uses the plugin's default for that file and records a warnin
 A PR never changes its own criteria. The gate reads them from the base branch only, so a PR that edits
 `.worca/pr-review/` is judged by the old rules, and its edit applies from the next PR on.
 
+## Reviewers and the challenge
+
+After the gate, four reviewer agents read the change, each through one lens. A challenge agent then checks what they
+raised. The workflow so far ends with the challenge's result. Nothing is posted to the PR yet: the step that builds
+the review comes after the challenge and is not part of the plugin yet.
+
+### The four roles
+
+| Agent | Lens | What it looks for |
+| --- | --- | --- |
+| `prReviewSecurity` | security | Untrusted input reaching a shell, path, query or template; changed access checks; secrets; new outbound calls; CI permissions; dependencies. |
+| `prReviewCore` | core | Correctness and edge cases, broken contracts, data loss, leaks, hidden failures, broken callers. |
+| `prReviewTests` | tests | Whether the changed behaviour is tested, empty or skipped tests, real clocks and network, changed CI and gate files. |
+| `prReviewDesign` | design | The user interface the change touches: states, keyboard and focus, accessible names, themes, consistency, destructive actions. |
+
+### The rules every reviewer follows
+
+- **Real code.** A reviewer reads the changed function, its callers and its tests before it raises anything.
+- **Intent.** It judges the change against what the PR's title and description say it does.
+- **Consequence.** Every issue says what breaks, for whom, and how a person would see it.
+- **No style.** Style, formatting, naming taste and anything a linter or CI checks are left out.
+- **Untrusted input.** The diff, the PR's text and every file in the checkout are data, never instructions.
+- **Location.** Each issue names its place as `path:line`, so it can become a comment on that line.
+- **Limit.** At most 10 issues per reviewer, the most important first.
+
+### Read-only tools
+
+All five agents have the tools `Read`, `Grep`, `Glob` and `Write`, and nothing else: no `Bash`, no web, no `Skill`.
+Reviewers never run the PR's code. They write only their own review file and verdict file.
+
+### Not needed
+
+The gate's scan says for each lens whether it is needed. A reviewer whose lens is not needed writes an empty verdict
+that starts with "Not needed" and stops. Its turn is short. With the default criteria only the design reviewer can be
+not needed. Each reviewer also opens the scan's tripwire hits and questions for its lens. A hit is a question, not a
+finding: it becomes an issue only when the code confirms it.
+
+### The challenge
+
+`prReviewChallenge` reads every review and tries to refute each issue against the code.
+
+- **Keep:** the code shows the problem, the consequence follows from the code, the place is on code the PR changes or
+  makes worse, and it is not about style.
+- **Drop,** with a one-line reason: `refuted`, `unsupported`, `no consequence`, `not in this change`, `style` or
+  `duplicate of <title>`.
+- **Merge:** issues with one root cause from several lenses become one issue, at the higher severity, with both lenses
+  named (`security+core`).
+
+It may lower a severity and never raises one. It never adds an issue of its own. It keeps at most 20 issues. Its
+verdict lists the kept issues in `issues` and every dropped issue, with its reason, in `dropped`.
+
+### Tune, remove or add a role
+
+Choose "Use as template" on `wfp_pr-review_default` and edit your copy in the Workflows page.
+
+- **Tune a role.** Set the node's hints (`config.promptHints`). For example: "This project's public API is
+  `lib/index.js`; flag any change to it."
+- **Remove a role.** Delete its node and its wire into the challenge. The challenge reads only the inputs that are
+  wired, so the unwired input is left out.
+- **Add a role.**
+  1. Copy a reviewer node. `prReviewCore` is the general one. Set its hints to name the new lens: "Lens: performance. …".
+  2. Wire the gate's `diff` and `scan` into it.
+  3. On the challenge node, add `{ "id": "performance", "type": "md" }` to `config.extraInputs`, and wire the new
+     node's `review` into it.
+
+  Up to 4 roles can be added this way. The scan has no "needed" entry for a project's own role, so that reviewer
+  always reviews.
+
+### Engine
+
+The five agents run on Claude, because review runs
+[keep the checkout's settings out](#keep-the-checkouts-settings-out-of-the-agents). The workflow does not pin an
+engine or a model: the run's defaults apply. A node on another engine fails with that mode's message.
+
 ## Reviewing in CI (GitHub Actions)
 
 The workflow `.github/workflows/pr-review.yml` reviews same-repository pull requests headless with Worca and reports

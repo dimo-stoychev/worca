@@ -1,0 +1,34 @@
+{
+  "key": "prReviewSecurity",
+  "metaVersion": 2,
+  "displayName": "PR review: security",
+  "description": "Reviews a pull request for security issues, in the real code.",
+  "domain": "coding",
+  "agentFile": "prReviewSecurity.md",
+  "runnerType": "verifier",
+  "needsRepo": true,
+  "wantsRequest": true,
+  "mockRole": "reviewer",
+  "promptHints": "Review the pull request through your lens, in the real code: read the changed function, its callers and its tests first.",
+  "inputs": [
+    {
+      "id": "diff",
+      "type": "md"
+    },
+    {
+      "id": "scan",
+      "type": "json"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "review",
+      "type": "md",
+      "when": "always",
+      "filename": "pr-security-review-cycle{cycle}.md"
+    }
+  ],
+  "verdict": {
+    "filename": "pr-security-review-cycle{cycle}.json"
+  }
+}

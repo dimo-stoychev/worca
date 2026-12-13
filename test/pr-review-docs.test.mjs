@@ -93,3 +93,12 @@ test('docs: browser evidence is documented', () => {
   const readme = read('plugins/pr-review/README.md');
   assert.ok(readme.includes('ci/evidence/') && readme.includes('#browser-evidence-ci'));
 });
+
+test('docs: the reviewers and the challenge are documented', () => {
+  const page = read('docs/pr-review.md');
+  for (const s of ['prReviewSecurity', 'prReviewCore', 'prReviewTests', 'prReviewDesign', 'prReviewChallenge',
+    'promptHints', 'extraInputs', "never run the PR's code", 'dropped']) {
+    assert.ok(page.includes(s), s);
+  }
+  assert.ok(read('plugins/pr-review/README.md').includes('prReviewChallenge'));
+});
