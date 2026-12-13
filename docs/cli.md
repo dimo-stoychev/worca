@@ -24,6 +24,9 @@ worca --project /path/to/your/project --prompt "Add a /search endpoint" --workfl
 # Auto run with no proposal and no questions (loop-budget, recovery, cost and error pauses still apply; add --yes when nothing can answer them, e.g. in CI)
 worca --project /path/to/your/project --prompt "Add a /search endpoint" --workflow auto --no-human
 
+# review a PR with none of the checkout's Claude Code settings, hooks or MCP servers loaded (Labs, needs the prReview flag; Claude only)
+worca --project /path/to/repo --prompt "Review this PR" --workflow wf_auto_pr_review --no-human --yes --no-checkout-settings
+
 # run on another default engine (beta: codex, copilot, cursor, gemini, goose, opencode, qwen); a step whose saved pick names a harness still runs there
 worca --project /path/to/your/project --prompt "Add a /search endpoint" --engine codex
 

@@ -29,3 +29,13 @@ test("docs: no person's name or home path in the feature page", () => {
   assert.doesNotMatch(page, /\/Users\/|\/home\//);
   assert.doesNotMatch(page, /@[A-Za-z0-9-]+/);
 });
+
+test('docs: the settings-free mode is documented with its flag and its limits', () => {
+  const page = read('docs/pr-review.md');
+  assert.ok(page.includes('--no-checkout-settings'));
+  assert.ok(page.includes('noCheckoutSettings'));
+  assert.ok(page.includes('pr-review-proof.md'));
+  assert.ok(read('docs/cli.md').includes('--no-checkout-settings'));
+  const row = read('docs/feature-flags.md').split('\n').find((l) => l.startsWith('| `prReview` |'));
+  assert.ok(row && row.includes('checkout'));
+});

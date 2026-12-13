@@ -154,3 +154,12 @@ test("flag-off review: an ordinary host keeps its own settings; only a Pretend t
   const g = hostSpawnOpts({ cwd: '/w', ...LEAN, tryGuard: { logFile: '/l' } }, { definitions: DEFS, dispatchText: 'D' });
   for (const [k, v] of Object.entries(LEAN)) assert.deepEqual(g[k], v, k);
 });
+
+test("hostSpawnOpts: a settings-free member's host keeps the mode", () => {
+  const FREE = { cwd: '/w', noCheckoutSettings: true, noSettingSources: true, strictMcpConfig: true, disableSlashCommands: true,
+    extraSettings: { autoMemoryEnabled: false } };
+  const h = hostSpawnOpts(FREE, { definitions: DEFS, dispatchText: 'D' });
+  for (const [k, v] of Object.entries(FREE)) assert.deepEqual(h[k], v, k);
+  const plain = hostSpawnOpts({ cwd: '/w' }, { definitions: DEFS, dispatchText: 'D' });
+  for (const k of ['settingSources', 'strictMcpConfig', 'noSettingSources', 'disableSlashCommands', 'noCheckoutSettings']) assert.equal(k in plain, false, k);
+});

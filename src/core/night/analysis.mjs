@@ -125,7 +125,7 @@ const zeroTurnUsage = () => ({ input_tokens: 0, output_tokens: 0, cache_read_inp
  * @returns {Promise<{byId:Record<string,object>, costUsd:number, priced:boolean, usage:object, turnUsage:object, turnModel:string|null, peakContextTokens:number}>}
  */
 export async function runNightAnalysis({ questions, cwd, task, planPaths, memory, criteria, context, model = null, effort = 'medium',
-  engine = 'claude', run = runClaude, bin, mock = false, envScrub, envAllowlist, signal, bridgeTag = null } = {}) {
+  engine = 'claude', run = runClaude, bin, mock = false, envScrub, envAllowlist, signal, bridgeTag = null, settingSources, noSettingSources } = {}) {
   if (mockEnabled({ mock })) {
     // Offline mock (claude.mock / WORCA_MOCK, like the Auto classifier): deterministic, $0 — recommended else first, confident enough to pass 60.
     const byId = {};
@@ -196,7 +196,7 @@ export async function runNightAnalysis({ questions, cwd, task, planPaths, memory
       ...(onClaude ? {} : { engine, sandbox: 'read-only', mcpConfigPath }),
       // The prompt carries agent-written question text, so the spawn is sandboxed like Ask Worca's:
       // no MCP servers, user hooks/plugins or slash commands, no edit mode, secret paths denied.
-      permissionMode: 'dontAsk', strictMcpConfig: true, settingSources: ['project'], disableSlashCommands: true,
+      permissionMode: 'dontAsk', strictMcpConfig: true, ...(noSettingSources ? { noSettingSources: true } : { settingSources: settingSources ?? ['project'] }), disableSlashCommands: true,
       permissionRules: { deny: [...NIGHT_DENY_RULES] },
       allowedTools: [...TOOLS], tools: [...TOOLS], maxTurns: MAX_TURNS,
       signal: ctrl.signal, bin, envScrub, envAllowlist, spawnKind: 'aux',

@@ -2999,6 +2999,10 @@ const startRunHandler = async (req, res) => {
     if (body.noMemory != null && typeof body.noMemory !== 'boolean') return badRequest(res, 'noMemory must be true or false');
     const noMemory = body.noMemory === true;
     if (noMemory && memoryScope) return badRequest(res, 'noMemory cannot be set on a Memory defragment run');
+    // A run whose agents load nothing the checkout commits for Claude Code: only under the PR review Labs flag. A stored ticket replays this body, so the check runs again when it fires.
+    if (body.noCheckoutSettings != null && typeof body.noCheckoutSettings !== 'boolean') return badRequest(res, 'noCheckoutSettings must be true or false');
+    if (body.noCheckoutSettings === true && !flagEnabled('prReview')) return badRequest(res, 'noCheckoutSettings needs the PR review Labs flag (prReview)');
+    const noCheckoutSettings = body.noCheckoutSettings === true;
     const prBody = checkRunPrBody(body.pr);   // before any side effect: a refused pr creates no run and no ticket
     if (!prBody.ok) return badRequest(res, prBody.error);
     // Settings › Memory: a defragment run may name its model/effort PAIR at start — tier 1, above
@@ -3205,6 +3209,7 @@ const startRunHandler = async (req, res) => {
         humanInLoop: bodyHumanInLoop ?? true,
         ...(memoryScope ? { memoryScope } : {}),
         ...(noMemory ? { noMemory: true } : {}),
+        ...(noCheckoutSettings ? { noCheckoutSettings: true } : {}),
         ...(runOverlay ? { overlay: runOverlay } : {}),
         claude: { permissionMode: 'acceptEdits', ...(startPair ? { model: startPair.model, ...(startPair.effort ? { effort: startPair.effort } : {}) } : {}), mock, ...runEngine },
         ...(nightMode ? { nightMode: true } : {}),
@@ -3337,6 +3342,7 @@ const startRunHandler = async (req, res) => {
           description: ws.description,
           projects: wsBuilt,
         },
+        ...(noCheckoutSettings ? { noCheckoutSettings: true } : {}),
         prompt: effectivePrompt,
         ...(effectiveSource ? { source: effectiveSource } : {}),
         title,
@@ -3531,6 +3537,7 @@ const startRunHandler = async (req, res) => {
         humanInLoop,
         ...(memoryScope ? { memoryScope } : {}),
         ...(noMemory ? { noMemory: true } : {}),
+        ...(noCheckoutSettings ? { noCheckoutSettings: true } : {}),
         ...(runOverlay ? { overlay: runOverlay } : {}),
         claude: {
           permissionMode: stored.permissionMode || 'acceptEdits',

@@ -187,6 +187,7 @@ import { decideAsk } from './night/decider.mjs';
 import { planRule } from './night/strategies.mjs';
 import { PLAN_ASK_KIND } from '../shared/ask-kinds.mjs';
 import { runNightAnalysis, readMemoryText } from './night/analysis.mjs';
+import { CHECKOUT_FREE_KEEPS_USER } from './phases.mjs';
 import { resolveDeciderPair } from './night/decider-model.mjs';
 import { writeNightDecision, countNightDecisions, nightCounts, nightGateCycles, nightSpendSinceUsd } from './night/store.mjs';
 import { NIGHT_ACTOR, NIGHT_TOGGLES, nightNeverDecides } from './night/config.mjs';
@@ -1172,6 +1173,8 @@ export class RunHarness extends EventEmitter {
     this.memoryScope = this.opts.memoryScope || this.resumeOpts?.resumePoint?.memoryScope || null;
     // #943: a run started without memory (POST /api/run `noMemory`, `--no-memory`) mounts none, on every resume too.
     this.memoryOff = !this.memoryScope && !!(this.opts.noMemory || this.resumeOpts?.resumePoint?.noMemory);
+    // A run started without checkout settings resumes without them, even if the flag was turned off meanwhile (fail closed).
+    this.noCheckoutSettings = !!(this.opts.noCheckoutSettings || this.resumeOpts?.resumePoint?.noCheckoutSettings);
     // Requirements features attached at start ([{seq,id,title,version,ready,criteriaCount,agreed}]): the agreement gate
     // asks before the first node. A resumed run reads the list back from its point, with the agreements already given.
     this.attachedRequirements = attachedList(this.opts.attachedRequirements ?? this.resumeOpts?.resumePoint?.attachedRequirements);
@@ -4441,6 +4444,7 @@ export class RunHarness extends EventEmitter {
    *  network setup (apiKeyHelper, a proxy, Bedrock…), which project-only would leave out. */
   _claudeSettingSources() {
     if (this._settingSources !== undefined) return this._settingSources;
+    if (this.noCheckoutSettings) this._log('orchestrator', 'info', 'Checkout settings: not loaded for this run (agents load none of the checkout\'s Claude Code settings, hooks, MCP servers, agents, commands or skills).');
     if (runUserClaudeSettings(this._settingsScope())) {
       this._settingSources = null;
       this._log('orchestrator', 'info', 'agents load your own Claude Code setup (~/.claude settings, hooks, plugins, skills): Settings › Runs load my Claude Code setup is on');
@@ -4468,6 +4472,15 @@ export class RunHarness extends EventEmitter {
       ...(claudeAuth ? { claudeAuth, probeAuth: async () => claudeAuth } : {}),
       runModel: withRunModel ? this._helperRunModel() : null,
     });
+  }
+
+  /** The settings-free mode for a run's own helper spawns in its checkout (run title, Auto classifier, Away decider):
+   *  what phases.mjs runOpts gives an agent node. {} when the run is not in the mode. */
+  _checkoutFreeSpawnOpts() {
+    if (!this.noCheckoutSettings) return {};
+    const src = this._claudeSettingSources();
+    const keepUser = CHECKOUT_FREE_KEEPS_USER && (src === null || (Array.isArray(src) && src.includes('user')));
+    return { ...(keepUser ? { settingSources: ['user'] } : { noSettingSources: true }), strictMcpConfig: true, disableSlashCommands: true };
   }
 
   /** The run's model as a helper job's fallback: only when the helper runs on the run's engine and that engine owns it
@@ -7956,6 +7969,8 @@ export class RunHarness extends EventEmitter {
         memory: await readMemoryText(projectKey(this.projectDir)), criteria: config.criteria,
         context: q.kind === 'questions' ? `Asked by ${q.agent || 'an agent'} mid-step.` : '', model: pair.model, effort: pair.effort,
         ...this._helperSpawn(), mock: !!this.claude.mock, envScrub: this.guardrails?.envScrub, signal: this._nightSignal(),
+        // The decider never loaded the user source (analysis.mjs): in the mode it stays off, whatever the run keeps.
+        ...(this.noCheckoutSettings ? { ...this._checkoutFreeSpawnOpts(), settingSources: undefined, noSettingSources: true } : {}),
         run: this.opts.nightRunClaude,          // test seam; undefined → runClaude
         bridgeTag: id,                          // a bridged decider model: its upstream cost comes back under this tag
       });
@@ -10055,6 +10070,7 @@ export class RunHarness extends EventEmitter {
       mock: this.claude.mock,
       // The title runs on the helper engine (helperEngineFor): Claude, Codex, or Claude for a Cursor run.
       ...this._helperSpawn(),
+      ...this._checkoutFreeSpawnOpts(),
       pick,
       ...(this._helperEngine() !== 'claude' && pick.model ? { model: pick.model, ...(pick.effort ? { effort: pick.effort } : {}) } : {}),
       run: this.opts.titleRunClaude,            // test seam (like nightRunClaude); undefined → runClaude

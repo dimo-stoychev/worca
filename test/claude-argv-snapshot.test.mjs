@@ -296,6 +296,12 @@ test('reviewer with sub-agent hook telemetry on', POSIX, async () => {
   assertSnapshot('reviewer-subagent-hooks', snapshotOf(rec, { prompt, systemPrompt }));
 });
 
+test('reviewer with the checkout\'s settings kept out', POSIX, async () => {
+  cleanEnv();
+  const { rec, prompt, systemPrompt } = await spawnNode('reviewer', { extra: { noCheckoutSettings: true } });
+  assertSnapshot('reviewer-no-checkout-settings', snapshotOf(rec, { prompt, systemPrompt }));
+});
+
 test('reviewer with the host guard off', POSIX, async () => {
   cleanEnv({ WORCA_HOST_GUARD: '0' });
   const { rec, prompt, systemPrompt } = await spawnNode('reviewer');

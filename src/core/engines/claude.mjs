@@ -388,7 +388,7 @@ export function buildClaudeArgs({
   // Ask Worca hardening options (ask-worca-design.md §6.3). `tools` is renamed on the
   // way in because the legacy body below already owns a local `tools` (the
   // --allowedTools union).
-  tools: builtinTools, strictMcpConfig, settingSources, disableSlashCommands, includePartialMessages,
+  tools: builtinTools, strictMcpConfig, settingSources, noSettingSources, disableSlashCommands, includePartialMessages,
   maxTurns, maxBudgetUsd, appendSubagentSystemPrompt, hostGuard, addDirs, disallowedTools, agents,
   pluginDirs, extraSettings, memoryLoadLog, readGuard, readGuardLog,
   tryGuard, signInSettings, safetySettings,   // workflow tests (D56, D71, D81): a test try's pieces in --settings. Absent ⇒ nothing.
@@ -460,7 +460,11 @@ export function buildClaudeArgs({
   }
   if (strictMcpConfig === true) args.push('--strict-mcp-config');
   const sources = names(settingSources);
-  if (sources.length) {
+  // noSettingSources: an explicit EMPTY list (`--setting-sources ""`) loads no settings
+  // source at all; it wins over any settingSources list (fail closed).
+  if (noSettingSources === true) {
+    args.push('--setting-sources', '');
+  } else if (sources.length) {
     args.push('--setting-sources', sources.join(','));
   }
   if (disableSlashCommands === true) args.push('--disable-slash-commands');
@@ -577,7 +581,7 @@ export function stageClaudeInvocation(opts, { bin = DEFAULT_BIN, limit = ARGV_IN
  *  does), except over Worca's in-process bridge, which forwards no credential upstream and whose routing must hold. */
 export const carryOverModelEnv = (modelEnv) => !bridgeSpawnKey(modelEnv);
 
-export function runClaudeProcess({ cwd, systemPrompt, prompt, allowedTools, permissionMode, model, effort, onEvent, signal, bin, resumeSessionId, mcpConfigPath, mcpServerGrants, permissionRules, envScrub, envAllowlist, modelEnv, spawnEnv: runSpawnEnv, redactValues, disallowedTools, tools, strictMcpConfig, settingSources, disableSlashCommands, includePartialMessages, maxTurns, maxBudgetUsd, appendSubagentSystemPrompt, addDirs, agents, pluginDirs, extraSettings, memoryLoadLog, argvInlineLimit, asAgent, systemPromptMode, readGuard, noSessionPersistence, thinkingDisplay, tryGuard, pluginsOff, runLoadsUserSettings, forwardSubagentText, agentsViaFile, mainThreadGuard, writeGuard, execEnv }) { // billTo/spawnKind/runId/threadId are consumed by runViaBroker
+export function runClaudeProcess({ cwd, systemPrompt, prompt, allowedTools, permissionMode, model, effort, onEvent, signal, bin, resumeSessionId, mcpConfigPath, mcpServerGrants, permissionRules, envScrub, envAllowlist, modelEnv, spawnEnv: runSpawnEnv, redactValues, disallowedTools, tools, strictMcpConfig, settingSources, noSettingSources, disableSlashCommands, includePartialMessages, maxTurns, maxBudgetUsd, appendSubagentSystemPrompt, addDirs, agents, pluginDirs, extraSettings, memoryLoadLog, argvInlineLimit, asAgent, systemPromptMode, readGuard, noSessionPersistence, thinkingDisplay, tryGuard, pluginsOff, runLoadsUserSettings, forwardSubagentText, agentsViaFile, mainThreadGuard, writeGuard, execEnv }) { // billTo/spawnKind/runId/threadId are consumed by runViaBroker
   // MCP registry §5.5.3: with registry secrets in this spawn's env, every emit, the result text and the error
   // message leave redacted — wrapped once here, so the broker path (which calls runClaudeProcess) is covered too.
   const carry = pretendTryCarry({ pluginsOff, modelEnv, asAgent, cwd, settingSources, runLoadsUserSettings, permissionRules });   // D71/D81: redacted too
@@ -671,7 +675,7 @@ export function runClaudeProcess({ cwd, systemPrompt, prompt, allowedTools, perm
         prompt, systemPrompt: guardedSystemPrompt, hostGuard: guardOn,
         permissionMode, model: wireModel, effort, allowedTools, resumeSessionId,
         mcpConfigPath, mcpServerGrants, permissionRules,
-        tools, strictMcpConfig, settingSources, disableSlashCommands, includePartialMessages,
+        tools, strictMcpConfig, settingSources, noSettingSources, disableSlashCommands, includePartialMessages,
         maxTurns, maxBudgetUsd, appendSubagentSystemPrompt, addDirs, disallowedTools, agents,
         pluginDirs, extraSettings, memoryLoadLog, tryGuard: canary.tryGuard, ...carryStageOpts(carry),
         systemPromptMode, readGuard, noSessionPersistence, thinkingDisplay,

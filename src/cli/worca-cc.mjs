@@ -152,6 +152,7 @@ function parseArgs(argv) {
     onSourceBranch: false,
     memoryScope: undefined,
     noMemory: false,        // --no-memory (#943): the run loads no memory notes and writes none
+    noCheckoutSettings: false,   // --no-checkout-settings: agents load none of the checkout's Claude Code config (Labs: prReview)
     after: undefined,
     afterAny: false,
     sourceFromPrevious: false,
@@ -245,6 +246,7 @@ function parseArgs(argv) {
     if (arg === '--source-from-previous') { out.sourceFromPrevious = true; continue; }
     if (arg === '--on-source-branch') { out.onSourceBranch = true; continue; }
     if (arg === '--no-memory') { out.noMemory = true; continue; }
+    if (arg === '--no-checkout-settings') { out.noCheckoutSettings = true; continue; }
     if (arg === '--force') { out.force = true; continue; }
 
     let inlineValue;
@@ -410,6 +412,7 @@ Options:
   --memory-scope <s>       Memory defragment workflow only: global | project: the scope the
                            run restructures (--workflow wf_memory_defrag needs it; no --prompt needed)
   --no-memory              Run without worca memory: no notes load and none are written (to measure what memory is worth)
+  --no-checkout-settings   agents load none of the checkout's Claude Code settings, hooks, MCP servers, agents or commands (Labs: prReview)
   --source-branch <name>   Branch to fork the per-run worktree from (default: current HEAD)
   --branch <name>          Feature branch name (default: claude proposes one)
   --on-source-branch       Commit onto the source branch itself: the run works on a hidden branch and
@@ -4114,6 +4117,9 @@ async function main() {
       fail(err && err.message ? err.message : String(err));
     }
   }
+  if (flags.noCheckoutSettings && !(await import('../core/flags.mjs')).flagEnabled('prReview')) {
+    fail('--no-checkout-settings needs the PR review Labs flag (WORCA_FLAGS=prReview)');
+  }
   const runEngine = resolveRunEngine({ explicit: flags.engine || null, projectDir }).engine;
   // Where agent and script steps execute (docs/e2b.md); local adds nothing to the orchestrator options.
   const execResolved = resolveRunExecEnv({ explicit: flags.execEnv || null, projectDir, engine: runEngine, workMode: cliMode.workMode });
@@ -4132,6 +4138,7 @@ async function main() {
     template: row,
     memoryScope: flags.memoryScope || undefined,
     ...(flags.noMemory ? { noMemory: true } : {}),
+    ...(flags.noCheckoutSettings ? { noCheckoutSettings: true } : {}),
     ...(flags.guardrailsId ? { guardrailsId: flags.guardrailsId } : {}),
     branch: { source: flags.sourceBranch, feature: flags.featureBranch, ...(flags.onSourceBranch ? { sameAsSource: true } : {}) },
     claude: {

@@ -123,6 +123,24 @@ async function fakeBin(dir, outFile) {
 /** NUL-split that KEEPS empty arguments (`--tools ""`): only the trailing empty entry is dropped. */
 function splitArgv(dump) { const parts = dump.split('\0'); parts.pop(); return parts; }
 
+test('noSettingSources: emits --setting-sources with an empty value and wins over a settingSources list', () => {
+  for (const o of [{ noSettingSources: true }, { noSettingSources: true, settingSources: ['project'] }]) {
+    const argv = buildClaudeArgs({ prompt: 'p', ...o });
+    assert.equal(argv[argv.indexOf('--setting-sources') + 1], '');
+    assert.equal(argv.filter((a) => a === '--setting-sources').length, 1);
+  }
+  assert.ok(!buildClaudeArgs({ prompt: 'p', noSettingSources: false, settingSources: [] }).includes('--setting-sources'));
+});
+
+test('runClaude forwards noSettingSources to the spawned argv', POSIX_SHIM, async () => {
+  const dir = tmpDir('worca-ask-runner-');
+  const out = join(dir, 'argv.txt');
+  const bin = await fakeBin(dir, out);
+  await runClaude({ cwd: dir, bin, prompt: 'p', noSettingSources: true });
+  const argv = splitArgv(await readFile(out, 'utf8'));
+  assert.equal(argv[argv.indexOf('--setting-sources') + 1], '');
+});
+
 test('runClaude forwards all nine options to the spawned argv (five gates)', POSIX_SHIM, async () => {
   const dir = tmpDir('worca-ask-runner-');
   const out = join(dir, 'argv.txt');

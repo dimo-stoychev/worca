@@ -250,6 +250,7 @@ export async function auxTextCall({ systemPrompt, prompt, model, engine = null }
       tools: opts.tools ?? (engine ? undefined : []),
       strictMcpConfig: opts.strictMcpConfig ?? (engine ? undefined : true),
       settingSources: opts.settingSources,
+      noSettingSources: opts.noSettingSources,
       disableSlashCommands: opts.disableSlashCommands,
       mcpConfigPath: opts.mcpConfigPath,
       // true ⇒ Claude Code keeps no session transcript of this call (Guide's check of a draft). Undefined for every other caller.

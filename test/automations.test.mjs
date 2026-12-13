@@ -538,6 +538,36 @@ test('engine: with prReview off, a review rule\'s stored workflow is ignored, ex
   assert.equal(h.calls.start[0].body.workflowId, 'wf_tpl_review');
 });
 
+test('engine: with prReview on, a review run starts without the checkout\'s settings', async () => {
+  for (const workflowId of ['wf_my_review', null]) {
+    getDb().exec('DELETE FROM automation_rules; DELETE FROM automation_events');
+    const h = harness({ flags: new Set(['prReview']) });
+    rule({ event: 'pr.opened', action: 'review', workflowId });
+    h.gh.prs.set(4, pull(4));
+    await h.engine.handleEvent(prEvent(REPO, { ...pull(4), head: undefined }));
+    assert.equal(h.calls.start[0].body.noCheckoutSettings, true);
+  }
+});
+
+test('engine: with prReview off, a review run\'s body is exactly today\'s', async () => {
+  const h = harness();
+  rule({ event: 'pr.opened', action: 'review', workflowId: null });
+  h.gh.prs.set(4, pull(4));
+  await h.engine.handleEvent(prEvent(REPO, { ...pull(4), head: undefined }));
+  assert.equal('noCheckoutSettings' in h.calls.start[0].body, false);
+});
+
+test('engine: a run or triage rule never asks for the mode', async () => {
+  for (const action of ['run', 'triage']) {
+    getDb().exec('DELETE FROM automation_rules; DELETE FROM automation_events');
+    const h = harness({ flags: new Set(['prReview']) });
+    rule({ event: 'issue.opened', action, workflowId: 'wf_x' });
+    await h.engine.handleEvent(issueEvent(REPO, issue(5)));
+    assert.equal(h.calls.start.length, 1, action);
+    assert.equal('noCheckoutSettings' in h.calls.start[0].body, false, action);
+  }
+});
+
 test('engine: a new push on a PR reviewed long ago is reviewed, not skipped as missed', async () => {
   const h = harness();
   rule({ event: 'pr.opened', action: 'review', workflowId: null });

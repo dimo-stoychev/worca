@@ -106,6 +106,7 @@ export function mockEnabled(opts) {
  * @param {boolean} [o.pluginsOff]           workflow tests 3b: a Pretend try's spawn: carry the person's sign-in only (D71)
  * @param {boolean} [o.runLoadsUserSettings] a Pretend try's spawn: a normal run of it loads the user settings (Task 5, M11)
  * @param {string[]} [o.settingSources]     --setting-sources <list> (e.g. ['project'] drops user hooks/plugins/skills)
+ * @param {boolean} [o.noSettingSources]    --setting-sources "": load no settings source at all (wins over settingSources)
  * @param {boolean} [o.disableSlashCommands] --disable-slash-commands
  * @param {boolean} [o.includePartialMessages] --include-partial-messages (stream_event text deltas)
  * @param {number} [o.maxTurns]             --max-turns <n> (positive safe integer; else omitted)
@@ -174,6 +175,7 @@ export async function runClaude(o = {}) {
     pluginsOff,
     runLoadsUserSettings,
     settingSources,
+    noSettingSources,
     disableSlashCommands,
     includePartialMessages,
     maxTurns,
@@ -314,6 +316,7 @@ export async function runClaude(o = {}) {
     pluginsOff,
     runLoadsUserSettings,
     settingSources,
+    noSettingSources,
     disableSlashCommands,
     includePartialMessages,
     maxTurns,

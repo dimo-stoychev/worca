@@ -298,6 +298,7 @@ export async function classifyTask(input, deps = {}) {
     taskText = '', extras = [], fingerprint = '', models = [], humanInLoop = true, feedback = [], priorShape = null, registry = {}, domain = null, requireModel = false,
     model, modelEnv, engine, cwd = process.cwd(), bin, mock = false, signal, envScrub, envAllowlist, maxAttempts = 2, repoLook: lookAsked = false, timeoutMs, bridgeTag = null,
     workspace = null, addDirs = [], askLockdown = false, rates = null, effort = null, givenPlan = false,
+    settingSources, noSettingSources, strictMcpConfig, disableSlashCommands,
   } = input || {};
   // The repo look is Claude's Read/Grep/Glob. On codex the classifier is a read-only spawn with its shell off
   // (codex.mjs CODEX_SHELL_OFF): it looks through worca's own read_file/grep/glob over the checkout instead
@@ -348,6 +349,7 @@ export async function classifyTask(input, deps = {}) {
         // lockdown with no MCP server (askLockdown): text only, no read-only helper mode needed.
         ...(onClaude ? {} : { engine, sandbox: 'read-only', ...(askLockdown ? { askLockdown: true } : {}), ...(mcpConfigPath ? { mcpConfigPath } : {}) }),
         effort: effort || 'medium', permissionMode: 'acceptEdits',
+        ...(onClaude ? { settingSources, noSettingSources, strictMcpConfig, disableSlashCommands } : {}),
         // Text-only: no built-in tools at all. Repo look: the three read-only tools, hard-capped
         // by --max-turns (the prompt budget is smaller, so a normal reply lands first).
         allowedTools: repoLook ? [...REPO_LOOK_TOOLS] : [], tools: repoLook ? [...REPO_LOOK_TOOLS] : [],

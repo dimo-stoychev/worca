@@ -275,7 +275,7 @@ needs it; open it in the Workflows view and edit it like any other. Worca never 
 | Issue → triage comment and labels | A comment and labels rule that names no workflow of its own |
 | Issue → fix and open a draft PR | Full fix |
 | Approved plan → implement and open a draft PR | The fix after an approval: Implement ⇄ Review on the approved plan, no planner |
-| PR → review | Automatic review, unless the rule names its own workflow ([PR review](pr-review.md), Labs) |
+| PR → review | Automatic review, unless the rule names its own workflow ([PR review](pr-review.md), Labs); with the prReview flag the run loads none of the checkout's Claude Code settings ([PR review](pr-review.md)) |
 
 None of them has a Clarify step: nobody is watching an event run.
 

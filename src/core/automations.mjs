@@ -1323,6 +1323,7 @@ export function createAutomationEngine(deps = {}) {
       guardrailsId: rule.guardrailsId || DEFAULT_GUARDRAILS,
       humanInLoop: false,
       ...(sourceBranch ? { sourceBranch, syncBeforeStart: false } : {}),
+      ...(action === 'review' && flagOn('prReview') ? { noCheckoutSettings: true } : {}),
     };
     const startedBy = by || byOf(ev.repo, ev.author);
     let out;
