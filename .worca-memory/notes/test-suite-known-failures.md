@@ -2,7 +2,7 @@
 name: test-suite-known-failures
 description: Read before calling a red, cancelled or hung full-suite test a regression — env-var, load, clock, disk and archive-copy failures that also hit base.
 paths: test/**, tools/test.mjs, tools/test-run.mjs
-updated: 2026-11-05T00:28:24.589Z
+updated: 2026-12-13T21:50:34.303Z
 author: Bulibas
 ---
 
@@ -32,6 +32,11 @@ git gc runs"; `ui-runs-view` A11 (:683) and D31 (:953); `ui-chat-panel-saved:341
 `ui-runs-scale`, `ui-git-gate`, `actions-spawn` "stop kills the whole process group", `mcp-definitions` "url checks stay
 linear", `composer-save-feedback`. `ui-history-base-check` "Ship it keeps a current check" fails ALONE at load ~48:
 `AT` is computed at module load (now − 3 min) and the slow file reads "4 min ago".
+
+A jsdom row that asserts a TRANSIENT class (`is-morph`, `is-out`) after real `settle()` ticks is not a load flake to
+re-run; it is a race with the app's real timer (PR #1947, 2026-12-13: `ui-history-detail-tabs` "no PR morphs into Create"
+vs `PR_CTA_MORPH_MS` 420). To prove it, set the app timer to 1 ms in a scratch copy: CI's exact failure comes back. To fix
+it, put the row on `useAppTimers(t)` + `timers.settle()`.
 
 **Clock**: `ask-api-action-cards` :206 (Away "I'm back" counts only inside away hours) and :271 (per-person Away B4)
 fail in ~30 ms at some local times (03:24, 2026-10-25), on base too: they build the away window from the clock.
