@@ -4,6 +4,7 @@ import { listAutomationTemplates } from '../../../src/core/automation-templates.
 import { AUTO_HANDLE, DEFAULT_LIMITS as AUTOMATION_DEFAULT_LIMITS, DEFAULT_WORKSPACE_LIMITS as AUTOMATION_WORKSPACE_LIMITS, autoHandleState, createRule as createAutomationRule, deleteRule as deleteAutomationRule, forgeOfRepo, getRule as getAutomationRule, limitsError as automationLimitsError, listEvents as listAutomationEvents, listRules as listAutomationRules, memberForEvent, normalizeFilter as normalizeAutomationFilter, normalizeLimits as normalizeAutomationLimits, setAutoHandle, updateRule as updateAutomationRule, validateRule as validateAutomationRule, workspaceOwnerKey } from '../../../src/core/automations.mjs';
 import { optionsError as automationOptionsError } from '../../../src/core/automations.mjs';
 import { readGuardrailSet } from '../../../src/core/guardrail-store.mjs';
+import { flagEnabled } from '../../../src/core/flags.mjs';
 import { actorOf } from '../../../src/core/identity.mjs';
 import { projectKey } from '../../../src/core/store.mjs';
 import { assertRunnableWorkflow } from '../../../src/core/workflows.mjs';
@@ -105,9 +106,13 @@ app.patch('/api/automations/rules/:id', syncRoute(async (req, res) => {
     patch.options = b.options || {};
   }
   if (b.workflowId !== undefined) {
-    if (cur.action !== 'run' && cur.action !== 'triage') return badRequest(res, 'only a "run" or "triage" rule names its workflow');
-    try { await assertRunnableWorkflow(b.workflowId); } catch (err) { return badRequest(res, err.message); }
-    patch.workflowId = b.workflowId;
+    const reviewNames = cur.action === 'review' && flagEnabled('prReview');
+    if (cur.action !== 'run' && cur.action !== 'triage' && !reviewNames) return badRequest(res, flagEnabled('prReview') ? 'only a "run", "triage" or "review" rule names its workflow' : 'only a "run" or "triage" rule names its workflow');
+    if (reviewNames && !b.workflowId) patch.workflowId = null;
+    else {
+      try { await assertRunnableWorkflow(b.workflowId); } catch (err) { return badRequest(res, err.message); }
+      patch.workflowId = b.workflowId;
+    }
   }
   if (b.guardrailsId !== undefined) {
     if (typeof b.guardrailsId !== 'string' || !(await readGuardrailSet(b.guardrailsId))) return badRequest(res, 'unknown guardrailsId');

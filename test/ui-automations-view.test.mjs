@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { assertRunIcon, assertNoRunIcon } from './helpers/run-icon.mjs';
-import { prControl, waitLine, renderAutomations, eventStatus } from '../ui/public/automations-view.mjs';
+import { prControl, waitLine, renderAutomations, eventStatus, ruleSummary } from '../ui/public/automations-view.mjs';
 
 const trackDom = useDomRelease(afterEach);
 const domOf = () => trackDom(new JSDOM('<!doctype html><body></body>'));
@@ -84,4 +84,10 @@ test('#1706: a waiting event\'s Start now shows the run icon and still starts it
   assert.equal(startNow.type, 'button');
   startNow.click();
   assert.deepEqual(started, ['e1']);
+});
+
+test('ruleSummary: a review rule names its workflow only when reviewWorkflow is on', () => {
+  const rule = { action: 'review', workflowId: 'wf_x', filter: {}, limits: {} };
+  assert.equal(ruleSummary(rule, { wf_x: 'My review' }, { reviewWorkflow: true }).title.endsWith('→ Review the PR with My review'), true);
+  assert.equal(ruleSummary(rule, { wf_x: 'My review' }).title.endsWith('→ Review the PR'), true);
 });

@@ -24,6 +24,7 @@ Start with the [project README](../README.md) for what Worca is and a quick star
 - [Scheduled runs](scheduled-runs.md): start a run later, once or on a repeat, from the web UI, the CLI or the API
 - [Run sequences](run-sequences.md): 2 to 20 runs for one project, each started on the branch of the one before
 - [Git event automations](git-automations.md): start a workflow when an issue is opened or a pull request is created, and Auto-handle (Labs)
+- [PR review](pr-review.md): a pull request review rule runs the workflow it names; the pr-review plugin, in progress (Labs)
 - [Sessions](sessions.md): run 2–4 consecutive agent steps in one session; off by default, the **One session** switch in Labs
 - [Design](design.md): describe a web page, document, presentation or video in a chat and agents build it in front of you (beta)
 - [Away mode](away-mode.md): Worca answers what a run waits on while you are away, and records every answer

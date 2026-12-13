@@ -13,6 +13,7 @@
 //   propose   plan only, post the plan as an issue comment, wait for a person to approve; the approval starts `fix`
 //   fix       fix the issue, open a draft PR that closes it, turn on Watch PR for it
 //   review    review the PR's head and post ONE review (never an approval) with inline comments where they fit
+//             (the rule's own workflow when it names one and the prReview flag is on)
 //
 // Delivery: the server polls each repository that has a rule (conditional requests, a stored cursor) and, when a
 // webhook secret is set, also takes signed webhooks on /api/ingress/github. Both paths feed handleEvent, and one
@@ -25,6 +26,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { getDb, tx } from './db.mjs';
 import { WATCH_MARKER } from './pr-watch.mjs';
+import { flagEnabled } from './flags.mjs';
 
 export const AUTOMATION_MARKER = '<!-- worca:automation -->';
 export const AUTOMATION_EVENTS = Object.freeze(['issue.opened', 'pr.opened']);
@@ -1187,6 +1189,7 @@ export function createAutomationRunner({ tick, intervalMs = 60_000, env = proces
  */
 export function createAutomationEngine(deps = {}) {
   const now = deps.now || Date.now;
+  const flagOn = deps.flagEnabled || flagEnabled;
   const upd = (id, patch) => updateEvent(id, patch, { now: now() });
   const log = (m) => { try { deps.log?.(m); } catch { /* logging never breaks a tick */ } };
   const changed = () => { try { deps.onChange?.(); } catch { /* broadcast only */ } };
@@ -1266,7 +1269,7 @@ export function createAutomationEngine(deps = {}) {
       if (triage.kind === 'question' || triage.kind === 'unclear') return triageOnly(rule, event, ev, triage);
       await labelAfterAi(rule, ev, triage);
     }
-    let workflowId = action === 'run' || action === 'triage' ? rule.workflowId : null;
+    let workflowId = action === 'run' || action === 'triage' || (action === 'review' && flagOn('prReview')) ? rule.workflowId : null;
     try { if (!workflowId) workflowId = await deps.ensureTemplate(action, { triage: triage?.kind || null, approved: !!plan }); }
     catch (err) { return fail(event, rule, 'start-refused', err?.message); }
     let sourceBranch = null;

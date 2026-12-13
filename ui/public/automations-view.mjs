@@ -53,10 +53,11 @@ function btn(doc, label, cls, onClick) {
 const isAzure = (repo) => /^dev\.azure\.com\//i.test(String(repo || ''));
 
 /** "Issue opened → Triage and propose", its filter in one line (`detail`) and its limits in another (`limits`). */
-export function ruleSummary(rule, workflowNames = {}) {
+export function ruleSummary(rule, workflowNames = {}, { reviewWorkflow = false } = {}) {
   const what = rule.action === 'run' ? `Run ${workflowNames[rule.workflowId] || rule.workflowId}`
     : rule.action === 'triage' ? `Run ${rule.workflowId ? workflowNames[rule.workflowId] || rule.workflowId : 'the triage workflow'} → one comment and labels`
-      : ACTION_WORDS[rule.action] || rule.action;
+      : rule.action === 'review' && reviewWorkflow && rule.workflowId ? `Review the PR with ${workflowNames[rule.workflowId] || rule.workflowId}`
+        : ACTION_WORDS[rule.action] || rule.action;
   const f = rule.filter || {};
   const bits = [];
   if (f.labels?.length) bits.push(`labels ${f.labels.join(', ')}`);
@@ -206,7 +207,7 @@ export function overrideLine(o) {
  * cb: { onSwitch(key, on), onAddRule(), onToggleRule(rule, on), onDeleteRule(rule), onEditLimits(rule), onApprove(event),
  *   onOpenRun(event), onCheckNow(), onStartNow(event), onRemoveQueued(event) }
  */
-export function renderAutomations(doc, data, { workflowNames = {}, ...cb } = {}) {
+export function renderAutomations(doc, data, { workflowNames = {}, reviewWorkflow = false, ...cb } = {}) {
   const root = h(doc, 'div', 'automations');
   const ws = data.scope === 'workspace';
   const watched = ws ? (data.repos || []).filter((r) => r.repo) : [];
@@ -257,7 +258,7 @@ export function renderAutomations(doc, data, { workflowNames = {}, ...cb } = {})
   const own = (data.rules || []).filter((r) => r.origin !== 'auto-handle');
   if (!own.length) rules.append(h(doc, 'div', 'hist-empty', AUTOMATIONS_EMPTY_RULES));
   for (const r of own) {
-    const s = ruleSummary(r, workflowNames);
+    const s = ruleSummary(r, workflowNames, { reviewWorkflow });
     const row = h(doc, 'div', 'drow drow-stack automations-rule');
     row.dataset.rule = r.id;
     const top = h(doc, 'div', 'pl-head');

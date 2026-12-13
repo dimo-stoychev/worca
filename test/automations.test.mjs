@@ -249,13 +249,14 @@ test('pollTargets: only projects with an enabled rule', () => {
 });
 
 /** An in-memory GitHub and run launcher. */
-function harness({ clock = { t: T0 + 120_000 } } = {}) {
+function harness({ clock = { t: T0 + 120_000 }, flags = new Set() } = {}) {
   const gh = { items: [], prs: new Map(), issues: new Map(), comments: [], posted: [], reviews: [], reviewStatus: [], files: ['src/a.js'] };
   const runs = new Map();   // runId -> { pipelineId, status, cost }
   const calls = { start: [], notify: [], stop: [], draft: [] };
   let seq = 0;
   const deps = {
     now: () => clock.t,
+    flagEnabled: (k) => flags.has(k),
     host: {
       listIssues: async ({ since }) => ({ ok: true, items: gh.items.filter((i) => i.updated_at >= since), etag: 'e1' }),
       getPr: async ({ number }) => (gh.prs.has(number) ? { ok: true, pr: gh.prs.get(number) } : { ok: false }),
@@ -506,6 +507,35 @@ test('engine: automatic review posts one COMMENT review per head, skips drafts a
   await h.engine.handleEvent(prEvent(REPO, pull(6, { draft: true })));
   await h.engine.handleEvent(prEvent(REPO, pull(99)));
   assert.equal(h.calls.start.length, 2);
+});
+
+test('engine: with prReview on, a review rule that names a workflow starts that workflow', async () => {
+  const h = harness({ flags: new Set(['prReview']) });
+  rule({ event: 'pr.opened', action: 'review', workflowId: 'wf_my_review' });
+  h.gh.prs.set(4, pull(4));
+  await h.engine.handleEvent(prEvent(REPO, { ...pull(4), head: undefined }));
+  assert.equal(h.calls.start[0].body.workflowId, 'wf_my_review');
+  assert.equal(h.calls.start[0].body.sourceBranch, 'origin/worca-pr-4');
+  h.finish(1);
+  await h.engine.tick();
+  assert.equal(h.gh.reviews.length, 1);
+  assert.equal(h.gh.reviews[0].review.event, 'COMMENT');
+});
+
+test('engine: with prReview on, a review rule without a workflow runs the ready-made review', async () => {
+  const h = harness({ flags: new Set(['prReview']) });
+  rule({ event: 'pr.opened', action: 'review', workflowId: null });
+  h.gh.prs.set(4, pull(4));
+  await h.engine.handleEvent(prEvent(REPO, { ...pull(4), head: undefined }));
+  assert.equal(h.calls.start[0].body.workflowId, 'wf_tpl_review');
+});
+
+test('engine: with prReview off, a review rule\'s stored workflow is ignored, exactly as today', async () => {
+  const h = harness();
+  rule({ event: 'pr.opened', action: 'review', workflowId: 'wf_my_review' });
+  h.gh.prs.set(4, pull(4));
+  await h.engine.handleEvent(prEvent(REPO, { ...pull(4), head: undefined }));
+  assert.equal(h.calls.start[0].body.workflowId, 'wf_tpl_review');
 });
 
 test('engine: a new push on a PR reviewed long ago is reviewed, not skipped as missed', async () => {

@@ -1,0 +1,31 @@
+// test/pr-review-docs.test.mjs — the prReview flag's registry entry and its docs.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { flagByKey } from '../src/shared/flags/registry.mjs';
+
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+
+test('flag: prReview is registered once, experimental, default off, owned by the organisation handle', () => {
+  const f = flagByKey('prReview');
+  assert.equal(f.stage, 'experimental');
+  assert.equal(f.default, false);
+  assert.equal(f.owner, 'worca-org');
+  assert.equal(f.docs, 'docs/feature-flags.md');
+});
+
+test('docs: the feature page exists and is in the docs index', () => {
+  assert.ok(existsSync(new URL('../docs/pr-review.md', import.meta.url)));
+  assert.ok(read('docs/README.md').includes('](pr-review.md)'));
+});
+
+test('docs: feature-flags.md has the prReview row linking the feature page', () => {
+  const row = read('docs/feature-flags.md').split('\n').find((l) => l.startsWith('| `prReview` |'));
+  assert.ok(row && row.includes('(pr-review.md)'));
+});
+
+test("docs: no person's name or home path in the feature page", () => {
+  const page = read('docs/pr-review.md');
+  assert.doesNotMatch(page, /\/Users\/|\/home\//);
+  assert.doesNotMatch(page, /@[A-Za-z0-9-]+/);
+});

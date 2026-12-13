@@ -275,7 +275,7 @@ needs it; open it in the Workflows view and edit it like any other. Worca never 
 | Issue → triage comment and labels | A comment and labels rule that names no workflow of its own |
 | Issue → fix and open a draft PR | Full fix |
 | Approved plan → implement and open a draft PR | The fix after an approval: Implement ⇄ Review on the approved plan, no planner |
-| PR → review | Automatic review |
+| PR → review | Automatic review, unless the rule names its own workflow ([PR review](pr-review.md), Labs) |
 
 None of them has a Clarify step: nobody is watching an event run.
 
@@ -403,7 +403,7 @@ All routes need the flag; they answer 404 while it is off.
 | `GET /api/automations?workspaceId=` | `{ scope: 'workspace', workspaceId, name, repos: [{ name, projectKey, repo, forge }], rules, events, autoHandle, … }` |
 | `GET /api/automations` | Every rule and the latest events (the overview); a workspace's are keyed `workspaces/<id>` |
 | `POST /api/automations/rules` | `{ projectDir \| workspaceId, event, action, workflowId?, filter?, limits?, options?, guardrailsId?, enabled? }` → 201 `{ rule }` (`rule.scope` is `project` or `workspace`); `action` is `run`, `triage`, `propose`, `fix` or `review`; `options` is `{ comments?, debounceMinutes?, labelMap?, labelGroups?, createLabels? }` |
-| `PATCH /api/automations/rules/:id` | `{ enabled?, filter?, limits?, options?, workflowId?, guardrailsId? }` (an Auto-handle switch's rule too); a limit or option outside its range → 400; `options` merge into the rule's |
+| `PATCH /api/automations/rules/:id` | `{ enabled?, filter?, limits?, options?, workflowId?, guardrailsId? }` (an Auto-handle switch's rule too); a limit or option outside its range → 400; `options` merge into the rule's; `workflowId` on a `review` rule needs the `prReview` flag; `null` clears it |
 | `DELETE /api/automations/rules/:id` | |
 | `PUT /api/automations/auto-handle` | `{ projectDir \| workspaceId, key: propose \| fix \| review, on }` → `{ autoHandle }` |
 | `POST /api/automations/events/:id/approve` | Start the fix of a proposed plan |

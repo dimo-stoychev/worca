@@ -44333,6 +44333,7 @@ async function buildAutomationsTab(sec, { target, where, stale, reload, openRun 
   const lim = r.data.defaultLimits || {};
   sec.replaceChildren(renderAutomations(document, r.data, {
     workflowNames,
+    reviewWorkflow: flagOn('prReview'),
     onSwitch: async (key, on) => { const res = await mcpApi('PUT', '/api/automations/auto-handle', { ...target, key, on }); fail(res, 'Could not change Auto-handle'); await reload(); },
     onCheckNow: async () => { fail(await mcpApi('POST', '/api/automations/poll', {}), 'Could not check GitHub'); await reload(); },
     onToggleRule: async (rule, on) => { fail(await mcpApi('PATCH', `/api/automations/rules/${encodeURIComponent(rule.id)}`, { enabled: on }), 'Could not change the rule'); await reload(); },
@@ -44365,7 +44366,7 @@ async function buildAutomationsTab(sec, { target, where, stale, reload, openRun 
           { value: 'issue.opened:triage', text: 'An issue is opened → run a workflow, post one comment and set labels', group: 'Issues' },
           { value: 'pr.opened:review', text: 'A PR is created or ready → review it', group: 'Pull requests' },
           { value: 'pr.opened:run', text: 'A PR is created or ready → run a workflow', group: 'Pull requests' }] },
-        { id: 'workflowId', label: 'Workflow (for "run a workflow"; for the comment and labels rule, Default is the ready-made triage workflow)', value: 'wf_default',
+        { id: 'workflowId', label: 'Workflow (for "run a workflow"; for the comment and labels rule, Default is the ready-made triage workflow' + (flagOn('prReview') ? '; for "review it", Default is the ready-made review workflow' : '') + ')', value: 'wf_default',
           options: [{ value: 'wf_default', text: 'Default' }, ...workflows.filter((w) => w.id !== 'wf_default').map((w) => ({ value: w.id, text: w.name }))] },
         { id: 'labels', label: 'Only with these labels', placeholder: 'bug, regression', hint: 'Comma separated; empty: any.' },
         { id: 'excludeLabels', label: 'Skip issues with these labels', placeholder: 'status: in progress, wontfix', hint: 'Comma separated. Any one of them stops the rule.' },
@@ -44392,7 +44393,7 @@ async function buildAutomationsTab(sec, { target, where, stale, reload, openRun 
         ...(action === 'triage' ? { labelMap, labelGroups } : {}),
       } : {};
       const res = await mcpApi('POST', '/api/automations/rules', { ...target, event, action,
-        ...(action === 'run' || (action === 'triage' && v.workflowId !== 'wf_default') ? { workflowId: v.workflowId } : {}),
+        ...(action === 'run' || ((action === 'triage' || (action === 'review' && flagOn('prReview'))) && v.workflowId !== 'wf_default') ? { workflowId: v.workflowId } : {}),
         options,
         filter: { labels: v.labels, excludeLabels: v.excludeLabels, triggerLabel: v.triggerLabel, allowLogins: v.allowLogins,
           untrustedLabels: v.untrustedLabels },
