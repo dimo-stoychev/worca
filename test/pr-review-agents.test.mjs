@@ -109,7 +109,11 @@ test('agents: the default workflow validates and routes gate, reviewers, challen
     assert.deepEqual(wires, ['n_gate.diff>diff', 'n_gate.scan>scan'], id);
   }
   const in2 = into('n_out').filter((w) => w.to.port === 'in2');
-  assert.deepEqual(in2.map((w) => `${w.from.node}.${w.from.port}`), ['n_chal.challenged']);
+  assert.deepEqual(in2.map((w) => `${w.from.node}.${w.from.port}`), ['n_asm.review']);
+  assert.equal(node('n_asm')?.key, 'prReviewAssemble');
+  assert.equal(node('n_asm').config.awaitAll, true);
+  assert.equal(node('n_asm').config.params, undefined, 'the defaults apply');
+  assert.deepEqual(into('n_asm').map((w) => `${w.from.node}.${w.from.port}>${w.to.port}`).sort(), ['n_chal.challenged>challenged', 'n_gate.diff>diff', 'n_gate.scan>scan']);
   assert.ok(!into('n_out').some((w) => w.from.node === 'n_gate' && w.from.port === 'diff'));
 });
 

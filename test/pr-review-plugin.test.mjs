@@ -29,7 +29,8 @@ test('plugin: worca plugin validate --run-cases passes the shipped gate case', {
   assert.match(r.stdout, /✓ prReviewGate\/not-a-checkout/);
   assert.match(r.stdout, /✓ prReviewReplyGate\/no-thread/);
   assert.match(r.stdout, /✓ prReviewReplyAssemble\/missing-reply-verdict/);
-  assert.match(r.stdout, /\d+ passed, 0 failed/);
+  assert.match(r.stdout, /✓ prReviewAssemble\/missing-challenge-verdict/);
+  assert.match(r.stdout, /4 passed, 0 failed/);
 });
 
 test('plugin: linked into a temp home, the gate registers and the workflow imports as wfp_pr-review_default', async () => {
@@ -45,7 +46,7 @@ test('plugin: linked into a temp home, the gate registers and the workflow impor
     const gate = loadScriptRegistry().prReviewGate;
     assert.ok(gate, 'prReviewGate is registered');
     assert.equal(gate.origin, 'plugin:pr-review');
-    for (const key of ['prReviewReplyGate', 'prReviewReplyAssemble']) {
+    for (const key of ['prReviewReplyGate', 'prReviewReplyAssemble', 'prReviewAssemble']) {
       assert.equal(loadScriptRegistry()[key]?.origin, 'plugin:pr-review', key);
     }
     assert.ok(loadAgentRegistry().prReviewReply, 'prReviewReply is registered');

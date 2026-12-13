@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "missing-challenge-verdict",
+      "name": "Without a challenge verdict in the run folder the script fails",
+      "params": {},
+      "inputs": { "challenged": { "text": "# Kept\n" }, "diff": { "text": "x" }, "scan": { "text": "{\"version\":1,\"base\":\"HEAD\",\"reviewers\":{}}" } },
+      "cwd": { "kind": "scratch" },
+      "expect": { "verdict": "error" }
+    }
+  ]
+}

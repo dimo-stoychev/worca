@@ -1,8 +1,8 @@
 // test/pr-review-gate-walk.test.mjs
 // The pr-review plugin's default workflow walked through the real orchestrator in mock mode on a
-// two-commit repo: task -> gate -> four reviewers -> challenge -> or -> End. A code change reaches
-// End with the challenge's output; a docs-only change reaches End with the skip note, and nothing
-// else runs.
+// two-commit repo: task -> gate -> four reviewers -> challenge -> assemble -> or -> End. A code change
+// reaches End with the assembled review, and its one impl review row is what the automation posts; a
+// docs-only change reaches End with the skip note, and nothing else runs.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -15,6 +15,8 @@ import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { writeGraphWorkflow } from '../src/core/workflows.mjs';
 import { readPipelineExtras } from '../src/core/artifacts.mjs';
 import { runAgentExecution } from '../src/core/graph/executor.mjs';
+import { runScriptExecution } from '../src/core/graph/script-runner.mjs';
+import { buildReview } from '../src/core/automations.mjs';
 
 useTempHome(after);
 
@@ -34,27 +36,46 @@ function repoWith(rel, text) {
   return dir;
 }
 
-async function walk(id, projectDir) {
-  await writeGraphWorkflow({ ...template, id, name: 'PR review walk' });
+// The challenge verdict a real run would write: one kept major with a consequence. The mock's own verdict has none.
+const KEPT_MAJOR = {
+  summary: 'One issue survived the challenge.',
+  issues: [{ severity: 'major', title: 'Value exported without a check', detail: 'The value is used as it comes.\n\nConsequence: a caller gets a wrong result.',
+    location: 'src/feature.mjs:2', lens: 'security', consequence: 'a caller gets a wrong result.', evidence: 'read src/feature.mjs' }],
+  dropped: [],
+};
+
+async function walk(id, projectDir, { graph = template, challenge = null } = {}) {
+  await writeGraphWorkflow({ ...graph, id, name: 'PR review walk' });
   const bindings = {};
   const orch = createOrchestrator({
     projectDir, workflowId: id, prompt: PROMPT, claude: { mock: true }, auto: true, scriptsDir: SCRIPTS_DIR, agentsDir: AGENTS_DIR,
-    runners: { verifier: (ctx) => { bindings[ctx.nodeId] = ctx.bindings; return runAgentExecution(ctx); } },
+    runners: {
+      verifier: async (ctx) => {
+        bindings[ctx.nodeId] = ctx.bindings;
+        const r = await runAgentExecution(ctx);
+        if (challenge && ctx.nodeId === 'n_chal') writeFileSync(ctx.verdict.path, JSON.stringify(challenge));
+        return r;
+      },
+      script: (ctx) => { bindings[ctx.nodeId] = ctx.bindings; return runScriptExecution(ctx); },
+    },
   });
   const res = await orch.run();
   return { res, state: orch.getState(), bindings };
 }
 
 const ranNodes = (state) => state.steps.map((s) => s.nodeId);
+const POSTED = (x) => x.kind === 'impl' || x.kind === 'impl-review' || !x.kind;
+const posted = (r) => readPipelineExtras(r.state.id).reviews.filter(POSTED);
+const codeRepo = () => repoWith('src/feature.mjs', 'export const x = 1; // gate-walk-marker\nexport const y = x;\n');
 
 let code = null;
 let docs = null;
 
-test('walk: a code change runs task, gate, the four reviewers, challenge, or and End in mock mode', { timeout: 120000 }, async () => {
-  code = await walk('wf_pr_review_walk_code', repoWith('src/feature.mjs', 'export const x = 1; // gate-walk-marker\n'));
+test('walk: a code change runs task, gate, four reviewers, challenge, assemble, or and End in mock mode', { timeout: 120000 }, async () => {
+  code = await walk('wf_pr_review_walk_code', codeRepo());
   assert.equal(code.res.status, 'done', String(code.res.detail));
   assert.equal(code.state.endReached, true);
-  for (const id of ['n_gate', ...REVIEWERS, 'n_chal']) {
+  for (const id of ['n_gate', ...REVIEWERS, 'n_chal', 'n_asm']) {
     assert.equal(ranNodes(code.state).filter((n) => n === id).length, 1, `${id} ran once`);
   }
   for (const id of REVIEWERS) {
@@ -66,7 +87,39 @@ test('walk: a code change runs task, gate, the four reviewers, challenge, or and
     const p = code.bindings.n_chal?.[port]?.path;
     assert.ok(p && existsSync(p), `n_chal.${port}`);
   }
-  assert.equal(basename(code.state.result.path), 'pr-challenged-cycle1.md');
+  for (const port of ['challenged', 'diff', 'scan']) {
+    const p = code.bindings.n_asm?.[port]?.path;
+    assert.ok(p && existsSync(p), `n_asm.${port}`);
+  }
+  assert.equal(basename(code.bindings.n_asm.challenged.path), 'pr-challenged-cycle1.md');
+  assert.equal(basename(code.state.result.path), 'pr-review-cycle1.md');
+  const rows = posted(code);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].kind, 'impl');
+  // The mock's canned issue names no consequence, so the code rule drops it: nothing is posted, and the score is 100.
+  const issues = JSON.parse(readFileSync(join(dirname(code.state.result.path), 'pr-issues-cycle1.json'), 'utf8'));
+  assert.deepEqual(issues.issues, []);
+  assert.ok(issues.dropped.length > 0 && issues.dropped.every((d) => d.reason === 'no consequence'), JSON.stringify(issues.dropped));
+  assert.deepEqual([rows[0].verdict, rows[0].score, rows[0].issues.length], ['comment', 100, 0]);
+});
+
+test('walk: a kept major reaches the review as request_changes', { timeout: 120000 }, async () => {
+  const r = await walk('wf_pr_review_walk_major', codeRepo(), { challenge: KEPT_MAJOR });
+  assert.equal(r.res.status, 'done', String(r.res.detail));
+  const rows = posted(r);
+  assert.equal(rows.length, 1);
+  const scan = JSON.parse(readFileSync(r.bindings.n_asm.scan.path, 'utf8'));
+  assert.deepEqual(Object.values(scan.reviewers).map((x) => x.needed), [true, true, true, false], 'design is not needed for this change');
+  assert.deepEqual([rows[0].verdict, rows[0].score], ['request_changes', 76]);   // (30·0.35 + 20 + 30) / 80 = 75.6
+  assert.match(rows[0].summary, /\[fix\] Security/);
+  const review = buildReview([rows[0]], { files: ['src/feature.mjs'], verdictFields: true });
+  assert.equal(review.event, 'REQUEST_CHANGES');
+  assert.equal(review.score, 76);
+  assert.equal(review.comments.length, 1);
+  assert.deepEqual([review.comments[0].path, review.comments[0].line], ['src/feature.mjs', 2]);
+  assert.match(review.comments[0].body, /<!-- pr-review:issue [0-9a-f]{12} -->$/);
+  // Without the flag the same row posts as a comment, as today.
+  assert.equal(buildReview([rows[0]], { files: ['src/feature.mjs'] }).event, 'COMMENT');
 });
 
 test('walk: a docs-only change ends at End through skipped and starts nothing else', { timeout: 120000 }, async () => {
@@ -76,15 +129,21 @@ test('walk: a docs-only change ends at End through skipped and starts nothing el
   assert.equal(basename(docs.state.result.path), 'pr-skip-cycle1.md');
   const extra = ranNodes(docs.state).filter((n) => !['preflight', 'n_task', 'n_gate', 'n_out', 'n_end', 'done'].includes(n));
   assert.deepEqual(extra, []);
+  assert.deepEqual(posted(docs), [], 'a skipped run posts nothing');
 });
 
-const POSTED = (x) => x.kind === 'impl' || x.kind === 'impl-review' || !x.kind;
+test('walk: a project copy under its own id with requestChanges never gives comment', { timeout: 120000 }, async () => {
+  const copy = structuredClone(template);
+  copy.nodes.find((n) => n.id === 'n_asm').config.params = { requestChanges: 'never' };
+  const r = await walk('wf_project_review', codeRepo(), { graph: copy, challenge: KEPT_MAJOR });
+  assert.equal(r.res.status, 'done', String(r.res.detail));
+  const rows = posted(r);
+  assert.deepEqual([rows.length, rows[0].verdict, rows[0].issues.length], [1, 'comment', 1]);
+});
 
-test('walk: no verdict of the gate, the reviewers or the challenge is a review the automation would post', () => {
-  for (const r of [code, docs]) {
-    assert.equal(r.res.status, 'done', String(r.res.detail));
-    assert.deepEqual(readPipelineExtras(r.state.id).reviews.filter(POSTED), []);
-  }
+test('walk: only the assemble verdict is a review the automation would post', () => {
+  assert.equal(code.res.status, 'done', String(code.res.detail));
+  assert.equal(posted(code).length, 1);
   const kinds = readPipelineExtras(code.state.id).reviews.map((x) => x.kind);
   for (const k of ['pr-security-review', 'pr-core-review', 'pr-tests-review', 'pr-design-review', 'pr-challenge']) {
     assert.ok(kinds.includes(k), `${k} in ${kinds.join(', ')}`);

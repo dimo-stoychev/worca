@@ -10,6 +10,13 @@ After the gate, four reviewer agents read the change, each through one lens: `pr
 All five read the code and run nothing. Roles, rules and how to tune, remove or add a role are in
 [Reviewers and the challenge](../../docs/pr-review.md#reviewers-and-the-challenge).
 
+## Assemble
+
+The script `prReviewAssemble` builds the review from what the challenge kept: it drops what a code rule refuses,
+scores the rest, renders the comment and writes the verdict Worca posts. Its params are `criteriaDir`, `template`,
+`requestChanges` and `minSeverity`. A project's own `score.json` and `comment.md` live next to the gate's criteria on
+the base branch. See [Assemble, score and the comment](../../docs/pr-review.md#assemble-score-and-the-comment).
+
 ## Reply
 
 The workflow `wfp_pr-review_reply` runs the agent `prReviewReply` when someone answers a review thread Worca started.

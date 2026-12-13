@@ -10,13 +10,14 @@
     { "id": "n_tests", "kind": "agent", "key": "prReviewTests", "x": 600, "y": 360, "config": { "awaitAll": true } },
     { "id": "n_design", "kind": "agent", "key": "prReviewDesign", "x": 600, "y": 520, "config": { "awaitAll": true } },
     { "id": "n_chal", "kind": "agent", "key": "prReviewChallenge", "x": 880, "y": 280, "config": { "awaitAll": true } },
-    { "id": "n_out", "kind": "or", "x": 1160, "y": 320, "config": { "arity": 2 } },
-    { "id": "n_end", "kind": "end", "x": 1440, "y": 320, "config": {} }
+    { "id": "n_asm", "kind": "script", "key": "prReviewAssemble", "x": 1160, "y": 280, "config": { "awaitAll": true } },
+    { "id": "n_out", "kind": "or", "x": 1440, "y": 320, "config": { "arity": 2 } },
+    { "id": "n_end", "kind": "end", "x": 1720, "y": 320, "config": {} }
   ],
   "wires": [
     { "id": "w1", "from": { "node": "n_task", "port": "task" }, "to": { "node": "n_gate", "port": "task" } },
     { "id": "w2", "from": { "node": "n_gate", "port": "skipped" }, "to": { "node": "n_out", "port": "in1" } },
-    { "id": "w3", "from": { "node": "n_chal", "port": "challenged" }, "to": { "node": "n_out", "port": "in2" } },
+    { "id": "w3", "from": { "node": "n_asm", "port": "review" }, "to": { "node": "n_out", "port": "in2" } },
     { "id": "w4", "from": { "node": "n_out", "port": "out" }, "to": { "node": "n_end", "port": "result" } },
     { "id": "w5", "from": { "node": "n_gate", "port": "diff" }, "to": { "node": "n_sec", "port": "diff" } },
     { "id": "w6", "from": { "node": "n_gate", "port": "scan" }, "to": { "node": "n_sec", "port": "scan" } },
@@ -31,6 +32,9 @@
     { "id": "w15", "from": { "node": "n_tests", "port": "review" }, "to": { "node": "n_chal", "port": "tests" } },
     { "id": "w16", "from": { "node": "n_design", "port": "review" }, "to": { "node": "n_chal", "port": "design" } },
     { "id": "w17", "from": { "node": "n_gate", "port": "diff" }, "to": { "node": "n_chal", "port": "diff" } },
-    { "id": "w18", "from": { "node": "n_gate", "port": "scan" }, "to": { "node": "n_chal", "port": "scan" } }
+    { "id": "w18", "from": { "node": "n_gate", "port": "scan" }, "to": { "node": "n_chal", "port": "scan" } },
+    { "id": "w19", "from": { "node": "n_chal", "port": "challenged" }, "to": { "node": "n_asm", "port": "challenged" } },
+    { "id": "w20", "from": { "node": "n_gate", "port": "diff" }, "to": { "node": "n_asm", "port": "diff" } },
+    { "id": "w21", "from": { "node": "n_gate", "port": "scan" }, "to": { "node": "n_asm", "port": "scan" } }
   ]
 }

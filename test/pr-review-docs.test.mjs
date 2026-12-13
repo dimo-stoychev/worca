@@ -102,3 +102,12 @@ test('docs: the reviewers and the challenge are documented', () => {
   }
   assert.ok(read('plugins/pr-review/README.md').includes('prReviewChallenge'));
 });
+
+test('docs: assemble, the score and the template are documented', () => {
+  const page = read('docs/pr-review.md');
+  for (const s of ['prReviewAssemble', 'score.json', 'comment.md', 'requestChanges', 'minSeverity', '{{areas}}', 'Use as template', 'pr-issues-cycle', 'pr-review:issue']) {
+    assert.ok(page.includes(s), s);
+  }
+  assert.doesNotMatch(page, /is not part of the plugin yet/);
+  assert.ok(read('plugins/pr-review/README.md').includes('prReviewAssemble'));
+});

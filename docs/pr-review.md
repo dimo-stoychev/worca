@@ -138,8 +138,7 @@ A PR never changes its own criteria. The gate reads them from the base branch on
 ## Reviewers and the challenge
 
 After the gate, four reviewer agents read the change, each through one lens. A challenge agent then checks what they
-raised. The workflow so far ends with the challenge's result. Nothing is posted to the PR yet: the step that builds
-the review comes after the challenge and is not part of the plugin yet.
+raised. The [assemble step](#assemble-score-and-the-comment) then builds the review from what the challenge kept.
 
 ### The four roles
 
@@ -208,6 +207,105 @@ Choose "Use as template" on `wfp_pr-review_default` and edit your copy in the Wo
 The five agents run on Claude, because review runs
 [keep the checkout's settings out](#keep-the-checkouts-settings-out-of-the-agents). The workflow does not pin an
 engine or a model: the run's defaults apply. A node on another engine fails with that mode's message.
+
+## Assemble, score and the comment
+
+The script `prReviewAssemble` is the last step before End. It reads the challenge's verdict, scores the review, renders
+the comment and writes the `impl-review` verdict, which is the review Worca posts. It uses no model.
+
+### What is posted
+
+Only the issues the challenge kept can be posted. The reviewers' own verdicts are never read. On top of the challenge,
+code rules drop an issue, each with a reason:
+
+| Reason | When |
+|---|---|
+| `no title` | The title is empty. |
+| `unknown severity` | The severity is not `critical`, `major`, `minor` or `suggestion`. |
+| `no location` | The location is empty. |
+| `no consequence` | The issue has no `consequence` and its detail has no `Consequence:` line. |
+| `duplicate of <title>` | Another issue has the same location and title. The one with the higher severity stays. |
+| `below minSeverity` | The severity is under the node's `minSeverity`. |
+| `over the limit` | More than 50 issues were kept. The most severe 50 stay. |
+
+Each posted issue's title starts with its area, for example `Security · Token compared with ==`. Its detail ends with
+the consequence. In the text the model wrote, an at-mention is put in backticks, so nobody is notified, and an HTML
+comment opener is escaped. Titles are cut to 300 characters and details to 8000.
+
+### The score
+
+The score runs from 0 to 100. Each lens has a weight: security 30, core 20, tests 30, design 10. A project's own lens
+has the weight 10.
+
+- A lens starts at 100%. Each minor issue takes 8% off, each major issue 30%.
+- A lens with a major issue is capped at 35%. A lens with a critical issue is capped at 15%.
+- The score is the weighted average of the lenses that apply. A critical issue caps the score at 40.
+- A lens the gate marked as not needed, and that has no issue, does not apply: its weight goes to the others. A
+  project's own lens applies only when it has an issue.
+- Suggestions are not scored.
+
+The band is the line next to the score: "Looks good" from 90, "Nearly there" from 75, "Needs some work" from 50,
+"Worth reworking together" below. Any major issue gives "Needs a change before merge". Any critical issue gives
+"Hold: critical finding".
+
+### The comment template
+
+The comment is rendered from `comment.md`. The template holds text and placeholders, and no logic:
+
+| Placeholder | Value |
+|---|---|
+| `{{score}}` | The score, or `–` when no lens applies. |
+| `{{band}}` | The band's name. |
+| `{{areas}}` | One line per lens that applies, marked `[ok]`, `[!]` or `[fix]`, with its counts. Required. |
+| `{{counts}}` | The counts over all lenses, for example "1 before we merge, 2 ideas", or "No points". |
+| `{{closing}}` | The band's closing line. |
+| `{{dropped}}` | How many issues the challenge and the code rules dropped. |
+| `{{liveCheck}}` | Why the gate asked for a live check, or why not. |
+| `{{base}}`, `{{head}}` | The base ref and the first 7 characters of the head commit. |
+
+The points themselves are not in the template. The review builder posts each one once: on its line when that line is
+in the diff, in a list otherwise.
+
+### Params
+
+Set these on the assemble node of your own copy of the workflow.
+
+| Param | Default | Meaning |
+|---|---|---|
+| `criteriaDir` | `.worca/pr-review` | The criteria folder on the base branch. Keep it equal to the gate's. |
+| `template` | `comment.md` | The template's file name in that folder. |
+| `requestChanges` | `blocking` | `blocking`: request changes when a posted issue is critical or major. `critical`: only when one is critical. `never`: always a comment. |
+| `minSeverity` | `suggestion` | The lowest severity that is posted. |
+
+### Files on the base branch
+
+`score.json` and `comment.md` sit next to the gate's criteria in `.worca/pr-review/` on the base branch. `score.json`
+holds the weights, penalties, caps and bands. Each file replaces the plugin's default as a whole. A file that is not
+valid falls back to the plugin's default, and a warning names the file and the problem in the run's log and in the
+review's Audit section. A missing file means the default, with no warning. Like the gate's criteria, they are read
+from the base branch only: a PR's own copies are ignored.
+
+### What the step writes
+
+- **The verdict** (`impl-review`): `summary` (the rendered comment), `issues`, `verdict` (`comment` or
+  `request_changes`) and `score`. Worca uses `verdict` and `score` only with the `prReview` flag on; see
+  [The verdict and requesting changes](#the-verdict-and-requesting-changes). `request_changes` is only written
+  together with the critical or major issue that caused it.
+- **The review**, the End result a person reads in Worca: the comment, a "Points" section and an "Audit" section with
+  every dropped issue and its reason, each lens's percentage, where the criteria came from and any warnings.
+- **`pr-issues-cycle<n>.json`**, kept with the run: the score, the band, the verdict, the lenses, the posted issues
+  and the dropped ones.
+
+Each posted issue's detail ends with a hidden marker, `<!-- pr-review:issue <id> -->`. The id is 12 hex characters
+made from the lens, the location and the title, so the reply workflow can find a posted issue again.
+
+### Use your own
+
+- Choose "Use as template" on `wfp_pr-review_default`. Name your copy's id in the review rule, or in CI's `--workflow`.
+- Edit the params on your copy's assemble node.
+- Put your `score.json` and `comment.md` on the base branch. That needs no change to the workflow.
+
+A copy does not receive plugin updates.
 
 ## Reviewing in CI (GitHub Actions)
 

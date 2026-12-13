@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "weights": { "security": 30, "core": 20, "tests": 30, "design": 10 },
+  "otherWeight": 10,
+  "penalties": { "minor": 0.08, "major": 0.30 },
+  "caps": { "blockingLens": 0.35, "criticalLens": 0.15, "criticalScore": 40 },
+  "bands": [
+    { "min": 90, "name": "Looks good", "closing": "Thanks for this!" },
+    { "min": 75, "name": "Nearly there", "closing": "Nearly there, thanks for this!" },
+    { "min": 50, "name": "Needs some work", "closing": "Thanks for this. A few points to look at together." },
+    { "min": 0, "name": "Worth reworking together", "closing": "Thanks for this. It may be easier to talk it through together." }
+  ],
+  "blockingBand": { "name": "Needs a change before merge", "closing": "Thanks for this. A couple of points before we merge." },
+  "criticalBand": { "name": "Hold: critical finding", "closing": "Thanks for this. Let's pause on the first point before anything else." }
+}

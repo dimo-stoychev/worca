@@ -1,0 +1,27 @@
+{
+  "key": "prReviewAssemble",
+  "metaVersion": 2,
+  "displayName": "PR review assemble",
+  "description": "Merges what survived the challenge, scores it and renders the review comment from the template.",
+  "runtime": "node",
+  "file": "pr-review-assemble.mjs",
+  "timeoutMs": 60000,
+  "inputs": [
+    { "id": "challenged", "type": "md", "required": true },
+    { "id": "diff", "type": "md", "required": true },
+    { "id": "scan", "type": "json", "required": true }
+  ],
+  "outputs": [
+    { "id": "review", "type": "md", "when": "always", "filename": "pr-review-cycle{cycle}.md" },
+    { "id": "issues", "type": "json", "when": "always", "filename": "pr-issues-cycle{cycle}.json" }
+  ],
+  "params": [
+    { "id": "criteriaDir", "type": "string", "default": ".worca/pr-review", "label": "Criteria folder on the base branch (keep equal to the gate's)" },
+    { "id": "template", "type": "string", "default": "comment.md", "label": "Comment template file name in the criteria folder" },
+    { "id": "requestChanges", "type": "enum", "options": ["blocking", "critical", "never"], "default": "blocking", "label": "Request changes when a posted point is blocking, only when critical, or never" },
+    { "id": "minSeverity", "type": "enum", "options": ["suggestion", "minor", "major", "critical"], "default": "suggestion", "label": "Lowest severity that is posted" }
+  ],
+  "verdict": {
+    "filename": "impl-review-cycle{cycle}.json"
+  }
+}

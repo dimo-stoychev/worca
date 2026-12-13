@@ -4,6 +4,8 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CRITERIA_FILES, DEFAULTS_DIR, validateCriteria } from '../plugins/pr-review/gate/criteria.mjs';
+import { validateScoreConfig } from '../plugins/pr-review/assemble/score.mjs';
+import { validateTemplate } from '../plugins/pr-review/assemble/template.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'pr-review');
 const read = (name) => JSON.parse(readFileSync(join(DEFAULTS_DIR, name), 'utf8'));
@@ -22,6 +24,16 @@ test('defaults: every criteria file validates', () => {
   for (const name of CRITERIA_FILES) {
     const r = validateCriteria(name, read(name));
     assert.equal(r.ok, true, `${name}: ${r.errors}`);
+  }
+});
+
+test('defaults: score.json and comment.md validate', () => {
+  const s = validateScoreConfig(read('score.json'));
+  assert.equal(s.ok, true, String(s.errors));
+  const t = validateTemplate(readFileSync(join(DEFAULTS_DIR, 'comment.md'), 'utf8'));
+  assert.equal(t.ok, true, String(t.errors));
+  for (const name of ['score.json', 'comment.md']) {
+    assert.doesNotMatch(readFileSync(join(DEFAULTS_DIR, name), 'utf8'), /WORCA_|worca|src\/core|ui\/server|ui\/routes|broker|egress|guardrail|wbt_/i, name);
   }
 });
 
