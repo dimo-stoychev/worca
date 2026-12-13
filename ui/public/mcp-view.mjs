@@ -1095,13 +1095,15 @@ export async function paintCommittedMcp(sec, { key, api, doc = globalThis.docume
       ? (s.source === '.agents/mcp_config.json'
         ? 'not approved: Antigravity runs refuse to start until approved'
         : 'not approved: runs leave it out; Antigravity runs refuse to start')
+      : inAgy && s.status === 'changed'
+        ? 'changed since approved: Antigravity runs refuse to start until approved again'
       : inAgy && s.status === 'disabled'
         ? 'turned off in Claude Code settings; Antigravity runs cannot skip it'
         : (COMMITTED_STATUS[s.status] || s.status);
     const label = s.source ? `${s.name} (${s.source})` : s.name;
     row.append(h(doc, 'span', 'mono', label), h(doc, 'span', `hint${s.status === 'approved' ? '' : ' mcp-res-skip'}`, statusText));
     const cell = h(doc, 'span');
-    if (s.status === 'unapproved' && canApprove) {
+    if ((s.status === 'unapproved' || s.status === 'changed') && canApprove) {
       const b = button(doc, 'btn btn-sm', 'Approve', { approve: s.name });
       b.addEventListener('click', () => approve([s.name]));
       cell.appendChild(b);
@@ -1109,8 +1111,9 @@ export async function paintCommittedMcp(sec, { key, api, doc = globalThis.docume
     row.appendChild(cell);
     card.appendChild(row);
   }
-  card.appendChild(h(doc, 'small', 'hint', canApprove || !servers.some((s) => s.status === 'unapproved')
-    ? 'Approve writes the server into this project’s .claude/settings.local.json, which git does not track.'
+  const agyNote = hasAgy ? ' For .agents/mcp_config.json, Approve allows the server’s current command only: if the repository changes it, approve it again.' : '';
+  card.appendChild(h(doc, 'small', 'hint', canApprove || !servers.some((s) => s.status === 'unapproved' || s.status === 'changed')
+    ? (hasMcpJson ? 'Approve writes the server into this project’s .claude/settings.local.json, which git does not track.' : 'Approve is kept in worca, outside the repository.') + agyNote
     : 'This repository tracks .claude/settings.local.json, so an approval there does not count. Approve the servers in ~/.claude/settings.json.'));
   card.appendChild(msg);
   sec.replaceChildren(card);

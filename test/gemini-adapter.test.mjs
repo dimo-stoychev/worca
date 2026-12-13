@@ -282,7 +282,11 @@ test('runGeminiProcess: non-init session persistence, NDJSON stdin, AGY deny rul
   assert.equal(enginesOfModel('claude-opus-5-5-high'), null);
 
   // Suffixed & orchestrator AGY models advertise empty efforts (no conflicting effort dropdown).
+  // settings.json lives under HOME (settingsFile), not WORCA_HOME: give these writes their own HOME so they never
+  // land in the developer's real ~/.worca-cc/settings.json.
   const prevAllow = process.env.WORCA_TEST_ALLOW_HOME_FALLBACK;
+  const prevModelsHome = process.env.HOME;
+  process.env.HOME = tmpDir('worca-agy-models-home-');
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   try {
     await addGlobalModel({ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', engine: 'gemini' });
@@ -295,6 +299,7 @@ test('runGeminiProcess: non-init session persistence, NDJSON stdin, AGY deny rul
   } finally {
     if (prevAllow === undefined) delete process.env.WORCA_TEST_ALLOW_HOME_FALLBACK;
     else process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = prevAllow;
+    if (prevModelsHome === undefined) delete process.env.HOME; else process.env.HOME = prevModelsHome;
   }
 });
 

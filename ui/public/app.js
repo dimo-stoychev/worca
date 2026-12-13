@@ -24183,7 +24183,7 @@ function renderEngineMcpHint() {
   if (isAgy && data?.agyError) {
     pushPart(`Antigravity runs are blocked: .agents/mcp_config.json could not be read (${data.agyError}).`);
   } else if (isAgy && agyServers.length) {
-    const agyUnapproved = agyServers.filter((s) => s.status === 'unapproved').map((s) => s.name);
+    const agyUnapproved = agyServers.filter((s) => s.status === 'unapproved' || s.status === 'changed').map((s) => s.name);
     const agyDisabled = agyServers.filter((s) => s.status === 'disabled').map((s) => s.name);
     if (agyUnapproved.length) {
       pushPart(
