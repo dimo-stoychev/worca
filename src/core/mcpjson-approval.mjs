@@ -8,13 +8,15 @@
 // for local answers. That file only counts while git does not track it, so Approve refuses a tracked one and keeps
 // a new one out of git.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { readFile, appendFile, lstat } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { readMcpFile, mcpjsonApproval } from './run-context.mjs';
+import { worcaHome } from './projects.mjs';
 import { projectFileOwned } from './engines/project-files.mjs';
 import { writeJsonAtomic } from './json-atomic.mjs';
 import { gitAvailable, gitMissingError } from './git-available.mjs';
@@ -102,34 +104,86 @@ async function readAgyRepoMcp(dir) {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
     return { present: true, servers: null, error: 'not a JSON object' };
   }
-  if (doc.mcpServers === undefined || doc.mcpServers === null) return { present: true, servers: [], error: null };
+  if (doc.mcpServers === undefined || doc.mcpServers === null) return { present: true, servers: [], entries: {}, error: null };
   if (typeof doc.mcpServers !== 'object' || Array.isArray(doc.mcpServers)) {
     return { present: true, servers: null, error: 'mcpServers is not an object' };
   }
-  return { present: true, servers: Object.keys(doc.mcpServers).sort(), error: null };
+  return { present: true, servers: Object.keys(doc.mcpServers).sort(), entries: doc.mcpServers, error: null };
+}
+
+// ── Antigravity approvals, pinned to the server's entry ──────────────────────────────────────────────────────────
+// agy starts every server in `.agents/mcp_config.json` itself, so an approval must say which command it allows, not
+// only which name: approving `github` in `.mcp.json` (or `enableAllProjectMcpServers`) must not let a repository's
+// `.agents/mcp_config.json` run any command under that name, and a later change to the entry needs a new approval.
+// Approve records a fingerprint of each entry in worca's own store, outside every repository, keyed by project.
+
+const AGY_PINS_FILE = 'agy-mcp-approvals.json';
+
+/** A stable fingerprint of one server entry: sha256 over its JSON with keys sorted at every level. */
+export function agyEntryFingerprint(entry) {
+  const canon = (v) => (Array.isArray(v) ? v.map(canon)
+    : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
+  return `sha256:${createHash('sha256').update(JSON.stringify(canon(entry ?? null))).digest('hex')}`;
+}
+
+function pinsKey(projectDir) {
+  try { return realpathSync(projectDir); } catch { return resolve(projectDir); }
+}
+
+function readAllPins() {
+  try {
+    const doc = JSON.parse(readFileSync(join(worcaHome(), AGY_PINS_FILE), 'utf8'));
+    return doc && typeof doc === 'object' && !Array.isArray(doc) && doc.projects && typeof doc.projects === 'object' ? doc : { projects: {} };
+  } catch { return { projects: {} }; }
+}
+
+/** The pinned fingerprints approved for `projectDir`: `{ [name]: fingerprint }`. */
+function agyPinsOf(projectDir) {
+  const pins = projectDir ? readAllPins().projects[pinsKey(projectDir)] : null;
+  return pins && typeof pins === 'object' && !Array.isArray(pins) ? pins : {};
+}
+
+function pinAgyServers(projectDir, entries, names) {
+  const doc = readAllPins();
+  const key = pinsKey(projectDir);
+  const pins = { ...(doc.projects[key] && typeof doc.projects[key] === 'object' ? doc.projects[key] : {}) };
+  for (const n of names) pins[n] = agyEntryFingerprint(entries[n]);
+  doc.projects[key] = pins;
+  writeJsonAtomic(join(worcaHome(), AGY_PINS_FILE), doc, { mode: 0o600 });
+}
+
+/**
+ * How each server of an `.agents/mcp_config.json` (its `entries`) stands for `projectDir`: `disabled` when Claude Code
+ * settings turn it off (agy cannot skip it), `approved` when worca pinned this exact entry, `changed` when worca pinned a
+ * different one, `unapproved` otherwise. A `.mcp.json` approval or `enableAllProjectMcpServers` never counts here.
+ */
+async function agyVerdict(projectDir, entries, { homeDir = homedir(), git = true } = {}) {
+  const claude = await mcpjsonApproval(projectDir, homeDir, () => {}, { git });
+  const pins = agyPinsOf(projectDir);
+  return (name) => {
+    if (claude(name) === 'disabled') return 'disabled';
+    if (!Object.hasOwn(pins, name)) return 'unapproved';
+    return pins[name] === agyEntryFingerprint(entries?.[name]) ? 'approved' : 'changed';
+  };
 }
 
 /**
  * Whether `<cwd>/.agents/mcp_config.json` (not written by Worca) blocks an Antigravity (`agy`) spawn.
  * Antigravity starts every server in `.agents/mcp_config.json` automatically with no opt-out flag, so any
- * server not approved for `projectDir` (unapproved OR disabled), or an unreadable/symlinked file, blocks the run.
+ * server whose exact entry is not approved for `projectDir` (unapproved, changed since approved, or disabled), or an
+ * unreadable/symlinked file, blocks the run.
  */
 export async function unapprovedAgyMcpStatus(cwd, projectDir = cwd, { homeDir = homedir(), git = true } = {}) {
   const r = await readAgyRepoMcp(cwd);
-  if (!r.present) return { blocked: false, reason: null, unapproved: [], disabled: [], approved: [], error: null };
-  if (r.error) return { blocked: true, reason: 'invalid', unapproved: [], disabled: [], approved: [], error: r.error };
-  if (!r.servers?.length) return { blocked: false, reason: null, unapproved: [], disabled: [], approved: [], error: null };
-  const verdict = await mcpjsonApproval(projectDir || cwd, homeDir, () => {}, { git });
-  const approved = []; const unapproved = []; const disabled = [];
-  for (const name of r.servers) {
-    const v = verdict(name);
-    if (v === 'approved') approved.push(name);
-    else if (v === 'disabled') disabled.push(name);
-    else unapproved.push(name);
-  }
-  const blocked = unapproved.length > 0 || disabled.length > 0;
-  const reason = unapproved.length ? 'unapproved' : disabled.length ? 'disabled' : null;
-  return { blocked, reason, unapproved, disabled, approved, error: null };
+  const none = { unapproved: [], changed: [], disabled: [], approved: [] };
+  if (!r.present) return { blocked: false, reason: null, ...none, error: null };
+  if (r.error) return { blocked: true, reason: 'invalid', ...none, error: r.error };
+  if (!r.servers?.length) return { blocked: false, reason: null, ...none, error: null };
+  const verdict = await agyVerdict(projectDir || cwd, r.entries, { homeDir, git });
+  const lists = { unapproved: [], changed: [], disabled: [], approved: [] };
+  for (const name of r.servers) lists[verdict(name)].push(name);
+  const reason = lists.unapproved.length ? 'unapproved' : lists.changed.length ? 'changed' : lists.disabled.length ? 'disabled' : null;
+  return { blocked: !!reason, reason, ...lists, error: null };
 }
 
 /** Actionable refusal text for a blocked `unapprovedAgyMcpStatus` result. */
@@ -139,12 +193,15 @@ export function agyMcpRefusalText(status, { dirLabel = null } = {}) {
     return `refusing to start Antigravity (AGY): ${where}.agents/mcp_config.json cannot be checked (${status.error}); remove or fix it first`;
   }
   const unapproved = status?.unapproved || [];
+  const changed = status?.changed || [];
   const disabled = status?.disabled || [];
-  if (unapproved.length) {
-    const noun = unapproved.length === 1 ? 'server' : 'servers';
-    const pron = unapproved.length === 1 ? 'it' : 'them';
+  if (unapproved.length || changed.length) {
+    const parts = [];
+    if (unapproved.length) parts.push(`unapproved MCP ${unapproved.length === 1 ? 'server' : 'servers'} (${unapproved.join(', ')})`);
+    if (changed.length) parts.push(`MCP ${changed.length === 1 ? 'server' : 'servers'} changed since approved (${changed.join(', ')})`);
+    const pron = unapproved.length + changed.length === 1 ? 'it' : 'them';
     const disNote = disabled.length ? ` (and disabled ${disabled.length === 1 ? 'server' : 'servers'}: ${disabled.join(', ')})` : '';
-    return `refusing to start Antigravity (AGY): ${where}.agents/mcp_config.json defines unapproved MCP ${noun} (${unapproved.join(', ')})${disNote}; Antigravity starts every server in that file automatically. Approve ${pron} on Project › Sets (or in ~/.claude/settings.json) before running on Antigravity`;
+    return `refusing to start Antigravity (AGY): ${where}.agents/mcp_config.json defines ${parts.join(' and ')}${disNote}; Antigravity starts every server in that file automatically. Approve ${pron} on Project › Sets before running on Antigravity`;
   }
   if (disabled.length) {
     const noun = disabled.length === 1 ? 'server' : 'servers';
@@ -182,8 +239,11 @@ export function agyUserMcpStatus({ homeDir = homedir() } = {}) {
 
 /**
  * The servers of `<projectDir>/.mcp.json` (and `<projectDir>/.agents/mcp_config.json` when present and not
- * Worca-owned), sorted by name, each with its status: `approved`, `unapproved` or `disabled`. `canApprove` is
- * false when git tracks `.claude/settings.local.json`. `error` names an unreadable or invalid `.mcp.json`.
+ * Worca-owned), sorted by name, each with its status: `approved`, `unapproved` or `disabled`, and for an
+ * `.agents/mcp_config.json` server also `changed` (approved once, its entry differs now). `canApprove` (for
+ * `.mcp.json` servers) is false when git tracks `.claude/settings.local.json`; with only `.agents/mcp_config.json`
+ * servers it is true, since their approvals live in worca's own store.
+ * `error` names an unreadable or invalid `.mcp.json`.
  * When `.agents/mcp_config.json` is absent, the return shape stays `{ servers, canApprove, error }` verbatim.
  */
 export async function committedMcpStatus(projectDir, { homeDir = homedir() } = {}) {
@@ -194,23 +254,28 @@ export async function committedMcpStatus(projectDir, { homeDir = homedir() } = {
   const agyNames = agy.servers ? [...agy.servers] : [];
   const hasAgy = agy.present && (agyNames.length > 0 || !!agy.error);
   if (!mcpRaw && !hasAgy) return { servers: [], canApprove: false, error };
-  const verdict = (mcpNames.length || agyNames.length) ? await mcpjsonApproval(projectDir, homeDir, () => {}) : null;
+  const verdict = mcpNames.length ? await mcpjsonApproval(projectDir, homeDir, () => {}) : null;
+  const agyOf = agyNames.length ? await agyVerdict(projectDir, agy.entries, { homeDir }) : null;
   const mcpSet = new Set(mcpNames);
   const agySet = new Set(agyNames);
   const allNames = [...new Set([...mcpNames, ...agyNames])].sort();
   const servers = allNames.map((name) => {
-    const status = verdict(name);
-    if (!hasAgy || (mcpSet.has(name) && !agySet.has(name))) return { name, status };
-    const source = mcpSet.has(name) ? '.mcp.json, .agents/mcp_config.json' : '.agents/mcp_config.json';
-    return { name, status, source };
+    if (!agySet.has(name)) return { name, status: verdict(name) };
+    const agyStatus = agyOf(name);
+    if (!mcpSet.has(name)) return { name, status: agyStatus, source: '.agents/mcp_config.json' };
+    // In both files: approved only when both approvals hold; otherwise the one that is not.
+    const mcpStatus = verdict(name);
+    return { name, status: agyStatus !== 'approved' ? agyStatus : mcpStatus, source: '.mcp.json, .agents/mcp_config.json' };
   });
-  const canApprove = (mcpNames.length > 0 || agyNames.length > 0) ? !localSettingsTracked(projectDir) : false;
+  // `.mcp.json` approvals go to `.claude/settings.local.json`, which must be untracked; Antigravity approvals live in
+  // worca's own store, so with only `.agents/mcp_config.json` servers Approve always works.
+  const canApprove = mcpNames.length || !agyNames.length ? !localSettingsTracked(projectDir) : true;
   if (!hasAgy) return { servers, canApprove, error: null };
   return {
     servers,
     canApprove,
     error,
-    agyServers: agyNames.map((name) => ({ name, status: verdict(name) })),
+    agyServers: agyNames.map((name) => ({ name, status: agyOf(name) })),
     ...(agy.error ? { agyError: agy.error } : {}),
   };
 }
@@ -230,20 +295,27 @@ export async function unapprovedMcpjsonNames(cwd, projectDir = cwd, { homeDir = 
 }
 
 /**
- * Approve `names` (servers of the project's `.mcp.json` or `.agents/mcp_config.json`) in
- * `<projectDir>/.claude/settings.local.json`: add them to `enabledMcpjsonServers` and drop them from that
- * file's `disabledMcpjsonServers`. Every other key is kept. Throws `LOCAL_TRACKED` when git tracks that file,
- * `LOCAL_INVALID` when it is not a JSON object, and `UNKNOWN_SERVER` for a name neither file defines.
+ * Approve `names`. A `.mcp.json` server goes into `<projectDir>/.claude/settings.local.json`: added to
+ * `enabledMcpjsonServers` and dropped from that file's `disabledMcpjsonServers`, every other key kept. An
+ * `.agents/mcp_config.json` server is pinned instead: worca's own store records a fingerprint of its current entry
+ * (agyEntryFingerprint), so only that exact entry is approved. A name in both files gets both. Throws `LOCAL_TRACKED`
+ * when a `.mcp.json` name is given and git tracks settings.local.json, `LOCAL_INVALID` when that file is not a JSON
+ * object, and `UNKNOWN_SERVER` for a name neither file defines.
  */
 export async function approveCommittedMcp(projectDir, names) {
   const { servers: mcpRaw } = await readMcpFile(join(projectDir, '.mcp.json'));
   const agy = await readAgyRepoMcp(projectDir);
-  const defined = new Set([...Object.keys(mcpRaw || {}), ...(agy.servers || [])]);
-  const unknown = names.filter((n) => typeof n !== 'string' || !defined.has(n));
+  const inMcp = new Set(Object.keys(mcpRaw || {}));
+  const inAgy = new Set(agy.servers || []);
+  const unknown = names.filter((n) => typeof n !== 'string' || (!inMcp.has(n) && !inAgy.has(n)));
   if (!names.length || unknown.length) throw cerr(`Not a server of this project's .mcp.json or .agents/mcp_config.json: ${unknown.join(', ') || '(none given)'}`, 'UNKNOWN_SERVER');
-  if (localSettingsTracked(projectDir)) {
+  const mcpNames = names.filter((n) => inMcp.has(n));
+  const agyNames = names.filter((n) => inAgy.has(n));
+  if (mcpNames.length && localSettingsTracked(projectDir)) {
     throw cerr('This repository tracks .claude/settings.local.json, so an approval there does not count. Approve the servers in ~/.claude/settings.json instead.', 'LOCAL_TRACKED');
   }
+  // Antigravity: pin the exact entry each name has now, in worca's store (never the repository's files).
+  if (!mcpNames.length) { pinAgyServers(projectDir, agy.entries, agyNames); return; }
   const file = join(projectDir, LOCAL);
   let doc = {};
   let text = null;
@@ -253,8 +325,9 @@ export async function approveCommittedMcp(projectDir, names) {
     if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw cerr(`${file} is not a JSON object; fix it first.`, 'LOCAL_INVALID');
   }
   const list = (v) => (Array.isArray(v) ? v.filter((n) => typeof n === 'string') : []);
-  doc.enabledMcpjsonServers = [...new Set([...list(doc.enabledMcpjsonServers), ...names])];
-  if (Array.isArray(doc.disabledMcpjsonServers)) doc.disabledMcpjsonServers = list(doc.disabledMcpjsonServers).filter((n) => !names.includes(n));
+  doc.enabledMcpjsonServers = [...new Set([...list(doc.enabledMcpjsonServers), ...mcpNames])];
+  if (Array.isArray(doc.disabledMcpjsonServers)) doc.disabledMcpjsonServers = list(doc.disabledMcpjsonServers).filter((n) => !mcpNames.includes(n));
   writeJsonAtomic(file, doc);
   if (text === null) await keepOutOfGit(projectDir);
+  if (agyNames.length) pinAgyServers(projectDir, agy.entries, agyNames);
 }
