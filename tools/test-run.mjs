@@ -16,8 +16,11 @@ import { availableParallelism } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { handleWarning, preloadUrl, readHandles } from './test-handles.mjs';
 
-const { files, concurrency, timingsOut, failuresOut, measureTails, testNamePatterns } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const { files, concurrency, timingsOut, failuresOut, measureTails, testNamePatterns, progress } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const forceExit = !measureTails;
+// Opt-in progress file and finish notification (tools/test-progress.mjs), loaded before run() so no event is missed.
+let trackProgress = null;
+if (progress) { try { ({ trackProgress } = await import('./test-progress.mjs')); } catch { /* a display never changes the result */ } }
 // Each test file's process writes the handles it held at exit into this folder.
 // Inside the list file's folder (the suite's work folder), so the suite's cleanup removes it even after a kill.
 let handlesDir = null;
@@ -107,6 +110,7 @@ stream.on('test:summary', (ev) => {
     warnTail(f);
   }
 });
+trackProgress?.(stream, progress, { rel, isFileLevel });
 stream.compose(spec).pipe(process.stdout);
 stream.on('close', () => {
   if (handlesDir) { try { rmSync(handlesDir, { recursive: true, force: true }); } catch { /* left for the suite's temp cleanup */ } }
