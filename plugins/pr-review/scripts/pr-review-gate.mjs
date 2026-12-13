@@ -3,7 +3,6 @@
 // whether to review or skip. Every output is written on both paths; the verdict picks which fire.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { parseUnifiedDiff } from '../gate/diff.mjs';
 import { scanCheckout, DIFF_ARGS } from '../gate/scan-checkout.mjs';
 import { readEvidence } from '../gate/evidence.mjs';
 import { renderEvidenceMd } from '../ci/evidence/format.mjs';
@@ -46,10 +45,9 @@ function readTask(inputs) {
 }
 
 // The -U3 diff, cut at a file boundary when it is larger than maxBytes.
-function boundDiff(u3, maxBytes) {
+function boundDiff(u3, maxBytes, paths) {
   if (Buffer.byteLength(u3) <= maxBytes) return { text: u3, cut: null };
   const sections = u3.split(/^(?=diff --git )/m).filter(Boolean);
-  const paths = [...parseUnifiedDiff(u3).keys()];
   let used = 0;
   let n = 0;
   while (n < sections.length && used + Buffer.byteLength(sections[n]) <= maxBytes) used += Buffer.byteLength(sections[n++]);
@@ -92,14 +90,14 @@ export default async function ({ inputs, outputs, params, ctx, log }) {
     if (r.status !== 0) throw new Error(`prReviewGate: git diff failed: ${(r.stderr || '').trim() || `exit ${r.status}`}`);
     return r.stdout;
   };
-  const { sources, warnings, scan } = scanCheckout({
+  const { sources, warnings, scan, paths } = scanCheckout({
     cwd: ctx.cwd, base, criteriaDir: params.criteriaDir, exec: git,
   });
   for (const w of warnings) log('warn', w);
   const u3 = git([...DIFF_ARGS, '-U3', `${base}...HEAD`]);
 
   const maxBytes = Number.isFinite(params.maxDiffBytes) && params.maxDiffBytes > 0 ? params.maxDiffBytes : 512000;
-  const { text, cut } = boundDiff(u3, maxBytes);
+  const { text, cut } = boundDiff(u3, maxBytes, paths);
   const fence = '`'.repeat(Math.max(3, ...(text.match(/`+/g) || []).map((r) => r.length + 1)));
   const note = cut ? `\nThe diff is cut at ${cut.bytes} bytes; read the remaining files in the checkout: ${cut.rest.join(', ')}\n` : '';
   writeFileSync(outputs.diff.path, [

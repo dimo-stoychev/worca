@@ -9,11 +9,24 @@ function bound(inputs, id) {
   return p;
 }
 
+/** path → its first added line in the diff (the new-file side of the first hunk). */
+function firstAddedLines(diffText) {
+  const out = new Map();
+  let path = null;
+  for (const l of diffText.split('\n')) {
+    if (l.startsWith('+++ ')) { path = l.startsWith('+++ b/') ? l.slice(6) : null; continue; }
+    const h = path && !out.has(path) ? /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(l) : null;
+    if (h) out.set(path, Number(h[1]) || 1);
+  }
+  return out;
+}
+
 export default async function ({ ctx, inputs, outputs }) {
   const challengedText = readFileSync(bound(inputs, 'challenged'), 'utf8');
   const diffText = readFileSync(bound(inputs, 'diff'), 'utf8');
   const read = [];
   const seen = new Set();
+  const added = firstAddedLines(diffText);
   const issues = [];
   for (const f of VERDICT_FILES) {
     const p = join(ctx.pipelineDir, f);
@@ -24,7 +37,8 @@ export default async function ({ ctx, inputs, outputs }) {
       const key = `${i.title}|${i.location}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      issues.push(i);
+      // A reviewer that names only a changed file is anchored to that file's first changed line, so the issue can be posted inline.
+      issues.push(added.has(i.location) ? { ...i, location: `${i.location}:${added.get(i.location)}` } : i);
     }
   }
   const summary = `${issues.length} issue(s) from ${read.length} verdict(s)`;

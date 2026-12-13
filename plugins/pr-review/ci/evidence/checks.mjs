@@ -289,8 +289,13 @@ export async function checkPerformance(session, { baseUrl, routes, reps = 3, com
     const check = { id: `perf-${i + 1}`, kind: 'performance', name: cleanName(`Performance ${rt.path}`), status: 'pass', route: cleanRoute(rt.path) };
     try {
       const head = await measureRoute(session, { baseUrl, route: rt, reps, quietMs });
-      check.metrics = head;
-      if (compareBaseUrl) {
+      // The page can break its own timings: a metric that is no finite number is left out, and only this check says so.
+      const lost = Object.keys(head).filter((k) => !Number.isFinite(head[k]));
+      check.metrics = Object.fromEntries(Object.entries(head).filter(([k]) => !lost.includes(k)));
+      if (lost.length) {
+        check.status = 'warn';
+        check.detail = cap(`not measured: ${lost.join(', ')}`);
+      } else if (compareBaseUrl) {
         const flagged = comparePerf(await measureRoute(session, { baseUrl: compareBaseUrl, route: rt, reps, quietMs }), head);
         if (flagged.length) {
           check.status = 'warn';

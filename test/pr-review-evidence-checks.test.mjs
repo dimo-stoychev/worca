@@ -166,3 +166,21 @@ test('checks: performance compare flags only past both limits, and never fails',
   assert.equal(w.status, 'warn');
   assert.equal(parseEvidenceText(validEvidence([c, { ...w, id: 'perf-2' }])).ok, true);
 });
+
+test('checks: a metric the page makes non-finite marks only its own check, and the evidence still validates', async () => {
+  for (const bad of [{ loadMs: 'soon', fcpMs: 80, longTaskMs: 0, longTasks: 0 }, 'ok', { loadMs: 1e999, fcpMs: 80, longTaskMs: 0, longTasks: 0 }]) {
+    const s = fakeSession({
+      ...withEvaluate([['__evidencePerf', bad]]),
+      'Performance.getMetrics': () => ({ metrics: [{ name: 'JSHeapUsedSize', value: 2 * 1048576 }, { name: 'Nodes', value: 50 }] }),
+      'Page.navigate': navigateWith([{ status: 200 }]),
+    });
+    const [c] = await checkPerformance(s, { baseUrl: 'http://127.0.0.1:1/', routes: ['/'], reps: 1, quietMs: 10 });
+    assert.equal(c.status, 'warn');
+    assert.match(c.detail, /^not measured: .*loadMs/);
+    assert.equal('loadMs' in c.metrics, false);
+    assert.equal(c.metrics.domNodes, 50, 'the metrics that were measured stay');
+    const other = { id: 'route-1', kind: 'functional', name: 'Route /', status: 'pass' };
+    const parsed = parseEvidenceText(validEvidence([other, c]));
+    assert.equal(parsed.ok, true, parsed.error);
+  }
+});

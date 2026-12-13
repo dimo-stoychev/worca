@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { findChrome as realFindChrome, launchChrome as realLaunchChrome, connect as realConnect } from './cdp.mjs';
 import { checkNonFunctional, checkPerformance, checkRoute } from './checks.mjs';
 import { loadEvidenceConfig } from './config.mjs';
-import { MAX_CHECKS, MAX_SCREENSHOTS, parseEvidenceText, statusOfChecks, EVIDENCE_VERSION } from './format.mjs';
+import { MAX_CHECKS, MAX_SCREENSHOTS, parseEvidenceText, statusOfChecks, checkError, EVIDENCE_VERSION } from './format.mjs';
 import { liveCheckOf } from '../../gate/scan-checkout.mjs';
 
 // The gate's rule for a base ref (scripts/pr-review-gate.mjs).
@@ -58,6 +58,31 @@ const cleanText = (s, n = 200) => String(s ?? '').replace(/[\u0000-\u001f\u007f]
 const cleanName = (s) => String(s).replace(/[^A-Za-z0-9 ._:/#()-]/g, '_').slice(0, 80) || 'Check';
 const cleanRoute = (s) => String(s).replace(/[^A-Za-z0-9/#?=&._-]/g, '_').slice(0, 200);
 
+/**
+ * The checks as they are written: one per id; a check that does not validate becomes a failed check of its own, so it
+ * never takes the others with it. `status` counts every check. Past MAX_CHECKS the list is cut for display: failing
+ * checks are kept first, and a last check says how many were cut and how many of those failed.
+ */
+export function settleChecks(all) {
+  const ids = new Set();
+  const checks = all.filter((c) => !ids.has(c?.id) && ids.add(c?.id)).map((c, i) => {
+    const err = checkError(c, i);
+    if (!err) return c;
+    const invalid = { id: c?.id, kind: c?.kind, name: 'Invalid check result', status: 'fail', detail: cleanText(`invalid check result: ${err}`, 400) };
+    return checkError(invalid, i) ? { ...invalid, id: `invalid-${i + 1}`, kind: 'functional' } : invalid;
+  });
+  const status = statusOfChecks(checks);
+  if (checks.length <= MAX_CHECKS) return { checks, status, cut: 0 };
+  const room = MAX_CHECKS - 1;
+  const failing = checks.filter((c) => c.status === 'fail').slice(0, room);
+  const keep = new Set([...failing, ...checks.filter((c) => c.status !== 'fail').slice(0, room - failing.length)]);
+  const dropped = checks.filter((c) => !keep.has(c));
+  const failed = dropped.filter((c) => c.status === 'fail').length;
+  const note = { id: 'checks-cut', kind: 'functional', name: 'Checks not shown', status: failed ? 'fail' : 'warn',
+    detail: `${dropped.length} more checks ran and are not shown; ${failed || 'none'} of them failed` };
+  return { checks: [...checks.filter((c) => keep.has(c)), note], status, cut: dropped.length };
+}
+
 export async function main(argv, deps = {}) {
   const d = {
     spawn: nodeSpawn,
@@ -90,11 +115,12 @@ export async function main(argv, deps = {}) {
 
   const write = (status, reason = null) => {
     const body = { version: EVIDENCE_VERSION, status, ...(reason ? { reason } : {}), head, base: baseRef, checks: [], screenshots: [] };
-    const ids = new Set();
-    body.checks = checks.filter((c) => !ids.has(c.id) && ids.add(c.id)).slice(0, MAX_CHECKS);
     body.screenshots = shots.slice(0, MAX_SCREENSHOTS);
-    for (const c of body.checks) if (c.screenshot && !body.screenshots.includes(c.screenshot)) delete c.screenshot;
-    if (status === null) body.status = statusOfChecks(body.checks);
+    for (const c of checks) if (c?.screenshot && !body.screenshots.includes(c.screenshot)) delete c.screenshot;
+    const settled = settleChecks(checks);
+    body.checks = settled.checks;
+    if (settled.cut) console.log(`pr-review evidence: ${settled.cut} checks are not shown (the list holds ${MAX_CHECKS})`);
+    if (status === null) body.status = settled.status;
     let text = JSON.stringify(body, null, 2);
     let again = parseEvidenceText(text, { head });
     if (!again.ok) {

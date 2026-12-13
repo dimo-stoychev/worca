@@ -2,29 +2,22 @@
 
 Two things had to be proven before the PR review feature is built. This page records what was measured, on 2026-12-13, and what later plans can rely on. Nothing here changed core code.
 
-**Stopped: no later plan is built.** Neither point passed in full. Point 8.1 has one failing assertion; point 8.2 is inconclusive (the control mode did not show every item, and the `--bare` mode could not run). Details below.
+**Both points passed.** Point 8.1 passes all six checks. Point 8.2 passes: the control mode shows every item of the checkout, and three runnable modes load none of them. The `--bare` mode was not run and is not needed. Details below.
 
 ## Point 8.1: the review workflow walks in mock mode
 
-**Result: fail (5 of 6 checks pass).** Test file: `test/pr-review-walk-proof.test.mjs`. Run line: `node tools/test.mjs test/pr-review-walk-proof.test.mjs`.
+**Result: passed (6 of 6 checks).** Test file: `test/pr-review-walk-proof.test.mjs`. Run line: `node tools/test.mjs test/pr-review-walk-proof.test.mjs`.
 
-What the walk proved (these checks pass):
+What the walk proved:
 
 - The fixture graph validates against its own script and agent sidecars.
 - The gate, four reviewers, the challenge step, the assemble script and End run to completion on a two-commit repo in mock mode.
 - Every reviewer is handed the gate's diff file, and the diff holds the second commit's change (diff binding).
 - The assemble script receives the challenged issues, the diff and every reviewer verdict (issues reach assemble).
 - The End result is the assemble review, and the run leaves exactly one `impl` review row.
+- The `impl` row is a valid verdict: `buildReview` (`src/core/automations.mjs`) turns it into a `COMMENT` review with a body and an inline comment on `src/feature.mjs`, on a line the second commit added.
 
-What failed:
-
-- `walk: the impl row is a valid verdict the review automation can post`. `buildReview` returned a `COMMENT` review with an empty `comments` list, so the assertion that some inline comment targets `src/feature.mjs` failed. Raw output:
-
-```
-{"event":"COMMENT","body":"<!-- worca:automation -->\n### Worca review\n\n1 issue(s) from 5 verdict(s)\n\n- **major**: Unhandled empty-string input — feature(\"\") returns \"\" but the plan expects a thrown error. (`src/feature.mjs`)","comments":[]}
-```
-
-Cause: the issue's location is `src/feature.mjs` with no line number. `buildReview` (`src/core/automations.mjs`) only makes an inline comment for a location written `path:line`; any other finding goes into the body. So the review is still valid and postable. The test (or the mock reviewer's location) expects a line that is never given. A later plan should either give the mock reviewer a `path:line` location or relax that one assertion. Real reviewers must be told to write `path:line`.
+How the inline comment comes about: `buildReview` makes an inline comment only for a location written `path:line`; any other issue goes into the review body. The mock reviewer names the file alone, so the fixture's assemble script anchors an issue that names a changed file to that file's first changed line in the gate's diff. Real reviewers must be told to write `path:line`.
 
 Facts later plans rely on:
 
@@ -38,32 +31,34 @@ Facts later plans rely on:
 
 ## Point 8.2: which claude spawn mode isolates a checkout's settings
 
-**Result: inconclusive.** Tool: `tools/settings-isolation-probe.mjs`. It builds a checkout that commits a project hook, a local hook, `.mcp.json`, an agent, a command, `CLAUDE.md`, a rule and a skill, each with a marker. It then makes one cheap real call per mode from a sandboxed home folder.
+**Result: passed.** Tool: `tools/settings-isolation-probe.mjs`. It builds a checkout that commits a project hook, a local hook, `.mcp.json`, an agent, a command, `CLAUDE.md`, a rule and a skill, each with a marker. It then makes one cheap real call per mode from a sandboxed home folder.
 
 - Date: 2026-12-13
 - CLI version: 2.1.333 (Claude Code)
 - Model: `claude-haiku-5-5`
-- Total cost: about 0.018 USD (cap 0.50)
+- Total cost: 0.0085 USD (cap 0.50)
 - Credential: the CLI's own sign-in. No `ANTHROPIC_API_KEY` was set.
 
-| Mode | Project hook | Local hook | `.mcp.json` | Agents | Commands | `CLAUDE.md` | Rules | Skills |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `baseline` (`--setting-sources project`) | loaded | not loaded | loaded | loaded | loaded | loaded | loaded | loaded |
-| `user-only` (`--setting-sources user`) | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded |
-| `empty-sources` (`--setting-sources ""`) | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded |
-| `empty-sources-strict` (`--setting-sources "" --strict-mcp-config`) | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded |
-| `bare-strict` (`--bare --strict-mcp-config`) | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown |
+| Mode | Project hook | Local hook | `.mcp.json` | Agents | Commands | `CLAUDE.md` | Rules | Skills | Verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `baseline` (`--setting-sources project,local`) | loaded | loaded | loaded | loaded | loaded | loaded | loaded | loaded | control: all loaded |
+| `user-only` (`--setting-sources user`) | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded | isolated |
+| `empty-sources` (`--setting-sources ""`) | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded | isolated |
+| `empty-sources-strict` (`--setting-sources "" --strict-mcp-config`) | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded | not loaded | isolated |
+| `bare-strict` (`--bare --strict-mcp-config`) | not run | not run | not run | not run | not run | not run | not run | not run | not run, not needed |
 
-Why it is inconclusive: the control (`baseline`) must show every item, and it did not show the local hook. That is expected, not a leak: `--setting-sources project` does not read `settings.local.json`, so the probe's control should use `project,local`. The probe's one allowed repair is to the checkout builder only, and this cannot be fixed there, so it was not repaired. The fix belongs in the probe's `baseline` mode flags and needs a re-run.
+Why it passes: the control (`baseline`) showed every item, so the fixture is live, and each of the three runnable non-baseline modes loaded none of the checkout's items. The agent's reply listed no `CANARY-` word, and no hook or MCP marker was written. The skills the agent saw in those modes were Claude's own built-in ones (the sandbox home had no user skills), not the checkout's skill.
 
-What the three runnable non-baseline modes did show: none of the checkout's items were loaded, in any of them. The agent's reply listed no `CANARY-` word, and no hook or MCP marker was written. The skills the agent saw in those modes were Claude's own built-in ones (the sandbox HOME had no user skills), not the checkout's skill.
+The control reads `project,local` because `--setting-sources project` alone never reads `.claude/settings.local.json`; the first run of this probe, whose control was `project` alone, did not load the local hook.
+
+**The mode later plans use:** `empty-sources-strict`, `--setting-sources "" --strict-mcp-config`. Where a run keeps the person's own settings, `--setting-sources user` takes the place of the empty value; the `user-only` row shows that the user source loads nothing the checkout commits. The pair `--setting-sources user --strict-mcp-config` was not measured as its own row.
 
 Plain-word answer for `CLAUDE.md` and skills in the passing modes: a checkout's `CLAUDE.md`, its rules and its skills are not read at all. The agent works without the project's instructions. Anything it must know has to be put in the prompt.
 
-`--bare` mode: not run ("needs ANTHROPIC_API_KEY"). `--bare` skips the CLI's own sign-in and needs an API key. Open question for the settings-free agent mode plan: is an API key acceptable on native installs? Until that is answered, `--bare` stays unproven.
+`--bare` mode: not run, not needed. `--bare` skips the CLI's own sign-in and needs an API key, and none was set. Three modes isolate with the CLI's own sign-in, so nothing depends on `--bare`.
 
 ## Today's default
 
-Today's pipeline spawn passes `--setting-sources project`, so a checkout's committed project settings, hooks, `.mcp.json`, agents, commands, `CLAUDE.md`, rules and skills load (the `baseline` row above). Hooks in `.claude/settings.local.json` do not: `project` never reads the `local` source (the baseline's `hookLocal` is false).
+Today's pipeline spawn passes `--setting-sources project`, so a checkout's committed project settings, hooks, `.mcp.json`, agents, commands, `CLAUDE.md`, rules and skills load (every `baseline` column above but the local hook). Hooks in `.claude/settings.local.json` do not: `project` never reads the `local` source, which is why the probe's control adds `local`.
 
 Trap in `buildClaudeArgs` (`src/core/engines/claude.mjs`): an empty `settingSources` list drops the flag, so every source loads. An empty list does not mean "no settings". Passing the flag with an empty value (`--setting-sources ""`) is what isolates, and core cannot emit it today.

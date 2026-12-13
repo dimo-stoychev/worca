@@ -571,3 +571,41 @@ test('gate evidence: a directory or an oversize file named evidence.json is refu
   const r2 = readEvidenceDir({ dir: dir2, head: 'a'.repeat(40), required: true });
   assert.equal(r2.evidence, null);
 });
+
+test('diff: a rename whose new name repeats the header text is keyed by its real new path', () => {
+  const real = 'evil.mjs b/docs/q b/evil.mjs';
+  const text = [
+    `diff --git a/docs/q b/${real}`,
+    'similarity index 90%', 'rename from docs/q', `rename to ${real}`, '@@ -1 +1 @@', '-a', '+eval(x)',
+  ].join('\n');
+  assert.deepEqual([...parseUnifiedDiff(text).keys()], [real]);
+});
+
+test('diff: given the changed paths, sections are keyed by them and no path is ever left out', () => {
+  const text = [
+    'diff --git a/docs/a.md b/docs/a.md', '--- a/docs/a.md', '+++ b/docs/a.md', '@@ -0,0 +1 @@', '+doc',
+    'diff --git a/x b/x', '@@ -0,0 +1 @@', '+code',
+  ].join('\n');
+  const m = parseUnifiedDiff(text, ['src/real.mjs', 'src/other.mjs']);
+  assert.deepEqual([...m.keys()], ['src/real.mjs', 'src/other.mjs']);
+  assert.deepEqual(m.get('src/real.mjs').added.map((x) => x.text), ['doc']);
+  // Counts that disagree: every given path stays, and a section with no path keeps its raw header (never a docs path).
+  assert.deepEqual([...parseUnifiedDiff(text, ['src/real.mjs']).keys()], ['src/real.mjs', 'a/x b/x']);
+  assert.deepEqual([...parseUnifiedDiff(text, ['docs/a.md', 'b', 'src/c.mjs']).keys()], ['docs/a.md', 'b', 'src/c.mjs']);
+});
+
+test('gate: a code file renamed so its diff header reads like a docs path is still reviewed', async () => {
+  const dir = gitDir('prgate');
+  const body = Array.from({ length: 20 }, (_, i) => `export const v${i} = ${i};\n`).join('');
+  commit(dir, { 'README.md': '# hi\n', 'docs/q': body }, 'first');
+  git(dir, 'branch', 'pr-base');
+  git(dir, 'rm', '-q', 'docs/q');
+  commit(dir, { 'evil.mjs b/docs/q b/evil.mjs': `${body}eval(process.argv[2]);\n` }, 'rename');
+  const { env, out } = envelope(dir);
+  const r = await gate(env);
+  assert.deepEqual(r.verdict.issues, [], 'not skipped');
+  assert.match(readFileSync(join(out, 'skip.md'), 'utf8'), /Not skipped\./);
+  const scan = JSON.parse(readFileSync(join(out, 'scan.json'), 'utf8'));
+  assert.equal(scan.areas.docs, undefined);
+  assert.equal(scan.areas.code, 1);
+});

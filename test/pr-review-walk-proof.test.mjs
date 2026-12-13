@@ -122,6 +122,8 @@ test('walk: the impl row is a valid verdict the review automation can post', () 
   assert.equal(posted.event, 'COMMENT');
   assert.ok(posted.body && posted.body.trim().length > 0);
   assert.ok((posted.comments || []).some((c) => c.path === 'src/feature.mjs'), JSON.stringify(posted));
+  const inline = posted.comments.find((c) => c.path === 'src/feature.mjs');
+  assert.ok(inline.line >= 1 && inline.line <= 4, `line ${inline.line} is one of the four lines the second commit added`);
 });
 
 function implRows() {

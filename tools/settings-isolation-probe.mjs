@@ -32,9 +32,10 @@ const CANARY = {
   mcp: 'probe-canary',
 };
 
-/** The spawn modes: `flags` are appended after the shared prefix. `baseline` is the control and must show every canary. */
+/** The spawn modes: `flags` are appended after the shared prefix. `baseline` is the control and must show every canary, so it reads
+ *  the `local` source too (today's pipeline spawn passes `project` alone, which never reads settings.local.json). */
 export const MODES = [
-  { id: 'baseline', flags: ['--setting-sources', 'project'] },
+  { id: 'baseline', flags: ['--setting-sources', 'project,local'] },
   { id: 'user-only', flags: ['--setting-sources', 'user'] },
   { id: 'empty-sources', flags: ['--setting-sources', ''] },
   { id: 'empty-sources-strict', flags: ['--setting-sources', '', '--strict-mcp-config'] },

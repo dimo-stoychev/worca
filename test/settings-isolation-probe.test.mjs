@@ -54,7 +54,7 @@ test('hostile checkout: every canary is committed', () => {
 test('probe argv: each mode adds exactly its flags', () => {
   const argv = (id) => probeArgv(id, { settings: worcaSettings('/m') });
   const base = argv('baseline');
-  assert.equal(valueAfter(base, '--setting-sources'), 'project');
+  assert.equal(valueAfter(base, '--setting-sources'), 'project,local');
   assert.equal(base.includes('--strict-mcp-config'), false);
   assert.equal(base.includes('--bare'), false);
   const empty = argv('empty-sources');

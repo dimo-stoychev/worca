@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitDir } from './helpers/git-dir.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
-import { main } from '../plugins/pr-review/ci/evidence/run-evidence.mjs';
+import { main, settleChecks } from '../plugins/pr-review/ci/evidence/run-evidence.mjs';
 import { parseEvidenceText } from '../plugins/pr-review/ci/evidence/format.mjs';
 
 const CRITERIA = '.pr-review';
@@ -309,4 +309,48 @@ test("runner: a project command's 120 passing checks are capped and cannot push 
   assert.ok(e.checks.some((c) => c.id.startsWith('route-')));
   assert.equal(e.checks.find((c) => c.id === 'cmd-invalid').status, 'fail');
   assert.equal(e.status, 'failed');
+});
+
+test('runner: a performance metric the page breaks does not discard the other checks', async () => {
+  // the fake page answers every evaluate with 'ok', so no timing metric is a number
+  const r = repo({ config: { ...CONFIG, performance: { enabled: true, reps: 1 } } });
+  const h = harness({ exits: { 'npm ci': 0 } });
+  const { out } = await run(r, h);
+  const e = readEvidence(out);
+  assert.notEqual(e.status, 'error');
+  assert.equal(e.checks.find((c) => c.id === 'route-1').status, 'pass');
+  assert.equal(e.checks.find((c) => c.id === 'perf-1').status, 'warn');
+  assert.equal(parseEvidenceText(JSON.stringify(e), { head: r.head }).ok, true);
+});
+
+const passCheck = (i) => ({ id: `c${i}`, kind: 'functional', name: `Check ${i}`, status: 'pass' });
+
+test('settle: a check that does not validate becomes its own failed check; the others stay', () => {
+  const bad = { id: 'perf-1', kind: 'performance', name: 'Performance /', status: 'pass', metrics: { loadMs: NaN } };
+  const noId = { id: 'Not An Id', kind: 'nope', name: 'x', status: 'pass' };
+  const s = settleChecks([passCheck(1), bad, passCheck(1), noId]);
+  assert.deepEqual(s.checks.map((c) => [c.id, c.kind, c.status]), [['c1', 'functional', 'pass'], ['perf-1', 'performance', 'fail'], ['invalid-3', 'functional', 'fail']]);
+  assert.match(s.checks[1].detail, /^invalid check result: .*metric that is not a finite number/);
+  assert.equal(s.status, 'failed');
+  assert.equal(s.cut, 0);
+});
+
+test('settle: the status counts every check, and a cut list keeps the failing ones and says how many were cut', () => {
+  const all = Array.from({ length: 130 }, (_, i) => passCheck(i));
+  all[120] = { ...passCheck(120), status: 'fail' };
+  const s = settleChecks(all);
+  assert.equal(s.status, 'failed', 'the failing check is past the cap and still counts');
+  assert.equal(s.checks.length, 100);
+  assert.equal(s.cut, 31);
+  assert.ok(s.checks.some((c) => c.id === 'c120' && c.status === 'fail'), 'the failing check is shown');
+  const note = s.checks.at(-1);
+  assert.deepEqual([note.id, note.status, note.detail], ['checks-cut', 'warn', '31 more checks ran and are not shown; none of them failed']);
+
+  const many = settleChecks(Array.from({ length: 130 }, (_, i) => ({ ...passCheck(i), status: 'fail' })));
+  assert.equal(many.status, 'failed');
+  assert.equal(many.checks.length, 100);
+  assert.deepEqual([many.checks.at(-1).status, many.checks.at(-1).detail], ['fail', '31 more checks ran and are not shown; 31 of them failed']);
+
+  const fine = settleChecks(Array.from({ length: 100 }, (_, i) => passCheck(i)));
+  assert.deepEqual([fine.status, fine.checks.length, fine.cut], ['passed', 100, 0]);
 });

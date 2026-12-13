@@ -36,7 +36,7 @@ export function statusOfChecks(checks) {
   return checks.some((c) => c.status === 'fail') ? 'failed' : 'passed'
 }
 
-function checkError(c, i) {
+export function checkError(c, i) {
   const at = `check ${i + 1}`
   if (!isObject(c)) return `${at} is not an object.`
   for (const k of Object.keys(c)) {

@@ -1,0 +1,7 @@
+{
+  "name": "pr-review",
+  "version": "0.1.0",
+  "description": "Reviews pull requests with a ready-made workflow: a gate script, one reviewer per role, a challenge step and an assembled verdict. Labs (prReview).",
+  "license": "MIT",
+  "engines": { "worca-cc-api": ">=4 <5" }
+}

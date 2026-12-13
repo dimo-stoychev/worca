@@ -49,8 +49,21 @@ function headerPath(line) {
 }
 const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)/;
 
-// Parse a unified diff into per-file added/removed lines, keyed by the new path.
-export function parseUnifiedDiff(text) {
+/** The new path of every changed file, in diff order, from `git diff --name-status -z` output: NUL-separated, so
+ *  no path text can be read as anything else. A rename or copy lists its old path first; the new one is taken. */
+export function parseNameStatus(text) {
+  const parts = String(text).split('\0');
+  const paths = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    if (/^[RC]/.test(parts[i])) i += 1;
+    paths.push(parts[i + 1]);
+  }
+  return paths;
+}
+
+// Parse a unified diff into per-file added/removed lines, keyed by the new path. With `paths` (parseNameStatus),
+// the i-th file is keyed by paths[i] and the header text is not read for it; every given path is in the result.
+export function parseUnifiedDiff(text, paths = null) {
   const entries = [];
   let cur = null;
   let n = 0;
@@ -58,7 +71,8 @@ export function parseUnifiedDiff(text) {
   for (const raw of String(text).split('\n')) {
     const line = raw.length > MAX_LINE + 1 ? raw.slice(0, MAX_LINE + 1) : raw;
     if (line.startsWith('diff --git ')) {
-      const h = headerPath(line);
+      // More files than given paths: that file keeps its raw header as the key, which matches no docs or skip path.
+      const h = paths ? { key: paths[entries.length] ?? line.slice('diff --git '.length), ambiguous: false } : headerPath(line);
       cur = { status: 'M', added: [], removed: [] };
       entries.push({ key: h.key, ambiguous: h.ambiguous, file: cur });
       inHunk = false;
@@ -73,8 +87,10 @@ export function parseUnifiedDiff(text) {
     }
     if (!inHunk) {
       const entry = entries[entries.length - 1];
-      const named = /^(?:rename to |copy to |\+\+\+ b\/)(.+)$/.exec(line);
-      if (named && entry.ambiguous) {
+      // A rename or copy line names the new path outright; the header of a rename can read as another path.
+      const moved = paths ? null : /^(?:rename to |copy to )(.+)$/.exec(line);
+      const named = moved || /^\+\+\+ b\/(.+)$/.exec(line);
+      if (named && (moved || entry.ambiguous)) {
         entry.key = named[1];
         entry.ambiguous = false;
       }
@@ -91,5 +107,6 @@ export function parseUnifiedDiff(text) {
       n += 1;
     }
   }
+  for (const p of (paths || []).slice(entries.length)) entries.push({ key: p, file: { status: 'M', added: [], removed: [] } });
   return new Map(entries.map((e) => [e.key, e.file]));
 }
