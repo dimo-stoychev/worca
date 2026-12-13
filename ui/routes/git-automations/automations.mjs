@@ -84,6 +84,7 @@ app.post('/api/automations/rules', syncRoute(async (req, res) => {
   const v = validateAutomationRule(body, { scope: scope.scope });
   if (!v.ok) return badRequest(res, v.error);
   if (v.rule.workflowId) { try { await assertRunnableWorkflow(v.rule.workflowId); } catch (err) { return badRequest(res, err.message); } }
+  if (v.rule.options.replyWorkflowId) { try { await assertRunnableWorkflow(v.rule.options.replyWorkflowId); } catch (err) { return badRequest(res, err.message); } }
   if (!(await readGuardrailSet(v.rule.guardrailsId))) return badRequest(res, `unknown guardrailsId "${v.rule.guardrailsId}"`);
   const rule = createAutomationRule({ ...v.rule, projectKey: scope.projectKey, projectDir: scope.projectDir, repo: scope.repo || null,
     workspaceId: scope.workspaceId || null, createdBy: actorOf(req) });
@@ -101,8 +102,9 @@ app.patch('/api/automations/rules/:id', syncRoute(async (req, res) => {
   if (b.limits !== undefined && automationLimitsError(b.limits)) return badRequest(res, automationLimitsError(b.limits));
   if (b.limits !== undefined) patch.limits = normalizeAutomationLimits(b.limits, cur.scope === 'workspace' ? AUTOMATION_WORKSPACE_LIMITS : AUTOMATION_DEFAULT_LIMITS);
   if (b.options !== undefined) {
-    const oe = automationOptionsError(b.options && typeof b.options === 'object' ? { ...cur.options, ...b.options } : b.options, { event: cur.event, action: cur.action });
+    const oe = automationOptionsError(b.options && typeof b.options === 'object' ? { ...cur.options, ...b.options } : b.options, { event: cur.event, action: cur.action, prReview: flagEnabled('prReview') });
     if (oe) return badRequest(res, oe);
+    if (b.options?.replyWorkflowId) { try { await assertRunnableWorkflow(b.options.replyWorkflowId); } catch (err) { return badRequest(res, err.message); } }
     patch.options = b.options || {};
   }
   if (b.workflowId !== undefined) {

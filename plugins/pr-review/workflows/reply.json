@@ -1,0 +1,24 @@
+{
+  "name": "PR review: reply",
+  "version": 2,
+  "domain": "coding",
+  "nodes": [
+    { "id": "n_task", "kind": "task", "x": 40, "y": 200, "config": {} },
+    { "id": "n_rgate", "kind": "script", "key": "prReviewReplyGate", "x": 320, "y": 200, "config": {} },
+    { "id": "n_reply", "kind": "agent", "key": "prReviewReply", "x": 600, "y": 120, "config": {} },
+    { "id": "n_rasm", "kind": "script", "key": "prReviewReplyAssemble", "x": 880, "y": 120, "config": { "awaitAll": true } },
+    { "id": "n_out", "kind": "or", "x": 1160, "y": 200, "config": { "arity": 2 } },
+    { "id": "n_end", "kind": "end", "x": 1440, "y": 200, "config": {} }
+  ],
+  "wires": [
+    { "id": "w1", "from": { "node": "n_task", "port": "task" }, "to": { "node": "n_rgate", "port": "task" } },
+    { "id": "w2", "from": { "node": "n_rgate", "port": "thread" }, "to": { "node": "n_reply", "port": "thread" } },
+    { "id": "w3", "from": { "node": "n_rgate", "port": "issue" }, "to": { "node": "n_reply", "port": "issue" } },
+    { "id": "w4", "from": { "node": "n_reply", "port": "replied" }, "to": { "node": "n_rasm", "port": "replied" } },
+    { "id": "w5", "from": { "node": "n_rgate", "port": "issue" }, "to": { "node": "n_rasm", "port": "issue" } },
+    { "id": "w6", "from": { "node": "n_rgate", "port": "skipped" }, "to": { "node": "n_out", "port": "in1" } },
+    { "id": "w7", "from": { "node": "n_rasm", "port": "reply" }, "to": { "node": "n_out", "port": "in2" } },
+    { "id": "w9", "from": { "node": "n_task", "port": "task" }, "to": { "node": "n_rasm", "port": "task" } },
+    { "id": "w8", "from": { "node": "n_out", "port": "out" }, "to": { "node": "n_end", "port": "result" } }
+  ]
+}

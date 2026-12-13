@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "no-thread",
+      "name": "A task without a review thread is skipped",
+      "params": {},
+      "inputs": { "task": { "text": "# A task\n" } },
+      "cwd": { "kind": "scratch" },
+      "expect": { "verdict": "blocking", "fired": ["skipped"] }
+    }
+  ]
+}

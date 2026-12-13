@@ -15,6 +15,7 @@ Two events are supported today:
 | Issue opened | A new issue is opened. If Worca skipped it because its author is not a collaborator, it looks again when a label is added (see [Who can start a run](#who-can-start-a-run)). |
 | PR created or ready | A pull request is created, or a draft is marked ready for review. A review rule also looks at every new head commit pushed to the PR. |
 | Issue comment | A trusted author comments on an issue a rule that **re-runs on comments** has already handled: another round of that rule (see [Comments and debounce](#comments-and-debounce)). |
+| PR comment | Labs, `prReview`: a trusted author comments on a pull request a review rule has reviewed, or answers in a review thread Worca started (see [On pull requests](#comments-and-debounce)). |
 
 Editing an issue or a PR never starts a run. Neither do Worca's own comments or Worca's own PRs.
 
@@ -83,7 +84,9 @@ and optionally:
 - **Limits**: runs per day (default 10), a cost cap per run (default $5) and how many event runs may
   run at once in the project (default 1).
 - **Re-run on comments** (`options.comments`, "Issue opened" rules that run a workflow): a trusted author's new comment
-  starts another round. See [Comments and debounce](#comments-and-debounce).
+  starts another round. See [Comments and debounce](#comments-and-debounce). A "PR created or ready" review rule
+  also takes `options.replyWorkflowId`, the workflow that answers review threads (see
+  [Answers to the review](pr-review.md#answers-to-the-review)).
 - **Wait for quiet** (`options.debounceMinutes`, 0 to 60): an issue starts only after that many minutes without new
   activity. The default is 3 minutes for a rule that re-runs on comments and none for any other rule.
 
@@ -235,6 +238,14 @@ Restarts and missed polls start nothing twice: the waiting time, the newest acti
 owed follow-up are stored with the item, a comment no newer than that activity is ignored (so a webhook and a poll
 that both see it change nothing), and every start claims its row on the exact due time it read.
 
+
+#### On pull requests (Labs, `prReview`)
+
+On a pull request a review rule has reviewed, a trusted author's conversation comment queues another review on the
+current head. An answer in an inline thread Worca started runs the rule's reply workflow (`options.replyWorkflowId`),
+and the reply lands in that thread. A point that is fixed or withdrawn resolves the thread on GitHub and sets Fixed or
+Closed on Azure DevOps. Trust, debounce and limits work as for issues. Azure DevOps PR comments are polled only. See
+[Answers to the review](pr-review.md#answers-to-the-review).
 ## Workspaces
 
 A workspace page has its own **Automations** tab with the same switches and rules. It watches the repository of every
@@ -290,8 +301,9 @@ None of them has a Clarify step: nobody is watching an event run.
   cursor, and a repository is read once however many rules watch it. A project with no rules polls nothing.
 - **Hosted (webhooks).** Set `WORCA_GH_WEBHOOK_SECRET` and point a GitHub webhook at
   `https://<your worca>/api/ingress/github` with the same secret (content type `application/json`;
-  events: Issues, Pull requests, Issue comments). With a GitHub App, set the App's webhook URL and secret
-  instead and give it Issues and Pull requests read and write. Polling keeps running every 5 minutes as a
+  events: Issues, Pull requests, Issue comments, Pull request review comment; `pull_request_review_comment` (created) is the
+  one that answers a review thread). With a GitHub App, set the App's webhook URL and secret
+  instead and give it Issues and Pull requests read and write, and subscribe it to the "Pull request review comment" event. Polling keeps running every 5 minutes as a
   catch-up pass. Behind Cloudflare Access, add a **Bypass** policy for `/api/ingress/*` only
   ([remote access](remote-access.md)); the rest of the API stays behind Access.
 
@@ -394,6 +406,7 @@ GitHub App). Per-project GitHub identities (#705) will be used once they exist.
 - Assignee filters (start only for issues assigned to someone).
 - Cross-linking the PRs of a workspace fix on Azure DevOps (their descriptions do not list each other yet).
 - Waking a suspended hosted instance on a webhook.
+- Azure DevOps PR comment webhooks (its PR comments are polled only).
 
 ## API
 

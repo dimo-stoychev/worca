@@ -215,3 +215,27 @@ test('PATCH: a review rule names its workflow only with prReview on', async () =
     assert.equal((await call('PATCH', url, { workflowId: 'wf_missing' })).status, 400);
   } finally { process.env.WORCA_FLAGS = 'gitAutomations'; }
 });
+
+test('POST/PATCH: a PR review rule takes comments and replyWorkflowId only with prReview on; an unknown reply workflow is refused', async () => {
+  const body = { projectDir: repo, event: 'pr.opened', action: 'review', options: { comments: true } };
+  const off = await call('POST', '/api/automations/rules', body);
+  assert.equal(off.status, 400);
+  assert.equal((await off.json()).error, 'options.comments works on "Issue opened" rules that run a workflow');
+  const offReply = await call('POST', '/api/automations/rules', { ...body, options: { replyWorkflowId: 'wf_default' } });
+  assert.equal(offReply.status, 400);
+  process.env.WORCA_FLAGS = 'gitAutomations,prReview';
+  try {
+    const unknown = await call('POST', '/api/automations/rules', { ...body, options: { comments: true, replyWorkflowId: 'wf_missing' } });
+    assert.equal(unknown.status, 400);
+    const c = await call('POST', '/api/automations/rules', { ...body, options: { comments: true, replyWorkflowId: 'wf_default' } });
+    assert.equal(c.status, 201);
+    const { rule } = await c.json();
+    assert.equal(rule.options.replyWorkflowId, 'wf_default');
+    const url = `/api/automations/rules/${rule.id}`;
+    assert.equal((await call('PATCH', url, { options: { replyWorkflowId: 'wf_missing' } })).status, 400);
+    assert.equal((await call('PATCH', url, { options: { debounceMinutes: 4 } })).status, 200);
+  } finally { process.env.WORCA_FLAGS = 'gitAutomations'; }
+  const patchOff = await call('POST', '/api/automations/rules', { projectDir: repo, event: 'pr.opened', action: 'review' });
+  const ruleOff = (await patchOff.json()).rule;
+  assert.equal((await call('PATCH', `/api/automations/rules/${ruleOff.id}`, { options: { comments: true } })).status, 400);
+});

@@ -1091,3 +1091,22 @@ test('engine: an issue skipped as missed starts once the trigger label is added;
   await h.engine.tick({ force: true });
   assert.equal(h.calls.start.length, 1);
 });
+
+test('webhook: without prComments, PR issue_comment and pull_request_review_comment give []', () => {
+  const repository = { full_name: REPO };
+  const comment = { id: 5, body: 'x', user: { login: 'carol' } };
+  assert.deepEqual(webhookEvents('issue_comment', { action: 'created', repository, issue: { number: 3, pull_request: {} }, comment }), []);
+  assert.deepEqual(webhookEvents('pull_request_review_comment', { action: 'created', repository, pull_request: { number: 3 }, comment }), []);
+});
+
+test('webhook: with prComments, a PR comment gives on \'pr\' and a review comment gives kind review-comment with the PR number', () => {
+  const repository = { full_name: REPO };
+  const comment = { id: 5, in_reply_to_id: 4, body: 'x', user: { login: 'carol' } };
+  assert.deepEqual(webhookEvents('issue_comment', { action: 'created', repository, issue: { number: 3, pull_request: {} }, comment }, { prComments: true }),
+    [{ kind: 'comment', repo: REPO, number: 3, comment, on: 'pr' }]);
+  const [item] = webhookEvents('pull_request_review_comment', { action: 'created', repository, pull_request: { number: 3 }, comment }, { prComments: true });
+  assert.equal(item.kind, 'review-comment');
+  assert.equal(item.number, 3);
+  assert.equal(item.comment.threadId, '4');
+  assert.deepEqual(webhookEvents('pull_request_review_comment', { action: 'edited', repository, pull_request: { number: 3 }, comment }, { prComments: true }), []);
+});

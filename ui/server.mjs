@@ -44,7 +44,7 @@ import {
   listArtifacts, listRunArtifacts, lookupPipelineRow, findPipelineRowById, readPipelineStateById, resolveIndexedArtifact, resolveIndexedArtifactForRow,
   folderApplyRetainFor, bareWorkspaceKey,
   resolveIndexedArtifactFileForRow, openArtifactUnder, readPromptFile, runDirForRow, recordArtifact, appendAudit,
-  persistMemberPrState, readMemberPrStates, readPipelineExtras,
+  persistMemberPrState, readMemberPrStates, readPipelineExtras, readReviewVerdict,
   checkoutRecordsFor, retainedWorkFor, runEngineOfRow, folderFacts, readRunResultsForRow,
 } from '../src/core/artifacts.mjs';
 import { FolderApplyError, folderMemberTarget, readFolderChanges, planFolderApply, applyFolderChanges, discardFolderChanges, releaseFolderCopy } from '../src/core/folder-apply.mjs';
@@ -284,7 +284,7 @@ import { checkBrokerAtBoot } from '../src/core/broker-boot.mjs';
 import { secretFileRefusals } from '../src/core/secret-files.mjs';
 import { sealGithubAppKey, loadAppConfig, appBotLogin } from '../src/core/github-app.mjs';
 import { createOwnIdentityResolver } from '../src/core/automation-identity.mjs';
-import { createGithubIssuePictures, githubLabelOps, githubReviewOps, newestItems } from '../src/core/automation-github.mjs';
+import { createGithubIssuePictures, githubLabelOps, githubReviewOps, githubThreadOps, newestItems } from '../src/core/automation-github.mjs';
 import { modelSlot, missingCredentials, describeMissing, workflowNeedsModel } from '../src/core/broker-routing.mjs';
 import { syncPluginSlots } from '../src/core/plugin-broker-slots.mjs';
 import { planClone, cloneProject, CloneError } from '../src/core/clone-project.mjs';
@@ -434,7 +434,7 @@ import { prNumberFromUrl, forgeOfPrUrl, FORGE_LABEL, REST_PR_FORGES } from '../s
 import { getWatch, setWatch, createPrWatcher, watchActive, FIX_WORKFLOW_ID, stoppedWatchFact } from '../src/core/pr-watch.mjs';
 import { onRunEnded } from '../src/core/pr-status-read.mjs';
 import {
-  createAutomationEngine, listRules as listAutomationRules, getRule as getAutomationRule, createRule as createAutomationRule,
+  createAutomationEngine, replyFromVerdict, listRules as listAutomationRules, getRule as getAutomationRule, createRule as createAutomationRule,
   updateRule as updateAutomationRule, deleteRule as deleteAutomationRule, validateRule as validateAutomationRule, listEvents as listAutomationEvents,
   autoHandleState, setAutoHandle, AUTO_HANDLE, verifyGithubSignature, recordDelivery, normalizeFilter as normalizeAutomationFilter,
   normalizeLimits as normalizeAutomationLimits, forgeOfRepo, DEFAULT_LIMITS as AUTOMATION_DEFAULT_LIMITS, TRIAGE_SYSTEM, triagePrompt, parseTriage, mockTriage,
@@ -6319,6 +6319,7 @@ const automationHost = {
   ownLogins: (repo) => automationOwnIdentity(repo),
   addLabels: ({ repo, number, labels }) => ghApi({ role: 'write', repo, method: 'POST', path: `repos/${repo}/issues/${Number(number)}/labels`, body: { labels } }),
   ...githubLabelOps(ghApi),
+  ...githubThreadOps(ghApi),
   // When `label` was last added: the issue's label events, oldest first, so the newest are on the last page.
   labeledAt: async ({ repo, number, label }) => {
     const path = `repos/${repo}/issues/${Number(number)}/events?per_page=100`;
@@ -6407,6 +6408,7 @@ const automations = createAutomationEngine({
   planText: automationPlanText,
   issuePictures: (a) => (/^dev\.azure\.com\//i.test(String(a.repo || '')) ? null : automationIssuePictures(a)),   // GitHub only
   reviews: runVerdicts,
+  replyVerdict: (id) => replyFromVerdict(readReviewVerdict(id, ['impl', 'impl-review'])),
   openDraftPr: (pipelineId) => automationDraftPr(pipelineId),
   workspaceMembers: (id) => automationWorkspaceMembers(id),
   runUrl: () => null,

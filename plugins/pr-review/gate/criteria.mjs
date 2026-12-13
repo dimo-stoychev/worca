@@ -209,6 +209,8 @@ function gitShow({ cwd, base, path }) {
   return r.stdout;
 }
 
+export { gitShow as readBaseFile };
+
 function loadDefault(defaultsDir, name) {
   const r = validateCriteria(name, JSON.parse(readFileSync(join(defaultsDir, name), 'utf8')));
   if (!r.ok) throw new Error(`the plugin's default ${name} is not valid: ${r.errors[0]}`);

@@ -81,6 +81,69 @@ export function githubLabelOps(ghApi) {
   };
 }
 
+/** One inline review comment as the automations read it (threadId is the root comment's id, as a string). */
+export function reviewCommentOf(raw) {
+  const c = raw || {};
+  return {
+    id: c.id,
+    number: Number(/\/pulls\/(\d+)/.exec(String(c.pull_request_url || ''))?.[1]) || null,
+    threadId: String(c.in_reply_to_id ?? c.id),
+    inReplyTo: c.in_reply_to_id ?? null,
+    path: c.path ?? null,
+    line: c.line ?? c.original_line ?? null,
+    body: c.body ?? '',
+    user: { login: c.user?.login ?? '', type: c.user?.type ?? '' },
+    author_association: c.author_association ?? 'NONE',
+    performed_via_github_app: c.performed_via_github_app ?? null,
+    reviewId: c.pull_request_review_id ?? null,
+    created_at: c.created_at,
+    updated_at: c.updated_at,
+  };
+}
+
+const THREADS_QUERY = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{id isResolved comments(first:1){nodes{databaseId}}}}}}}';
+const RESOLVE_MUTATION = 'mutation($threadId:ID!){resolveReviewThread(input:{threadId:$threadId}){thread{id isResolved}}}';
+
+/** reviewComments, reviewThread, replyInThread and setThreadState for the automation host (inline review threads). */
+export function githubThreadOps(ghApi) {
+  const graphql = (repo, role, query, variables) => ghApi({ role, repo, method: 'POST', path: 'graphql', body: { query, variables } });
+  const gqlFailure = (r) => (!r.ok ? r : Array.isArray(r.json?.errors) && r.json.errors.length
+    ? { ok: false, error: String(r.json.errors[0]?.message || 'GitHub GraphQL returned errors') } : null);
+  return {
+    reviewComments: async ({ repo, since }) => {
+      const q = new URLSearchParams({ sort: 'updated', direction: 'asc', since, per_page: '100' });
+      const r = await ghApi({ repo, path: `repos/${repo}/pulls/comments?${q}` });
+      return r.ok ? { ok: true, items: (Array.isArray(r.json) ? r.json : []).map(reviewCommentOf) } : r;
+    },
+    reviewThread: async ({ repo, number, threadId }) => {
+      const root = await ghApi({ repo, path: `repos/${repo}/pulls/comments/${encodeURIComponent(threadId)}` });
+      if (!root.ok) return root;
+      const all = await newestItems(ghApi, { repo, path: `repos/${repo}/pulls/${Number(number)}/comments`, want: 100 });
+      if (!all.ok) return all;
+      const rootId = String(root.json?.id);
+      const replies = all.items.filter((c) => String(c.in_reply_to_id) === rootId && String(c.id) !== rootId);
+      const comments = [root.json, ...replies].map(reviewCommentOf)
+        .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || a.id - b.id);
+      return { ok: true, thread: { id: rootId, number: Number(number), path: comments[0].path, line: comments[0].line, comments } };
+    },
+    replyInThread: ({ repo, number, threadId, body }) => ghApi({ role: 'write', repo, method: 'POST',
+      path: `repos/${repo}/pulls/${Number(number)}/comments/${encodeURIComponent(threadId)}/replies`, body: { body } }),
+    // 'fixed' and 'withdrawn' both resolve the thread.
+    setThreadState: async ({ repo, number, threadId }) => {
+      const [owner, name] = String(repo).split('/');
+      const read = await graphql(repo, 'read', THREADS_QUERY, { owner, name, number: Number(number) });
+      const bad = gqlFailure(read);
+      if (bad) return bad;
+      const nodes = read.json?.data?.repository?.pullRequest?.reviewThreads?.nodes || [];
+      const node = nodes.find((n) => String(n?.comments?.nodes?.[0]?.databaseId) === String(threadId));
+      if (!node) return { ok: false, error: 'thread not found' };
+      if (node.isResolved) return { ok: true, already: true };
+      const write = await graphql(repo, 'write', RESOLVE_MUTATION, { threadId: node.id });
+      return gqlFailure(write) || { ok: true };
+    },
+  };
+}
+
 /**
  * Where an issue's pictures may come from, under the same trust gate as starting a run: the issue body when its author
  * is trusted (or a maintainer's trigger label let it in: `issueTrusted`) and comments by trusted commenters. Never

@@ -44370,7 +44370,9 @@ async function buildAutomationsTab(sec, { target, where, stale, reload, openRun 
           options: [{ value: 'wf_default', text: 'Default' }, ...workflows.filter((w) => w.id !== 'wf_default').map((w) => ({ value: w.id, text: w.name }))] },
         { id: 'labels', label: 'Only with these labels', placeholder: 'bug, regression', hint: 'Comma separated; empty: any.' },
         { id: 'excludeLabels', label: 'Skip issues with these labels', placeholder: 'status: in progress, wontfix', hint: 'Comma separated. Any one of them stops the rule.' },
-        { id: 'comments', label: 'Run again on new comments (issues, run a workflow)', value: 'no', options: [{ value: 'no', text: 'No' }, { value: 'yes', text: 'Yes, a trusted author\'s new comment starts another round' }] },
+        { id: 'comments', label: flagOn('prReview') ? 'Run again on new comments (issues: run a workflow; PRs: review again and answer review threads)' : 'Run again on new comments (issues, run a workflow)', value: 'no', options: [{ value: 'no', text: 'No' }, { value: 'yes', text: 'Yes, a trusted author\'s new comment starts another round' }] },
+        ...(flagOn('prReview') ? [{ id: 'replyWorkflowId', label: 'Answer review threads with (PR review rules that run again on comments)', value: 'none',
+          options: [{ value: 'none', text: 'None' }, { value: 'wf_default', text: 'Default' }, ...workflows.filter((w) => w.id !== 'wf_default').map((w) => ({ value: w.id, text: w.name }))] }] : []),
         { id: 'debounceMinutes', label: 'Wait for quiet (minutes)', placeholder: '3 with comments, else 0', hint: 'A run starts only after this long without a new issue or trusted comment.' },
         { id: 'labelMap', label: 'Labels for the workflow\'s values (comment and labels rule)', placeholder: 'needs-info = status: needs clarification; S = size: S',
           hint: 'value = label name, separated by ; (size=M = size: M when a value means different things).' },
@@ -44391,7 +44393,8 @@ async function buildAutomationsTab(sec, { target, where, stale, reload, openRun 
         ...(v.comments === 'yes' && (action === 'run' || action === 'triage') ? { comments: true } : {}),
         ...(String(v.debounceMinutes || '').trim() ? { debounceMinutes: v.debounceMinutes } : {}),
         ...(action === 'triage' ? { labelMap, labelGroups } : {}),
-      } : {};
+      } : event === 'pr.opened' && action === 'review' && flagOn('prReview') && v.comments === 'yes'
+        ? { comments: true, ...(v.replyWorkflowId && v.replyWorkflowId !== 'none' ? { replyWorkflowId: v.replyWorkflowId } : {}) } : {};
       const res = await mcpApi('POST', '/api/automations/rules', { ...target, event, action,
         ...(action === 'run' || ((action === 'triage' || (action === 'review' && flagOn('prReview'))) && v.workflowId !== 'wf_default') ? { workflowId: v.workflowId } : {}),
         options,

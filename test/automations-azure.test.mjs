@@ -230,3 +230,41 @@ test('an `azure` run source keeps the work item, and the draft PR links it', asy
   const gh = await resolveTaskInput({ type: 'github', kind: 'issue', repo: 'o/r', number: 2, url: 'https://github.com/o/r/issues/2', prompt: 'p' });
   assert.equal(gh.sourceMeta.taskId, 'o/r#2');
 });
+
+const threadsOf = () => [
+  { id: 11, status: 'active', threadContext: { filePath: '/src/a.js', rightFileStart: { line: 4, offset: 1 } }, comments: [
+    { id: 1, commentType: 'text', content: 'Bad', author: { uniqueName: 'bot@acme.com' }, publishedDate: iso(T0), lastUpdatedDate: iso(T0) },
+    { id: 2, commentType: 'text', content: 'No, fine', author: { uniqueName: 'jane@acme.com' }, publishedDate: iso(T0 + 120_000), lastUpdatedDate: iso(T0 + 120_000) },
+    { id: 3, commentType: 'text', content: 'gone', isDeleted: true, author: { uniqueName: 'jane@acme.com' }, publishedDate: iso(T0 + 130_000), lastUpdatedDate: iso(T0 + 130_000) },
+    { id: 4, commentType: 'system', content: 'voted', author: { uniqueName: 'jane@acme.com' }, publishedDate: iso(T0 + 140_000), lastUpdatedDate: iso(T0 + 140_000) }] },
+  { id: 12, status: 'closed', comments: [
+    { id: 1, commentType: 'text', content: 'Top level', author: { uniqueName: 'jane@acme.com' }, publishedDate: iso(T0 + 150_000), lastUpdatedDate: iso(T0 + 150_000) }] },
+];
+
+test('PR threads: reviewComments maps thread comments, skips deleted and system comments, and honours since', async () => {
+  const calls = fakeAzure([[/pullRequests\/7\/threads\/11/, () => [200, threadsOf()[0]]], [/pullRequests\/7\/threads/, () => [200, { value: threadsOf() }]]]);
+  const host = createAzureAutomationHost({ env: ENV });
+  const all = await host.reviewComments({ repo: REPO, since: null, numbers: [7] });
+  assert.deepEqual(all.items.map((x) => x.id), ['11.1', '11.2', '12.1']);
+  assert.deepEqual(all.items[1], { id: '11.2', threadId: '11', inReplyTo: 1, path: 'src/a.js', line: 4, body: 'No, fine',
+    user: { login: 'jane@acme.com' }, author_association: 'MEMBER', created_at: iso(T0 + 120_000), updated_at: iso(T0 + 120_000), number: 7 });
+  assert.equal(all.items[0].inReplyTo, null);
+  assert.equal(all.items[2].path, undefined);
+  assert.equal(calls[0].auth, basic('code-pat'));
+  const later = await host.reviewComments({ repo: REPO, since: iso(T0 + 120_000), numbers: [7] });
+  assert.deepEqual(later.items.map((x) => x.id), ['12.1']);
+  const one = await host.reviewThread({ repo: REPO, number: 7, threadId: '11' });
+  assert.equal(one.ok, true);
+  assert.deepEqual([one.thread.id, one.thread.number, one.thread.path, one.thread.line, one.thread.comments.map((x) => x.id)], ['11', 7, 'src/a.js', 4, ['11.1', '11.2']]);
+});
+
+test('PR threads: replyInThread posts parentCommentId 1; setThreadState PATCHes status 2 for fixed and 4 for withdrawn', async () => {
+  const calls = fakeAzure([[/threads\/11\/comments/, () => [200, { id: 5 }]], [/threads\/11/, () => [200, {}]]]);
+  const host = createAzureAutomationHost({ env: ENV });
+  assert.deepEqual(await host.replyInThread({ repo: REPO, number: 7, threadId: '11', body: 'Done' }), { ok: true, id: 5 });
+  assert.deepEqual(calls[0].body, { content: 'Done', parentCommentId: 1, commentType: 1 });
+  assert.equal(calls[0].method, 'POST');
+  assert.equal((await host.setThreadState({ repo: REPO, number: 7, threadId: '11', state: 'fixed' })).ok, true);
+  assert.equal((await host.setThreadState({ repo: REPO, number: 7, threadId: '11', state: 'withdrawn' })).ok, true);
+  assert.deepEqual(calls.slice(1).map((c) => [c.method, c.body]), [['PATCH', { status: 2 }], ['PATCH', { status: 4 }]]);
+});

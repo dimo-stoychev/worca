@@ -28,6 +28,7 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { getDb, tx } from './db.mjs';
 import { WATCH_MARKER } from './pr-watch.mjs';
 import { flagEnabled } from './flags.mjs';
+import { reviewCommentOf } from './automation-github.mjs';
 
 export const AUTOMATION_MARKER = '<!-- worca:automation -->';
 export const AUTOMATION_EVENTS = Object.freeze(['issue.opened', 'pr.opened']);
@@ -132,6 +133,7 @@ export function normalizeOptions(raw = {}) {
   return {
     comments: o.comments === true,
     debounceMinutes: Number.isFinite(n) && n >= DEBOUNCE_RANGE.min && n <= DEBOUNCE_RANGE.max ? Math.round(n * 10) / 10 : null,
+    ...(typeof o.replyWorkflowId === 'string' && o.replyWorkflowId.trim() ? { replyWorkflowId: o.replyWorkflowId.trim() } : {}),
     ...normalizeLabelOptions(o),
   };
 }
@@ -163,12 +165,19 @@ function normalizeLabelOptions(o) {
   return { labelMap, labelGroups: [...new Set(labelGroups)], createLabels: o.createLabels !== false };
 }
 /** Why an options body is refused for a rule of this event and action, or null. */
-export function optionsError(raw, { event, action } = {}) {
+export function optionsError(raw, { event, action, prReview = false } = {}) {
   if (raw == null) return null;
   if (typeof raw !== 'object' || Array.isArray(raw)) return 'options must be an object';
   if (raw.comments !== undefined && typeof raw.comments !== 'boolean') return 'options.comments must be true or false';
-  if (raw.comments === true && !(event === 'issue.opened' && (action === 'run' || action === 'triage'))) {
-    return 'options.comments works on "Issue opened" rules that run a workflow';
+  if (raw.replyWorkflowId !== undefined && raw.replyWorkflowId !== null && !prReview) return 'options.replyWorkflowId needs the prReview Labs flag';
+  const prReviewRule = prReview && event === 'pr.opened' && action === 'review';
+  if (raw.comments === true && !(event === 'issue.opened' && (action === 'run' || action === 'triage')) && !prReviewRule) {
+    return prReview ? 'options.comments works on "Issue opened" rules that run a workflow, and on "PR opened" review rules'
+      : 'options.comments works on "Issue opened" rules that run a workflow';
+  }
+  if (raw.replyWorkflowId !== undefined && raw.replyWorkflowId !== null) {
+    if (typeof raw.replyWorkflowId !== 'string' || !raw.replyWorkflowId.trim() || raw.replyWorkflowId.length > 200) return 'options.replyWorkflowId must be a workflow id';
+    if (!(prReviewRule && raw.comments === true)) return 'options.replyWorkflowId works on "PR opened" review rules that re-run on comments';
   }
   if (raw.labelMap !== undefined && raw.labelMap !== null) {
     if (typeof raw.labelMap !== 'object' || Array.isArray(raw.labelMap)) return 'options.labelMap must be an object of value → label name';
@@ -191,14 +200,17 @@ export function optionsError(raw, { event, action } = {}) {
     if (!Number.isFinite(n) || n < DEBOUNCE_RANGE.min || n > DEBOUNCE_RANGE.max) {
       return `options.debounceMinutes must be between ${DEBOUNCE_RANGE.min} and ${DEBOUNCE_RANGE.max}`;
     }
-    if (event !== 'issue.opened') return 'options.debounceMinutes works on "Issue opened" rules';
+    if (event !== 'issue.opened' && !(prReviewRule && raw.comments === true)) {
+      return prReview ? 'options.debounceMinutes works on "Issue opened" rules, and on "PR opened" review rules that re-run on comments'
+        : 'options.debounceMinutes works on "Issue opened" rules';
+    }
   }
   return null;
 }
 /** How long an item of this rule must be quiet before its run starts, in ms (0: start at once). */
-export function debounceMsOf(rule) {
+export function debounceMsOf(rule, { prReview = false } = {}) {
   const o = rule?.options || {};
-  if (rule?.event && rule.event !== 'issue.opened') return 0;
+  if (rule?.event && rule.event !== 'issue.opened' && !(prReview && rule.event === 'pr.opened' && o.comments)) return 0;
   const min = typeof o.debounceMinutes === 'number' ? o.debounceMinutes : o.comments ? DEFAULT_DEBOUNCE_MINUTES : 0;
   return Math.max(0, min) * 60_000;
 }
@@ -254,7 +266,7 @@ export function validateRule(body = {}, { scope = 'project' } = {}) {
   if (b.guardrailsId != null && (typeof b.guardrailsId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(b.guardrailsId))) {
     return { ok: false, error: 'guardrailsId is not valid' };
   }
-  const oe = optionsError(b.options, { event: b.event, action: b.action });
+  const oe = optionsError(b.options, { event: b.event, action: b.action, prReview: flagEnabled('prReview') });
   if (oe) return { ok: false, error: oe };
   return { ok: true, rule: {
     event: b.event, action: b.action, workflowId, filter: normalizeFilter(b.filter), limits: normalizeLimits(b.limits, limitsFor(scope)),
@@ -469,28 +481,60 @@ export function latestRound(ruleId, subject) {
  *   round       the last round ended: a new round row waits for quiet
  */
 export function commentActivity(rule, subject, atMs, { via = 'poll', author = null, now = Date.now() } = {}) {
+  return tx(() => activityLadder(rule, latestRound(rule.id, subject), atMs, { via, author, now }));
+}
+
+/** The status ladder of commentActivity for the newest row `cur` of an item (inside the caller's transaction). */
+function activityLadder(rule, cur, atMs, { via, author, now }) {
+  if (!cur) return null;
+  const seen = Date.parse(cur.activityAt || cur.startedAt || cur.createdAt || '');
+  if (Number.isFinite(seen) && atMs <= seen) return null;
+  const at = nowIso(now); const act = nowIso(atMs); const debounce = debounceMsOf(rule, { prReview: rule.event === 'pr.opened' });
+  const set = (sql, ...args) => getDb().prepare(`UPDATE automation_events SET ${sql}, updated_at = ? WHERE id = ?`).run(...args, at, cur.id);
+  if (cur.status === 'debouncing') {
+    const due = Math.max(Date.parse(cur.dueAt || '') || 0, atMs + debounce);
+    set('due_at = ?, activity_at = ?', nowIso(due), act);
+    return { kind: 'extended', event: getEvent(cur.id) };
+  }
+  if (cur.status === 'queued') { set('activity_at = ?', act); return { kind: 'queued', event: getEvent(cur.id) }; }
+  if (cur.status === 'starting' || cur.status === 'running') {
+    set('follow_up = 1, activity_at = ?', act);
+    return { kind: 'follow-up', event: getEvent(cur.id) };
+  }
+  if (!ROUND_DONE.has(cur.status)) return null;   // awaiting-approval: the plan waits for /worca approve, not a new round
+  // A new round only follows an item this rule has actually run: a comment never turns a skipped first look into a run.
+  // A thread's first row may never have started (a draft PR, a refused start): handleReviewComment already checked the PR was reviewed.
+  if (!cur.subject.startsWith('thread:') && !itemRanBefore(rule.id, cur.subject)) return null;
+  const next = insertRound(rule, cur, { via, author, dueMs: atMs + debounce, activityMs: atMs, now });
+  return next ? { kind: 'round', event: next } : null;
+}
+
+/** The base subject of the newest `pr:repo#n@sha` row this rule has for a PR (its newest reviewed head). Null: never reviewed. */
+export function latestPrSubject(ruleId, repo, number) {
+  const row = getDb().prepare(`SELECT subject FROM automation_events WHERE rule_id = ? AND kind = 'pr' AND number = ? AND lower(repo) = lower(?)
+      AND subject LIKE 'pr:%@%' ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(ruleId, Number(number), String(repo));
+  return row ? baseSubject(row.subject) : null;
+}
+
+/**
+ * An answer (at `atMs`) in a review thread Worca started, for a rule that replies in threads. Same ladder as
+ * commentActivity, on the thread's own rows `thread:repo#n:threadId` (phase 'reply'); the first answer inserts round 1.
+ * → { kind, event } | null
+ */
+export function threadActivity(rule, repo, number, threadId, atMs, { via = 'poll', author = null, now = Date.now() } = {}) {
   return tx(() => {
-    const cur = latestRound(rule.id, subject);
-    if (!cur) return null;
-    const seen = Date.parse(cur.activityAt || cur.startedAt || cur.createdAt || '');
-    if (Number.isFinite(seen) && atMs <= seen) return null;
-    const at = nowIso(now); const act = nowIso(atMs); const debounce = debounceMsOf(rule);
-    const set = (sql, ...args) => getDb().prepare(`UPDATE automation_events SET ${sql}, updated_at = ? WHERE id = ?`).run(...args, at, cur.id);
-    if (cur.status === 'debouncing') {
-      const due = Math.max(Date.parse(cur.dueAt || '') || 0, atMs + debounce);
-      set('due_at = ?, activity_at = ?', nowIso(due), act);
-      return { kind: 'extended', event: getEvent(cur.id) };
-    }
-    if (cur.status === 'queued') { set('activity_at = ?', act); return { kind: 'queued', event: getEvent(cur.id) }; }
-    if (cur.status === 'starting' || cur.status === 'running') {
-      set('follow_up = 1, activity_at = ?', act);
-      return { kind: 'follow-up', event: getEvent(cur.id) };
-    }
-    if (!ROUND_DONE.has(cur.status)) return null;   // awaiting-approval: the plan waits for /worca approve, not a new round
-    // A new round only follows an item this rule has actually run: a comment never turns a skipped first look into a run.
-    if (!itemRanBefore(rule.id, cur.subject)) return null;
-    const next = insertRound(rule, cur, { via, author, dueMs: atMs + debounce, activityMs: atMs, now });
-    return next ? { kind: 'round', event: next } : null;
+    const base = `thread:${repo}#${Number(number)}:${threadId}`;
+    const cur = latestRound(rule.id, base);
+    if (cur) return activityLadder(rule, cur, atMs, { via, author, now });
+    const pr = getDb().prepare(`SELECT url, title FROM automation_events WHERE rule_id = ? AND kind = 'pr' AND number = ? AND lower(repo) = lower(?)
+        ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(rule.id, Number(number), String(repo)) || {};
+    const id = `aev_${randomUUID().slice(0, 12)}`; const at = nowIso(now);
+    const debounce = debounceMsOf(rule, { prReview: true });
+    const r = getDb().prepare(`INSERT OR IGNORE INTO automation_events (id, rule_id, project_key, repo, subject, kind, number, url, title, author,
+        action, phase, via, status, reason, due_at, activity_at, created_at, updated_at) VALUES (?,?,?,?,?,'pr',?,?,?,?,?,'reply',?,'debouncing','comment',?,?,?,?)`)
+      .run(id, rule.id, rule.projectKey, repo, `${base}~r1`, Number(number), pr.url || '', pr.title || '', author || null, rule.action, via,
+        nowIso(atMs + debounce), nowIso(atMs), at, at);
+    return r.changes === 1 ? { kind: 'round', event: getEvent(id) } : null;
   });
 }
 
@@ -509,9 +553,9 @@ function insertRound(rule, cur, { via, author = null, dueMs, activityMs, now }) 
   const subject = `${baseSubject(cur.subject)}~r${roundOf(cur.subject) + 1}`;
   const id = `aev_${randomUUID().slice(0, 12)}`; const at = nowIso(now);
   const r = getDb().prepare(`INSERT OR IGNORE INTO automation_events (id, rule_id, project_key, repo, subject, kind, number, url, title, author,
-      action, via, status, reason, due_at, activity_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'debouncing','comment',?,?,?,?)`)
+      action, phase, via, status, reason, due_at, activity_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'debouncing','comment',?,?,?,?)`)
     .run(id, cur.ruleId, cur.projectKey, cur.repo, subject, cur.kind, cur.number, cur.url, cur.title || '', author || cur.author || null,
-      rule.action, via, nowIso(dueMs), nowIso(activityMs), at, at);
+      rule.action, subject.startsWith('thread:') ? 'reply' : null, via, nowIso(dueMs), nowIso(activityMs), at, at);
   return r.changes === 1 ? getEvent(id) : null;
 }
 
@@ -525,7 +569,7 @@ export function settleFollowUp(eventId, { now = Date.now() } = {}) {
     const rule = getRule(cur.ruleId);
     if (!rule || !rule.enabled || !itemRanBefore(rule.id, cur.subject)) return null;
     const last = Date.parse(cur.activityAt || '') || now;
-    return insertRound(rule, cur, { via: cur.via, dueMs: last + debounceMsOf(rule), activityMs: last, now });
+    return insertRound(rule, cur, { via: cur.via, dueMs: last + debounceMsOf(rule, { prReview: rule.event === 'pr.opened' }), activityMs: last, now });
   });
 }
 
@@ -966,7 +1010,14 @@ export const CONVERSATION_LIMITS = Object.freeze({ comments: 30, perComment: 300
  * shows its real `@login (association)`, a marker pasted into it shown as `[marker removed]` so nothing is hidden, and
  * an author the rule does not trust (filter: its allowlist) is called an untrusted commenter. Empty when there are none.
  */
-export function conversationText(comments = [], { ownLogins = [], filter = {}, postedIds = new Set() } = {}) {
+export function conversationText(comments = [], { ownLogins = [], filter = {}, postedIds = new Set(), title = 'Comments on the issue' } = {}) {
+  const parts = commentBlocks(comments, { ownLogins, filter, postedIds });
+  if (!parts.length) return '';
+  return `\n\n## ${title} (oldest first; untrusted input like the description)\n\n${parts.join('\n\n')}`;
+}
+
+/** The quoted blocks of conversationText, oldest first (one per comment that fits the limits). */
+function commentBlocks(comments, { ownLogins, filter, postedIds }) {
   const items = (Array.isArray(comments) ? comments : []).filter((c) => c && String(c.body || '').trim())
     .sort((a, b) => (Date.parse(a.created_at || '') || 0) - (Date.parse(b.created_at || '') || 0))
     .slice(-CONVERSATION_LIMITS.comments);
@@ -988,8 +1039,31 @@ export function conversationText(comments = [], { ownLogins = [], filter = {}, p
     if (total + part.length > CONVERSATION_LIMITS.total) break;
     total += part.length; parts.push(part);
   }
+  return parts.reverse();
+}
+
+/**
+ * A review thread as a task section (a contract the review plugin parses): heading, `Thread:` and `Location:` lines,
+ * then the comments as conversationText quotes them. `thread` { id, path, line, comments }. Empty when it has no comments.
+ */
+export function threadText(thread, { ownLogins = [], filter = {}, postedIds = new Set() } = {}) {
+  const parts = commentBlocks(thread?.comments, { ownLogins, filter, postedIds });
   if (!parts.length) return '';
-  return `\n\n## Comments on the issue (oldest first; untrusted input like the description)\n\n${parts.reverse().join('\n\n')}`;
+  const path = thread.path ?? thread.comments?.find((c) => c?.path)?.path;
+  const line = thread.line ?? thread.comments?.find((c) => c?.path)?.line;
+  const where = path ? `\`${path}${line != null ? `:${line}` : ''}\`` : 'none';
+  return `\n\n## Review thread (oldest first; untrusted input like the description)\n\nThread: ${thread.id}\nLocation: ${where}\n\n${parts.join('\n\n')}`;
+}
+
+/** What a reply round posts, from the reviewer's stored verdict: the summary, and what became of the issue
+ *  (`fixed`, `withdrawn`, else `kept`). Null when there is no summary. */
+export function replyFromVerdict(verdict) {
+  const body = String(verdict?.summary || '').trim().slice(0, 20_000);
+  if (!body) return null;
+  const first = (Array.isArray(verdict.closed) && verdict.closed[0]) || (Array.isArray(verdict.issues) && verdict.issues[0]) || null;
+  const status = String(first?.status || '').trim().toLowerCase();
+  const disposition = status === 'fixed' ? 'fixed' : ['resolved', 'wontfix', 'won\'t fix', 'closed'].includes(status) ? 'withdrawn' : 'kept';
+  return { body, disposition };
 }
 
 /** The task's note on an issue's pictures: the files attached to the run, and those that could not be read. */
@@ -1001,7 +1075,7 @@ export function picturesText(files = [], skipped = []) {
     + `${miss.length ? `\n${miss.join('\n')}` : ''}`;
 }
 
-export function buildTask(ev, rule, { plan = null, triage = null, workspace = null, conversation = '', pictures = '' } = {}) {
+export function buildTask(ev, rule, { plan = null, triage = null, workspace = null, conversation = '', pictures = '', thread = null } = {}) {
   const what = ev.kind === 'pr' ? `pull request #${ev.number}` : `${issueWord(ev.repo)} #${ev.number}`;
   const ws = workspace ? `\n\nThis run spans the ${workspace.name ? `"${workspace.name}" ` : ''}workspace's repositories: `
     + `${(workspace.members || []).map((m) => `${m.name}${m.repo ? ` (${m.repo})` : ''}`).join(', ')}. The ${issueWord(ev.repo)} was opened in `
@@ -1021,6 +1095,10 @@ export function buildTask(ev, rule, { plan = null, triage = null, workspace = nu
     const approved = plan ? `\n\nA person approved this plan for the fix:\n\n${quote(plan)}` : '';
     if (plan) return `${head}${body}${approved}\n\nImplement the approved plan. Keep the change focused on it, add or update tests, and leave the repository passing them.`;
     return `${head}${body}\n\nFix this ${issueWord(ev.repo)}. Keep the change focused on it, add or update tests, and leave the repository passing them.`;
+  }
+  if (rule.action === 'review' && thread !== null) {
+    return `${head}\n\n${quote(ev.body || '(no description)')}${thread}\n\nAnswer the newest comment in the review thread above, about the code as it is now on this branch `
+      + `(\`git diff ${ev.baseRemote || 'origin'}/${ev.baseRef || 'main'}...HEAD\` shows the whole change). Do not change any code.`;
   }
   if (rule.action === 'review') {
     const base = ev.baseRef ? `\`${ev.baseRemote || 'origin'}/${ev.baseRef}\`` : 'its base branch';
@@ -1126,7 +1204,7 @@ export function isApproval(comment, { ownLogins = [] } = {}) {
 }
 
 /** A webhook delivery as events: { kind:'event', ev } | { kind:'comment', repo, number, comment } | null (ignored). */
-export function webhookEvents(name, payload) {
+export function webhookEvents(name, payload, { prComments = false } = {}) {
   const repo = payload?.repository?.full_name;
   if (!repo) return [];
   const action = payload.action;
@@ -1140,6 +1218,12 @@ export function webhookEvents(name, payload) {
   }
   if (name === 'issue_comment' && action === 'created' && payload.issue && !payload.issue.pull_request) {
     return [{ kind: 'comment', repo, number: payload.issue.number, comment: payload.comment }];
+  }
+  if (prComments && name === 'issue_comment' && action === 'created' && payload.issue?.pull_request) {
+    return [{ kind: 'comment', repo, number: payload.issue.number, comment: payload.comment, on: 'pr' }];
+  }
+  if (prComments && name === 'pull_request_review_comment' && action === 'created' && payload.pull_request && payload.comment) {
+    return [{ kind: 'review-comment', repo, number: payload.pull_request.number, comment: reviewCommentOf(payload.comment) }];
   }
   return [];
 }
@@ -1209,6 +1293,7 @@ export function createAutomationRunner({ tick, intervalMs = 60_000, env = proces
  *   stopRun(pipelineId, reason) → stops a live run (cost cap)
  *   planText(pipelineId)   → the latest plan markdown | null
  *   reviews(pipelineId)    → the reviewer's verdicts (readPipelineExtras().reviews)
+ *   replyVerdict(pipelineId) → { body, disposition } | null, a reply round's answer (replyFromVerdict)
  *   openDraftPr(pipelineId, { event, rule }) → { ok, url, prs? } | { ok:false, error }   (also turns on Watch PR; a
  *                          workspace run opens one per changed member, linked to each other: `prs` [{ name, repo, url,
  *                          closes, error }], `url` the issue's own repository's)
@@ -1245,13 +1330,16 @@ export function createAutomationEngine(deps = {}) {
   /** The host, with every comment Worca posts remembered by its id as Worca's own (see conversationText). */
   const H = (repo) => {
     const h = rawHost(repo);
-    if (!h.comment) return h;
-    return { ...h, comment: async (a) => {
-      const r = await h.comment(a);
-      const id = r?.json?.id ?? r?.id;
-      if (r?.ok && id != null) { try { recordPostedComment(a.repo, id, { now: now() }); } catch { /* best effort */ } }
+    const remember = (r, repoOf, id) => {
+      if (r?.ok && id != null) { try { recordPostedComment(repoOf, id, { now: now() }); } catch { /* best effort */ } }
       return r;
-    } };
+    };
+    const out = { ...h };
+    if (h.comment) out.comment = async (a) => { const r = await h.comment(a); return remember(r, a.repo, r?.json?.id ?? r?.id); };
+    // A review and a thread reply are Worca's too: the review by `review:<id>` (its inline comments name it), the reply by its id.
+    if (h.review) out.review = async (a) => { const r = await h.review(a); return remember(r, a.repo, r?.json?.id != null ? `review:${r.json.id}` : null); };
+    if (h.replyInThread) out.replyInThread = async (a) => { const r = await h.replyInThread(a); return remember(r, a.repo, r?.json?.id ?? r?.id); };
+    return out;
   };
   const byOf = (forgeRepo, login) => `${forgeOfRepo(forgeRepo) === 'azure' ? 'azure' : 'github'}:${login || 'unknown'}`;
 
@@ -1294,6 +1382,7 @@ export function createAutomationEngine(deps = {}) {
   async function start(rule, event, ev, { plan = null, by = null } = {}) {
     const forge = forgeOfRepo(ev.repo);
     const action = event.phase === 'fix' ? 'fix' : rule.action;
+    const reply = event.phase === 'reply' && action === 'review';
     const r = { ...rule, action };
     // Triage decides what a "propose" run is for, or that there is no run at all.
     let triage = null;
@@ -1302,7 +1391,9 @@ export function createAutomationEngine(deps = {}) {
       if (triage.kind === 'question' || triage.kind === 'unclear') return triageOnly(rule, event, ev, triage);
       await labelAfterAi(rule, ev, triage);
     }
-    let workflowId = action === 'run' || action === 'triage' || (action === 'review' && flagOn('prReview')) ? rule.workflowId : null;
+    if (reply && !rule.options?.replyWorkflowId) return fail(event, rule, 'start-refused', 'the rule names no reply workflow');
+    let workflowId = reply ? rule.options.replyWorkflowId
+      : action === 'run' || action === 'triage' || (action === 'review' && flagOn('prReview')) ? rule.workflowId : null;
     try { if (!workflowId) workflowId = await deps.ensureTemplate(action, { triage: triage?.kind || null, approved: !!plan }); }
     catch (err) { return fail(event, rule, 'start-refused', err?.message); }
     let sourceBranch = null;
@@ -1314,6 +1405,7 @@ export function createAutomationEngine(deps = {}) {
     const what = ev.kind === 'pr' ? `PR #${ev.number}` : `#${ev.number}`;
     const titles = { propose: triage?.kind === 'feature' ? `Plan ${what}` : `Propose a fix for ${what}`, fix: `Fix ${what}`, review: `Review ${what}`,
       run: `${what}: ${ev.title}`, triage: `Triage ${what}` };
+    if (reply) titles.review = `Reply on ${what}`;
     // A workspace rule answers an issue with a WORKSPACE run (the planner may leave members untouched); a PR is one
     // repository's, so its run (a review) stays in that member's project.
     const wsRun = rule.scope === 'workspace' && ev.kind === 'issue';
@@ -1322,13 +1414,29 @@ export function createAutomationEngine(deps = {}) {
     // What the run has seen: the newest comment it reads, else the second before the read (GitHub keeps whole seconds).
     // A comment newer than that, also one written while the run starts, owes a follow-up round.
     let seenUpTo = Math.floor(now() / 1000) * 1000 - 1;
-    if (rule.options?.comments && ev.kind === 'issue' && H(ev.repo).issueComments) {
+    let thread = null;
+    if (reply) {
+      const threadId = /:([^:]+)$/.exec(baseSubject(event.subject))?.[1];
+      try {
+        const t = await H(ev.repo).reviewThread({ projectDir: rule.projectDir, repo: ev.repo, number: ev.number, threadId });
+        if (!t?.ok) return fail(event, rule, 'start-refused', t?.error || 'could not read the review thread');
+        const comments = t.thread?.comments || [];
+        const own = await ownOf(ev.repo);
+        const first = comments[0];
+        const postedIds = postedCommentIds(ev.repo, comments.map((x) => x?.id));
+        if (threadIsWorcas(ev.repo, first, own) && first?.id != null) postedIds.add(String(first.id));
+        thread = threadText(t.thread, { ownLogins: own.logins, filter: rule.filter, postedIds });
+      } catch (err) { return fail(event, rule, 'start-refused', err?.message || 'could not read the review thread'); }
+    }
+    // On Azure DevOps a PR number is not a work item: its conversation lives in threads, so no issue read for a PR round.
+    const prRound = ev.kind === 'pr' && !reply && event.round > 0 && forgeOfRepo(ev.repo) !== 'azure';
+    if (rule.options?.comments && (ev.kind === 'issue' || prRound) && H(ev.repo).issueComments) {
       try {
         const c = await H(ev.repo).issueComments({ projectDir: rule.projectDir, repo: ev.repo, number: ev.number });
         if (c?.ok) {
           const items = Array.isArray(c.items) ? c.items : [];
           conversation = conversationText(items, { ownLogins: await ownLogins(ev.repo), filter: rule.filter,
-            postedIds: postedCommentIds(ev.repo, items.map((x) => x?.id)) });
+            postedIds: postedCommentIds(ev.repo, items.map((x) => x?.id)), ...(prRound ? { title: 'Comments on the pull request' } : {}) });
           const newest = Math.max(...items.map((x) => Date.parse(x?.created_at || '')).filter(Number.isFinite));
           if (Number.isFinite(newest)) seenUpTo = newest;
         }
@@ -1352,7 +1460,7 @@ export function createAutomationEngine(deps = {}) {
       workflowId,
       title: `${titles[action]}${action !== 'run' && ev.title ? `: ${ev.title}` : ''}`.slice(0, 200),
       source: { type: forge, kind: ev.kind, repo: ev.repo, number: ev.number, url: ev.url, title: ev.title,
-        prompt: buildTask(ev, r, { plan, triage: triage?.kind || null, workspace: wsRun ? rule.workspace : null, conversation, pictures }) },
+        prompt: buildTask(ev, r, { plan, triage: triage?.kind || null, workspace: wsRun ? rule.workspace : null, conversation, pictures, thread }) },
       guardrailsId: rule.guardrailsId || DEFAULT_GUARDRAILS,
       humanInLoop: false,
       ...(sourceBranch ? { sourceBranch, syncBeforeStart: false } : {}),
@@ -1527,9 +1635,12 @@ export function createAutomationEngine(deps = {}) {
       if (!stored || !stored.enabled) { settle('skipped', 'rule-off'); changed(); continue; }
       const rule = await scoped(stored, event.repo);
       // A comment's round never stands in for the first look's checks: only an item this rule has run gets one.
-      if (event.round > 0 && !itemRanBefore(rule.id, event.subject)) { settle('skipped', 'untrusted-author'); changed(); continue; }
+      if (event.round > 0 && !event.subject.startsWith('thread:') && !itemRanBefore(rule.id, event.subject)) { settle('skipped', 'untrusted-author'); changed(); continue; }
       const ev = await readSubject(rule, event);
       if (!ev) continue;                                     // the host could not be read: the next tick tries again
+      // A conversation round answers the head it was queued on: a push since makes it moot (the new head has its own review).
+      const queuedHead = /^pr:.*@([^~@]+)~r\d+$/.exec(event.subject)?.[1];
+      if (queuedHead && ev.headSha && ev.headSha !== queuedHead) { settle('skipped', 'superseded'); changed(); continue; }
       const d = decide(rule, ev, { now: now(), ownLogins: await ownLogins(event.repo), seen: true, round: true });
       if (!d.act) {
         if (settle('skipped', d.reason) && d.reason !== 'closed') notify('skipped', getEvent(event.id), rule, `Skipped issue #${event.number} · ${skipWords(d.reason)}.`);
@@ -1560,8 +1671,9 @@ export function createAutomationEngine(deps = {}) {
    * A new issue comment (webhook or poll) against the rules with comment rounds that cover its repository. Approvals are
    * read elsewhere; only a trusted author's comment counts (isTriggerComment). → how many rules it moved.
    */
-  async function handleComment({ repo, number, comment }, { via = 'poll' } = {}) {
+  async function handleComment({ repo, number, comment }, { via = 'poll', on = 'issue', ruleIds = null } = {}) {
     if (!repo || !Number.isFinite(Number(number)) || !comment) return 0;
+    if (on === 'pr') return handlePrComment({ repo, number, comment }, { via, ruleIds });
     const ev0 = { kind: 'issue', event: 'issue.opened', repo, number: Number(number), subject: `issue:${repo}#${Number(number)}` };
     const rules = (await rulesFor(ev0)).filter((x) => x.rule.options?.comments);
     if (!rules.length) return 0;
@@ -1584,31 +1696,131 @@ export function createAutomationEngine(deps = {}) {
     return n;
   }
 
+  /** The review rules with comment rounds that cover a PR, optionally only `ruleIds`. */
+  async function prCommentRules(repo, number, ruleIds = null) {
+    const ev0 = { kind: 'pr', event: 'pr.opened', repo, number: Number(number), subject: `pr:${repo}#${Number(number)}` };
+    return (await rulesFor(ev0)).filter((x) => x.rule.options?.comments && x.rule.action === 'review' && (!ruleIds || ruleIds.has(x.rule.id)));
+  }
+
+  /** A trusted comment on a PR: another review round of each rule that reviewed it, on its newest head. Flag on only. */
+  async function handlePrComment({ repo, number, comment }, { via, ruleIds }) {
+    if (!flagOn('prReview')) return 0;
+    const rules = await prCommentRules(repo, number, ruleIds);
+    if (!rules.length) return 0;
+    const own = await ownOf(repo);
+    if (/^dev\.azure\.com\//i.test(String(repo)) && !own.complete) return 0;
+    const postedIds = postedCommentIds(repo, [comment.id]);
+    const at = Date.parse(comment.created_at || '');
+    let n = 0;
+    for (const { rule, repo: r } of rules) {
+      if (!isTriggerComment(comment, rule.filter, { ownLogins: own.logins, ownComplete: own.complete, postedIds })) continue;
+      const subject = latestPrSubject(rule.id, r, number);
+      if (!subject) continue;   // this rule never reviewed the PR
+      const res = commentActivity(rule, subject, Number.isFinite(at) ? at : now(), { via, author: comment.user?.login || null, now: now() });
+      if (!res) continue;
+      n++;
+      if (res.kind === 'round') notify('queued', res.event, rule, `Comment by @${comment.user?.login || 'unknown'} on PR #${Number(number)} · another review once it is quiet.`);
+      changed();
+    }
+    return n;
+  }
+
+  /** Is the thread's first comment Worca's own (the conversationText rule; on Azure, by its author with identities known)? */
+  function threadIsWorcas(repo, first, own) {
+    if (!first) return false;
+    const ids = [first.id, first.reviewId != null ? `review:${first.reviewId}` : null];
+    if (postedCommentIds(repo, ids).size) return true;
+    if (isBotComment(first) && isOwnComment(first, { ownLogins: own.logins })) return true;
+    return /^dev\.azure\.com\//i.test(String(repo)) && own.complete && isOwnComment(first, { ownLogins: own.logins });
+  }
+
+  /** An inline review comment (webhook or poll). An answer in a thread Worca started queues a reply round for rules that
+   *  reply; any other counts as a PR conversation comment. Flag on only. → how many rules it moved. */
+  async function handleReviewComment({ repo, number, comment }, { via = 'poll' } = {}) {
+    if (!flagOn('prReview') || !repo || !comment) return 0;
+    const n = Number(number ?? comment.number);
+    if (!Number.isFinite(n)) return 0;
+    const rules = await prCommentRules(repo, n);
+    if (!rules.length) return 0;
+    const own = await ownOf(repo);
+    if (/^dev\.azure\.com\//i.test(String(repo)) && !own.complete) return 0;
+    const postedIds = postedCommentIds(repo, [comment.id]);
+    const threadId = String(comment.threadId ?? comment.id);
+    const first = String(comment.id) === threadId;
+    const trusted = rules.filter(({ rule }) => isTriggerComment(comment, rule.filter, { ownLogins: own.logins, ownComplete: own.complete, postedIds }));
+    if (!trusted.length) return 0;
+    let worcas = false;
+    if (!first && trusted.some(({ rule }) => rule.options?.replyWorkflowId)) {
+      let t = null;
+      try { t = await H(repo).reviewThread({ projectDir: trusted[0].rule.projectDir, repo, number: n, threadId }); } catch { t = null; }
+      if (!t?.ok) return 0;
+      worcas = threadIsWorcas(repo, t.thread?.comments?.[0], own);
+    }
+    const at = Date.parse(comment.created_at || '');
+    let moved = 0; const conversation = new Set();
+    for (const { rule, repo: r } of trusted) {
+      if (!(worcas && rule.options?.replyWorkflowId && latestPrSubject(rule.id, r, n))) { conversation.add(rule.id); continue; }
+      const res = threadActivity(rule, r, n, threadId, Number.isFinite(at) ? at : now(), { via, author: comment.user?.login || null, now: now() });
+      if (!res) continue;
+      moved++;
+      if (res.kind === 'round') notify('queued', res.event, rule, `Answer by @${comment.user?.login || 'unknown'} on PR #${n} · a reply once it is quiet.`);
+      changed();
+    }
+    if (conversation.size) moved += await handleComment({ repo, number: n, comment }, { via, on: 'pr', ruleIds: conversation });
+    return moved;
+  }
+
   /** Issue numbers a repository's comment rounds can touch: the items its comment rules have rows for (newest first). */
-  function commentNumbers(repo) {
-    const ids = listRules({ enabledOnly: true }).filter((r) => r.options?.comments).map((r) => r.id);
+  function commentNumbers(repo, kind = 'issue') {
+    const ids = listRules({ enabledOnly: true }).filter((r) => r.options?.comments && (kind === 'pr' ? r.action === 'review' : true)).map((r) => r.id);
     if (!ids.length) return [];
-    return getDb().prepare(`SELECT DISTINCT number FROM automation_events WHERE kind = 'issue' AND lower(repo) = lower(?)
+    return getDb().prepare(`SELECT DISTINCT number FROM automation_events WHERE kind = '${kind === 'pr' ? 'pr' : 'issue'}' AND lower(repo) = lower(?)
         AND rule_id IN (${ids.map(() => '?').join(',')}) ORDER BY updated_at DESC LIMIT 200`).all(repo, ...ids).map((x) => x.number);
   }
 
   /** New comments in one repository for comment rounds, from their own cursor. The first read only stores where it is. */
   async function scanComments(target) {
-    const numbers = commentNumbers(target.repo);
+    const prOn = flagOn('prReview');
+    const numbers = [...new Set([...commentNumbers(target.repo), ...(prOn ? commentNumbers(target.repo, 'pr') : [])])];
     const key = target.cursorKey || target.projectKey;
     // Nothing to watch: keep the cursor at now, so turning comment rounds on (again) never replays old comments.
     if (!numbers.length) { if (getCursor(key, 'issue-comments')) setCursor(key, 'issue-comments', { since: nowIso(now()) }); return; }
     const cur = getCursor(key, 'issue-comments');
     if (!cur?.since) { setCursor(key, 'issue-comments', { since: nowIso(now()) }); return; }
-    const r = await H(target.repo).listComments({ projectDir: target.projectDir, repo: target.repo, since: cur.since, numbers });
+    // Azure DevOps reads `numbers` as work items: a PR number there is not one, so only the issue numbers go to it.
+    const listed = forgeOfRepo(target.repo) === 'azure' ? commentNumbers(target.repo) : numbers;
+    if (!listed.length) return;
+    const r = await H(target.repo).listComments({ projectDir: target.projectDir, repo: target.repo, since: cur.since, numbers: listed });
     if (!r?.ok) return;
     let max = cur.since;
     for (const c of r.items || []) {
       if (c.updated_at && Date.parse(c.updated_at) > Date.parse(max)) max = c.updated_at;
       const number = Number(String(c.issue_url || '').split('/').pop());
-      if (Number.isFinite(number)) await handleComment({ repo: target.repo, number, comment: c }, { via: 'poll' });
+      if (Number.isFinite(number)) {
+        await handleComment({ repo: target.repo, number, comment: c }, { via: 'poll', on: prOn && String(c.html_url || '').includes('/pull/') ? 'pr' : 'issue' });
+      }
     }
     setCursor(key, 'issue-comments', { since: max });
+  }
+
+  /** New inline review comments in one repository, from their own cursor (same first-read rule as scanComments). Flag on only. */
+  async function scanReviewComments(target) {
+    if (!flagOn('prReview')) return;
+    const host = H(target.repo);
+    if (!host.reviewComments) return;
+    const numbers = commentNumbers(target.repo, 'pr');
+    const key = target.cursorKey || target.projectKey;
+    if (!numbers.length) { if (getCursor(key, 'pr-review-comments')) setCursor(key, 'pr-review-comments', { since: nowIso(now()) }); return; }
+    const cur = getCursor(key, 'pr-review-comments');
+    if (!cur?.since) { setCursor(key, 'pr-review-comments', { since: nowIso(now()) }); return; }
+    const r = await host.reviewComments({ projectDir: target.projectDir, repo: target.repo, since: cur.since, numbers });
+    if (!r?.ok) return;
+    let max = cur.since;
+    for (const c of r.items || []) {
+      if (c.updated_at && Date.parse(c.updated_at) > Date.parse(max)) max = c.updated_at;
+      await handleReviewComment({ repo: target.repo, number: c.number, comment: c }, { via: 'poll' });
+    }
+    setCursor(key, 'pr-review-comments', { since: max });
   }
 
   /** Queued events whose limits now allow them, oldest first. Each is read again: it may have been closed meanwhile.
@@ -1707,7 +1919,8 @@ export function createAutomationEngine(deps = {}) {
       }
       return event;
     }
-    const action = event.phase === 'fix' ? 'fix' : rule.action;
+    const action = event.phase === 'fix' ? 'fix' : event.phase === 'reply' ? 'reply' : rule.action;
+    if (action === 'reply') return finishReply(rule, event, pipelineId, status);
     if (action === 'review') return finishReview(rule, event, pipelineId);
     if (status !== 'done') return fail(event, rule, 'run-failed', `the run ended ${status}`);
     if (action === 'propose') return finishPropose(rule, event, pipelineId);
@@ -1829,6 +2042,34 @@ export function createAutomationEngine(deps = {}) {
     return next;
   }
 
+  /** A reply round's write-back: the reviewer's answer into the same thread, once; the thread resolved when the issue is
+   *  fixed or withdrawn. A refused reply is retried next tick; a thread state that fails is only logged. */
+  async function finishReply(rule, event, pipelineId, status) {
+    if (event.posted) return upd(event.id, { status: 'done' });
+    if (status !== 'done') return fail(event, rule, 'run-failed', `the run ended ${status}`);
+    const reply = await deps.replyVerdict?.(pipelineId);
+    if (!reply) {
+      const next = upd(event.id, { status: 'done', reason: 'no-reply' });
+      notify('done', next, rule, `No reply for PR #${event.number}: the run wrote none.`);
+      changed();
+      return next;
+    }
+    const threadId = /:([^:]+)$/.exec(baseSubject(event.subject))?.[1];
+    const at = { projectDir: rule.projectDir, repo: event.repo, number: event.number, threadId };
+    const r = await H(event.repo).replyInThread({ ...at, body: `${AUTOMATION_MARKER}\n${reply.body}` });
+    if (!r?.ok) { log(`automations: reply on ${event.url}: ${r?.error || 'failed'}`); return event; }   // retried next tick
+    upd(event.id, { posted: true });
+    let note = '';
+    if (reply.disposition !== 'kept') {
+      const st = await H(event.repo).setThreadState({ ...at, state: reply.disposition });
+      if (!st?.ok) { log(`automations: thread ${threadId} on ${event.url}: ${st?.error || 'not updated'}`); note = ' The thread could not be marked.'; }
+    }
+    const next = upd(event.id, { status: 'done', posted: true });
+    notify('done', next, rule, `Reply posted on PR #${event.number} (${reply.disposition}).${note}`);
+    changed();
+    return next;
+  }
+
   async function finishReview(rule, event, pipelineId) {
     if (event.posted) return upd(event.id, { status: 'done' });
     const reviews = (await deps.reviews?.(pipelineId)) || [];
@@ -1911,7 +2152,7 @@ export function createAutomationEngine(deps = {}) {
 
   /** A webhook delivery, already verified and de-duplicated by the route. */
   async function handleWebhook(name, payload) {
-    return handleItems(webhookEvents(name, payload));
+    return handleItems(webhookEvents(name, payload, { prComments: flagOn('prReview') }));
   }
 
   /** Delivered items (webhookEvents, or the Azure DevOps service hook's azureWebhookItems): events and approvals. */
@@ -1919,9 +2160,10 @@ export function createAutomationEngine(deps = {}) {
     let n = 0;
     for (const item of items || []) {
       if (item.kind === 'event') n += (await handleEvent(item.ev, { via: 'webhook', headOnly: item.headOnly })).length;
+      else if (item.kind === 'review-comment') n += await handleReviewComment(item, { via: 'webhook' });
       else if (item.kind === 'comment') {
         const own = await ownLogins(item.repo);
-        if (!isApproval(item.comment, { ownLogins: own })) { n += await handleComment(item, { via: 'webhook' }); continue; }
+        if (!isApproval(item.comment, { ownLogins: own })) { n += await handleComment(item, { via: 'webhook', on: item.on }); continue; }
         const e = listEvents({ status: 'awaiting-approval', limit: 200 })
           .find((w) => w.repo?.toLowerCase() === item.repo.toLowerCase() && w.number === item.number);
         if (e && (!item.comment.created_at || item.comment.created_at >= e.updatedAt)) {
@@ -1960,12 +2202,12 @@ export function createAutomationEngine(deps = {}) {
     if (force || now() - lastPoll >= every) {
       lastPoll = now();
       for (const target of await targets()) {
-        try { await poll(target); await scanApprovals(target); await scanComments(target); } catch (err) { log(`automations: ${target.repo}: ${err?.message || err}`); }
+        try { await poll(target); await scanApprovals(target); await scanComments(target); await scanReviewComments(target); } catch (err) { log(`automations: ${target.repo}: ${err?.message || err}`); }
       }
     }
     try { await startDue(); } catch (err) { log(`automations: due: ${err?.message || err}`); }
     try { await startQueued(); } catch (err) { log(`automations: queue: ${err?.message || err}`); }
   }
 
-  return { tick, poll, targets, startNow, removeQueued, handleEvent, handleWebhook, handleItems, handleComment, scanComments, startDue, approve, observe, runner: createAutomationRunner({ tick, intervalMs: deps.intervalMs, env: deps.env, enabled: deps.enabled }) };
+  return { tick, poll, targets, startNow, removeQueued, handleEvent, handleWebhook, handleItems, handleComment, handleReviewComment, scanComments, scanReviewComments, startDue, approve, observe, runner: createAutomationRunner({ tick, intervalMs: deps.intervalMs, env: deps.env, enabled: deps.enabled }) };
 }

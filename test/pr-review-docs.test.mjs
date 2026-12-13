@@ -68,3 +68,11 @@ test('docs: the plugin, its gate and the criteria files are documented', () => {
   }
   assert.ok(read('docs/plugins.md').includes('pr-review'));
 });
+
+test('docs: answers to the review are documented', () => {
+  const page = read('docs/pr-review.md');
+  for (const s of ['wfp_pr-review_reply', 'replyWorkflowId', 'reply.md', 'closeThreads']) assert.ok(page.includes(s), s);
+  const auto = read('docs/git-automations.md');
+  for (const s of ['pull_request_review_comment', 'replyWorkflowId']) assert.ok(auto.includes(s), s);
+  assert.ok(read('plugins/pr-review/README.md').includes('prReviewReply'));
+});

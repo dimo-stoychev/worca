@@ -9,7 +9,7 @@ import { getDb } from '../src/core/db.mjs';
 import {
   createRule, updateRule, issueEvent, listEvents, getEvent, normalizeOptions, optionsError, validateRule, debounceMsOf,
   isTriggerComment, commentActivity, settleFollowUp, latestRound, itemRanBefore, baseSubject, roundOf, decide, normalizeFilter,
-  createAutomationEngine, conversationText, AUTOMATION_MARKER, DEFAULT_DEBOUNCE_MINUTES,
+  createAutomationEngine, conversationText, recordPostedComment, getCursor, threadActivity, latestPrSubject, AUTOMATION_MARKER, DEFAULT_DEBOUNCE_MINUTES,
 } from '../src/core/automations.mjs';
 import { WATCH_MARKER } from '../src/core/pr-watch.mjs';
 
@@ -38,8 +38,9 @@ const rule = (over = {}) => createRule({ projectKey: 'proj-1', projectDir: '/rep
   workflowId: 'wf_default', options: { comments: true }, now: T0, ...over });
 
 /** An in-memory code host and run launcher; `clock.t` is the engine's now. */
-function harness({ clock = { t: T0 + MIN } } = {}) {
-  const gh = { issues: new Map(), comments: [], posted: [] };
+function harness({ clock = { t: T0 + MIN }, flags = null } = {}) {
+  const gh = { issues: new Map(), comments: [], posted: [], reviewComments: [], threads: new Map() };
+  const hostCalls = { reviewComments: 0 };
   const runs = new Map();
   const calls = { start: [], notify: [] };
   let seq = 0;
@@ -51,7 +52,12 @@ function harness({ clock = { t: T0 + MIN } } = {}) {
       listComments: async ({ since }) => ({ ok: true, items: gh.comments.filter((c) => Date.parse(c.updated_at) >= Date.parse(since)) }),
       issueComments: async ({ number }) => ({ ok: true, items: gh.comments.filter((c) => c.issue_url.endsWith(`/${number}`)) }),
       comment: async (a) => { gh.posted.push(a); return { ok: true }; },
+      reviewComments: async ({ since }) => { hostCalls.reviewComments++; return { ok: true, items: gh.reviewComments.filter((c) => Date.parse(c.updated_at) >= Date.parse(since)) }; },
+      reviewThread: async ({ threadId }) => (gh.threads.has(String(threadId)) ? { ok: true, thread: { id: String(threadId), comments: gh.threads.get(String(threadId)) } } : { ok: false }),
+      replyInThread: async () => ({ ok: true, json: { id: 1 } }),
+      setThreadState: async () => ({ ok: true }),
     },
+    ...(flags ? { flagEnabled: (n) => flags.has(n) } : {}),
     ownLogins: async () => ['worca-bot'],
     startRun: async (body, opts) => {
       const runId = `run-${++seq}`;
@@ -67,9 +73,40 @@ function harness({ clock = { t: T0 + MIN } } = {}) {
   const make = () => createAutomationEngine(deps);
   const engine = make();
   const finish = (n, status = 'done') => { for (const r of runs.values()) if (r.pipelineId === `pipe-${n}`) r.status = status; };
-  return { engine, make, gh, runs, calls, clock, finish, deps };
+  return { engine, make, gh, runs, calls, clock, finish, deps, hostCalls };
 }
 const target = (r) => ({ repo: REPO, projectKey: r.projectKey, projectDir: '/repo' });
+
+test('options: comments on a PR review rule only with prReview on', () => {
+  const pr = { event: 'pr.opened', action: 'review' };
+  assert.equal(optionsError({ comments: true }, { ...pr, prReview: true }), null);
+  assert.equal(optionsError({ comments: true }, { ...pr, prReview: false }), 'options.comments works on "Issue opened" rules that run a workflow');
+  assert.match(optionsError({ comments: true }, { event: 'pr.opened', action: 'run', prReview: true }),
+    /"Issue opened" rules that run a workflow, and on "PR opened" review rules/);
+  assert.equal(optionsError({ comments: true, debounceMinutes: 5 }, { ...pr, prReview: true }), null);
+  assert.equal(optionsError({ debounceMinutes: 5 }, { ...pr, prReview: false }), 'options.debounceMinutes works on "Issue opened" rules');
+  assert.equal(optionsError({ debounceMinutes: 5 }, { ...pr, prReview: true }),
+    'options.debounceMinutes works on "Issue opened" rules, and on "PR opened" review rules that re-run on comments');
+  assert.equal(debounceMsOf({ event: 'pr.opened', options: { comments: true } }, { prReview: true }), 3 * MIN);
+  assert.equal(debounceMsOf({ event: 'pr.opened', options: { comments: true } }), 0);
+  assert.equal(debounceMsOf({ event: 'pr.opened', options: { comments: true } }, { prReview: false }), 0);
+});
+
+test('options: replyWorkflowId needs comments on a PR review rule and the flag', () => {
+  const pr = { event: 'pr.opened', action: 'review', prReview: true };
+  assert.equal(optionsError({ comments: true, replyWorkflowId: 'wfp_pr-review_reply' }, pr), null);
+  assert.equal(optionsError({ comments: true, replyWorkflowId: '' }, pr), 'options.replyWorkflowId must be a workflow id');
+  assert.equal(optionsError({ comments: true, replyWorkflowId: 'x'.repeat(201) }, pr), 'options.replyWorkflowId must be a workflow id');
+  assert.equal(optionsError({ comments: true, replyWorkflowId: 7 }, pr), 'options.replyWorkflowId must be a workflow id');
+  const need = 'options.replyWorkflowId works on "PR opened" review rules that re-run on comments';
+  assert.equal(optionsError({ replyWorkflowId: 'wf_x' }, pr), need);
+  assert.equal(optionsError({ comments: true, replyWorkflowId: 'wf_x' }, { event: 'issue.opened', action: 'run', prReview: true }), need);
+  assert.equal(optionsError({ comments: true, replyWorkflowId: 'wf_x' }, { ...pr, prReview: false }),
+    'options.replyWorkflowId needs the prReview Labs flag');
+  assert.deepEqual(normalizeOptions({}), { comments: false, debounceMinutes: null, ...NO_LABELS });
+  assert.ok(!('replyWorkflowId' in normalizeOptions({ replyWorkflowId: '' })));
+  assert.equal(normalizeOptions({ replyWorkflowId: 'wf_x' }).replyWorkflowId, 'wf_x');
+});
 
 test('options: comments only on "Issue opened → run a workflow"; the debounce range; the defaults', () => {
   assert.deepEqual(normalizeOptions(), { comments: false, debounceMinutes: null, ...NO_LABELS });
@@ -692,4 +729,333 @@ test('review: on Azure DevOps a comment starts nothing while Worca\'s identities
   assert.equal(await engine.handleComment({ repo: AZ, number: 5, comment: c }), 0);
   h.deps.ownLogins = async () => ({ logins: ['worca@example.com'], complete: true });
   assert.equal(await h.make().handleComment({ repo: AZ, number: 5, comment: c }), 1);
+});
+
+// ── PR comments and review threads (prReview) ───────────────────────────────
+
+const PR = 7;
+const prRule = (over = {}) => createRule({ projectKey: 'proj-1', projectDir: '/repo', repo: REPO, event: 'pr.opened', action: 'review',
+  workflowId: 'wf_review', options: { comments: true, replyWorkflowId: 'wf_reply' }, now: T0, ...over });
+const reviewedRow = (r, sha = 'abc', status = 'done') => getDb().prepare(`INSERT INTO automation_events (id, rule_id, project_key, repo, subject, kind, number, url, title,
+    author, head_sha, action, via, status, started_at, run_id, activity_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'pr', ?, ?, 'T', 'alice', ?, 'review',
+    'poll', ?, ?, 'run-x', ?, ?, ?)`).run(`aev_${sha}`, r.id, r.projectKey, REPO, `pr:${REPO}#${PR}@${sha}`, PR, `https://github.com/${REPO}/pull/${PR}`, sha, status,
+  iso(T0), iso(T0), iso(T0), iso(T0));
+const prComment = (at, over = {}) => ({ id: Math.floor(Math.random() * 1e9), body: 'Please also check the edge case.', user: { login: 'carol', type: 'User' },
+  author_association: 'MEMBER', html_url: `https://github.com/${REPO}/pull/${PR}#issuecomment-1`, issue_url: `https://api.github.com/repos/${REPO}/issues/${PR}`,
+  created_at: iso(at), updated_at: iso(at), ...over });
+const inline = (id, at, over = {}) => ({ id, number: PR, threadId: '900', inReplyTo: id === 900 ? null : 900, path: 'a.js', line: 3, body: 'Is this safe?',
+  user: { login: 'carol', type: 'User' }, author_association: 'MEMBER', reviewId: null, created_at: iso(at), updated_at: iso(at), ...over });
+const rows = (prefix) => listEvents({ limit: 100 }).filter((e) => e.subject.startsWith(prefix));
+const worcaThread = (h) => {
+  recordPostedComment(REPO, 'review:55');
+  h.gh.threads.set('900', [inline(900, T0, { user: { login: 'worca-bot', type: 'User' }, author_association: 'NONE', reviewId: 55 })]);
+  h.gh.threadMeta = { path: 'src/a.mjs', line: 3 };
+};
+/** The PR as the host reads it, with the head the reviewed row has. */
+const prApi = (sha = 'abc', over = {}) => ({ number: PR, html_url: `https://github.com/${REPO}/pull/${PR}`, title: 'T', body: 'b', state: 'open',
+  user: { login: 'alice', type: 'User' }, author_association: 'MEMBER', labels: [], created_at: iso(T0), head: { sha, ref: 'feat' }, base: { ref: 'main' }, ...over });
+/** A harness whose host also reads PRs, fetches heads and records thread writes. */
+function replyHarness() {
+  const h = harness({ flags: new Set(['prReview']) });
+  h.gh.pr = prApi();
+  Object.assign(h.deps.host, {
+    getPr: async () => ({ ok: true, pr: h.gh.pr }),
+    fetchPrHead: async () => ({ ok: true, ref: 'worca/pr-7', remote: 'origin' }),
+    reviewThread: async ({ threadId }) => (h.gh.threads.has(String(threadId))
+      ? { ok: true, thread: { id: String(threadId), ...(h.gh.threadMeta || {}), comments: h.gh.threads.get(String(threadId)) } } : { ok: false }),
+    replyInThread: async (a) => { h.gh.replies.push(a); return { ok: true, json: { id: 5000 + h.gh.replies.length } }; },
+    setThreadState: async (a) => { h.gh.states.push(a); return { ok: true }; },
+  });
+  h.gh.replies = []; h.gh.states = [];
+  h.deps.replyVerdict = async () => h.reply;
+  h.engine = h.make();
+  return h;
+}
+const replyRule = (over = {}) => prRule({ options: { comments: true, replyWorkflowId: 'wfp_pr-review_reply' }, ...over });
+/** A reply round that has been started and whose run has finished. */
+async function runReplyRound(h) {
+  const r = replyRule(); reviewedRow(r); worcaThread(h);
+  await h.engine.handleReviewComment({ repo: REPO, comment: inline(901, T0 + 5 * MIN) });
+  h.clock.t = T0 + 9 * MIN;
+  await h.engine.tick({ force: true });
+  h.finish(1);
+  return rows('thread:')[0];
+}
+
+test('engine, flag off: a PR conversation comment and a review comment start nothing, and reviewComments is never read', async () => {
+  const h = harness();
+  const r = prRule({ options: {} }); reviewedRow(r);
+  await h.engine.handleComment({ repo: REPO, number: PR, comment: prComment(T0 + 5 * MIN) }, { on: 'pr' });
+  await h.engine.handleReviewComment({ repo: REPO, comment: inline(901, T0 + 5 * MIN) });
+  await h.engine.scanReviewComments(target(r));
+  await h.engine.tick({ force: true });
+  assert.equal(listEvents({ limit: 100 }).length, 1);
+  assert.equal(h.hostCalls.reviewComments, 0);
+  assert.equal(getCursor('proj-1', 'pr-review-comments'), null);
+});
+
+test('engine: a PR conversation comment queues a review round on the reviewed head', async () => {
+  const h = replyHarness();
+  const r = prRule(); reviewedRow(r);
+  assert.equal(await h.engine.handleComment({ repo: REPO, number: PR, comment: prComment(T0 + 5 * MIN) }, { on: 'pr' }), 1);
+  const row = getEvent(rows(`pr:${REPO}#${PR}@abc~r1`)[0].id);
+  assert.equal(row.status, 'debouncing');
+  assert.equal(row.dueAt, iso(T0 + 8 * MIN));
+  assert.match(h.calls.notify[0].message, /Comment by @carol on PR #7 · another review once it is quiet\./);
+  h.gh.comments.push(prComment(T0 + 5 * MIN));
+  h.clock.t = T0 + 9 * MIN;
+  await h.engine.tick({ force: true });
+  assert.equal(h.calls.start[0].body.workflowId, 'wf_review');
+  assert.match(h.calls.start[0].body.source.prompt, /## Comments on the pull request/);
+  // An untrusted author and Worca's own never count.
+  assert.equal(await h.engine.handleComment({ repo: REPO, number: PR, comment: prComment(T0 + 6 * MIN, { author_association: 'NONE' }) }, { on: 'pr' }), 0);
+});
+
+test('engine: a comment on a PR this rule never reviewed does nothing', async () => {
+  const h = harness({ flags: new Set(['prReview']) });
+  prRule();
+  assert.equal(await h.engine.handleComment({ repo: REPO, number: PR, comment: prComment(T0 + 5 * MIN) }, { on: 'pr' }), 0);
+  assert.equal(listEvents({ limit: 100 }).length, 0);
+});
+
+test('engine: an answer in Worca\'s review thread queues a reply round', async () => {
+  const h = replyHarness();
+  const r = replyRule(); reviewedRow(r); worcaThread(h);
+  assert.equal(await h.engine.handleReviewComment({ repo: REPO, comment: inline(901, T0 + 5 * MIN) }), 1);
+  const t = rows(`thread:${REPO}#${PR}:900`);
+  assert.deepEqual(t.map((e) => [e.subject, e.phase, e.status]), [[`thread:${REPO}#${PR}:900~r1`, 'reply', 'debouncing']]);
+  assert.equal(rows(`pr:${REPO}#${PR}@abc~r`).length, 0);
+  assert.match(h.calls.notify[0].message, /Answer by @carol on PR #7 · a reply once it is quiet\./);
+  h.clock.t = T0 + 9 * MIN;
+  await h.engine.tick({ force: true });
+  const { body } = h.calls.start[0];
+  assert.equal(body.workflowId, 'wfp_pr-review_reply');
+  for (const re of [/## Review thread/, /Thread: 900/, /Location: `src\/a\.mjs:3`/, /Worca \(an earlier round\)/, /Do not change any code\./]) assert.match(body.source.prompt, re);
+});
+
+test('engine: an answer in a person\'s thread counts as a conversation comment', async () => {
+  const h = harness({ flags: new Set(['prReview']) });
+  const r = prRule(); reviewedRow(r);
+  h.gh.threads.set('900', [inline(900, T0, { user: { login: 'dave', type: 'User' } })]);
+  assert.equal(await h.engine.handleReviewComment({ repo: REPO, comment: inline(901, T0 + 5 * MIN) }), 1);
+  assert.equal(rows('thread:').length, 0);
+  assert.equal(rows(`pr:${REPO}#${PR}@abc~r1`).length, 1);
+  // A thread's own first comment is a conversation comment too.
+  assert.equal(await h.engine.handleReviewComment({ repo: REPO, comment: inline(902, T0 + 6 * MIN, { threadId: '902', inReplyTo: null }) }), 1);
+});
+
+test('engine: an untrusted commenter\'s answer starts nothing; Worca\'s own reply never starts a round', async () => {
+  const h = harness({ flags: new Set(['prReview']) });
+  const r = prRule(); reviewedRow(r); worcaThread(h);
+  assert.equal(await h.engine.handleReviewComment({ repo: REPO, comment: inline(901, T0 + 5 * MIN, { author_association: 'NONE' }) }), 0);
+  assert.equal(await h.engine.handleReviewComment({ repo: REPO, comment: inline(902, T0 + 5 * MIN, { user: { login: 'worca-bot', type: 'Bot' } }) }), 0);
+  recordPostedComment(REPO, '7903');
+  assert.equal(await h.engine.handleReviewComment({ repo: REPO, comment: inline(7903, T0 + 5 * MIN) }), 0);
+  assert.equal(listEvents({ limit: 100 }).length, 1);
+});
+
+test('engine: a rule without replyWorkflowId treats a thread answer as a conversation comment', async () => {
+  const h = harness({ flags: new Set(['prReview']) });
+  const r = prRule({ options: { comments: true } }); reviewedRow(r); worcaThread(h);
+  assert.equal(await h.engine.handleReviewComment({ repo: REPO, comment: inline(901, T0 + 5 * MIN) }), 1);
+  assert.equal(rows('thread:').length, 0);
+  assert.equal(rows(`pr:${REPO}#${PR}@abc~r1`).length, 1);
+});
+
+test('engine: two answers in the quiet time give one reply round; an answer during the run sets follow_up', async () => {
+  const h = harness({ flags: new Set(['prReview']) });
+  const r = prRule(); reviewedRow(r); worcaThread(h);
+  await h.engine.handleReviewComment({ repo: REPO, comment: inline(901, T0 + 5 * MIN) });
+  await h.engine.handleReviewComment({ repo: REPO, comment: inline(902, T0 + 6 * MIN) });
+  const [row] = rows('thread:');
+  assert.equal(rows('thread:').length, 1);
+  assert.equal(getEvent(row.id).dueAt, iso(T0 + 9 * MIN));
+  getDb().prepare("UPDATE automation_events SET status = 'running', started_at = ? WHERE id = ?").run(iso(T0 + 10 * MIN), row.id);
+  await h.engine.handleReviewComment({ repo: REPO, comment: inline(903, T0 + 11 * MIN) });
+  assert.equal(getEvent(row.id).followUp, true);
+  getDb().prepare("UPDATE automation_events SET status = 'done' WHERE id = ?").run(row.id);
+  await h.engine.handleReviewComment({ repo: REPO, comment: inline(904, T0 + 12 * MIN) });
+  assert.deepEqual(rows('thread:').map((e) => e.subject).sort(), [`thread:${REPO}#${PR}:900~r1`, `thread:${REPO}#${PR}:900~r2`]);
+});
+
+test('engine: the poll reads review comments from their own cursor, first read only stores now', async () => {
+  const h = harness({ flags: new Set(['prReview']), clock: { t: T0 + 2 * MIN } });
+  const r = prRule(); reviewedRow(r); worcaThread(h);
+  await h.engine.scanReviewComments(target(r));
+  assert.equal(getCursor('proj-1', 'pr-review-comments').since, iso(T0 + 2 * MIN));
+  assert.equal(h.hostCalls.reviewComments, 0);
+  h.gh.reviewComments.push(inline(901, T0 + 5 * MIN));
+  h.clock.t = T0 + 6 * MIN;
+  await h.engine.scanReviewComments(target(r));
+  assert.equal(rows('thread:').length, 1);
+  assert.equal(getCursor('proj-1', 'pr-review-comments').since, iso(T0 + 5 * MIN));
+});
+
+test('engine: the poll routes a PR conversation comment (html_url with /pull/) to a review round', async () => {
+  const h = harness({ flags: new Set(['prReview']), clock: { t: T0 + 2 * MIN } });
+  const r = prRule(); reviewedRow(r);
+  await h.engine.scanComments(target(r));
+  h.gh.comments.push(prComment(T0 + 5 * MIN));
+  h.clock.t = T0 + 6 * MIN;
+  await h.engine.scanComments(target(r));
+  assert.equal(rows(`pr:${REPO}#${PR}@abc~r1`).length, 1);
+});
+
+test('engine: webhook items with prReview on reach the PR paths', async () => {
+  const h = harness({ flags: new Set(['prReview']) });
+  const r = prRule(); reviewedRow(r); worcaThread(h);
+  const repository = { full_name: REPO };
+  assert.equal(await h.engine.handleWebhook('issue_comment', { action: 'created', repository, issue: { number: PR, pull_request: {} }, comment: prComment(T0 + 5 * MIN) }), 1);
+  assert.equal(await h.engine.handleWebhook('pull_request_review_comment', { action: 'created', repository, pull_request: { number: PR },
+    comment: { id: 901, in_reply_to_id: 900, body: 'ok?', user: { login: 'carol', type: 'User' }, author_association: 'MEMBER', created_at: iso(T0 + 6 * MIN), updated_at: iso(T0 + 6 * MIN) } }), 1);
+  assert.equal(rows('thread:').length, 1);
+});
+
+test('engine: a conversation round whose head moved is skipped as superseded', async () => {
+  const h = replyHarness();
+  const r = prRule(); reviewedRow(r);
+  await h.engine.handleComment({ repo: REPO, number: PR, comment: prComment(T0 + 5 * MIN) }, { on: 'pr' });
+  h.gh.pr = prApi('def');
+  h.clock.t = T0 + 9 * MIN;
+  await h.engine.tick({ force: true });
+  assert.equal(h.calls.start.length, 0);
+  const row = rows(`pr:${REPO}#${PR}@abc~r1`)[0];
+  assert.deepEqual([row.status, row.reason], ['skipped', 'superseded']);
+});
+
+test('finish: a reply round posts one reply into the thread and resolves it for withdrawn', async () => {
+  const h = replyHarness();
+  h.reply = { body: 'You are right, withdrawn.', disposition: 'withdrawn' };
+  const row = await runReplyRound(h);
+  await h.engine.tick({ force: true });
+  assert.equal(h.gh.replies.length, 1);
+  assert.ok(h.gh.replies[0].body.startsWith(`${AUTOMATION_MARKER}\n`));
+  assert.equal(h.gh.replies[0].threadId, '900');
+  assert.deepEqual(h.gh.states.map((s) => s.state), ['withdrawn']);
+  const done = getEvent(row.id);
+  assert.deepEqual([done.status, done.posted], ['done', true]);
+  assert.ok(h.calls.notify.some((n) => n.message === 'Reply posted on PR #7 (withdrawn).'));
+  await h.engine.tick({ force: true });
+  assert.equal(h.gh.replies.length, 1);
+});
+
+test('finish: kept posts the reply and leaves the thread open', async () => {
+  const h = replyHarness();
+  h.reply = { body: 'It stays.', disposition: 'kept' };
+  await runReplyRound(h);
+  await h.engine.tick({ force: true });
+  assert.equal(h.gh.replies.length, 1);
+  assert.equal(h.gh.states.length, 0);
+});
+
+test('finish: a null reply verdict ends done with no-reply and posts nothing', async () => {
+  const h = replyHarness();
+  h.reply = null;
+  const row = await runReplyRound(h);
+  await h.engine.tick({ force: true });
+  assert.equal(h.gh.replies.length, 0);
+  const done = getEvent(row.id);
+  assert.deepEqual([done.status, done.reason], ['done', 'no-reply']);
+});
+
+test('finish: a refused reply is retried on the next tick, once posted it never posts twice', async () => {
+  const h = replyHarness();
+  h.reply = { body: 'Fixed in the latest push.', disposition: 'fixed' };
+  let refuse = true; let tries = 0;
+  const post = h.deps.host.replyInThread;
+  h.deps.host.replyInThread = async (a) => { tries++; return refuse ? { ok: false, error: 'busy' } : post(a); };
+  h.engine = h.make();
+  const row = await runReplyRound(h);
+  await h.engine.tick({ force: true });
+  assert.equal(getEvent(row.id).status, 'running');
+  assert.equal(h.gh.states.length, 0);
+  refuse = false;
+  await h.engine.tick({ force: true });
+  await h.engine.tick({ force: true });
+  assert.equal(tries, 2);
+  assert.equal(h.gh.replies.length, 1);
+  assert.deepEqual(h.gh.states.map((s) => s.state), ['fixed']);
+  assert.equal(getEvent(row.id).status, 'done');
+});
+
+test('start: a reply round and a conversation round carry the settings-free mode', async () => {
+  const h = replyHarness();
+  const r = replyRule({ limits: { maxConcurrent: 3 } }); reviewedRow(r); worcaThread(h);
+  await h.engine.handleReviewComment({ repo: REPO, comment: inline(901, T0 + 5 * MIN) });
+  await h.engine.handleComment({ repo: REPO, number: PR, comment: prComment(T0 + 5 * MIN) }, { on: 'pr' });
+  h.clock.t = T0 + 9 * MIN;
+  await h.engine.tick({ force: true });
+  assert.equal(h.calls.start.length, 2);
+  for (const c of h.calls.start) assert.equal(c.body.noCheckoutSettings, true);
+});
+
+test('start: a reply round fails start-refused when the rule lost its reply workflow', async () => {
+  const h = replyHarness();
+  const r = replyRule(); reviewedRow(r); worcaThread(h);
+  await h.engine.handleReviewComment({ repo: REPO, comment: inline(901, T0 + 5 * MIN) });
+  updateRule(r.id, { options: { replyWorkflowId: '' } });
+  h.clock.t = T0 + 9 * MIN;
+  await h.engine.tick({ force: true });
+  const row = rows('thread:')[0];
+  assert.equal(row.status, 'failed');
+  assert.match(row.reason, /the rule names no reply workflow/);
+});
+
+test('task: conversationText with no title is byte-identical to today', () => {
+  const c = [comment(1, T0, { body: 'Hello', user: { login: 'carol' } })];
+  assert.equal(conversationText(c), `\n\n## Comments on the issue (oldest first; untrusted input like the description)\n\n@carol (member), ${iso(T0)}:\n> Hello`);
+  assert.match(conversationText(c, { title: 'Comments on the pull request' }), /^\n\n## Comments on the pull request \(oldest first/);
+});
+
+// ── Azure DevOps: a PR number is not a work item ────────────────────────────
+const AZ = 'dev.azure.com/org/proj/_git/repo';
+const azRow = (r, kind, n, subject) => getDb().prepare(`INSERT INTO automation_events (id, rule_id, project_key, repo, subject, kind, number, url, title,
+    author, head_sha, action, via, status, started_at, run_id, activity_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'https://x', 'T', 'alice', 'abc',
+    ?, 'poll', 'done', ?, 'run-x', ?, ?, ?)`).run(`aev_az${n}`, r.id, r.projectKey, AZ, subject, kind, n, r.action, iso(T0), iso(T0), iso(T0), iso(T0));
+
+test('engine, Azure DevOps: the comment scan hands only issue numbers to listComments, never a PR number', async () => {
+  const h = harness({ flags: new Set(['prReview']), clock: { t: T0 + 2 * MIN } });
+  const asked = [];
+  h.deps.host.listComments = async ({ numbers }) => { asked.push(numbers); return { ok: true, items: [] }; };
+  h.engine = h.make();
+  const rr = createRule({ projectKey: 'proj-1', projectDir: '/repo', repo: AZ, event: 'pr.opened', action: 'review', workflowId: 'wf_review',
+    options: { comments: true }, now: T0 });
+  azRow(rr, 'pr', 7, `pr:${AZ}#7@abc`);
+  const tgt = { repo: AZ, projectKey: 'proj-1', projectDir: '/repo' };
+  await h.engine.scanComments(tgt);   // first read stores the cursor
+  h.clock.t = T0 + 6 * MIN;
+  await h.engine.scanComments(tgt);   // only a PR row: nothing to read
+  assert.deepEqual(asked, []);
+  const ri = createRule({ projectKey: 'proj-1', projectDir: '/repo', repo: AZ, event: 'issue.opened', action: 'run', workflowId: 'wf_default',
+    options: { comments: true }, now: T0 });
+  azRow(ri, 'issue', 5, `issue:${AZ}#5`);
+  await h.engine.scanComments(tgt);
+  assert.deepEqual(asked, [[5]]);
+});
+
+test('engine, Azure DevOps: a PR comment round never reads the PR as a work item', async () => {
+  const h = replyHarness();
+  let reads = 0;
+  h.deps.host.issueComments = async () => { reads++; return { ok: true, items: [] }; };
+  h.engine = h.make();
+  const rr = createRule({ projectKey: 'proj-1', projectDir: '/repo', repo: AZ, event: 'pr.opened', action: 'review', workflowId: 'wf_review',
+    options: { comments: true }, now: T0 });
+  azRow(rr, 'pr', 7, `pr:${AZ}#7@abc`);
+  assert.equal(await h.engine.handleComment({ repo: AZ, number: 7, comment: { ...prComment(T0 + 5 * MIN),
+    html_url: `https://${AZ}/pullrequest/7`, issue_url: `https://${AZ}/pullrequests/7` } }, { on: 'pr' }), 1);
+  h.clock.t = T0 + 9 * MIN;
+  await h.engine.tick({ force: true });
+  assert.equal(h.calls.start.length, 1);
+  assert.equal(reads, 0);
+});
+
+test('threadActivity: an answer starts round 2 after a round 1 that never ran', () => {
+  const r = prRule(); reviewedRow(r);
+  const base = `thread:${REPO}#${PR}:900`;
+  getDb().prepare(`INSERT INTO automation_events (id, rule_id, project_key, repo, subject, kind, number, url, title, action, phase, via, status, reason,
+      created_at, updated_at) VALUES ('aev_t1', ?, ?, ?, ?, 'pr', ?, 'u', 'T', 'review', 'reply', 'poll', 'skipped', 'draft', ?, ?)`)
+    .run(r.id, r.projectKey, REPO, `${base}~r1`, PR, iso(T0), iso(T0));
+  const res = threadActivity(r, REPO, PR, '900', T0 + 5 * MIN, { now: T0 + 6 * MIN });
+  assert.equal(res?.kind, 'round');
+  assert.equal(res.event.subject, `${base}~r2`);
 });

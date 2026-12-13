@@ -91,3 +91,11 @@ test('ruleSummary: a review rule names its workflow only when reviewWorkflow is 
   assert.equal(ruleSummary(rule, { wf_x: 'My review' }, { reviewWorkflow: true }).title.endsWith('→ Review the PR with My review'), true);
   assert.equal(ruleSummary(rule, { wf_x: 'My review' }).title.endsWith('→ Review the PR'), true);
 });
+
+test('ruleSummary: a review rule with replyWorkflowId names it only when reviewWorkflow is on', () => {
+  const rule = { action: 'review', filter: {}, limits: {}, options: { comments: true, replyWorkflowId: 'wf_r' } };
+  const on = ruleSummary(rule, { wf_r: 'Reply flow' }, { reviewWorkflow: true }).detail;
+  assert.equal(on, 're-runs on comments · starts after 3 min quiet · answers review threads with Reply flow');
+  assert.equal(ruleSummary(rule, {}, { reviewWorkflow: true }).detail.endsWith('answers review threads with wf_r'), true);
+  assert.equal(ruleSummary(rule, { wf_r: 'Reply flow' }).detail.includes('answers review threads'), false);
+});

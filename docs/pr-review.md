@@ -63,6 +63,33 @@ It posts a run's verdict, or a verdict file, as a review on a GitHub or Azure De
 
 `--dry-run` is the silent mode: it checks the verdict and prints what would be posted, and posts nothing. Run it before anything is posted. The options, the limits on the verdict file, the tokens and the exit codes are in [the CLI guide](cli.md).
 
+## Answers to the review
+
+A review rule can answer the people who reply to it. In [Git event automations](git-automations.md):
+
+1. Turn **Re-run on comments** on for the review rule.
+2. Pick the reply workflow: `wfp_pr-review_reply` from the plugin, or a copy of it. It is stored as the rule's
+   `replyWorkflowId`.
+
+An answer in an inline thread that Worca started runs that workflow. The agent `prReviewReply` reads the thread and the
+code, and picks one disposition:
+
+| Disposition | What it does in the PR |
+| --- | --- |
+| `kept` | Replies in the thread. The point stays open. |
+| `withdrawn` | Replies, then resolves the thread on GitHub, or sets the point to Closed on Azure DevOps. |
+| `fixed` | Replies, then resolves the thread on GitHub, or sets the point to Fixed on Azure DevOps. |
+
+The `closeThreads` param of the reply script is `true` by default. Set it to `false` to reply only and leave every
+thread as it is.
+
+The reply is written through `reply.md`, a template in the criteria folder (the same folder rules as the other
+criteria files apply, and the base branch's copy wins). It has three placeholders: `reply` (the agent's text, required),
+`disposition` (a fixed one-line sentence for the disposition) and `title` (the point's title).
+
+Only an issue posted inline has a thread. An issue that was folded into the review body is answered by a new review
+round, which a conversation comment on the PR queues. The CI trigger does not answer comments.
+
 ## The plugin and its gate
 
 The `pr-review` plugin ships a workflow and a gate script. Install it from the Marketplace page's Browse tab, or with

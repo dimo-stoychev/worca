@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "missing-reply-verdict",
+      "name": "Without a reply agent verdict in the run folder the script fails",
+      "params": {},
+      "inputs": { "replied": { "text": "# Reply\n" }, "issue": { "text": "{}" } },
+      "cwd": { "kind": "scratch" },
+      "expect": { "verdict": "error" }
+    }
+  ]
+}

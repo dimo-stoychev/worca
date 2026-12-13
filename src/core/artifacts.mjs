@@ -631,6 +631,20 @@ export function readReviewRow(pipelineId, kind, cycle) {
 }
 
 /**
+ * The stored verdict (the parsed JSON object) of the newest cycle among `kinds`, or null when there is none.
+ * @param {string} pipelineId
+ * @param {string[]} kinds
+ * @returns {object|null}
+ */
+export function readReviewVerdict(pipelineId, kinds) {
+  if (!Array.isArray(kinds) || !kinds.length) return null;
+  const row = getDb().prepare(
+    `SELECT verdict FROM reviews WHERE pipeline_id = ? AND kind IN (${kinds.map(() => '?').join(',')}) ORDER BY cycle DESC, rowid DESC LIMIT 1`)
+    .get(pipelineId, ...kinds);
+  return row ? j(row.verdict, null) : null;
+}
+
+/**
  * Enumerate the History-side "extras" for a pipeline: the clarify Q&A and EVERY
  * per-cycle review verdict. The single-row readers (readClarifyRow/readReviewRow)
  * need a key/cycle up front; History has neither, so this lists them. clarify

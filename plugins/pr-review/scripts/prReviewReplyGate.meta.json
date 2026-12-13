@@ -1,0 +1,21 @@
+{
+  "key": "prReviewReplyGate",
+  "metaVersion": 2,
+  "displayName": "PR review reply gate",
+  "description": "Reads the review thread from the task and checks it is one Worca started, then hands the reply agent the issue, the answers and the code as it is now.",
+  "runtime": "node",
+  "file": "pr-review-reply-gate.mjs",
+  "timeoutMs": 60000,
+  "inputs": [
+    { "id": "task", "type": "md", "required": true }
+  ],
+  "outputs": [
+    { "id": "thread", "type": "md", "when": "clean", "filename": "pr-reply-thread-cycle{cycle}.md" },
+    { "id": "issue", "type": "json", "when": "clean", "filename": "pr-reply-issue-cycle{cycle}.json" },
+    { "id": "skipped", "type": "md", "when": "blocking", "filename": "pr-reply-skip-cycle{cycle}.md" }
+  ],
+  "params": [],
+  "verdict": {
+    "filename": "pr-reply-gate-cycle{cycle}.json"
+  }
+}

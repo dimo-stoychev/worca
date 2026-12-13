@@ -1,0 +1,25 @@
+{
+  "key": "prReviewReplyAssemble",
+  "metaVersion": 2,
+  "displayName": "PR review reply assemble",
+  "description": "Turns the reply agent's verdict into the reply posted in the thread, from the base branch's reply.md, and marks the point fixed or closed when the agent says so.",
+  "runtime": "node",
+  "file": "pr-review-reply-assemble.mjs",
+  "timeoutMs": 60000,
+  "inputs": [
+    { "id": "replied", "type": "md", "required": true },
+    { "id": "issue", "type": "json", "required": true },
+    { "id": "task", "type": "md", "required": false }
+  ],
+  "outputs": [
+    { "id": "reply", "type": "md", "when": "always", "filename": "pr-reply-cycle{cycle}.md" }
+  ],
+  "params": [
+    { "id": "criteriaDir", "type": "string", "default": ".worca/pr-review", "label": "Criteria folder on the base branch (keep equal to the gate's)" },
+    { "id": "template", "type": "string", "default": "reply.md", "label": "Reply template file name in the criteria folder" },
+    { "id": "closeThreads", "type": "boolean", "default": true, "label": "Mark a withdrawn point closed and a fixed one fixed" }
+  ],
+  "verdict": {
+    "filename": "impl-review-cycle{cycle}.json"
+  }
+}

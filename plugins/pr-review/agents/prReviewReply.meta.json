@@ -1,0 +1,21 @@
+{
+  "key": "prReviewReply",
+  "metaVersion": 2,
+  "displayName": "PR review: reply",
+  "description": "Answers an author's reply to one review point, in the real code.",
+  "domain": "coding",
+  "agentFile": "prReviewReply.md",
+  "runnerType": "verifier",
+  "needsRepo": true,
+  "wantsRequest": true,
+  "mockRole": "reviewer",
+  "promptHints": "Check the author's answer against the code as it is now, then reply and decide: kept, withdrawn or fixed.",
+  "inputs": [
+    { "id": "thread", "type": "md" },
+    { "id": "issue", "type": "json" }
+  ],
+  "outputs": [
+    { "id": "replied", "type": "md", "when": "always", "filename": "pr-reply-agent-cycle{cycle}.md" }
+  ],
+  "verdict": { "filename": "pr-reply-agent-cycle{cycle}.json" }
+}
