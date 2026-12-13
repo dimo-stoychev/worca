@@ -3,7 +3,7 @@
 // reading under the `gemini` engine key in usage-limits.json.
 import { execCli } from './engines/exec-cli.mjs';
 import { GEMINI_CLI, agyBinOf, isRetiredGeminiBin } from './engines/cli-specs.mjs';
-import { toUsagePct, toResetMs, recordUsageReading } from './usage-limits.mjs';
+import { toUsagePct, toResetMs, createUsagePoller } from './usage-limits.mjs';
 
 let lastModel = null; // the model the last Antigravity `session` event reported in this process
 
@@ -78,46 +78,12 @@ export function fetchGeminiQuota({ env = process.env, bin = agyBinOf(env), now =
 }
 
 /**
- * The server's one Antigravity (AGY) quota poller: every `intervalMs` while a Worca page is open, one call in flight;
- * a page opening calls at once only when the last call is `intervalMs` old. A failure records nothing and logs once
- * per change of `why`; missing binary or no sign-in stays quiet.
+ * The server's one Antigravity (AGY) quota poller (usage-limits.mjs `createUsagePoller`): every `intervalMs` while
+ * a Worca page is open. A failure records nothing (the last reading stays until its reset) and logs one line per
+ * change of `why`; missing binary or no sign-in stays quiet.
  */
-export function createGeminiQuotaPoller({ run = fetchGeminiQuota, record = recordUsageReading, log = () => {}, intervalMs = 60000,
-  now = Date.now, timers = globalThis } = {}) {
-  let present = false;
-  let timer = null;
-  let inFlight = false;
-  let lastCallAt = -Infinity;
-  let lastWhy = null;
-  async function tick() {
-    if (!present || inFlight) return;
-    inFlight = true;
-    lastCallAt = now();
-    try {
-      const r = await run();
-      if (r?.ok) { lastWhy = null; record('gemini', r.reading); }
-      else if (r?.why && r.why !== lastWhy) {
-        lastWhy = r.why;
-        if (r.why !== 'no-sign-in' && r.why !== 'no-binary') log(`[usage] Antigravity quota: no reading (${r.why})`);
-      }
-    } catch { /* a display figure: never into the server */ }
-    finally { inFlight = false; }
-  }
-  return {
-    setPagePresent(on) {
-      if (on && !present) {
-        present = true;
-        if (now() - lastCallAt >= intervalMs) tick();
-        timer = timers.setInterval(tick, intervalMs);
-        timer?.unref?.();
-      } else if (!on && present) {
-        present = false;
-        if (timer !== null) timers.clearInterval(timer);
-        timer = null;
-      }
-    },
-    stop() { this.setPagePresent(false); },
-  };
+export function createGeminiQuotaPoller({ run = fetchGeminiQuota, ...opts } = {}) {
+  return createUsagePoller({ engine: 'gemini', label: 'Antigravity quota', run, quiet: ['no-sign-in', 'no-binary'], ...opts });
 }
 
 export function _resetGeminiQuotaForTests() { lastModel = null; }

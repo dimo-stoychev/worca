@@ -96,6 +96,7 @@ const AFTER_HOLD_MS = HOLD_MS + 14_000;
 process.env.WORCA_MOCK_READ_MS = String(READ_MS);
 process.env.WORCA_MOCK_DOWNLOAD_MS = '2500';   // A6.1: a mock download waits, so "Downloading…" can be seen
 delete process.env.WORCA_FLAGS;
+delete process.env.CODEX_HOME;   // the Codex model list comes from $CODEX_HOME/models_cache.json: the sandboxed HOME's, never the developer's
 const projDir = path.join(home, 'shop');
 await mkdir(projDir, { recursive: true });
 // A start needs a git repository with one commit (the run's worktree base).
@@ -1344,8 +1345,12 @@ if (!ONLY_A6 && !ONLY_A61) {
   await setSel(`${WHO} .req-who-harness`, 'codex');
   const codexModels = await opts(`${WHO} .req-who-model`);
   const codexNow = await A.evalJs(`document.querySelector('${WHO} .req-who-model').value`);
+  // The interview's role is Everyday tasks: with no role set, Codex's default is Worca's Everyday default (GET /api/settings
+  // roleDefaults), read here so a moved default does not turn this proof red.
+  const codexDefault = await A.evalJs(`fetch('/api/settings').then((r) => r.json()).then((s) => s.roleDefaults?.codex?.everyday?.model || null)`);
   check('9c board 2: changing the harness to Codex refills Model with Codex models (no Claude one) and picks its default',
-    codexModels.length > 0 && codexModels.join() !== claudeModels.join() && codexModels.every((m) => !m.startsWith('claude-')) && codexNow === 'gpt-6.1-sol', JSON.stringify({ codexNow, codexModels }));
+    codexModels.length > 0 && codexModels.join() !== claudeModels.join() && codexModels.every((m) => !m.startsWith('claude-'))
+      && typeof codexDefault === 'string' && codexDefault.startsWith('gpt-') && codexNow === codexDefault, JSON.stringify({ codexNow, codexDefault, codexModels }));
   check('9c board 2: a line says what Codex can do ("OpenAI Codex reads the repo read-only. Files go to it as text.")',
     await until(() => A.evalJs(`(document.querySelector('${WHO} .req-new-harness')?.textContent || '') === 'OpenAI Codex reads the repo read-only. Files go to it as text.'`), 4000));
   await setSel(`${WHO} .req-who-harness`, 'claude');
@@ -1383,7 +1388,7 @@ if (!ONLY_A6 && !ONLY_A61) {
     await until(() => A.evalJs(`!!document.querySelector('#requirements-host .qpanel .qopt') && /Codex/.test(document.querySelector('#requirements-host [data-ui="model-btn"]')?.textContent || '')`), 20000));
   const seq9 = await A.evalJs(`/feature\\/(\\d+)/.exec(location.hash)[1]`);
   check('9c: the stored choice is Codex with its default model',
-    await A.evalJs(`fetch('/api/requirements/${seq9}').then((r) => r.json()).then((d) => d.feature.model?.engine === 'codex' && d.feature.model?.model === 'gpt-6.1-sol')`));
+    await A.evalJs(`fetch('/api/requirements/${seq9}').then((r) => r.json()).then((d) => d.feature.model?.engine === 'codex' && d.feature.model?.model === ${JSON.stringify(codexDefault)})`));
 
   // The code look as a step (board 5, D17)
   check('9c board 5 (D17): the code look is a step row "Code look" with Show what it found',

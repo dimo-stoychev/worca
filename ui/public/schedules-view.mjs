@@ -19,7 +19,7 @@ import { browserTimeZone } from './schedule-sheet.mjs';
 import { splitMessage } from './feedback.mjs';
 import { actionError, httpError } from './action-errors.mjs';
 import { setRunButton } from './icons.mjs';
-import { pageModel } from './scheduled-runs/schedule-model.mjs';
+import { pageModel, calendarRange } from './scheduled-runs/schedule-model.mjs';
 import { inWords, dayTitle, timeOf, headline, runningWords, SCHEDULE_EXAMPLES } from './scheduled-runs/schedule-words.mjs';
 import { scheduleHref } from './scheduled-runs/schedule-links.mjs';
 import { paintCalendar, focusCalendar } from './scheduled-runs/schedule-calendar.mjs';
@@ -29,10 +29,12 @@ export { plainFeedMessage } from './scheduled-runs/schedule-words.mjs';
 const TICK_MS = 30_000;
 /** Done shows this many rows, and Load more adds as many. */
 const DONE_PAGE = 40;
-/** The newest past starts every load reads: the calendar's month and Done's first pages. */
+/** The newest past starts every load reads: Done's first pages. */
 const HISTORY_LIMIT = 200;
 /** The most starts one GET /api/schedules/history answers (src/core/schedule-history.mjs): a longer list is read in pages. */
 const HISTORY_PAGE = 500;
+/** The most past starts the calendar reads for its month (a busy month's oldest days then have no marks). */
+const RANGE_CAP = 10_000;
 const MORE_KEY = 'more:done';
 const DONE_HEAD = '#sx-done .sx-part h2';
 const PARTS = { needs: 'Needs you', timed: 'At a time', chains: 'One after another', done: 'Done' };
@@ -94,7 +96,7 @@ function hrefOfKey(key) {
 export function createSchedulesView({ host, headlineEl = null, dayBtn = null, msgEl = null, deps }) {
   const tz = browserTimeZone();
   const data = {
-    schedules: [], tickets: [], chains: [], stoppedChains: [], starts: [], startsEnd: true, feed: [], problems: [], counts: {},
+    schedules: [], tickets: [], chains: [], stoppedChains: [], starts: [], startsEnd: true, monthStarts: null, feed: [], problems: [], counts: {},
     defaults: { graceMin: 360, ifMissed: 'run', maxFailures: 3 }, loaded: false,
   };
   const ui = { openKey: null, doneLimit: DONE_PAGE, toDone: false, day: null, calOpen: false, pendingOpen: null, details: new Set() };
@@ -276,6 +278,11 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
           const out = await api('POST', '/api/schedules/chains/start-anyway', { chainId: ref.chainId });
           if (didNotStart(out)) throw new Error(out.failReason || 'The run could not be started.');
         }, '', 'start the run');
+      case 'cancel-waiting': {
+        // A stopped line with nothing to start or open: the line foot's request, from its card.
+        if (!(await confirmCancelWaiting(ref.waiting))) return false;
+        return done(() => cancelWaitingCall(ref, ref.waiting), '', 'cancel the runs that wait');
+      }
       case 'dismiss':
         return done(() => {}, '', 'dismiss it', true);
       default:
@@ -299,7 +306,7 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
     const groups = typeof deps.runGroups === 'function' ? deps.runGroups() || [] : [];
     return pageModel({
       schedules: data.schedules, tickets: data.tickets, chains: data.chains, stoppedChains: data.stoppedChains, groups,
-      starts: data.starts, feed: data.feed, problems: data.problems, defaults: data.defaults, now: Date.now(), tz,
+      starts: data.starts, monthStarts: data.monthStarts, feed: data.feed, problems: data.problems, defaults: data.defaults, now: Date.now(), tz,
       day: ui.day, doneLimit: ui.doneLimit, deps: pass,
     });
   }
@@ -464,6 +471,20 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
       acts);
   }
 
+  /** The Needs you heading, and "Dismiss all" from two cards with a Dismiss: one request for all their notices. */
+  function needsHead(m) {
+    const head = h('div', { class: 'sx-needs-head' }, h('h2', { class: 'sx-needs', text: PARTS.needs }));
+    if (m.dismissAll) {
+      const key = holdKey('dismiss-all', 'needs');
+      const ids = m.dismissAll.noticeIds.map(Number);
+      const b = h('button', { type: 'button', class: 'btn btn-sm btn-quiet sx-dismiss-all', 'data-act': 'dismiss-all', disabled: busy.has(key),
+        'aria-busy': busy.has(key) ? 'true' : null, text: 'Dismiss all' });
+      b.addEventListener('click', (e) => holdAct(e, key, () => act(() => api('POST', '/api/notifications/resolve', { ids }), '', 'dismiss them')));
+      head.append(b);
+    }
+    return head;
+  }
+
   function emptyNode() {
     const box = h('div', { class: 'sx-empty' }, h('h2', { text: 'Start from an example' }));
     for (const ex of SCHEDULE_EXAMPLES) {
@@ -611,7 +632,7 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
     aside.hidden = !ui.calOpen;
 
     const table = h('section', { class: 'sx-table', 'aria-label': 'Schedules' });
-    if (m.needs.length) table.append(h('h2', { class: 'sx-needs', text: PARTS.needs }), ...m.needs.map(needNode));
+    if (m.needs.length) table.append(needsHead(m), ...m.needs.map(needNode));
     if (m.dayView) {
       table.append(dayHeadNode(m.dayView), ...m.dayView.rows.map(rowNode));
     } else {
@@ -716,7 +737,24 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
     }
     return out;
   }
-  /** How many starts the page needs: the calendar's, or one more than Done shows (the one more says rows wait). */
+  /** Every past start from `fromMs` to now (the calendar's month): pages of HISTORY_PAGE by `offset`, one `to` (now)
+   *  for every page, until a short page or RANGE_CAP. */
+  async function readRange(fromMs) {
+    const from = encodeURIComponent(new Date(fromMs).toISOString());
+    const to = encodeURIComponent(new Date().toISOString());
+    const out = [];
+    while (out.length < RANGE_CAP) {
+      const r = await api('GET', `/api/schedules/history?limit=${HISTORY_PAGE}&from=${from}&to=${to}${out.length ? `&offset=${out.length}` : ''}`);
+      const page = Array.isArray(r.starts) ? r.starts : [];
+      out.push(...page);
+      if (page.length < HISTORY_PAGE) break;
+    }
+    return out.slice(0, RANGE_CAP);
+  }
+  /** Read the month's past starts into `data.monthStarts`; a read that fails says so and keeps the old list. */
+  const loadMonth = () => readRange(calendarRange(Date.now(), tz).fromMs)
+    .then((list) => { data.monthStarts = list; }, (err) => { say(err.message, 'err-inline'); });
+  /** How many starts the page needs: HISTORY_LIMIT, or one more than Done shows (the one more says rows wait). */
   const startsWanted = () => Math.max(HISTORY_LIMIT, ui.doneLimit + 1);
   /** Read the past starts into `data`. Done may grow while a read is out (Load more): a read that asked for fewer than
    *  the page needs by then, and got them all, reads again instead of cutting the list short. */
@@ -751,18 +789,22 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
     if (btn) btn.focus();
   }
 
+  /** The notices. Each request settles on its own: what came is stored, the first failure is said inline, what did not
+   *  come keeps its old value. Whatever loaded is painted; this never rejects (app.js chains on load() with no catch). */
   async function loadFeed() {
-    try {
-      const [all, open] = await Promise.all([
-        api('GET', '/api/notifications?scope=schedule'),
-        api('GET', '/api/notifications?scope=schedule&problems=1'),
-      ]);
-      data.feed = Array.isArray(all.notifications) ? all.notifications : [];
-      data.problems = Array.isArray(open.notifications) ? open.notifications : [];
-      data.counts = { ...data.counts, unread: all.unread || 0 };
-      deps.onCounts?.(data.counts);
-      paint();
-    } catch (err) { say(err.message, 'err-inline'); }
+    const [all, open] = await Promise.allSettled([
+      api('GET', '/api/notifications?scope=schedule'),
+      api('GET', '/api/notifications?scope=schedule&problems=1'),
+    ]);
+    if (all.status === 'fulfilled') {
+      data.feed = Array.isArray(all.value.notifications) ? all.value.notifications : [];
+      data.counts = { ...data.counts, unread: all.value.unread || 0 };
+      try { deps.onCounts?.(data.counts); } catch (err) { say(err.message, 'err-inline'); }
+    }
+    if (open.status === 'fulfilled') data.problems = Array.isArray(open.value.notifications) ? open.value.notifications : [];
+    const failed = [all, open].find((r) => r.status === 'rejected');
+    if (failed) say(failed.reason && failed.reason.message ? failed.reason.message : String(failed.reason), 'err-inline');
+    try { paint(); } catch (err) { say(err.message, 'err-inline'); }
   }
 
   async function load() {
@@ -771,6 +813,7 @@ export function createSchedulesView({ host, headlineEl = null, dayBtn = null, ms
       const [list] = await Promise.all([
         api('GET', '/api/schedules'),
         withHistory ? loadStarts().catch((err) => { say(err.message, 'err-inline'); }) : null,
+        withHistory ? loadMonth() : null,
       ]);
       data.schedules = Array.isArray(list.schedules) ? list.schedules : [];
       data.tickets = Array.isArray(list.tickets) ? list.tickets : [];

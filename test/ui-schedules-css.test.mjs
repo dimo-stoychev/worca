@@ -152,3 +152,9 @@ test('the old page block is gone from scheduled-runs.css', () => {
   assert.deepEqual(old.filter((r) => /\.sched-(?:tabs|feed|item|pane|head|foot|acts|more|details-body|kv)\b/.test(r.sel)).map((r) => r.sel), []);
   for (const kept of ['.sched-warn', '.sched-err', '.ask-card-sched', '.new-sched']) assert.ok(old.some((r) => r.sel === kept), `${kept} stays`);
 });
+
+test('the Needs you heading row holds Dismiss all at its end, as Done\'s heading holds Mark all read', () => {
+  has('.sx-needs-head', ['display:flex', 'flex-wrap:wrap', 'align-items:center', 'gap:2px 8px']);
+  has('.sx-needs-head .sx-dismiss-all', ['margin-left:auto']);
+  has('.sx-needs', ['margin:0', 'color:var(--amber-ink-strong)']);
+});

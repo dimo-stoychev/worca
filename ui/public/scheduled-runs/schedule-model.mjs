@@ -2,9 +2,9 @@
 // The Schedules page as data: every grouping rule of the page, pure (no DOM, no fetch, no clock). The view
 // (schedules-view.mjs) draws exactly what `pageModel` returns; the words come from schedule-words.mjs.
 //
-//   pageModel({ schedules, tickets, chains, stoppedChains, groups, starts, feed, problems, defaults, now, tz, day,
+//   pageModel({ schedules, tickets, chains, stoppedChains, groups, starts, monthStarts, feed, problems, defaults, now, tz, day,
 //               doneLimit = 40, deps: { personShown, personLabel, projectLabel, groupHrefOf, workflowLabel, gitOn } })
-//     -> { headline, empty, ran, needs, done: { rows, unread, more }, dayView, timed, rows, waiting, calendar, nextAt }
+//     -> { headline, empty, ran, needs, done: { rows, unread, more }, dayView, timed, rows, waiting, calendar, nextAt, dismissAll }
 //
 // `rows` are the lines of runs (One after another): `{ key, kind, head, rows, foot, ref }`, where `head` is the run the
 // others wait for (`{ title, mark, text, tone, since, rail, open }` or null) and `waiting` counts their waiting cards.
@@ -21,7 +21,7 @@ import { prRowText } from '../pr-auto-view.mjs';
 import {
   toMs, dayNumber, weekdayOf, dayStart, weekdayShort, MONTHS, MONTHS_LONG, inWords, dayTitle, timeOf, dayWord,
   chipWords, groupOf, onceSentence, closedRule, graceWords, ruleLines, lastRunLine, outcomeWords, KIND, afterWord,
-  plainFeedMessage, memberWhen, memberChip, cancelWaitingLabel, headline, isResumeTicket, defragRowWords, defragScopeDetail,
+  plainFeedMessage, localMessage, memberWhen, memberChip, cancelWaitingLabel, headline, isResumeTicket, defragRowWords, defragScopeDetail,
   lineSpot, afterName, headWords, timeHeadWords, stopTitle, behindWords,
 } from './schedule-words.mjs';
 
@@ -29,6 +29,8 @@ import {
 // tells timed from after-run tickets by `after`; the literal only keeps a stray sentinel off the clock.
 const AFTER_RUN_AT = '9999-12-31T00:00:00.000Z';
 const DAY = 86_400_000;
+/** A notice whose cause no longer stands is a Needs you card for this many days, then only a row in Done. */
+const REPORT_DAYS = 7;
 // The calendar's horizon is at most six weeks; a rule's slots are at least 15 minutes apart (recurrence.mjs
 // MIN_SPACING_MINUTES): about 4,000 starts. The cap only guards a malformed rule.
 const OCCURRENCE_CAP = 20_000;
@@ -52,10 +54,27 @@ function row(o) {
     defrag: defragRowWords(o.item && o.item.summary), ...o };
 }
 
+/** The month's grid in `tz`: Monday of the first week to Sunday of the last, as civil day numbers. */
+function monthGrid(now, tz) {
+  const np = zonedParts(now, tz);
+  const firstNo = Math.floor(Date.UTC(np.y, np.m - 1, 1) / DAY);
+  const lastNo = Math.floor(Date.UTC(np.y, np.m, 0) / DAY);
+  return { np, gridStart: firstNo - weekdayOf(firstNo), gridEnd: lastNo + (6 - weekdayOf(lastNo)) };
+}
+
+/** The days the calendar draws for `now`: the month's grid. `fromMs`: the first day's start; `endMs`: the last
+ *  day's last millisecond. */
+export function calendarRange(now, tz) {
+  const { gridStart, gridEnd } = monthGrid(now, tz);
+  return { fromMs: dayStart(gridStart, tz), endMs: dayStart(gridEnd + 1, tz) - 1 };
+}
+
 export function pageModel(input) {
   const {
     schedules = [], tickets = [], chains = [], stoppedChains = [], groups = [], starts = [], feed = [], problems = [],
     now, tz, day = null, doneLimit = 40,
+    // The past starts of calendarRange (the view reads them by range); null: the calendar reads `starts`.
+    monthStarts = null,
   } = input;
   const deps = {
     personShown: () => '', personLabel: () => '', projectLabel: () => '', groupHrefOf: () => null,
@@ -63,6 +82,8 @@ export function pageModel(input) {
   };
   const project = (item) => (item ? deps.projectLabel(item) || '' : '');
   const shown = (v) => (v ? deps.personShown(v) || '' : '');
+  /** A notice's words, every UTC instant in them as a local time and day. */
+  const noticeText = (message) => localMessage(plainFeedMessage(message).text, now, tz);
 
   // ── 1. sequences first: their member tickets are never plain rows ────────────────────────────────────────────
   const allSequences = groups.filter((g) => g && g.kind === 'sequence');
@@ -158,6 +179,12 @@ export function pageModel(input) {
   function occurrences(s, until, max = OCCURRENCE_CAP) {
     const none = { list: [], days: [] };
     if (!s || s.status !== 'active' || !s.rule) return none;
+    // An "after N runs" end: only the runs it has left (the waiting one is not counted yet: the server counts a run
+    // when it starts). A count that is not a whole number caps nothing.
+    const end = s.rule.end;
+    const count = end && end.type === 'count' ? Number(end.count) : NaN;
+    const left = Number.isInteger(count) ? Math.max(0, count - (Number(s.runsCount) || 0)) : Infinity;
+    max = Math.min(max, left);
     let first = toMs(s.nextRunAt);
     if (!Number.isFinite(first)) first = nextOccurrence(s.rule, now);
     if (first == null || !(first < until) || max < 1) return none;
@@ -290,8 +317,8 @@ export function pageModel(input) {
   function chainGroup(c, isStopped) {
     const ms = c.members;
     const headTicket = ms[0] && ms[0].ticketId && headChain.get(ms[0].ticketId) === c ? ticketById.get(ms[0].ticketId) : null;
-    const from = ms.findIndex((m) => !memberStarted(m));
-    const listed = from < 0 ? [] : ms.map((m, i) => ({ m, i })).slice(from).filter(({ m, i }) => !(i === 0 && headTicket) && !gone(m));
+    // The cards: the runs that have not started (in a fork, a run that runs is a head, never a card).
+    const listed = ms.map((m, i) => ({ m, i })).filter(({ m, i }) => !memberStarted(m) && !(i === 0 && headTicket) && !gone(m));
     // The head: the timed first run, else the run right before the first card, else the row's last run.
     let head = null;
     if (headTicket) {
@@ -426,7 +453,6 @@ export function pageModel(input) {
     const ms = c.members;
     const ids = new Set(ms.map((m) => m.ticketId).filter(Boolean));
     const folded = open.filter((n) => n.ticketId && ids.has(n.ticketId));
-    folded.forEach((n) => used.add(n.id));
     const stopIdx = Math.max(0, ms.findIndex((m) => m.state === 'failed'));
     const km = ms[stopIdx];
     const ranBad = !!km.pipelineId && statusOf(km) !== 'missed';
@@ -436,14 +462,21 @@ export function pageModel(input) {
     // Run N starts on the branch of the run before it: when that run never ran, run-now refuses N (409).
     const before = startIdx >= 0 && ms[startIdx].after ? ms[ms[startIdx].after - 1] : null;
     const canStart = startIdx >= 0 && (!before || !!before.pipelineId);
-    // "Cancel the N that wait" is the line's foot: the same request, so the card does not repeat it.
+    const st = statusOf(km);
+    const reason = ranBad ? (km.runStatus === 'stopped' ? 'stopped' : 'failed')
+      : st === 'canceled' ? 'canceled' : st === 'skipped' ? 'skipped' : 'not-started';
+    // "Cancel the N that wait" is the line's foot: the card repeats it only when it has no other button. A card never
+    // offers Dismiss (it would stand for ever); a stop with nothing to press draws no card, and its notices stay cards.
     const buttons = [
       ...(canStart ? [{ act: 'start-anyway', label: startIdx === stopIdx ? 'Start it anyway' : 'Start the next anyway', primary: true }] : []),
       ...(ranBad ? [{ act: 'open-run', label: 'Open run', primary: !canStart }] : []),
     ];
+    if (!buttons.length && waiting > 0) buttons.push({ act: 'cancel-waiting', label: cancelWaitingLabel(waiting), primary: false });
+    if (!buttons.length) continue;
+    folded.forEach((n) => used.add(n.id));
     needs.push({
-      key: `stop:${c.id}`, title: stopTitle(km.title, !ranBad ? 'not-started' : km.runStatus === 'stopped' ? 'stopped' : 'failed'), why: behindWords(w),
-      buttons: buttons.length ? buttons : [{ act: 'dismiss', label: 'Dismiss', primary: false }], noticeIds: folded.map((n) => String(n.id)),
+      key: `stop:${c.id}`, title: stopTitle(km.title, reason), why: behindWords(w),
+      buttons, noticeIds: folded.map((n) => String(n.id)),
       ref: { kind: 'chain', chainId: c.id, startTicketId: canStart ? ms[startIdx].ticketId : null, waiting, ticketId: km.ticketId || null,
         pipelineId: ranBad ? km.pipelineId : null, projectDir: km.projectDir || null, projectKey: historyKeyOf(km) },
     });
@@ -452,14 +485,13 @@ export function pageModel(input) {
     const tids = new Set((g.members || []).map((m) => m.ticketId).filter(Boolean));
     const pids = new Set((g.members || []).map((m) => m.pipelineId).filter(Boolean));
     const folded = open.filter((n) => !used.has(n.id) && ((n.pipelineId && pids.has(n.pipelineId)) || (n.ticketId && tids.has(n.ticketId))));
-    folded.forEach((n) => used.add(n.id));
     const { position: k, reason, waiting = 0, alsoSkips = [] } = g.stop;
     const km = (g.members || []).find((m) => m.position === k) || {};
     const growth = GROWTH_REASONS.has(reason);
     let why;
     if (growth) {
       const own = folded.find((n) => n.kind === 'sequence_stopped') || folded[0];
-      why = own ? plainFeedMessage(own.message).text : `Run ${k} stopped.`;
+      why = own ? noticeText(own.message) : `Run ${k} stopped.`;
     } else why = behindWords(waiting);
     const skips = new Set(alsoSkips);
     const nextM = (g.members || []).find((m) => m.position > k && !skips.has(m.title) && !seqPassedOver(m) && seqState(m) !== 'done');
@@ -468,9 +500,12 @@ export function pageModel(input) {
     const go = !growth && km.pipelineId ? [{ act: 'open-run', label: 'Open run', primary: !nextM }]
       : href ? [{ act: 'open', label: 'Open', primary: false }] : [];
     const buttons = [...(nextM ? [{ act: 'start-anyway', label: 'Start the next anyway', primary: true }] : []), ...go];
+    if (!buttons.length && waiting > 0) buttons.push({ act: 'cancel-waiting', label: cancelWaitingLabel(waiting), primary: false });
+    if (!buttons.length) continue;
+    folded.forEach((n) => used.add(n.id));
     needs.push({
       key: `stop:seq:${g.id}`, title: stopTitle(km.title || g.stop.title, reason), why,
-      buttons: buttons.length ? buttons : [{ act: 'dismiss', label: 'Dismiss', primary: false }], noticeIds: folded.map((n) => String(n.id)),
+      buttons, noticeIds: folded.map((n) => String(n.id)),
       ref: { kind: 'sequence', sequenceId: g.id, href, waiting, ticketId: km.ticketId || null, pipelineId: km.pipelineId || null,
         projectDir: (seqTicketOf(km) || {}).projectDir || null, projectKey: g.projectKey || null },
     });
@@ -480,7 +515,7 @@ export function pageModel(input) {
   const openRun = (primary = false) => ({ act: 'open-run', label: 'Open run', primary });
   const dueWords = (t, n) => {
     const due = toMs(t.runAt);
-    if (t.after || t.runAt === AFTER_RUN_AT || !Number.isFinite(due)) return t.failReason || plainFeedMessage(n.message).text;
+    if (t.after || t.runAt === AFTER_RUN_AT || !Number.isFinite(due)) return t.failReason || noticeText(n.message);
     const lead = `Due ${dayWord(due, now, tz)} at ${timeOf(due, tz)}.`;
     if (t.failReason === 'Worca was not running.') {
       const back = toMs(n.createdAt);
@@ -492,13 +527,23 @@ export function pageModel(input) {
   for (const n of rest) {
     const t = n.ticketId ? ticketById.get(n.ticketId) : null;
     const s = scheduleById.get(n.scheduleId || (t && t.scheduleId)) || null;
+    // A card while its cause still stands (a one-off still missed that the page can start or cancel, a series still
+    // paused), else for REPORT_DAYS; older ones are rows in Done only. A run sequence's ticket (a finished one's too):
+    // the server refuses Run now, Cancel and Reschedule on it.
+    const owned = !!t && seqOwned({ ticketId: t.id });
+    const oneOff = n.kind === 'missed' && t && t.status === 'missed' && !t.scheduleId;
+    const standing = (oneOff && !owned) || (n.kind === 'paused' && s && s.status === 'paused');
+    if (!standing && !(now - toMs(n.createdAt) <= REPORT_DAYS * DAY)) continue;
     const title = (t && t.title) || (s && s.title) || n.title || 'Scheduled run';
-    const plain = plainFeedMessage(n.message).text;
+    const plain = noticeText(n.message);
     const group = groupOfRef(n);
     const ref = { kind: 'notice', ticketId: n.ticketId || null, scheduleId: n.scheduleId || (t && t.scheduleId) || null, pipelineId: n.pipelineId || null,
       projectDir: n.projectDir || (t && t.projectDir) || null, href: group ? deps.groupHrefOf(group) || null : null, item: t || s || null };
     let card;
-    if (n.kind === 'missed' && t && t.status === 'missed' && !t.scheduleId) {
+    if (oneOff && owned) {
+      card = { title: `${quoted(title)} did not start`, why: dueWords(t, n), ref,
+        buttons: [...(ref.href ? [{ act: 'open', label: 'Open', primary: false }] : []), dismiss] };
+    } else if (oneOff) {
       card = { title: `${quoted(title)} did not start`, why: dueWords(t, n), ref: { ...ref, kind: 'ticket' },
         buttons: [{ ...runAct(t), primary: true, tone: undefined }, { act: 'cancel', label: 'Cancel it', primary: false }, { act: 'reschedule', label: 'Reschedule', primary: false }] };
     } else if (n.kind === 'missed' && s) {
@@ -523,6 +568,9 @@ export function pageModel(input) {
     card.buttons = card.buttons.map(({ act, label, primary }) => ({ act, label, primary: !!primary }));
     needs.push({ key: `n:${n.id}`, ...card, noticeIds: [String(n.id)] });
   }
+  // "Dismiss all": the notices of every card that has a Dismiss of its own, from two such cards.
+  const dismissable = needs.filter((c) => c.buttons.some((b) => b.act === 'dismiss'));
+  const dismissAll = dismissable.length >= 2 ? { noticeIds: dismissable.flatMap((c) => c.noticeIds) } : null;
 
   // ── 10. empty, headline ──────────────────────────────────────────────────────────────────────────────────────
   // Each stopped line and each open notice is a Needs you card; a planning-only run sequence draws no line (D6).
@@ -563,7 +611,7 @@ export function pageModel(input) {
     const toRun = !!n.pipelineId && !seqStop;
     return row({
       key: `n:${n.id}`, kind: 'note', t1: timeOf(at, tz), t2: pastDay(at), title: n.title || (KIND[n.kind] ? KIND[n.kind][0] : 'Notice'),
-      rule: plainFeedMessage(n.message).text, project: n.projectDir ? project({ projectDir: n.projectDir }) : '',
+      rule: noticeText(n.message), project: n.projectDir ? project({ projectDir: n.projectDir }) : '',
       dot: isResolved(n) ? 'muted' : FAMILY_TONE[fam] || 'muted', unread: isUnread(n), eta: toRun ? 'Open run' : href ? 'Open' : '',
       chevron: false, item: n, at,
       target: toRun ? { runId: n.ticketId || null, pipelineId: n.pipelineId, projectDir: n.projectDir || null } : href ? { href } : null,
@@ -577,11 +625,7 @@ export function pageModel(input) {
   const done = { rows: pastRows.slice(0, shownDone), unread: feed.filter(isUnread).length, more: pastRows.length > shownDone };
 
   // ── 9. calendar (and the future starts the day view shares) ─────────────────────────────────────────────────
-  const np = zonedParts(now, tz);
-  const firstNo = Math.floor(Date.UTC(np.y, np.m - 1, 1) / DAY);
-  const lastNo = Math.floor(Date.UTC(np.y, np.m, 0) / DAY);
-  const gridStart = firstNo - weekdayOf(firstNo);
-  const gridEnd = lastNo + (6 - weekdayOf(lastNo));
+  const { np, gridStart, gridEnd } = monthGrid(now, tz);
   const pickedNo = day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? Math.floor(Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10)) / DAY) : null;
   const horizon = dayStart(Math.max(gridEnd, pickedNo ?? gridEnd) + 1, tz);
   const future = timedTickets.map((t) => ({ at: toMs(t.runAt), t, day: dayNumber(toMs(t.runAt), tz) }));
@@ -590,11 +634,12 @@ export function pageModel(input) {
     for (let i = 0; i < list.length; i++) future.push({ at: list[i], s, day: days[i] });
   }
   const startsByDay = new Map();
-  for (const s of starts) {
+  for (const s of monthStarts || starts) {
     const at = toMs(s.at);
     if (!Number.isFinite(at)) continue;
     const k = dayNumber(at, tz);
-    startsByDay.set(k, [...(startsByDay.get(k) || []), s]);
+    if (!startsByDay.has(k)) startsByDay.set(k, []);
+    startsByDay.get(k).push(s);
   }
   const futureByDay = new Map();
   for (const f of future) {
@@ -638,7 +683,7 @@ export function pageModel(input) {
   const hasRun = starts.length > 0;
   return {
     headline: headline({ needs: needs.length, next: nextAt, empty, ran: hasRun, waiting, now }), empty, ran: hasRun, needs, done, dayView, timed,
-    rows: chainRows, waiting, calendar, nextAt,
+    rows: chainRows, waiting, calendar, nextAt, dismissAll,
   };
 }
 

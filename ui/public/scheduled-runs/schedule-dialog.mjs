@@ -78,7 +78,8 @@ export function closeScheduleDialog() {
  * @param {string} [o.heading]        defaults New schedule / Edit schedule / Schedule this run
  * @param {string} [o.confirmLabel]   defaults Schedule / Save / Set time
  * @param {string} [o.task]           new: the task field's text; edit: shown as text
- * @param {Array<{value:string,label:string,kind:'project'|'workspace',projectDir?:string,workspaceId?:string}>} [o.targets]
+ * @param {Array<{value:string,label:string,kind:'project'|'workspace',projectDir?:string,workspaceId?:string,folder?:boolean}>} [o.targets]
+ *                                    folder: a target with no branches (a Folder project, a workspace of Folder projects only)
  * @param {string} [o.target]         the initial target's value
  * @param {string} [o.targetLabel]    edit: shown under the task
  * @param {Array<{id:string,label:string,disabled?:boolean,memoryScope?:true}>} [o.workflows]  memoryScope: the workflow
@@ -118,7 +119,8 @@ export function openScheduleDialog({
   return new Promise((resolve) => {
     let tz = rule0 && isValidTimeZone(rule0.tz) ? rule0.tz : isValidTimeZone(tzOpt) ? tzOpt : browserTimeZone();
     const openedAt = now();
-    const picks = quickPicks(openedAt, tz);
+    // The quick picks mean their words in the zone the dialog shows now: worked out again when the zone changes.
+    let picks = quickPicks(openedAt, tz);
     const partsOf = (ms) => { const p = zonedParts(ms, tz); return { date: `${p.y}-${pad(p.m)}-${pad(p.d)}`, time: `${pad(p.hh)}:${pad(p.mm)}` }; };
 
     // ── state ────────────────────────────────────────────────────────────────
@@ -171,6 +173,8 @@ export function openScheduleDialog({
     const targetObj = () => (isNew ? targetList.find((t) => t.value === st.target) || null : null);
     /** The picked workflow needs a memory scope and no task (Memory defragment). */
     const scoped = () => !!workflowList.find((w) => w.id === st.workflowId)?.memoryScope;
+    /** "Start on the branch that run leaves" applies: git on, a run that makes branch work, a target with branches. */
+    const canBranch = () => showBranch && !scoped() && !targetObj()?.folder;
     let seq = 0;
     let closed = false;
 
@@ -244,8 +248,9 @@ export function openScheduleDialog({
     const moreBtn = h('button', { type: 'button', class: 'sx-ns-more', text: 'More than once a day' });
     const repeatBox = h('div', { class: 'sx-ns-repeat' }, daysBox, mdayLine, atRow, subBox, moreBtn);
 
-    const quickBox = h('div', { class: 'sx-ns-quick', role: 'group', 'aria-label': 'Quick picks' },
-      picks.map((p) => h('button', { type: 'button', class: 'sx-ns-chip', 'aria-pressed': 'false', 'data-quick': p.id, text: p.label })));
+    const quickBox = h('div', { class: 'sx-ns-quick', role: 'group', 'aria-label': 'Quick picks' });
+    const drawPicks = () => quickBox.replaceChildren(...picks.map((p) => h('button', { type: 'button', class: 'sx-ns-chip', 'aria-pressed': 'false', 'data-quick': p.id, text: p.label })));
+    drawPicks();
     const dateIn = h('input', { type: 'date', id: 'sx-ns-date', class: 'input' });
     const dateTimeIn = h('input', { type: 'time', id: 'sx-ns-date-time', class: 'input' });
     const onceBox = h('div', { class: 'sx-ns-once' }, quickBox,
@@ -427,7 +432,7 @@ export function openScheduleDialog({
       const p = picked();
       if (branchIn) {
         branchIn.disabled = !!p?.branchGone;
-        branchHint.hidden = !p?.branchGone || scoped();
+        branchHint.hidden = !p?.branchGone || !canBranch();
       }
     }
 
@@ -443,8 +448,8 @@ export function openScheduleDialog({
       const label = t && t.kind !== 'workspace' ? t.label : '';
       scopeHint.textContent = !label ? '' : st.scope === 'project' ? `Defragments the memory of ${label}.`
         : `Defragments global memory; it runs on ${label}.`;
-      // A defragment makes no branch work: starting it on another run's branch means nothing.
-      if (branchLab) branchLab.hidden = on;
+      // A defragment makes no branch work, and a Folder target has no branches: the box hides (its value is kept).
+      if (branchLab) branchLab.hidden = !canBranch();
     }
 
     function paint() {
@@ -482,7 +487,7 @@ export function openScheduleDialog({
       let starts = [];
       if (after) {
         const p = picked();
-        const joinRow = !!branchIn && st.branch && !p?.branchGone && !scoped();
+        const joinRow = canBranch() && st.branch && !p?.branchGone;
         words = p ? afterCheck(p, { joinRow, policy: st.policy }) : 'when the run you pick finishes';
       } else if (once) {
         words = onceCheck(onceInstant(), tz);
@@ -579,7 +584,15 @@ export function openScheduleDialog({
     });
     tzIn.addEventListener('change', () => {
       const z = tzIn.value.trim();
-      if (isValidTimeZone(z)) { tz = z; tzIn.hidden = true; }
+      if (isValidTimeZone(z)) {
+        tz = z; tzIn.hidden = true;
+        // The picks again, in the new zone (from the instant the dialog opened with). A selected pick sets the fields
+        // from its new instant; one no longer in the list is deselected and the fields stay. Typed fields stay as typed.
+        picks = quickPicks(openedAt, tz);
+        drawPicks();
+        const p = st.quick ? picks.find((x) => x.id === st.quick) : null;
+        if (p) { Object.assign(st, partsOf(p.at)); dateIn.value = st.date; dateTimeIn.value = st.time; } else st.quick = null;
+      }
       update();
     });
 
@@ -611,7 +624,7 @@ export function openScheduleDialog({
         const p = picked();
         out = { after: { kind: p.kind, id: p.id, title: p.title || p.id }, afterPolicy: st.policy };
         // Only a box that is shown, checked and usable starts the run on the branch the other run leaves.
-        if (isNew && branchIn && st.branch && !p.branchGone && !scoped()) out.sourceFromPrevious = true;
+        if (isNew && canBranch() && st.branch && !p.branchGone) out.sourceFromPrevious = true;
       } else {
         const m = st.maxFailures;
         const maxFailures = Number.isInteger(m) && m >= 0 && m <= 100 ? m : dflt.maxFailures;

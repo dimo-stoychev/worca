@@ -545,7 +545,8 @@ test('Done shows 40 rows and Load more adds 40: loaded rows at once, the rest re
   m.srv.routes['GET /api/schedules/history'] = historyOf(all);
   const rows = () => [...m.host.querySelectorAll('#sx-done .sx-row')].map((r) => r.dataset.key);
   const more = () => m.host.querySelector('#sx-done [data-act="more"]');
-  const reads = (from) => m.srv.calls.slice(from).filter((c) => c.key === 'GET /api/schedules/history').map((c) => c.url.replace(/&to=[^&]+/, ''));
+  // Done's reads (the month's range read, which carries `from=`, is the calendar's).
+  const reads = (from) => m.srv.calls.slice(from).filter((c) => c.key === 'GET /api/schedules/history' && !/[?&]from=/.test(c.url)).map((c) => c.url.replace(/&to=[^&]+/, ''));
   try {
     await m.view.load();
     assert.deepEqual([rows().length, rows()[0], rows().at(-1)], [40, 'h:t_h000', 'h:t_h039']);
@@ -627,6 +628,10 @@ test('nothing waits and runs are done: the examples, then Done; the headline dro
 });
 
 test('the calendar: open, arrow keys move the focus, Enter picks, Escape closes and focuses the day button, picking the picked day clears it, Back to all days', async () => {
+  // Noon: the ticket starts 100 minutes from now, and late in the evening that is tomorrow, not the day picked here.
+  const realNow = Date.now;
+  const noon = new Date().setHours(12, 0, 0, 0);
+  Date.now = () => noon;
   const m = mount({ tickets: [ticket('t_a')] });
   try {
     await m.view.load();
@@ -687,7 +692,7 @@ test('the calendar: open, arrow keys move the focus, Enter picks, Escape closes 
     assert.equal(m.host.querySelector('.sx-dayhead'), null);
     assert.equal(m.dayBtn.querySelector('.sx-day-label').textContent, 'Any day');
     assert.equal(document.activeElement, m.dayBtn);
-  } finally { m.view.destroy(); }
+  } finally { m.view.destroy(); Date.now = realNow; }
 });
 
 test('the empty state: an example click calls openExample; a modified click keeps the link', async () => {
@@ -1072,5 +1077,123 @@ test('a defragment row\'s meta ends with its scope words; a plain row has no suc
     assert.equal(def.lastElementChild, def.querySelector('.sx-defrag'), 'last in the meta line');
     assert.equal(def.querySelector('.sx-defrag').previousElementSibling.textContent, '·', 'after a separator');
     assert.equal(rowOf(m.host, 't:t_plain').querySelector('.sx-meta .sx-defrag'), null);
+  } finally { m.view.destroy(); }
+});
+
+// ── PR 1923 review fixes, Task 1 (findings 4, 5) ─────────────────────────────────────────────────────────────────
+test('Cancel the N that wait on a stop card asks, then posts the chain\'s cancel with the count', async () => {
+  // A ran, B was canceled before it made a run, C was missed after B: nothing to start or open, one run waits.
+  const mem = (id, o) => ({ ticketId: `t_${id}`, pipelineId: null, title: id, state: 'failed', ticketStatus: 'missed', projectKey: 'app', workspaceId: null,
+    projectDir: '/code/app', after: null, waitsFor: null, ...o });
+  const stoppedChains = [{ id: 'p:p_A', title: 'A', members: [mem('A', { ticketId: null, pipelineId: 'p_A', state: 'done', ticketStatus: null }),
+    mem('B', { ticketStatus: 'canceled', after: 1 }), mem('C', { after: 2 })] }];
+  const tickets = [ticket('t_C', { status: 'missed', runAt: AFTER_RUN_AT, after: { kind: 'ticket', id: 't_B', policy: 'done', title: 'B', status: 'canceled' } })];
+  const no = mount({ tickets, stoppedChains, feed: [notice(41, { ticketId: 't_C', title: 'C' })] }, { confirmAnswer: false });
+  try {
+    await no.view.load();
+    const card = cardOf(no.host, 'stop:p:p_A');
+    assert.equal(card.querySelector('.sx-need-title').textContent, '‘B’ was canceled');
+    assert.deepEqual([...card.querySelectorAll('button')].map((b) => [b.dataset.act, b.textContent]), [['cancel-waiting', 'Cancel the 1 that waits']]);
+    card.querySelector('[data-act="cancel-waiting"]').click();
+    await settle();
+    assert.deepEqual(no.confirms, [{ title: 'Cancel the runs that wait', message: 'Cancel the 1 run that waits in this row? It will not start.', confirmLabel: 'Cancel 1 run' }]);
+    assert.equal(no.srv.count('POST /api/schedules/chains/cancel-waiting'), 0, 'declined: nothing is sent');
+  } finally { no.view.destroy(); }
+  const m = mount({ tickets, stoppedChains, feed: [notice(41, { ticketId: 't_C', title: 'C' })] });
+  m.srv.routes['POST /api/schedules/chains/cancel-waiting'] = { canceled: 1 };
+  try {
+    await m.view.load();
+    const btn = () => cardOf(m.host, 'stop:p:p_A').querySelector('[data-act="cancel-waiting"]');
+    m.srv.hold('POST /api/schedules/chains/cancel-waiting');
+    press(btn(), 1);
+    await settle();
+    assert.equal(btn().disabled, true, 'held while the request is out');
+    press(btn(), 1);
+    await settle();
+    m.srv.release('POST /api/schedules/chains/cancel-waiting');
+    await settle();
+    assert.deepEqual(m.srv.calls.filter((c) => c.key === 'POST /api/schedules/chains/cancel-waiting').map((c) => c.body), [{ chainId: 'p:p_A', expect: 1 }]);
+    assert.equal(m.confirms.length, 1);
+    // The card's folded notice is resolved after the cancel, then the page reloads.
+    const keys = m.srv.keys();
+    const at = keys.indexOf('POST /api/schedules/chains/cancel-waiting');
+    assert.ok(keys.indexOf('POST /api/notifications/41/resolve') > at, keys.join(','));
+    assert.ok(keys.lastIndexOf('GET /api/schedules') > keys.indexOf('POST /api/notifications/41/resolve'));
+  } finally { m.view.destroy(); }
+});
+
+test('Dismiss all resolves every dismissable card in one request', async () => {
+  const feed = [notice(31, { kind: 'failed', ticketId: 't_x', title: 'X', message: 'could not start: x.' }),
+    notice(32, { kind: 'run_error', ticketId: 't_y', pipelineId: 'p_y', title: 'Y', message: 'ended with an error.' })];
+  const m = mount({ tickets: [ticket('t_a')], feed });
+  m.srv.routes['POST /api/notifications/resolve'] = { ok: true, resolved: 2 };
+  try {
+    await m.view.load();
+    const head = m.host.querySelector('.sx-needs-head');
+    assert.ok(head, 'the heading sits in its own row');
+    assert.equal(head.querySelector('h2.sx-needs').textContent, 'Needs you');
+    const btn = () => m.host.querySelector('.sx-needs-head [data-act="dismiss-all"]');
+    assert.equal(btn().textContent, 'Dismiss all');
+    assert.equal(btn().className, 'btn btn-sm btn-quiet sx-dismiss-all');
+    assert.equal(m.host.querySelector('.sx-needs-head .sx-mark-read'), null);
+    m.srv.hold('POST /api/notifications/resolve');
+    const node = btn();
+    node.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    await settle();
+    assert.equal(btn().disabled, true, 'held while the request is out');
+    assert.equal(btn().getAttribute('aria-busy'), 'true');
+    node.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    await settle();
+    m.srv.release('POST /api/notifications/resolve');
+    await settle();
+    const posts = m.srv.calls.filter((c) => c.key === 'POST /api/notifications/resolve');
+    assert.deepEqual(posts.map((c) => c.body), [{ ids: [32, 31] }], 'one request, numbers, newest card first');
+    assert.equal(m.confirms.length, 0, 'no confirm');
+    assert.equal(m.srv.keys().filter((k) => /\/api\/notifications\/\d+\/resolve$/.test(k)).length, 0);
+    assert.ok(m.srv.keys().lastIndexOf('GET /api/schedules') > m.srv.keys().indexOf('POST /api/notifications/resolve'), 'the page reloads');
+  } finally { m.view.destroy(); }
+  // One dismissable card: no Dismiss all.
+  const one = mount({ tickets: [ticket('t_a')], feed: [feed[0]] });
+  try {
+    await one.view.load();
+    assert.ok(one.host.querySelector('h2.sx-needs'));
+    assert.equal(one.host.querySelector('[data-act="dismiss-all"]'), null);
+  } finally { one.view.destroy(); }
+});
+
+// ── PR 1923 review fixes, Task 3 (findings 3, 8) ─────────────────────────────────────────────────────────────────
+test('a failed notices request still paints the schedules', async () => {
+  const note = notice(51, { kind: 'completed', severity: 'info', unread: false, readAt: iso(Date.now() - 20 * MIN), ticketId: 't_note', title: 'Noted', message: 'finished.' });
+  const m = mount({ tickets: [ticket('t_a')], feed: [note] });
+  m.srv.routes['GET /api/notifications'] = (_b, u) => (u.includes('problems=1') ? [500, { error: 'The notices could not be read.' }] : { notifications: [note], unread: 0 });
+  try {
+    await m.view.load();   // resolves: neither load() nor loadFeed() rejects
+    assert.ok(rowOf(m.host, 't:t_a'), 'the schedules are painted');
+    assert.equal(m.headlineEl.textContent, 'Next run starts in 1 h 40 min');
+    assert.ok(rowOf(m.host, 'n:51'), 'the feed that came is painted in Done');
+    assert.equal(m.msgEl.textContent, 'The notices could not be read.');
+    assert.match(m.msgEl.className, /\berr\b/);
+  } finally { m.view.destroy(); }
+});
+
+test('a load reads the month\'s starts by range, in pages', async () => {
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const at = midnight.getTime();
+  const all = Array.from({ length: 600 }, (_, i) => ({ ...past(`t_r${String(i).padStart(3, '0')}`), at: iso(at), startedAt: iso(at) }));
+  const m = mount({ tickets: [ticket('t_a', { runAt: iso(Date.now() + 2 * 86_400_000) })] });
+  m.srv.routes['GET /api/schedules/history'] = historyOf(all);
+  try {
+    await m.view.load();
+    const ranged = m.srv.calls.filter((c) => c.key === 'GET /api/schedules/history' && /[?&]from=/.test(c.url)).map((c) => new URL(c.url, 'http://x').searchParams);
+    assert.equal(ranged.length, 2, 'two pages of 500');
+    assert.deepEqual(ranged.map((q) => [q.get('limit'), q.get('offset')]), [['500', null], ['500', '500']]);
+    assert.equal(ranged[0].get('to'), ranged[1].get('to'), 'one end time for every page');
+    assert.ok(Date.parse(ranged[0].get('from')) <= at, 'from the grid\'s first day');
+    const today = dayKey(Date.now(), tz);
+    m.dayBtn.click();
+    m.host.querySelector(`aside [data-day="${today}"]`).click();
+    assert.equal(m.host.querySelector('.sx-dayhead .sx-dayhead-sub').textContent, '600 starts');
+    assert.equal(m.host.querySelectorAll('.sx-row').length, 600);
   } finally { m.view.destroy(); }
 });

@@ -452,6 +452,38 @@ test('POST /api/notifications/:id/resolve resolves and marks read once; 404 for 
   assert.ok(notice(early.id).resolved_at);
 });
 
+test('POST /api/notifications/resolve resolves the open problems among its ids, once; 400 for a bad body', async () => {
+  const { addNotification, unreadCount } = await import('../src/core/notifications.mjs');
+  const a = addNotification({ kind: 'failed', ticketId: 'tk-a', message: 'could not start' });
+  const b = addNotification({ kind: 'missed', scheduleId: 'sch-b', message: 'was missed' });
+  const keep = addNotification({ kind: 'missed', ticketId: 'tk-k', message: 'was missed' });
+  const info = addNotification({ kind: 'completed', severity: 'info', ticketId: 'tk-a', message: 'finished' });
+  const done = addNotification({ kind: 'run_error', ticketId: 'tk-d', message: 'ended with an error.' });
+  getDb().prepare("UPDATE notifications SET resolved_at = '2026-01-01T00:00:00.000Z', read_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").run(done.id);
+  const answer = async (body) => { const r = await post('/api/notifications/resolve', body); return { status: r.status, body: await r.json() }; };
+  const bad = { status: 400, body: { error: 'invalid ids' } };
+  const tab = listen();
+  try {
+    for (const body of [{}, { ids: [] }, { ids: Array.from({ length: 501 }, (_, i) => i + 1) }, { ids: [String(a.id)] }, { ids: [a.id], extra: 1 },
+      { ids: [1.5] }, { ids: a.id }, { ids: [Number.MAX_SAFE_INTEGER + 1] }]) {
+      assert.deepEqual(await answer(body), bad, JSON.stringify(body).slice(0, 60));
+    }
+    assert.deepEqual(tab.changed(), [], 'a refusal sends no frame');
+    assert.equal(notice(a.id).resolved_at, null, 'a refusal writes nothing');
+    // The same id twice counts once; an info row, a resolved row and an id with no row change nothing and are no error.
+    assert.deepEqual(await answer({ ids: [a.id, b.id, a.id, info.id, done.id, done.id + 1000] }), { status: 200, body: { ok: true, resolved: 2 } });
+    assert.deepEqual(tab.changed(), [['notifications-changed', null]]);
+  } finally { tab.close(); }
+  for (const id of [a.id, b.id]) { assert.ok(notice(id).resolved_at); assert.ok(notice(id).read_at); }
+  assert.equal(notice(keep.id).resolved_at, null, 'an id not asked for stays open');
+  assert.equal(notice(info.id).resolved_at, null);
+  assert.equal(notice(info.id).read_at, info.readAt);
+  assert.equal(notice(done.id).resolved_at, '2026-01-01T00:00:00.000Z');
+  assert.equal(unreadCount('schedule'), 1);
+  // 500 ids is the most one request takes.
+  assert.deepEqual(await answer({ ids: Array.from({ length: 500 }, (_, i) => keep.id + i) }), { status: 200, body: { ok: true, resolved: 1 } });
+});
+
 test('start-anyway: a 200 that did not start N (skipped) re-arms nothing; neither does a member behind a canceled one', async () => {
   const { startChainAnyway } = await import('../src/core/schedule-chains.mjs');
   // Run-now answers 200 with the ticket's own status: `skipped` when a fire-time rule refused it, or a resume ticket's

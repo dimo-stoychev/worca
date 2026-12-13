@@ -440,3 +440,28 @@ test('the Runs list\'s scheduled row and the search rows link to the item', asyn
   assert.equal(await pick('Run tk_a', 'Run tk_a'), '#schedules/t:tk_a', 'a one-off row opens that one-off\'s row');
   assert.equal(rowOf('t:tk_a')?.querySelector('.sx-row-btn')?.getAttribute('aria-expanded'), 'true');
 });
+
+// PR 1923 review fixes, Task 4 (finding 9): Open run finds a live run by its pipeline first.
+test('a line head\'s Open run opens the live page of a run started by hand', async () => {
+  const AFTER = '9999-12-31T00:00:00.000Z';
+  box.schedules = [];
+  box.tickets = [ticket('tk_m2', { title: 'M two', runAt: AFTER, after: { kind: 'ticket', id: 'tk_m1', policy: 'done', title: 'M one', status: 'running', pipelineId: 'p_m1' } })];
+  box.chains = [{ id: 't:tk_m1', title: 'M one', members: [
+    { ticketId: 'tk_m1', pipelineId: 'p_m1', title: 'M one', state: 'current', projectKey: 'svc-iam', historyKey: null, workspaceId: null, projectDir: '/a/svc-iam', after: null, waitsFor: null },
+    { ticketId: 'tk_m2', pipelineId: null, title: 'M two', state: 'waiting', projectKey: 'svc-iam', historyKey: null, workspaceId: null, projectDir: '/a/svc-iam', after: 1, waitsFor: null }] }];
+  // The run of that pipeline was started by hand: its run id is not the head's ticket id.
+  const live = (status) => ({ runId: 'r_m1hand', pipelineId: 'p_m1', title: 'M one', projectDir: '/a/svc-iam', status, kind: 'run', startedAt: iso(Date.now() - 5 * MIN) });
+  app.recv({ type: 'hello', runs: [live('running')] });
+  await openSchedules();
+  const headOpen = () => [...doc().querySelectorAll('#schedules-page .sx-chain')].find((n) => n.dataset.chain === 't:tk_m1')?.querySelector('.sx-line-head .sx-line-open') || null;
+  assert.ok(headOpen(), 'the chain line has its head and Open run');
+  headOpen().click();
+  await app.settle(4);
+  assert.equal(app.window.location.hash, '#running/r_m1hand');
+  // The run has ended: the saved page.
+  app.recv({ type: 'hello', runs: [live('done')] });
+  await openSchedules();
+  headOpen().click();
+  await app.settle(4);
+  assert.equal(app.window.location.hash, '#history/svc-iam/p_m1');
+});

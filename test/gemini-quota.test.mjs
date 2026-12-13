@@ -2,6 +2,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { noteGeminiModel, quotaReading, fetchGeminiQuota, createGeminiQuotaPoller, _resetGeminiQuotaForTests } from '../src/core/gemini-quota.mjs';
+import { createUsagePoller } from '../src/core/usage-limits.mjs';
 
 const T0 = Date.parse('2026-12-12T08:00:00Z');
 const SAMPLE = {
@@ -110,4 +111,30 @@ test('createGeminiQuotaPoller records readings under gemini and keeps missing-bi
   assert.equal(logs.length, 1);
   assert.match(logs[0], /Antigravity quota/);
   poller.stop();
+});
+
+// Review of PR 1933, finding 4: the Codex rollout read is the same poller, under its own engine and label.
+test('createUsagePoller: records under its own engine, logs with its own label, and a null run does nothing', async () => {
+  let t = T0;
+  let tickFn = null;
+  let n = 0;
+  const results = [{ ok: true, reading: { observedAt: T0, windows: [] } }, null, { ok: false, why: 'unreadable' }];
+  const recorded = [];
+  const lines = [];
+  const p = createUsagePoller({
+    engine: 'codex', label: 'Codex limits',
+    run: async () => { n += 1; return results.shift() ?? null; },
+    record: (e) => recorded.push(e),
+    log: (l) => lines.push(l),
+    now: () => t,
+    timers: { setInterval: (fn) => { tickFn = fn; return { unref() {} }; }, clearInterval: () => { tickFn = null; } },
+  });
+  p.setPagePresent(true);
+  await Promise.resolve();
+  t += 60_000; await tickFn();
+  t += 60_000; await tickFn();
+  assert.equal(n, 3);
+  assert.deepEqual(recorded, ['codex']);
+  assert.deepEqual(lines, ['[usage] Codex limits: no reading (unreadable)']);
+  p.stop();
 });

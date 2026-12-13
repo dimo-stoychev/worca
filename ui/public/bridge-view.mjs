@@ -1715,7 +1715,8 @@ export function applyConnectionMode(connEl) {
       ? 'This model has no reasoning control, so only medium is offered.'
       : levels ? `Maps to this model's levels: ${levels.join(', ')}.`   // ≤ 80 with all seven (L18)
         : translated ? 'Maps to reasoning_effort low / medium / high (xhigh and max are not distinct).'
-          : 'All checked = every effort (the default).';
+          : codex ? 'Default: minimal to high. Tick xhigh, max or ultra only if the model takes them.'
+            : 'All checked = every effort (the default).';
   }
 }
 

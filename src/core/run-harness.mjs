@@ -109,7 +109,7 @@ import { readPluginsLock, pluginCurrentDir } from './plugins-lock.mjs'; // §9.4
 import { classifyError, rateLimitHint, brokerHint, freeDailyHint, limitResetAt, limitScopeOf, untilText } from './recoverable-error.mjs';
 import { isPremiumModel } from './model-tiers.mjs';
 import { preStepVerdict } from './model-guard.mjs';
-import { CODEX_DEFAULT_MODEL, CODEX_COMMAND_RULE_REACH } from './engines/codex.mjs';
+import { CODEX_DEFAULT_MODEL, CODEX_COMMAND_RULE_REACH, codexEffortFor } from './engines/codex.mjs';
 import { ENGINE_PROJECT_FILES, ALL_PROJECT_FILES, worcaOwnsProjectFile, excludeLine } from './engines/project-files.mjs';
 import { helperEngineFor, OPENCODE_ZEN_RE } from './model-env.mjs';
 import { hasCodexEndpoint } from './engines/codex-endpoint.mjs';
@@ -4335,7 +4335,18 @@ export class RunHarness extends EventEmitter {
     return (model && modelConnection(model, { projectDir: this.projectDir })) || { kind: 'signin', engine };
   }
 
-  _nodeModelPair(nc) {
+  /** The pair a node's step spawns on: _nodeModelPairOf, its effort within the model's own efforts on Codex
+   *  (_onModelEfforts), so the step's records name the effort that runs. */
+  _nodeModelPair(nc) { return this._onModelEfforts(this._stepEngine(nc), this._nodeModelPairOf(nc)); }
+
+  /** A pair on `engine` with its effort as the model takes it: on Codex, engines/codex.mjs codexEffortFor (the spawn
+   *  applies the same rule, so this only makes the records true); other harnesses unchanged. */
+  _onModelEfforts(engine, pair) {
+    if (engine !== 'codex' || !pair?.effort) return pair;
+    return { ...pair, effort: codexEffortFor(pair.model, pair.effort, { cliDefault: pair.cliDefault === true }) || undefined };
+  }
+
+  _nodeModelPairOf(nc) {
     const engine = this._stepEngine(nc);
     if (this._modelForAll) {
       const all = this._engineModel(this.claude.model);
@@ -4383,9 +4394,9 @@ export class RunHarness extends EventEmitter {
     const pick = nc?.roles?.[key];
     const engine = this._stepEngine(nc, key);
     const own = pick?.model ? this._engineModel(pick.model, engine) : undefined;
-    if (own) return { model: own, effort: pick.effort ? (effortOn(pick.effort, engine) || undefined) : undefined };
+    if (own) return this._onModelEfforts(engine, { model: own, effort: pick.effort ? (effortOn(pick.effort, engine) || undefined) : undefined });
     const node = this._nodeModelPair(nc);
-    if (!pick?.model && pick?.effort) return { ...node, effort: effortOn(pick.effort, engine) || undefined };
+    if (!pick?.model && pick?.effort) return this._onModelEfforts(engine, { ...node, effort: effortOn(pick.effort, engine) || undefined });
     return node;
   }
 

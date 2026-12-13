@@ -486,11 +486,14 @@ test('a sequence member is never drawn as a plain row and opens with no actions'
   assert.deepEqual([c3.title, c3.why, c3.noticeIds, c3.buttons.map((b) => [b.act, b.label])],
     ['‘S one’ stopped', 'The planning run left no plans.', ['50'], [['start-anyway', 'Start the next anyway'], ['open', 'Open']]]);
   assert.deepEqual(m3.rows.find((g) => g.kind === 'sequence').foot, { addEndHref: null, cancelLabel: 'Cancel the 3 that wait' });
-  // A planning run that left no plans, alone: Open (the group page) when one is known, else Dismiss.
+  // A planning run that left no plans, alone: Open (the group page) when one is known; else no stop card, and its
+  // notice is a plain card with a Dismiss.
   const bare = { ...grow, members: [SEQ().members[0]], stop: { ...grow.stop, waiting: 0 } };
   assert.deepEqual(pageModel({ ...w, groups: [bare], problems: [n], feed: [n] }).needs.find((c) => c.ref.kind === 'sequence').buttons.map((b) => [b.act, b.label, b.primary]), [['open', 'Open', false]]);
   const noPage = pageModel({ ...w, groups: [bare], problems: [n], feed: [n], deps: deps({ groupHrefOf: () => null }) });
-  assert.deepEqual(noPage.needs.find((c) => c.ref.kind === 'sequence').buttons.map((b) => b.act), ['dismiss']);
+  assert.equal(noPage.needs.some((c) => c.ref.kind === 'sequence'), false);
+  assert.deepEqual(noPage.needs.find((c) => c.key === 'n:50').buttons.map((b) => b.act), ['dismiss']);
+  assert.equal(noPage.needs.find((c) => c.key === 'n:50').ref.kind, 'notice');
 });
 
 test('board 2: a run sequence whose planning run is still working draws no line; the page is empty and Done shows the plan running', () => {
@@ -707,8 +710,8 @@ test('Start run N anyway is offered only when the run before N ran', () => {
   const w = world();
   const m = pageModel({ ...w, stoppedChains: [chain] });
   const card = m.needs.find((c) => c.key === 'stop:t:tk_x1');
-  // Nothing can start and no run ended: Dismiss; the line's foot still cancels the two that wait.
-  assert.deepEqual([card.title, card.why, card.buttons.map((b) => b.act)], ['‘X 1’ could not start', '2 runs wait behind it', ['dismiss']]);
+  // Nothing can start and no run ended: the card cancels the two that wait (as the line's foot does), never Dismiss.
+  assert.deepEqual([card.title, card.why, card.buttons.map((b) => b.act)], ['‘X 1’ was canceled', '2 runs wait behind it', ['cancel-waiting']]);
   assert.equal(card.ref.startTicketId, null);
   const g = m.rows.find((x) => x.key === 't:tk_x1');
   assert.deepEqual([g.head.mark, g.head.text, g.head.open, g.foot.cancelLabel], ['bad', 'did not start', null, 'Cancel the 2 that wait']);
@@ -958,4 +961,180 @@ test('Details of a global defragment name the scope and its host project right a
   assert.deepEqual(details.slice(at, at + 3), [['Workflow', 'Memory defragment'], ['Memory scope', 'Global (runs on nimbus-web)'], ['Project', 'nimbus-web']]);
   const p = pageModel({ ...w, tickets: [...w.tickets, { ...t, summary: DEFRAG('project') }], deps: deps() });
   assert.deepEqual(allRows(p).find((r) => r.key === 't:tk_dg').open.details.find(([k]) => k === 'Memory scope'), ['Memory scope', 'This project']);
+});
+
+// ── PR 1923 review fixes, Task 1: Needs you holds what a person can act on (findings 4, 5) ──────────────────────
+const DAY = 86_400_000;
+const sMember = (id, o = {}) => ({ ticketId: `tk_${id}`, pipelineId: null, title: id, state: 'failed', ticketStatus: 'missed', projectKey: 'nimbus-web',
+  workspaceId: null, projectDir: '/code/nimbus-web', after: null, waitsFor: null, ...o });
+
+test('a stopped line whose run never ran offers Cancel the N that wait, never Dismiss', () => {
+  // A ran (a run, no ticket), B was canceled before it made a run, C was missed after B.
+  const chain = { id: 'p:p_A', title: 'A', members: [sMember('A', { ticketId: null, pipelineId: 'p_A', state: 'done', ticketStatus: null }),
+    sMember('B', { ticketStatus: 'canceled', after: 1 }), sMember('C', { after: 2 })] };
+  const n = notice({ id: 80, kind: 'missed', ticketId: 'tk_C', title: 'C', message: 'The run before it did not start.', createdAt: iso(L(11, 15)) });
+  const card = (problems) => pageModel(bare({ stoppedChains: [chain], problems, feed: problems })).needs.filter((c) => c.key.startsWith('stop:'));
+  const [c] = card([n]);
+  assert.equal(card([n]).length, 1);
+  assert.deepEqual([c.title, c.why, c.buttons.map((b) => [b.act, b.label]), c.ref.waiting, c.noticeIds],
+    ['‘B’ was canceled', '1 run waits behind it', [['cancel-waiting', 'Cancel the 1 that waits']], 1, ['80']]);
+  assert.deepEqual([c.ref.kind, c.ref.chainId], ['chain', 'p:p_A']);
+  // C's notice resolved: the same card, with no notice of its own.
+  const [r] = card([{ ...n, resolvedAt: iso(L(11, 16)) }]);
+  assert.deepEqual([r.title, r.why, r.buttons.map((b) => [b.act, b.label]), r.ref.waiting, r.noticeIds],
+    ['‘B’ was canceled', '1 run waits behind it', [['cancel-waiting', 'Cancel the 1 that waits']], 1, []]);
+});
+
+test('a stop with nothing to press draws no card; its notice is a card with a Dismiss', () => {
+  // X 1 was canceled; X 2, missed after it, belongs to a finished run sequence (the server refuses every verb on it).
+  const chain = { id: 't:tk_X1', title: 'X1', members: [sMember('X1', { ticketStatus: 'canceled' }), sMember('X2', { after: 1 })] };
+  const t2 = ticket({ id: 'tk_X2', title: 'X2', projectKey: 'nimbus-web', runAt: AFTER_RUN_AT, status: 'missed', failReason: 'The run before it did not start.',
+    after: { kind: 'ticket', id: 'tk_X1', policy: 'hold', title: 'X1', status: 'canceled', pipelineId: null } });
+  const seq = { id: 'g_fin', kind: 'sequence', title: 'Fin', projectKey: 'nimbus-web', state: 'done', stop: null,
+    members: [{ position: 1, title: 'X2', ticketId: 'tk_X2', pipelineId: null, status: null, ticket: { id: 'tk_X2', status: 'missed' } }] };
+  const at = (createdAt) => {
+    const n = notice({ id: 81, kind: 'missed', ticketId: 'tk_X2', title: 'X2', message: 'The run before it did not start.', createdAt });
+    return pageModel(bare({ tickets: [t2], stoppedChains: [chain], groups: [seq], problems: [n], feed: [n] }));
+  };
+  const m = at(iso(L(11, 15)));
+  assert.equal(m.needs.some((c) => c.key.startsWith('stop:')), false);
+  const c = m.needs.find((x) => x.key === 'n:81');
+  assert.ok(c, m.needs.map((x) => x.key).join(','));
+  assert.equal(c.title, '‘X2’ did not start');
+  assert.equal(c.ref.kind, 'notice');
+  assert.equal(c.buttons[c.buttons.length - 1].act, 'dismiss');
+  assert.deepEqual(c.buttons.map((b) => b.act), ['open', 'dismiss']);
+  assert.equal(c.ref.href, '#runs/g:g_fin');
+  for (const act of ['run', 'resume', 'cancel', 'reschedule']) assert.equal(c.buttons.some((b) => b.act === act), false, act);
+  // Eight days on it is no card any more.
+  assert.equal(at(iso(now - 8 * DAY)).needs.some((x) => x.key === 'n:81'), false);
+});
+
+test('a stopped run sequence with nothing to open offers Cancel the N that wait', () => {
+  const stopped = { ...SEQ(), state: 'stopped', stop: { position: 2, title: 'S two', reason: 'failed', waiting: 2, alsoSkips: ['S three', 'S four'] } };
+  stopped.members[1] = { ...stopped.members[1], pipelineId: null, status: null, ticket: { id: 'tk_s2', status: 'canceled' } };
+  const m = pageModel(bare({ tickets: seqTickets(), groups: [stopped], deps: deps({ groupHrefOf: () => null }) }));
+  const card = m.needs.find((c) => c.key === 'stop:seq:g_seq');
+  assert.deepEqual(card.buttons.map((b) => [b.act, b.label]), [['cancel-waiting', 'Cancel the 2 that wait']]);
+  assert.deepEqual([card.ref.kind, card.ref.sequenceId, card.ref.waiting, card.noticeIds], ['sequence', 'g_seq', 2, []]);
+});
+
+/** Four notices: a series' miss, a run's error, a one-off still missed, a paused series' pause. */
+function fourNotices(created) {
+  const rule = { freq: 'daily', interval: 1, time: '02:00', tz, anchor: '2026-01-01', end: { type: 'never' } };
+  const schedules = [
+    series({ id: 'sch_m', title: 'Daily M', projectKey: 'nimbus-web', rule, nextRunAt: iso(L(12, 2)) }),
+    series({ id: 'sch_p', title: 'Daily P', projectKey: 'nimbus-web', rule, status: 'paused', pauseReason: 'failure_streak', nextRunAt: null }),
+  ];
+  const once = ticket({ id: 'tk_once', title: 'Once O', projectKey: 'nimbus-web', runAt: iso(L(11, 9)), status: 'missed', failReason: 'Worca was not running.' });
+  const ns = [
+    notice({ id: 91, kind: 'missed', scheduleId: 'sch_m', title: 'Daily M', message: 'was due at 2026-12-11T00:00:00.000Z. Worca was not running.', createdAt: created.m }),
+    notice({ id: 92, kind: 'run_error', ticketId: 'tk_gone', pipelineId: 'p_gone', title: 'Run E', message: 'ended with an error: x.', createdAt: created.e }),
+    notice({ id: 93, kind: 'missed', ticketId: 'tk_once', title: 'Once O', message: 'Worca was not running.', createdAt: created.o }),
+    notice({ id: 94, kind: 'paused', scheduleId: 'sch_p', title: 'Daily P', message: 'paused after 3 failures.', createdAt: created.p }),
+  ];
+  return bare({ schedules, tickets: [once], problems: ns, feed: ns });
+}
+
+test('a report older than 7 days is no card; a run still missed and a series still paused are', () => {
+  const old = iso(now - 8 * DAY);
+  const m = pageModel(fourNotices({ m: old, e: old, o: old, p: old }));
+  assert.deepEqual(m.needs.map((c) => c.key).sort(), ['n:93', 'n:94']);
+  const done = m.done.rows.map((r) => r.key);
+  assert.ok(done.includes('n:91') && done.includes('n:92'), done.join(','));
+  // Seven days to the millisecond: still a card, each of them.
+  const edge = iso(now - 7 * DAY);
+  assert.deepEqual(pageModel(fourNotices({ m: edge, e: edge, o: edge, p: edge })).needs.map((c) => c.key).sort(), ['n:91', 'n:92', 'n:93', 'n:94']);
+  // A notice whose time cannot be read counts as old (only in the problems list: a feed row needs its time, Done reads it).
+  const unread = fourNotices({ m: 'never', e: old, o: old, p: old });
+  unread.feed = unread.feed.filter((n) => n.id !== 91);
+  assert.deepEqual(pageModel(unread).needs.map((c) => c.key).sort(), ['n:93', 'n:94']);
+});
+
+test('dismissAll lists the notices of every card with a Dismiss, from two cards', () => {
+  const m = pageModel(fourNotices({ p: iso(L(11, 16)), e: iso(L(11, 15)), o: iso(L(11, 14)), m: iso(L(11, 13)) }));
+  assert.deepEqual(m.needs.map((c) => c.key), ['n:94', 'n:92', 'n:93', 'n:91']);
+  assert.deepEqual(m.dismissAll, { noticeIds: ['94', '92', '91'] });
+  // One dismissable card (beside the one-off's, which has none): no Dismiss all.
+  const one = fourNotices({ p: iso(L(11, 16)), e: iso(L(11, 15)), o: iso(L(11, 14)), m: iso(L(11, 13)) });
+  one.problems = one.problems.filter((n) => n.id === 93 || n.id === 94);
+  assert.equal(pageModel(one).dismissAll, null);
+});
+
+// ── PR 1923 review fixes, Task 2: true times and true runs (findings 1, 6, 7) ───────────────────────────────────
+test('a notice\'s instants read as local time in Needs you and in Done', () => {
+  const w = world();
+  const n = notice({ id: 95, kind: 'missed', scheduleId: 'sch_audit', title: 'Nightly dependency audit', createdAt: iso(L(11, 10, 50)),
+    message: 'missed 3 slots, up to 2026-12-11T08:45:00.000Z, while Worca was not running. Only the slot due at 2026-12-11T08:00:00.000Z starts now, late.' });
+  const m = pageModel({ ...w, problems: [n], feed: [...w.feed, n] });
+  const card = m.needs.find((c) => c.key === 'n:95');
+  assert.equal(card.why, 'missed 3 slots, up to 10:45 today, while Worca was not running. Only the slot due at 10:00 today starts now, late.');
+  const row = m.done.rows.find((r) => r.key === 'n:95');
+  assert.equal(row.rule, card.why);
+  for (const text of [card.why, row.rule]) assert.doesNotMatch(text, /T08:/);
+});
+
+test('a series that ends after N runs lists only the starts it has left', () => {
+  const rule = (end) => ({ freq: 'daily', interval: 1, time: '02:00', tz, anchor: '2026-01-01', end });
+  const one = (end) => {
+    const s = series({ id: 'sch_n', title: 'Five nights', projectKey: 'nimbus-web', rule: rule(end), runsCount: 4, nextRunAt: iso(L(12, 2)) });
+    const m = pageModel(bare({ schedules: [s] }));
+    return { m, chips: m.timed.flatMap((g) => g.rows).find((r) => r.key === 's:sch_n').open.chips, will: (k) => m.calendar.days.find((d) => d.key === k).will };
+  };
+  const capped = one({ type: 'count', count: 5 });
+  assert.deepEqual(capped.chips, ['Sat 02:00']);
+  assert.equal(capped.will('2026-12-12'), 1);
+  assert.deepEqual(capped.m.calendar.days.filter((d) => d.will > 0).map((d) => d.key), ['2026-12-12']);
+  assert.equal(pageModel(bare({ schedules: [series({ id: 'sch_n', title: 'Five nights', projectKey: 'nimbus-web', rule: rule({ type: 'count', count: 5 }), runsCount: 4, nextRunAt: iso(L(12, 2)) })], day: '2026-12-13' })).dayView.sub,
+    'Nothing starts on this day');
+  // No end: the next three, and a mark on every day from Dec 12 on.
+  const open = one({ type: 'never' });
+  assert.deepEqual(open.chips, ['Sat 02:00', 'Sun 02:00', 'Mon 02:00']);
+  const days = open.m.calendar.days.filter((d) => d.key >= '2026-12-12');
+  assert.ok(days.length > 20 && days.every((d) => d.will === 1), days.filter((d) => d.will !== 1).map((d) => d.key).join(','));
+  // Every run used: nothing is listed. A count that is not a whole number caps nothing.
+  assert.deepEqual(pageModel(bare({ schedules: [series({ id: 'sch_n', title: 'F', projectKey: 'nimbus-web', rule: rule({ type: 'count', count: 4 }), runsCount: 4, nextRunAt: iso(L(12, 2)) })] }))
+    .timed.flatMap((g) => g.rows).find((r) => r.key === 's:sch_n').open.chips, []);
+  assert.deepEqual(one({ type: 'count', count: 'x' }).chips, ['Sat 02:00', 'Sun 02:00', 'Mon 02:00']);
+});
+
+test('in a fork, a run that runs is the head and never a card', () => {
+  // R ran; A (after R) was canceled; B (after R) runs; C waits after B.
+  const chain = { id: 'p:p_R', title: 'R', members: [
+    sMember('R', { ticketId: null, pipelineId: 'p_R', state: 'done', ticketStatus: null, historyKey: 'nimbus-web' }),
+    sMember('A', { ticketStatus: 'canceled', after: 1 }),
+    sMember('B', { pipelineId: 'p_B', state: 'current', ticketStatus: 'fired', runStatus: 'running', after: 1, historyKey: 'nimbus-web' }),
+    sMember('C', { state: 'waiting', ticketStatus: 'scheduled', after: 3 })] };
+  const tC = ticket({ id: 'tk_C', title: 'C', projectKey: 'nimbus-web', runAt: AFTER_RUN_AT, sourceFromPrevious: true,
+    after: { kind: 'ticket', id: 'tk_B', policy: 'done', title: 'B', status: 'running', pipelineId: 'p_B' } });
+  const m = pageModel(bare({ tickets: [tC], chains: [chain] }));
+  const g = m.rows.find((x) => x.key === 'p:p_R');
+  assert.deepEqual(g.rows.map((r) => [r.t1, r.t2, r.title]), [['Next', 'in line', 'C']]);
+  assert.equal(g.rows[0].rule, 'After ‘B’');
+  assert.deepEqual([g.head.title, g.head.mark], ['B', 'live']);
+  assert.equal(g.foot.cancelLabel, 'Cancel the 1 that waits');
+  assert.equal(m.waiting, 1);
+});
+
+// ── PR 1923 review fixes, Task 3: the calendar knows its month (finding 8) ─────────────────────────────────────
+test('the calendar reads monthStarts when given, starts when not', () => {
+  const w = world();
+  const many = Array.from({ length: 96 }, (_, i) => start({ ticketId: `tk_m${i}`, title: `M ${i}`, projectKey: 'nimbus-web', at: iso(L(5, 0, 0) + i * 15 * MIN), outcome: 'finished', durationMs: MIN }));
+  const m = pageModel({ ...w, monthStarts: many });
+  const d5 = m.calendar.days.find((d) => d.key === '2026-12-05');
+  assert.deepEqual([d5.done, d5.label], [true, 'Dec 5, 96 starts']);
+  assert.equal(pageModel({ ...w, monthStarts: many, day: '2026-12-05' }).dayView.rows.length, 96);
+  // Done still reads `starts`, whatever the month holds.
+  assert.deepEqual(m.done.rows.map((r) => r.key), pageModel(w).done.rows.map((r) => r.key));
+  assert.equal(m.done.rows.some((r) => /tk_m/.test(r.key)), false);
+  // Without monthStarts the calendar reads `starts`, as before.
+  assert.equal(pageModel(w).calendar.days.find((d) => d.key === '2026-12-05').label, 'Dec 5, 1 start');
+});
+
+test('calendarRange is the month\'s grid', async () => {
+  const M = await import('../ui/public/scheduled-runs/schedule-model.mjs');
+  const r = M.calendarRange(now, tz);
+  assert.deepEqual([iso(r.fromMs), iso(r.endMs)], ['2026-11-29T22:00:00.000Z', '2027-01-03T21:59:59.999Z']);
+  const days = pageModel(world()).calendar.days;
+  assert.deepEqual([days[0].key, days[days.length - 1].key], ['2026-11-30', '2027-01-03']);
 });

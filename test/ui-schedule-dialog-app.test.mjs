@@ -23,7 +23,7 @@ const WORKFLOWS = [{ id: 'wf_default', name: 'Default' }, { id: 'wf_memory_defra
 const box = {};
 const resetBox = () => Object.assign(box, {
   schedules: [series('sch_a')], tickets: [ticket('tk_a')], options: [], runAnswers: [], runBodies: [], patches: [], asked: [],
-  workflowsHeld: null, settingsHeld: null, workspaces: [],
+  workflowsHeld: null, settingsHeld: null, workspaces: [], projects: null,
 });
 resetBox();
 
@@ -31,7 +31,7 @@ const json = (body, status = 200) => Promise.resolve({ ok: status < 400, status,
 function handler(url, opts = {}) {
   const path = url.split('?')[0];
   const method = opts.method || 'GET';
-  if (path === '/api/projects' && method === 'GET') return json({ projects: PROJECTS });
+  if (path === '/api/projects' && method === 'GET') return json({ projects: box.projects || PROJECTS });
   if (path === '/api/workflows' && method === 'GET') return box.workflowsHeld ? box.workflowsHeld.then(() => json({ workflows: WORKFLOWS })) : json({ workflows: WORKFLOWS });
   if (path === '/api/settings' && method === 'GET' && box.settingsHeld) return box.settingsHeld.then(() => json({}));
   if (path === '/api/workspaces' && method === 'GET') return json({ workspaces: box.workspaces });
@@ -541,4 +541,45 @@ test('a workspace target with Memory defragment is refused in the dialog and pos
   assert.ok(dialog(), 'the dialog stays open');
   assert.equal(q('.sx-ns-err').textContent, 'A memory defragment runs in one project. Pick a project.');
   await cancelDialog();
+});
+
+test('a Folder project and a workspace of only Folder projects are marked for the dialog: no branch box, no sourceFromPrevious', async () => {
+  box.projects = [...PROJECTS, { name: 'plain', path: '/a/plain', exists: true, vcs: 'none' }];
+  box.workspaces = [
+    { id: 'wks-folders-00000001', name: 'Folders WS', projectPaths: ['/a/plain', '/a/plain2'], exists: [true, true], vcs: ['none', 'none'] },
+    { id: 'wks-mixed-000000001', name: 'Mixed WS', projectPaths: ['/a/plain', '/a/web'], exists: [true, true], vcs: ['none', 'git'] },
+  ];
+  box.options = [{ kind: 'pipeline', id: 'p_1', title: 'Fix login', status: 'running', startsAt: null, waitsFor: null, row: null, finishedAt: null, branchGone: false }];
+  await app.fresh({ level: 'advanced' });
+  app.recv({ type: 'projects-changed' });   // the shared boot read both lists once
+  app.recv({ type: 'workspaces-changed' });
+  await app.settle(8);
+  const pickAfter = async (target) => {
+    await openNew();
+    type(q('#sx-ns-task'), 'Add tests');
+    type(q('#sx-ns-project'), target, 'change');
+    q('[data-preset="after"]').click();
+    await app.settle(8);
+    assert.ok(q('.sx-ns-opt[data-key="pipeline:p_1"] input').checked, `${target}: the only run is picked`);
+  };
+  for (const target of ['p:/a/plain', 'w:wks-folders-00000001']) {
+    box.runBodies = [];
+    await pickAfter(target);
+    assert.equal(q('#sx-ns-branch').closest('label').hidden, true, `${target}: no branch box`);
+    q('.sx-ns-ok').click();
+    await app.settle(20);
+    assert.equal(box.runBodies.length, 1, `${target}: posted`);
+    assert.equal('sourceFromPrevious' in box.runBodies[0], false, `${target}: no sourceFromPrevious`);
+    await cancelDialog();
+  }
+  for (const target of ['p:/a/web', 'w:wks-mixed-000000001']) {
+    await pickAfter(target);
+    assert.equal(q('#sx-ns-branch').closest('label').hidden, false, `${target}: the branch box shows`);
+    await cancelDialog();
+  }
+  box.projects = null;   // later rows keep the rig's two projects and no workspace
+  box.workspaces = [];
+  app.recv({ type: 'projects-changed' });
+  app.recv({ type: 'workspaces-changed' });
+  await app.settle(8);
 });

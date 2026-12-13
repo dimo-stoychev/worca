@@ -892,3 +892,86 @@ test('opened on a scoped workflow, the first focus is the pressed scope chip', a
   assert.equal(b.doc.activeElement, b.doc.querySelector('#sx-ns-task'), 'a plain workflow focuses the task');
   b.mod.closeScheduleDialog(); await b.done;
 });
+
+// ── PR 1923 review fixes, Task 5 (findings 10, 11) ───────────────────────────────────────────────────────────────
+const FOLDER = { value: 'p:/code/plain', label: 'plain', kind: 'project', projectDir: '/code/plain', folder: true };
+
+test('a Folder target has no branch box and sends no sourceFromPrevious', async () => {
+  const a = await openNew({ gitOn: true, targets: [FOLDER, ...TARGETS], target: FOLDER.value, loadOptions: async () => OPTIONS,
+    initial: { after: null, afterPolicy: 'done', sourceFromPrevious: true } });
+  await tick(2);
+  assert.equal(shown(a.$('#sx-ns-branch')), false, 'no branch box on a Folder target');
+  assert.equal(bold(a.doc), 'when ‘Migrate billing’ finishes', 'it does not join the row');
+  a.$('.sx-ns-ok').click();
+  const out = await within(a.done, a.mod);
+  assert.equal('sourceFromPrevious' in out, false);
+  assert.deepEqual(out.target, { kind: 'project', projectDir: '/code/plain' });
+  // Moving to a git target shows the box again, checked as it was.
+  const b = await openNew({ gitOn: true, targets: [FOLDER, ...TARGETS], target: FOLDER.value, loadOptions: async () => OPTIONS });
+  press(b.window, b.$('.sx-ns-chip[data-preset="after"]'));
+  await tick(2);
+  assert.equal(shown(b.$('#sx-ns-branch')), false);
+  setVal(b.window, b.$('#sx-ns-project'), TARGETS[0].value, 'change');
+  await tick(2);
+  assert.equal(shown(b.$('#sx-ns-branch')), true);
+  assert.equal(b.$('#sx-ns-branch').checked, true);
+  assert.equal(bold(b.doc), 'when ‘Migrate billing’ finishes, as run 13 of that row');
+  b.$('.sx-ns-ok').click();
+  assert.equal((await within(b.done, b.mod)).sourceFromPrevious, true);
+});
+
+/** Open the zone field and set it to `zone`. */
+const setZone = (d, zone) => {
+  press(d.window, d.$('.sx-ns-change'));
+  press(d.window, d.$('.sx-ns-tz-change'));
+  setVal(d.window, d.$('#sx-ns-tz'), zone, 'change');
+};
+
+test('a quick pick follows a changed time zone', async () => {
+  const d = await openNew();
+  setZone(d, 'America/New_York');
+  assert.match(d.$('.sx-ns-tz-line').textContent, /America\/New_York time/);
+  press(d.window, d.$('.sx-ns-chip[data-quick="tomorrow"]'));
+  assert.deepEqual([d.$('#sx-ns-date').value, d.$('#sx-ns-date-time').value], ['2026-12-12', '09:00']);
+  d.$('.sx-ns-ok').click();
+  assert.equal((await within(d.done, d.mod)).scheduledFor, '2026-12-12T14:00:00.000Z');
+});
+
+test('a selected quick pick moves with the zone', async () => {
+  const d = await openNew();
+  press(d.window, d.$('.sx-ns-chip[data-quick="hour"]'));
+  assert.deepEqual([d.$('#sx-ns-date').value, d.$('#sx-ns-date-time').value], ['2026-12-11', '17:20']);
+  setZone(d, 'America/New_York');
+  assert.deepEqual(pressed(d.$$('.sx-ns-chip[data-quick]')), ['hour'], 'the pick stays pressed');
+  assert.deepEqual([d.$('#sx-ns-date').value, d.$('#sx-ns-date-time').value], ['2026-12-11', '10:20']);
+  d.$('.sx-ns-ok').click();
+  assert.equal((await within(d.done, d.mod)).scheduledFor, '2026-12-11T15:20:00.000Z');
+  // A date and time the person typed stay as typed, with no pick pressed.
+  const t = await openNew();
+  setVal(t.window, t.$('#sx-ns-date'), '2026-12-20');
+  setVal(t.window, t.$('#sx-ns-date-time'), '10:00');
+  setZone(t, 'America/New_York');
+  assert.deepEqual(pressed(t.$$('.sx-ns-chip[data-quick]')), []);
+  assert.deepEqual([t.$('#sx-ns-date').value, t.$('#sx-ns-date-time').value], ['2026-12-20', '10:00']);
+  t.$('.sx-ns-ok').click();
+  assert.equal((await within(t.done, t.mod)).scheduledFor, '2026-12-20T15:00:00.000Z');
+});
+
+test('a zone change redraws the quick picks: a pick that is gone in the new zone is deselected and the fields stay', async () => {
+  // 00:30 UTC on Sunday Dec 13: Sunday 02:30 in Sofia, where Tomorrow and Monday are one instant (Monday drops);
+  // Saturday 19:30 in New York, where all four picks exist.
+  const now = Date.parse('2026-12-13T00:30:00Z');
+  const ids = (d) => d.$$('.sx-ns-chip[data-quick]').map((b) => b.dataset.quick);
+  const d = await openNew({}, { now });
+  assert.deepEqual(ids(d), ['hour', 'tonight', 'tomorrow']);
+  setZone(d, 'America/New_York');
+  assert.deepEqual(ids(d), ['hour', 'tonight', 'tomorrow', 'monday'], 'the picks of the new zone');
+  press(d.window, d.$('.sx-ns-chip[data-quick="monday"]'));
+  assert.deepEqual([d.$('#sx-ns-date').value, d.$('#sx-ns-date-time').value], ['2026-12-14', '09:00']);
+  setZone(d, TZ);
+  assert.deepEqual(ids(d), ['hour', 'tonight', 'tomorrow']);
+  assert.deepEqual(pressed(d.$$('.sx-ns-chip[data-quick]')), [], 'Monday is gone, so nothing is pressed');
+  assert.deepEqual([d.$('#sx-ns-date').value, d.$('#sx-ns-date-time').value], ['2026-12-14', '09:00'], 'the fields stay');
+  d.$('.sx-ns-ok').click();
+  assert.equal((await within(d.done, d.mod)).scheduledFor, '2026-12-14T07:00:00.000Z');
+});

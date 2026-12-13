@@ -255,6 +255,7 @@ GET    /api/branches              + runs: [{ branch, pipelineId, title, status, 
 GET    /api/notifications?scope=schedule[&unread=1][&problems=1]
 POST   /api/notifications/:id/read { read? } · POST /api/notifications/read-all
 POST   /api/notifications/:id/resolve -> { ok, resolved }
+POST   /api/notifications/resolve { ids }  -> { ok, resolved }   1 to 500 ids; an id with no row is no error
 ```
 
 Without `scheduledFor`/`repeat`, `POST /api/run` answers `200 { runId }` exactly as
@@ -292,10 +293,14 @@ the caller's zone) and so is a time in the past.
   every minute. **Any day** opens a month calendar that marks the days with runs that will start, finished or had a
   problem; a picked day lists that day's starts, past ones with their outcome, until **Back to all days**. **New
   schedule** opens the New schedule dialog (`#new/schedule`). The page's parts:
-  - **Needs you**: every unresolved problem as a card with its buttons; acting on one resolves it. A line of runs that
-    stopped shows here too ("‘Defragment: store’ ended with an error", "was stopped", "could not start", "2 runs wait
-    behind it"), with *Start the next anyway* (*Start it anyway* when the run that could not start is the stopped one)
-    and *Open run*.
+  - **Needs you**: what you can still act on, each as a card with its buttons; acting on one resolves it. A one-off
+    run that is still missed and a series that is still paused stay cards until you act; every other problem is a
+    card for 7 days, then only a row in Done. From two cards with a *Dismiss*, the heading offers **Dismiss all**. A
+    line of runs that stopped shows here too ("‘Defragment: store’ ended with an error", "was stopped", "could not
+    start", "was canceled", "2 runs wait behind it"), with *Start the next anyway* (*Start it anyway* when the run that
+    could not start is the stopped one) and *Open run*; when it has neither, *Cancel the N that wait*, the same request
+    as the line's foot. A stopped line never offers *Dismiss*: one with nothing to press shows no card, and its
+    notices are plain cards with a *Dismiss*.
   - **At a time**: the runs that wait for a clock time, grouped Today, Tomorrow, by weekday, and Paused.
   - **One after another**: the runs that wait their turn, one line per chain or sequence. The line's head names the
     run the others wait for: running now with how long ("running now · 12 min") and *Open run*, a start time ("today
@@ -310,8 +315,10 @@ the caller's zone) and so is a time in the past.
   rules, a closed *Details* list and the row's actions. With nothing scheduled the page offers **Start from an
   example**, with Done under it once a run has started. Every row names its project or workspace.
   Problems (missed, failed, paused itself, run error) count towards the amber unread
-  badge and resolve themselves when you act on them; completed, late and skipped
-  items arrive read. Notifications are purged after 90 days, ended tickets after 30.
+  badge and resolve themselves when you act on them; a repeating schedule's misses and start failures also resolve
+  when it starts a run again, and its run errors when a run of it finishes. The unread badge still counts a problem
+  that is no card any more (one older than 7 days) until it is read: it is an unread row in Done, and **Mark all
+  read** clears it. Completed, late and skipped items arrive read. Notifications are purged after 90 days, ended tickets after 30.
 - **Links**: `#schedules/t:<ticketId>` opens one one-off run, chain member or chain head in place, and
   `#schedules/s:<scheduleId>` one series. The Runs list's scheduled rows, search and a chat
   card's **Edit** use them, and after a schedule is made the app lands on its row, opened. The old tab links

@@ -1731,3 +1731,37 @@ test('a live chain is not stopped', () => {
   assert.equal(runChains({ stoppedOnly: true }).length, 1);
   assert.deepEqual(runChains({ stoppedOnly: true, isLive: (q) => q.pipelineId === 's0000003' }), []);
 });
+
+// ── PR 1923 review fixes (finding 5): a series that runs again settles its old problems ────────────────────────
+const openKinds = (o = {}) => listNotifications(o).filter((n) => n.severity === 'problem' && !n.resolvedAt).map((n) => n.kind).sort();
+
+test('a series that starts again resolves its missed and failed notices; a one-off\'s stay open', async () => {
+  const { schedule, ticket } = createSchedule({ title: 'Nightly', projectDir: DIR, request: REQ, rule: nightly, now: T0 });
+  const note = (kind, o = {}) => addNotification({ kind, scheduleId: schedule.id, projectDir: DIR, title: 'Nightly', message: kind, now: new Date(T0), ...o });
+  const missed = note('missed'); const failed = note('failed'); note('paused'); note('run_paused');
+  const once = createTicket({ projectDir: DIR, title: 'Once', runAtMs: T0 + 30 * HOUR, request: REQ, now: T0 });
+  addNotification({ kind: 'missed', ticketId: once.id, projectDir: DIR, title: 'Once', message: 'was missed', now: new Date(T0) });
+  const at = Date.parse(ticket.runAt) + 10_000;
+  const out = await runDueTickets({ now: at, start: okStart() });
+  assert.deepEqual(out.fired, [ticket.id]);
+  assert.deepEqual(openKinds({ scheduleId: schedule.id }), ['paused', 'run_paused'], 'paused is resumeSchedule\'s; run_paused stays');
+  const resolved = listNotifications({ scheduleId: schedule.id }).find((n) => n.id === missed.id);
+  assert.equal(resolved.resolvedAt, new Date(at).toISOString());
+  assert.ok(resolved.readAt);
+  assert.ok(listNotifications({ scheduleId: schedule.id }).find((n) => n.id === failed.id).resolvedAt);
+  assert.equal(listNotifications().find((n) => n.ticketId === once.id).resolvedAt, null, 'a one-off\'s notice is not the series\'');
+});
+
+test('a series occurrence that finishes resolves the series\' run_error notices', async () => {
+  const { schedule, ticket } = createSchedule({ title: 'Nightly', projectDir: DIR, request: REQ, rule: nightly, now: T0 });
+  const at = Date.parse(ticket.runAt) + 10_000;
+  await runDueTickets({ now: at, start: okStart() });
+  const err = addNotification({ kind: 'run_error', scheduleId: schedule.id, projectDir: DIR, title: 'Nightly', message: 'ended with an error.', now: new Date(T0) });
+  addNotification({ kind: 'run_paused', scheduleId: schedule.id, projectDir: DIR, title: 'Nightly', message: 'paused (drain).', now: new Date(T0) });
+  const once = createTicket({ projectDir: DIR, title: 'Once', runAtMs: T0 + 30 * HOUR, request: REQ, now: T0 });
+  addNotification({ kind: 'run_error', ticketId: once.id, projectDir: DIR, title: 'Once', message: 'ended with an error.', now: new Date(T0) });
+  recordOutcome(ticket.id, { status: 'done', now: at + HOUR });
+  assert.deepEqual(openKinds({ scheduleId: schedule.id }), ['run_paused']);
+  assert.equal(listNotifications({ scheduleId: schedule.id }).find((n) => n.id === err.id).resolvedAt, new Date(at + HOUR).toISOString());
+  assert.equal(listNotifications().find((n) => n.ticketId === once.id).resolvedAt, null);
+});

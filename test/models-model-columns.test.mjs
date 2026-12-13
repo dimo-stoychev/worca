@@ -124,7 +124,7 @@ test('pickEfforts and nodeModelPatch: the picked model\'s efforts on the picked 
   assert.deepEqual(pickEfforts({ model: 'openai-gpt-6.1-sol', engine: 'codex' }, { catalog: CAT }), ['low', 'medium', 'high']);
   assert.deepEqual(pickEfforts({ model: 'openai-gpt-6.1-sol' }, { catalog: CAT }), ['medium', 'high']);
   assert.deepEqual(pickEfforts({ model: 'gpt-6.1-sol' }, { catalog: CAT }), ['minimal', 'low', 'medium', 'high'], 'soft, and not on Claude Code: its own harness');
-  assert.deepEqual(pickEfforts(null, { defaultEngine: 'codex' }), ['minimal', 'low', 'medium', 'high']);
+  assert.deepEqual(pickEfforts(null, { defaultEngine: 'codex' }), ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
   const own = (m) => m.efforts;   // stands in for plan 1's pickEffortsOn in the wiring
   assert.deepEqual(pickEfforts({ model: 'openai-gpt-6.1-sol', engine: 'claude' }, { catalog: CAT, effortsOf: own }), ['low', 'medium', 'high']);
   assert.deepEqual(nodeModelPatch({ model: 'gpt-6.1-sol', engine: 'codex' }, { catalog: CAT, effort: 'xhigh' }), { model: 'gpt-6.1-sol', engine: 'codex', effort: null });

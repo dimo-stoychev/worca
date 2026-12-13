@@ -445,6 +445,7 @@
   "POST /api/notifications/:id/read": {"class": "probe", "reason": "NaN id, so 400 invalid notification id"},
   "POST /api/notifications/read-all": {"class": "skip", "reason": "marks every notification read (ui/server.mjs:4583)"},
   "POST /api/notifications/:id/resolve": {"class": "probe", "reason": "NaN id, so 400 invalid notification id"},
+  "POST /api/notifications/resolve": {"class": "probe", "reason": "an empty body answers 400 invalid ids"},
   "POST /api/onboarding": {"class": "skip", "reason": "rewrites onboarding/global state (ui/server.mjs:6568)"},
   "POST /api/pause": {"class": "probe", "reason": "400 unknown runId without runId"},
   "POST /api/pinpoint": {"class": "probe", "reason": "validatePinpointInput: 400 action must be one of"},

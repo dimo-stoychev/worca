@@ -1920,9 +1920,10 @@ function handleServerMessage(msg) {
       dropParkedRuns((e) => gone.has(e.runId));
     }
     // The Archived feed, once loaded, goes stale on the same change: reloadRunsHistory refetches it while the Runs
-    // page is open; elsewhere it is dropped so the next Archived paint fetches afresh.
+    // page is open; elsewhere it is dropped so the next Archived paint fetches afresh. Neither list is reloaded
+    // there, so neither may decide a remembered run is gone until it is (#1566).
     if (inRunsView()) reloadRunsHistory();
-    else if (state.historyArchived !== null) state.historyArchived = null;
+    else { historyFresh = false; historyArchivedFresh = false; if (state.historyArchived !== null) state.historyArchived = null; }
     gatherRunGroups();
     if (currentView() === 'stats') loadStatsView();
     // The Schedules page's Done follows a run that finishes (its outcome): one reload a second at most.
@@ -16859,9 +16860,9 @@ async function fetchAfterOptions(target) {
  *  The form's own target is never changed. */
 function scheduleTargets() {
   const targets = (state.projects || []).filter((p) => p && p.path)
-    .map((p) => ({ value: `p:${p.path}`, label: p.name || p.path, kind: 'project', projectDir: p.path }));
+    .map((p) => ({ value: `p:${p.path}`, label: p.name || p.path, kind: 'project', projectDir: p.path, ...(projectKind(p) === 'folder' ? { folder: true } : {}) }));   // a Folder target has no branch to carry
   if (levelAtLeast('advanced')) {
-    for (const w of state.workspaces || []) if (w && w.id) targets.push({ value: `w:${w.id}`, label: w.name || w.id, kind: 'workspace', workspaceId: w.id });
+    for (const w of state.workspaces || []) if (w && w.id) targets.push({ value: `w:${w.id}`, label: w.name || w.id, kind: 'workspace', workspaceId: w.id, ...(Array.isArray(w.vcs) && w.vcs.length && w.vcs.every((v) => v === 'none') ? { folder: true } : {}) });
   }
   const has = (v) => targets.some((t) => t.value === v);
   let target = '';
@@ -25289,6 +25290,11 @@ function writeHistoryCache(pipelines, ghAvailable, adoAvailable) {
       { v: HISTORY_CACHE_VER, ts: Date.now(), ghAvailable: !!ghAvailable, adoAvailable: !!adoAvailable, pipelines: slim }));
   } catch { /* quota / serialization: skip cache, never throw */ }
 }
+// A successful EMPTY History removes the cache rather than persisting `{pipelines: []}`: the deleted rows must not
+// paint on the next boot, and a boot without a cache paints nothing until the network answers (like a first boot).
+function clearHistoryCache() {
+  try { localStorage.removeItem(HISTORY_CACHE_KEY); } catch { /* private mode: never throw */ }
+}
 
 // A reload's rows carry no `pr` (Phase 2 pushes it over the WS; the cache strips it). Keep the
 // last known state per row until that lands, so the Runs list's "Merged" / "In review" /
@@ -25309,9 +25315,14 @@ function carryHistoryPr(next) {
 let historyLoadToken = 0;                 // monotonically increasing; newest wins (per-tab)
 let historyInFlight = null;               // AbortController for the current skeleton fetch
 let historyBooted = false;                // first-connect guard: background-load history once
+// #1566: state.historyAll holds the last /api/history answer, that answer was a run list, no newer load has started,
+// and no change has arrived that this tab did not reload (not the cache paint, not an error's leftovers). Unlike
+// historySeen (an error sets it too), only this may decide that a remembered run is gone.
+let historyFresh = false;
 
 async function loadHistoryView({ force = false } = {}) {
   const token = ++historyLoadToken;       // any earlier resolved fetch/push is now stale
+  historyFresh = false;                   // a load is on its way: the rows in hand decide nothing until it answers
   if (historyInFlight) { try { historyInFlight.abort(); } catch {} }
   const ac = new AbortController();
   historyInFlight = ac;
@@ -25347,16 +25358,22 @@ async function loadHistoryView({ force = false } = {}) {
     historySeen = true;                                  // History answered (with an error): the list says so
     return;
   }
-  const pipelines = carryHistoryPr(Array.isArray(data.pipelines) ? data.pipelines : []);
+  // A 200 without a `pipelines` array (a proxy's page) paints as an empty History, as it always did, and decides nothing.
+  const listed = Array.isArray(data && data.pipelines);
+  const pipelines = carryHistoryPr(listed ? data.pipelines : []);
   state.historyAll = pipelines;
   state.historyError = '';
+  historyFresh = listed;                                 // #1566: only a run list may decide a remembered run is gone
   historySeen = true;       // History answered: an empty list now reads as no runs, never as loading
   state.ghAvailable = !!data.ghAvailable;
   state.adoAvailable = !!(data.prHosts && (data.prHosts.azure || data.prHosts.bitbucket || data.prHosts['bitbucket-server']));
   paintHistory();                                        // fresh skeleton repaint
+  reconcileLastRun();                                    // #1566: a remembered run History no longer lists is gone
   rdRepaintOpenGlance();                                 // an open finished run reads its PR from these rows
   pokeAskRuns(null, 'history');                          // Chat P3: a finished run card's Create pull request reads prHostAvailable()
-  if (pipelines.length) writeHistoryCache(pipelines, data.ghAvailable, state.adoAvailable);  // never cache empty/error
+  // Never cache empty or error: an empty answer clears the cache, so the last run's deleted rows never paint again.
+  if (pipelines.length) writeHistoryCache(pipelines, data.ghAvailable, state.adoAvailable);
+  else if (listed) clearHistoryCache();
   requestHistoryPr(token);                               // Phase 2: ask server to push gh enrichment
   // NOTE: the spinner intentionally stays ON here; onHistoryPr (or the watchdog) clears it.
 }
@@ -26602,7 +26619,9 @@ async function loadHistDetailScreen(screen, record, parsed, ship = null) {
   // A deep-linked ARCHIVED run on a cold feed: the payload's stamp says the row
   // lives in the archived feed, so fetch that feed now (its lazy load runs
   // refreshHdFromRow at the end, which repairs the stub record and repaints).
-  if (!row && data.state.archivedAt) loadHistoryArchived();
+  // Not while a load of it is on its way (savedRunStanding asks for the feed too,
+  // #1566): that answer repairs the record, and a second call would queue a refetch.
+  if (!row && data.state.archivedAt && !historyArchivedLoading) loadHistoryArchived();
   const rec = histDetailState.record;
 
   // (3) PAINT — deliberately OUTSIDE the fetch try. A painter bug must not be
@@ -29373,11 +29392,11 @@ async function archiveRunFlow({ btn, rec: r, run, screen, onGone }) {
       state.historyArchived = state.historyArchived.filter((x) => !(x && x.id === r.id && x.projectKey === r.projectKey));
       paintRunsList();
     }
-    // The same guard loadHistoryView uses ("never cache empty/error"):
-    // archiving the LAST pipeline would otherwise persist `{pipelines: []}`
-    // and the next boot would paint an empty History from cache before the
-    // network answers.
+    // The same guard loadHistoryView uses ("never cache empty/error"): archiving the LAST pipeline clears the cache
+    // instead of persisting `{pipelines: []}`, so the next boot paints neither an empty History nor the archived row
+    // from cache before the network answers.
     if (state.historyAll.length) writeHistoryCache(state.historyAll, state.ghAvailable, state.adoAvailable);
+    else clearHistoryCache();
     const m = readLastRun();
     if (m && m.pipelineId === r.id && (!m.projectKey || m.projectKey === r.projectKey)) forgetLastRun();
     paintHistory();
@@ -36469,6 +36488,10 @@ const schedulesView = createSchedulesView({
     // A started run opens its live monitor (the ticket id IS the runId); a finished one opens
     // its saved page, or the Runs list when its project is unknown here.
     openRun: ({ runId, pipelineId, projectDir, projectKey }) => {
+      // The live run of the pipeline first (as the chat's openRun): a run started by hand, or a resumed copy, carries no
+      // ticket id, and a ticket id that names an older copy must not win over the live one.
+      const live = pipelineId ? latestPipelineRun(pipelineId, { currentBoot: true }) : null;
+      if (live && !RD_TERMINAL.includes(live.status)) { location.hash = `running/${live.runId}`; return; }
       // A resume ticket's runId is the TICKET id — no live run carries it, so fall
       // through to the resumed pipeline's History detail instead of a bogus card.
       if (runId && runs.has(runId)) { location.hash = `running/${runId}`; return; }
@@ -36637,10 +36660,12 @@ const RUNS_COLLAPSED_KEY = 'worca-cc.runs.collapsed';   // project / date sectio
 // view: the View menu's {show, groupBy, person}, per browser (runs-view-menu.mjs, D3).
 // reveal: a section to scroll to once the list is on screen ("Show in Runs").
 // skipRestore: bare #runs shows the list, not the remembered run, until another route (goRunsList).
+// restored: the route the D6 restore opened ('' once another route or the list itself shows), so reconcileLastRun can
+// leave it (#1566).
 // groupsToggled: a person's ⌄ per group key for this session (D29); sel / selecting: the ticked rows (D20).
 // rowsByKey: every top-level and member row of the last paint; memos: runProgress / cost memos per run and group.
 // groupsToggled also holds a stack's open state, `rounds:<run id>` (closed by default); roundsAll: the stacks showing every round.
-const runsUi = { view: loadRunsView(localStorage), collapsed: loadIdSet(RUNS_COLLAPSED_KEY), reveal: '', skipRestore: false,
+const runsUi = { view: loadRunsView(localStorage), collapsed: loadIdSet(RUNS_COLLAPSED_KEY), reveal: '', skipRestore: false, restored: '',
   groupsToggled: new Map(), roundsAll: new Set(), recentShown: RECENT_PAGE, selecting: false, anchorKey: null,
   sel: createRunsSelection(), rowsByKey: new Map(), memos: new Map(), lastModel: null, listCounts: null,
   pendingSelect: null, focusKey: null,   // pendingSelect: the pipeline ids "Tag N runs" (Statistics › Cost) asked to tick
@@ -37704,6 +37729,9 @@ async function runBulkAction(action, targets = selectedTargets()) {
       const gone = new Set(out.done.map((d) => d.id));
       dropParkedRuns((e) => gone.has(e.pipelineId));
       for (const id of gone) toolPanel?.closeScope({ type: 'run', id });
+      // #1566: a bare #runs must not reopen a removed run, and the Runs page leaves a removed run it shows.
+      forgetRemovedRuns(gone);
+      if (histDetailState && gone.has(histDetailState.id)) goRunsList();
     }
     reloadRunsHistory();
   } catch (e) {
@@ -37864,7 +37892,10 @@ async function groupCall(url, method, body, ok, what) {
 // exactly one re-fetch, so the last change is never dropped.
 let historyArchivedLoading = false;
 let historyArchivedAgain = false;
+// #1566: state.historyArchived holds the feed's last answer, that answer was a run list, and no newer load has started.
+let historyArchivedFresh = false;
 async function loadHistoryArchived() {
+  historyArchivedFresh = false;
   if (historyArchivedLoading) { historyArchivedAgain = true; return; }
   historyArchivedLoading = true;
   setArchivedLoading(true);
@@ -37872,8 +37903,10 @@ async function loadHistoryArchived() {
     const res = await fetch('/api/history?archived=1');
     const data = await safeJson(res);
     if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
-    state.historyArchived = Array.isArray(data.pipelines) ? data.pipelines.filter(Boolean) : [];
+    const listed = Array.isArray(data && data.pipelines);
+    state.historyArchived = listed ? data.pipelines.filter(Boolean) : [];
     state.historyArchivedError = '';
+    historyArchivedFresh = listed;
   } catch (e) {
     state.historyArchived = state.historyArchived || [];
     state.historyArchivedError = e.message;
@@ -37883,6 +37916,7 @@ async function loadHistoryArchived() {
   }
   if (historyArchivedAgain) { historyArchivedAgain = false; void loadHistoryArchived(); return; }
   paintRunsList();
+  reconcileLastRun();                                    // #1566: an archived memory is decided once both lists are fresh
   // An archived run opened by deep link (before the feed loaded) carries a stub
   // record — no projectDir, no title. Now that the feed landed, repair it.
   refreshHdFromRow();
@@ -38064,6 +38098,48 @@ function readLastRun() {
 function forgetLastRun() {
   try { localStorage.removeItem(RUNS_LAST_KEY); } catch { /* private mode */ }
 }
+// A bulk Archive / Delete removed these pipelines: forget the memory when it holds one of them (a saved or live
+// memory; a group memory is reconciled by loadRunGroups). By pipeline id only: the bulk answer carries no project key.
+function forgetRemovedRuns(pipelineIds) {
+  const m = readLastRun();
+  if (m && m.pipelineId && new Set(pipelineIds).has(m.pipelineId)) forgetLastRun();
+}
+// Where a saved run stands: 'listed' (History or the Archived feed holds it), 'gone' (both lists are fresh and neither
+// holds it: deleted), or 'unknown' while a list cannot say (the cache paint, a load on its way, a failed or unreadable
+// answer, a change this tab did not reload). Asks for the Archived feed when only it can tell, whatever Show is.
+// Never call it from a painter: it can start a request.
+function savedRunStanding(pipelineId, projectKey) {
+  if (!historyFresh) return 'unknown';
+  const same = (r) => !!r && r.id === pipelineId && (!projectKey || r.projectKey === projectKey);
+  if ((state.historyAll || []).some(same)) return 'listed';
+  if (!historyArchivedFresh) {
+    // null: never loaded, or dropped as stale. A feed that failed stays as it is until the next change reloads it.
+    if (state.historyArchived === null && !historyArchivedLoading) void loadHistoryArchived();
+    return 'unknown';
+  }
+  return (state.historyArchived || []).some(same) ? 'listed' : 'gone';
+}
+// A saved-run memory whose run is gone (deleted elsewhere: another tab, the CLI). False whenever undecided, and for a
+// live run this tab still knows (or before `hello`).
+function savedMemoryGone(m) {
+  if (!m || !m.pipelineId) return false;
+  if (m.runId && !(helloSeeded && !runs.has(m.runId))) return false;
+  return savedRunStanding(m.pipelineId, m.projectKey) === 'gone';
+}
+// After a History (or Archived feed) answer: forget a gone saved memory, and leave the saved-run page the D6 restore
+// opened once ITS run is gone. The memory does not decide the bounce (another tab shares it, and a failed load empties
+// it); a live or group page has its own handling; a route the person typed or clicked is never bounced. Replaces.
+function reconcileLastRun() {
+  if (savedMemoryGone(readLastRun())) forgetLastRun();
+  const want = runsUi.restored;
+  const here = location.hash.slice(1);
+  if (!want || (here !== want && !here.startsWith(want + '/'))) return;
+  const run = want.startsWith('history/') ? parseHistDetailParam(want.slice('history/'.length)) : null;
+  if (!run || savedRunStanding(run.id, run.projectKey) !== 'gone') return;
+  runsUi.restored = '';
+  runsUi.skipRestore = true;
+  replaceRoute('runs');
+}
 // The hash that reopens the remembered run: its live page while this tab knows the run
 // (or before `hello` could say otherwise), else its saved page, else nothing.
 function rememberedRunHash() {
@@ -38071,6 +38147,7 @@ function rememberedRunHash() {
   if (!m) return '';
   if (typeof m.group === 'string' && /^group\/[^/]+$/.test(m.group)) return m.group;   // run 3 (D5)
   if (m.runId && (runs.has(m.runId) || !helloSeeded)) return `running/${m.runId}`;
+  if (savedMemoryGone(m)) { forgetLastRun(); return ''; }   // #1566: neither fresh list holds it
   if (m.pipelineId && m.projectKey) return `history/${m.projectKey}/${m.pipelineId}`;
   forgetLastRun();
   return '';
@@ -38127,7 +38204,12 @@ function leaveSavedRun() {
 function bounceUnknownRun(runId) {
   const m = readLastRun();
   if (m && m.runId === runId) {
-    if (m.pipelineId && m.projectKey) { replaceRoute(`history/${m.projectKey}/${m.pipelineId}`); return; }
+    if (m.pipelineId && m.projectKey) {
+      const saved = `history/${m.projectKey}/${m.pipelineId}`;
+      if (runsUi.restored === `running/${runId}`) runsUi.restored = saved;   // still the restore's page: History may leave it
+      replaceRoute(saved);
+      return;
+    }
     forgetLastRun();
   }
   // §5a.1: an old link in chat history. The server still knows which saved run a chat-started run became.
@@ -42257,13 +42339,16 @@ function showView(name, param = '') {
     if (!runsUi.skipRestore && (!RUNS_VIEWS.has(currentShownView) || runsLayout() === 'split')) {
       const want = rememberedRunHash();
       if (want) {
+        runsUi.restored = want;   // reconcileLastRun leaves this page if both lists say its run is gone
         try { window.history.replaceState(null, '', `#${want}`); } catch { /* sandboxed */ }
         const i = want.indexOf('/');
         return showView(want.slice(0, i), want.slice(i + 1));
       }
     }
+    runsUi.restored = '';   // the list itself shows: a run opened from it is the person's own route
   } else {
     runsUi.skipRestore = false;
+    if ((param ? `${name}/${param}` : name) !== runsUi.restored) runsUi.restored = '';   // the restore's own re-entry keeps it
   }
   if (name === 'projects' || name === 'new') void refreshGit();
   // #report-modal is a top-level `position:fixed;inset:0` overlay that owns Escape while

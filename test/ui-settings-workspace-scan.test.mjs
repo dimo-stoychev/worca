@@ -18,7 +18,7 @@ const CATALOG = [
   { id: 'claude-opus-5-5', label: 'Opus 5.5', efforts: ['medium', 'high', 'xhigh', 'max'], harnesses: ['claude'] },
   { id: 'claude-sonnet-5', label: 'Sonnet 5', efforts: ['medium', 'high', 'xhigh', 'max'], harnesses: ['claude'] },
   { id: 'gpt-5.5', label: 'GPT-5.5', efforts: [], harnesses: ['codex'] },
-  { id: 'dual-max', label: 'Dual', efforts: ['medium', 'high', 'max'], harnesses: ['claude', 'codex'] },
+  { id: 'dual-max', label: 'Dual', efforts: ['none', 'medium', 'high', 'max'], harnesses: ['claude', 'codex'] },
 ];
 const DEFAULTS = { scanModel: 'claude-sonnet-5', scanEffort: 'medium', agentModel: 'sonnet', agentEffort: 'medium' };
 const SETTINGS = {
@@ -163,7 +163,7 @@ test('a stored codex pick re-saved with the engine untouched keeps engine codex;
   setSettings({ workspaceScan: CODEX_PICK }); await openSettings();
   const doc = window.document;
   assert.equal(doc.getElementById('wsScanEngine').value, 'codex');
-  assert.deepEqual([...doc.getElementById('wsScanEffort').options].map((o) => o.value), ['medium', 'high'], 'codex efforts, not the model\'s Claude list');
+  assert.deepEqual([...doc.getElementById('wsScanEffort').options].map((o) => o.value), ['minimal', 'medium', 'high'], 'a Claude Code model on codex: its efforts mapped onto codex\'s four defaults (none as minimal, max as high)');
   assert.equal(doc.getElementById('wsScanModelsSave').disabled, true);
   edit(window, doc.getElementById('wsScanEffort'), 'high');
   doc.getElementById('wsScanModelsSave').click(); await tick(); await tick();

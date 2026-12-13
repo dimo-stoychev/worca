@@ -83,6 +83,19 @@ export function dayWord(ms, now, tz) {
   return `on ${dayTitle(ms, tz)}`;
 }
 
+/** '10:45 today', '02:00 yesterday', '09:30 on Sat, Dec 5': the time first, so the words read after "at" and "up to". */
+export const instantWords = (ms, now, tz) => `${timeOf(ms, tz)} ${dayWord(ms, now, tz)}`;
+
+const UTC_INSTANT = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g;
+/** A stored notice text with every UTC instant (2026-12-11T08:45:00.000Z, with or without the fraction) as
+ *  instantWords. A string Date.parse cannot read stays as it is. */
+export function localMessage(text, now, tz) {
+  return String(text || '').replace(UTC_INSTANT, (m) => {
+    const ms = Date.parse(m);
+    return Number.isFinite(ms) ? instantWords(ms, now, tz) : m;
+  });
+}
+
 /** A next-start chip: 'Today 17:00', 'Sat 02:00' up to six days ahead, else 'Fri, Dec 18'. */
 export function chipWords(ms, now, tz) {
   const d = ahead(ms, now, tz);
@@ -260,12 +273,14 @@ export function headWords(prev, now) {
 /** The head of a line whose first run has a start time: 'today at 23:00', 'on Mon, Dec 14 at 02:00'. */
 export const timeHeadWords = (at, now, tz) => headOf('time', `${dayWord(at, now, tz)} at ${timeOf(at, tz)}`);
 
-/** A stopped line's Needs you title. `reason`: 'failed' | 'stopped' | 'not-started' | a growth reason. */
+/** A stopped line's Needs you title. `reason`: 'failed' | 'stopped' | 'not-started' | 'canceled' | 'skipped' | a growth reason. */
 export function stopTitle(title, reason) {
   const t = `‘${title || 'Scheduled run'}’`;
   if (reason === 'failed') return `${t} ended with an error`;
   if (reason === 'stopped') return `${t} was stopped`;
   if (reason === 'not-started') return `${t} could not start`;
+  if (reason === 'canceled') return `${t} was canceled`;
+  if (reason === 'skipped') return `${t} was skipped`;
   return `${t} stopped`;
 }
 

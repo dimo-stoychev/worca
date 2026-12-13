@@ -315,3 +315,22 @@ test('defragSchedulePick: weekly on Monday at 09:00 in the given zone, with the 
   assert.equal(defragSchedulePick(Date.now(), tz).repeat.maxFailures, 3);
   assert.equal(SCHEDULE_EXAMPLES.length, 3, 'the empty state keeps its 3 examples');
 });
+
+test('a stop title names a canceled and a skipped run', () => {
+  assert.equal(stopTitle('Move tax rules', 'canceled'), '‘Move tax rules’ was canceled');
+  assert.equal(stopTitle('Move tax rules', 'skipped'), '‘Move tax rules’ was skipped');
+  assert.equal(stopTitle('', 'canceled'), '‘Scheduled run’ was canceled');
+});
+
+test('localMessage turns each UTC instant into a local time and day', async () => {
+  const W = await import('../ui/public/scheduled-runs/schedule-words.mjs');
+  assert.equal(W.localMessage('missed 3 slots, up to 2026-12-11T08:45:00.000Z, while Worca was not running. Only the slot due at 2026-12-11T08:00:00.000Z starts now, late.', now, tz),
+    'missed 3 slots, up to 10:45 today, while Worca was not running. Only the slot due at 10:00 today starts now, late.');
+  assert.equal(W.localMessage('was due at 2026-12-10T00:00:00.000Z. Worca was not running.', now, tz), 'was due at 02:00 yesterday. Worca was not running.');
+  assert.equal(W.localMessage('It was due at 2026-12-05T07:30:00Z.', now, tz), 'It was due at 09:30 on Sat, Dec 5.');
+  // Text with no instant stays as it is; so does a string Date.parse cannot read.
+  assert.equal(W.localMessage('ended with an error', now, tz), 'ended with an error');
+  assert.equal(W.localMessage('at 2026-13-45T99:99:99Z.', now, tz), 'at 2026-13-45T99:99:99Z.');
+  assert.equal(W.localMessage('', now, tz), '');
+  assert.equal(W.instantWords(L(12, 2), now, tz), '02:00 tomorrow');
+});

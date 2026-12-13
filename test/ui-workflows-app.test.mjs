@@ -3288,7 +3288,7 @@ async function bootPicker(runEngine) {
 const pickerOpt = (doc, col, key) => [...doc.querySelectorAll(`.mdl-cols-pop [data-col="${col}"] [role="option"]`)].find((b) => b.dataset.key === key);
 
 test('in the real app the run\'s default harness decides an inherit step\'s efforts, and the picker reads /api/engines', async () => {
-  for (const [engine, efforts] of [['codex', ['high', 'low', 'medium', 'minimal']], ['claude', ['high', 'max', 'medium', 'xhigh']]]) {
+  for (const [engine, efforts] of [['codex', ['high', 'low', 'max', 'medium', 'minimal', 'ultra', 'xhigh']], ['claude', ['high', 'max', 'medium', 'xhigh']]]) {
     const w = await bootPicker(engine);
     const doc = w.document;
     doc.querySelector('.wfv-tb [data-tb="effort"]').click(); await tick();

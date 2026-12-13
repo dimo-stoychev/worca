@@ -725,7 +725,7 @@ test('a node keeps its model only on the engine that owns it; a dropped model ta
   const codexRun = orch({ engine: 'codex', model: 'gpt-5.6-sol' });
   assert.deepEqual(codexRun._nodeModelPair({ model: 'claude-opus-5-5', effort: 'max' }), { model: 'gpt-5.6-sol', effort: undefined });
   assert.deepEqual(codexRun._nodeModelPair({ model: 'gpt-5.5', effort: 'low' }), { model: 'gpt-5.5', effort: 'low' });
-  assert.deepEqual(orch({ engine: 'codex' })._nodeModelPair({ model: 'claude-opus-5-5', effort: 'max' }), { model: 'gpt-6.1-sol', effort: undefined, source: 'worca-default' },
+  assert.deepEqual(orch({ engine: 'codex' })._nodeModelPair({ model: 'claude-opus-5-5', effort: 'max' }), { model: 'gpt-6.2-sol', effort: undefined, source: 'worca-default' },
     'a dropped node model falls to Worca\'s default for the role (#1450 D-i), never to the CLI default');
   const claudeRun = orch({ model: 'claude-opus-5-5' });
   assert.deepEqual(claudeRun._nodeModelPair({ model: 'gpt-5.5', effort: 'low' }), { model: 'claude-opus-5-5', effort: undefined });

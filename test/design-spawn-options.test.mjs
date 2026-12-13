@@ -198,7 +198,7 @@ test('model roles: a set slot gives its model and effort, an unset effort the ro
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   assert.deepEqual(resolveDesignModel('lead'), { model: 'claude-opus-5-5', effort: 'max' });
   assert.deepEqual(resolveDesignModel('builder', { engine: 'claude' }), { model: 'claude-sonnet-5-5', effort: 'medium' });
-  assert.deepEqual(resolveDesignModel('builder', { engine: 'codex' }), { model: 'gpt-6.1-sol', effort: 'medium' }, 'another engine has no role set: its Worca default');
+  assert.deepEqual(resolveDesignModel('builder', { engine: 'codex' }), { model: 'gpt-6.2-sol', effort: 'medium' }, 'another engine has no role set: its Worca default');
   const env = designSpawnOptions({ ...base, role: 'builder', stage: 'first', sectionId: 'hero', model: 'gw-model-1' }).modelEnv;
   assert.equal(env?.ANTHROPIC_BASE_URL, 'http://127.0.0.1:9');
   assert.deepEqual(env, resolveModelEnv('gw-model-1', { tag: base.agentId }));

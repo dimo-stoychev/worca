@@ -330,7 +330,7 @@ test('codex: the derived Worca defaults, zero probe calls', async () => {
   const r = await resolve('wf_default', { engine: 'codex', claudeAuth: out });
   assert.equal(out.calls, 0);
   assert.deepEqual([byKeyOf(r, 'planner').model, byKeyOf(r, 'planner').modelSource], ['gpt-5.6-sol', 'worca-default']);
-  assert.equal(byKeyOf(r, 'implementer').model, 'gpt-6.1-sol');
+  assert.equal(byKeyOf(r, 'implementer').model, 'gpt-6.2-sol');
 });
 
 test('an effort-only node takes the role\'s model (Worca default) at its own effort; the resolve reports the sign-in', async () => {

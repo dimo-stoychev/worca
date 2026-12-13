@@ -65,7 +65,7 @@ import { join, resolve, dirname } from 'node:path';
 import { homedir, availableParallelism } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import {
-  EFFORTS, CODEX_EFFORTS, effortsForEngine, MODEL_ENGINES, RUN_ENGINES, ASK_ENGINES, HELPER_ENGINES, OWN_SIGNIN_ENGINES, aModelOf, ownSignInNote, modelIdProblem, SUBAGENT_MODELS, isReservedModelEnvKey, assertModelCost, envFlag,
+  EFFORTS, effortsForEngine, defaultEffortsFor, MODEL_ENGINES, RUN_ENGINES, ASK_ENGINES, HELPER_ENGINES, OWN_SIGNIN_ENGINES, aModelOf, ownSignInNote, modelIdProblem, SUBAGENT_MODELS, isReservedModelEnvKey, assertModelCost, envFlag,
   OPENCODE_ZEN_RE, AGY_FIXED_EFFORT_RE,
   assertModelUpstream, upstreamEnvConflict, modelEnvRef, codexUpstreamProblem,
   UPSTREAM_PROVIDERS, COPILOT_ACCOUNT_TYPES, DEFAULT_PROVIDER_CONCURRENCY, MAX_PROVIDER_CONCURRENCY,
@@ -75,7 +75,8 @@ import { isVaultRef } from './secrets/refs.mjs';
 import { refsDropped, resolveSettingsSecretSync, settingsSecretField, settingsSecretRefs, settingsSecretSlots } from './secrets/settings-resolver.mjs';
 import { MODEL_ROLES } from '../shared/model-roles.mjs';
 import { GHE_COM_ACCOUNT_TYPE, normalizeGheHost, copilotBlockHost } from './ghe-host.mjs';
-import { CODEX_PRICES, listPriceFor } from './list-prices.mjs';
+import { listPriceFor } from './list-prices.mjs';
+import { isCodexBuiltinId } from './codex-catalog.mjs';
 import { engineLabel, ENGINE_NAMES, pinsSubagentModel } from '../shared/engine-switch.mjs';
 import { validateNightPatch, NIGHT_TOGGLES } from './night/config.mjs';
 import { normalizeDomainList, normalizeDomainPattern, domainError, DOMAIN_LIST_MAX, RESERVED_KEY_VAR } from './web-allowlist.mjs';
@@ -2638,7 +2639,7 @@ function sanitizeGlobalModel(raw) {
   return {
     id,
     label,
-    efforts: (zen || agyFixed) ? [] : (effortsForEngine(engine).length ? (efforts.length ? efforts : [...effortsForEngine(engine)]) : []),
+    efforts: (zen || agyFixed) ? [] : (effortsForEngine(engine).length ? (efforts.length ? efforts : [...defaultEffortsFor(engine)]) : []),
     ...(engine !== 'claude' ? { engine } : {}),
     ...(Object.keys(env).length ? { env } : {}),
     ...(cost ? { cost } : {}),
@@ -2716,7 +2717,7 @@ function assertModelId(id) {
   return v;
 }
 
-/** @throws {Error} unless every member is a known effort; returns EFFORTS-ordered subset ([] = default/full). */
+/** @throws {Error} unless every member is a known effort; returns the engine-ordered subset ([] = the engine's defaults, defaultEffortsFor). */
 function assertEfforts(input, engine = 'claude') {
   const allowed = effortsForEngine(engine);
   if (isClearInput(input) || (Array.isArray(input) && input.length === 0)) return [];
@@ -2763,10 +2764,10 @@ function assertIdForEngine(id, engine, conn = {}) {
   if (engine === 'codex' && CLAUDE_MODEL_ID_RE.test(id)) throw new Error(`"${id}" is a Claude model id${conn.upstream ? `; ${handleHint(id, conn)}` : ''}`);
   // A built-in id names a harness's own sign-in (ChatGPT for Codex's): an entry on another connection — a gateway, a
   // provider — that serves the same model takes an id of its own; the endpoint still gets the model's own id.
-  if (engine === 'claude' && CODEX_PRICES[id.toLowerCase()]) throw new Error(`"${id}" is the id of Codex's built-in ${id} (ChatGPT sign-in); ${handleHint(id, conn)}`);
+  if (engine === 'claude' && isCodexBuiltinId(id)) throw new Error(`"${id}" is the id of Codex's built-in ${id} (ChatGPT sign-in); ${handleHint(id, conn)}`);
   // A sign-in engine's own ids may look like Claude's (Cursor's sonnet-4.5): the catalog row decides the owner. Only a
   // built-in id is taken (a Claude built-in has a list price; settings.mjs cannot import config.mjs's PREDEFINED_MODELS).
-  if ((OWN_SIGNIN_ENGINES.includes(engine) || engine === 'copilot') && (CODEX_PRICES[id.toLowerCase()] || listPriceFor(id))) throw new Error(`"${id}" is a built-in model id${engine === 'copilot' ? `. Copilot's own models are copilot/<id>, such as "copilot/${id}"` : ''}`);
+  if ((OWN_SIGNIN_ENGINES.includes(engine) || engine === 'copilot') && (isCodexBuiltinId(id) || listPriceFor(id))) throw new Error(`"${id}" is a built-in model id${engine === 'copilot' ? `. Copilot's own models are copilot/<id>, such as "copilot/${id}"` : ''}`);
   // copilot/<id> names a Copilot built-in (model-env.mjs COPILOT_MODEL_PREFIX): only a Copilot row may take one.
   if (engine !== 'copilot' && id.toLowerCase().startsWith('copilot/')) throw new Error(`"${id}" names a Copilot model; a copilot/ id is for the Copilot engine`);
   const why = modelIdProblem(engine, id);   // a Goose or OpenCode id is provider/model, so it never collides with a built-in
@@ -2803,7 +2804,8 @@ function storedModelShape(id, label, efforts, env, cost, upstream, engine = 'cla
     id,
     ...(label && label !== id ? { label } : {}),
     ...(engine !== 'claude' ? { engine } : {}),
-    ...(efforts.length && efforts.length !== effortsForEngine(engine).length ? { efforts } : {}),
+    // No key = the engine's default efforts (defaultEffortsFor; Codex's four): only a list that differs from them is stored.
+    ...(efforts.length && efforts.join() !== defaultEffortsFor(engine).join() ? { efforts } : {}),
     ...(Object.keys(env).length ? { env } : {}),
     ...(cost ? { cost } : {}),
     ...(upstream ? { upstream } : {}),
@@ -2833,7 +2835,7 @@ function rawModels(settings) {
 
 /**
  * Add a global catalog entry. `label` defaults to the id; `efforts` must be a
- * subset of EFFORTS (empty/absent = all); `env` keys must not be reserved;
+ * subset of the engine's efforts (empty/absent = its defaults, defaultEffortsFor); `env` keys must not be reserved;
  * `cost` is an optional per-model override ({free} | {perMtok}, see assertModelCost).
  * `dryRun` validates exactly as a write would and returns the would-be entry
  * without persisting (Ask Worca's model card validates with it). `copied` (the server's copy path only) names the
@@ -2877,7 +2879,7 @@ export async function addGlobalModel({ id, label, efforts, env, cost, upstream, 
 
 /**
  * Patch a global catalog entry. Omitted fields are kept. `label`: ''/null
- * resets to the id. `efforts`: []/null resets to all. `env`: null clears the
+ * resets to the id. `efforts`: []/null resets to the engine's defaults (defaultEffortsFor). `env`: null clears the
  * whole map; an object merges per key, where a null value DELETES that key and
  * a string sets it (write-only PATCH semantics, design §4.10). `cost`: null/''
  * removes the override; an object replaces it wholesale. `dryRun` as addGlobalModel.

@@ -69,3 +69,13 @@ test('newestFirst keeps the latest occurrences when the history is longer than t
   const runAts = listTickets({ scheduleId: schedule.id, all: true, limit: 2, newestFirst: true }).map((t) => t.runAt);
   assert.deepEqual(runAts, ['2026-09-18T09:00:00.000Z', '2026-09-18T08:45:00.000Z']);
 });
+
+test('after a catch-up start the missed-slots notice is resolved', async () => {
+  createSchedule({ title: 'Q', projectDir: DIR, request: REQ, rule: every15, graceMin: 360, now: T0 });
+  const back = Date.parse('2026-09-18T10:05:00Z');
+  await runDueTickets({ now: back, start: okStart() });
+  const missed = listNotifications().find((n) => n.kind === 'missed');
+  assert.match(missed.message, /^missed 7 slots/);
+  assert.equal(missed.resolvedAt, new Date(back).toISOString(), 'the late start that wrote it settles it');
+  assert.equal(missed.unread, false);
+});

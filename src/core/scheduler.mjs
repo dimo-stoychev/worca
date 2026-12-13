@@ -1326,6 +1326,9 @@ export async function runDueTickets({
         });
       }
       if (schedule) {
+        // The series runs again: its old misses and start failures are settled (the catch-up notice above too). Its
+        // `paused` notice is resumeSchedule's, its run_paused stays.
+        resolveNotifications({ scheduleId: schedule.id, kinds: ['missed', 'failed'], now: new Date(now) });
         // runs_count is what an end after N runs counts: occurrences only, never a Run now extra (#1485).
         if (!t.extraRun) getDb().prepare('UPDATE schedules SET runs_count = runs_count + 1, updated_at = ? WHERE id = ?').run(iso(now), schedule.id);
         // An occurrence started early (Run now on its ticket) has used its slot: the next run comes after it.
@@ -1384,6 +1387,8 @@ export function recordOutcome(ticketId, { status, pipelineId = null, reason = nu
   const base = { scheduleId: t.scheduleId, ticketId, pipelineId: pipelineId || t.pipelineId, projectDir: t.projectDir, title: t.title, now: new Date(now) };
   if (status === 'done') {
     addNotification({ ...base, kind: 'completed', severity: 'info', message: 'finished.' });
+    // A series' run ended well: its old run errors are settled (no scheduleId: nothing changes).
+    resolveNotifications({ scheduleId: t.scheduleId, kinds: ['run_error'], now: new Date(now) });
     setLastResult(t.scheduleId, 'completed', now, { resetStreak: true });
   } else if (status === 'error') {
     addNotification({ ...base, kind: 'run_error', message: `ended with an error${detail ? `: ${detail}` : '.'}` });
