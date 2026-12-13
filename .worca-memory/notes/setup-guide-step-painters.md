@@ -2,7 +2,7 @@
 name: setup-guide-step-painters
 description: Traps when writing a setup guide step painter (ui/public/setup-assistant/step-*.mjs) over the guide.mjs shell
 paths: ui/public/setup-assistant/**, test/ui-setup-guide*.test.mjs
-updated: 2026-12-13T11:09:19.167Z
+updated: 2026-12-13T11:43:01.967Z
 author: Denislav Prinov
 ---
 
@@ -42,3 +42,11 @@ each input's `.value` into its `value` attribute, since outerHTML leaves values 
 outerHTML beside `readStyleCss()` output and shoot it with
 `"Google Chrome" --headless=new --virtual-time-budget=3000 --window-size=1000,1400 --screenshot=… file://…`.
 Seven states took about 20 s.
+
+**Rows that open the shared model menu** (`openModelPicker`, Roles step, 2026-12-13). The menu is appended to `<body>`,
+outside `#setup-modal`: read it as `h.doc.querySelector('.mdl-pick-pop')`. Its names are `modelName`, which strips
+" (Copilot)" (`CONNECTION_SUFFIX_RE`); a sub-group head (`.ask-pop-subgroup`) shows only when the pane holds 2+ sources.
+All but the first model of a family (pending Copilot rows are all family "other") sit behind `.ask-more-models`, where
+there is no head. A row looking for "X (Copilot)" in the main pane finds nothing: walk both panes
+(`allRows` in `test/ui-setup-guide-roles.test.mjs`). `copilot-flow.mjs` `loadModels()` repaints only on Models: a
+painter on another step awaits it and repaints itself, or its menus keep the catalog without the Copilot rows.
