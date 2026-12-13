@@ -13,5 +13,7 @@ Its reply goes into that thread, and the thread is resolved when the point is fi
 
 The GitHub Actions workflow runs this plugin with the scripts in `ci/`: `review-task.mjs` (builds the task text),
 `outcome.mjs` (reads the run's outcome), `export-verdict.mjs` (exports the verdict for the Post job) and
-`post-check.mjs` (posts the review and sets the `PR review` check). Setup is in
-[Reviewing in CI](../../docs/pr-review.md#reviewing-in-ci-github-actions).
+`post-check.mjs` (posts the review and sets the `PR review` check). The Evidence job runs the scripts in
+`ci/evidence/` (`run-evidence.mjs` with its config, checks, result format and Chrome driver). Setup is in
+[Reviewing in CI](../../docs/pr-review.md#reviewing-in-ci-github-actions); the job is described in
+[Browser evidence (CI)](../../docs/pr-review.md#browser-evidence-ci).

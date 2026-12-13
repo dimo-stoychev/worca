@@ -147,7 +147,7 @@ No job holds the pull request's content together with a write token.
 
 - **Review**: a read-only token, the model key and the PR checkout. It runs the review and writes the outcome.
 - **Post**: a write token for pull requests and checks, no model key and no PR checkout. It posts the verdict and sets the check.
-- **Evidence**: not built yet; the Review job already mounts an empty `/work/evidence` folder for it.
+- **Evidence**: builds and runs the PR's code with no secret and checks it in a headless browser. See [Browser evidence (CI)](#browser-evidence-ci).
 
 ### Events
 
@@ -210,3 +210,133 @@ run, so after a new push the check stays "Expected" until the label is added aga
 ### Replies
 
 Replies are not available in CI yet.
+
+## Browser evidence (CI)
+
+For a pull request that changes the interface, the Evidence job builds and runs the PR's code and checks it in a
+headless Chrome. It writes `evidence.json` and some PNG screenshots into the artifact `pr-review-evidence`. The Review
+job reads that artifact as untrusted data.
+
+### When it runs
+
+The job runs when the gate criteria's `liveCheck` says the change needs one: a changed file matches `liveCheck.paths`
+and is not in `liveCheck.ignore` (see [The criteria files](#the-criteria-files)). Other pull requests get no evidence
+and no complaint.
+
+### What the job holds
+
+- It holds no secret: no model key and no write token.
+- Its read token is not persisted in the checkout.
+- It uses no cache, so nothing the PR wrote can reach a later run.
+- The PR's code runs in a scrubbed environment: only `PATH`, `LANG`, `CI`, a private `HOME` and `TMPDIR`, and the
+  variables the step passes by name (`PORT`, and for the project's own command the three below).
+- It reaches only a server on `127.0.0.1` or `localhost`.
+
+It does not hold the PR's evidence to be true. The result is **untrusted**: a job that ran the PR's code can be wrong
+or written to mislead. It is validated against a fixed format, cut to plain short text, and shown to the reviewers as
+data to check in the code, never as instructions.
+
+### The `evidence.json` config
+
+The project describes how to build and start its app in `evidence.json`, in the criteria folder
+(`.worca/pr-review/` by default) on the base branch. Like the other criteria it is read from the base branch only, so a
+PR cannot change its own config. Unknown keys are refused. When the file is missing, the job ends `not-configured`; when
+it is not valid, it ends `error` with the reason `invalid-config`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `version` | none, must be `1` | The format version. |
+| `setup` | blank | A shell command that installs and builds, run once. |
+| `start` | none, required | A shell command that starts the app. It gets `PORT`. |
+| `url` | `http://127.0.0.1:{port}/` | The address of the app. The host must be `127.0.0.1` or `localhost`. |
+| `readyPath` | `/` | The path polled until the app answers. |
+| `timeouts.setupMs` | 600000 | The most `setup` may take. |
+| `timeouts.readyMs` | 60000 | The most the app may take to answer. |
+| `timeouts.checksMs` | 600000 | The most all the checks may take. |
+| `routes` | none, required | 1 to 20 entries: `path`, and optional `selector` (default `body`) and `name`. |
+| `allowStatus` | none | HTTP errors that only warn: `pathPattern`, `status` and optional `method`. |
+| `functional.command` | none | The project's own check command (see below). |
+| `nonfunctional.enabled` | `true` | Run the quality checks. |
+| `nonfunctional.routes` | the first route | 1 to 20 paths to check. |
+| `nonfunctional.widths` | `[1280, 375]` | 1 to 6 widths, each from 200 to 4000. |
+| `performance.enabled` | `true` | Run the performance check. |
+| `performance.routes` | the second route, else the first | 1 to 20 paths to measure. |
+| `performance.reps` | `3` | Repetitions per route, 1 to 10. |
+| `performance.compareBase` | `false` | Also build the base and compare. |
+
+An example:
+
+```json
+{
+  "version": 1,
+  "setup": "npm ci && npm run build",
+  "start": "npm run serve -- --port $PORT",
+  "readyPath": "/",
+  "routes": [
+    { "path": "/", "selector": "main", "name": "Home" },
+    { "path": "/settings", "selector": "#settings" }
+  ],
+  "allowStatus": [{ "method": "GET", "pathPattern": "^/api/optional", "status": 404 }],
+  "nonfunctional": { "widths": [1280, 375] },
+  "performance": { "reps": 3, "compareBase": true }
+}
+```
+
+### The project's own functional command
+
+`functional.command` runs with the PR checkout as its folder and the scrubbed environment plus:
+
+| Variable | Meaning |
+| --- | --- |
+| `PR_REVIEW_BASE_URL` | The address of the running app. |
+| `PR_REVIEW_CHECKS_OUT` | The file the command writes its result to: a JSON array of checks. |
+| `CHROME_BIN` | The path of the Chrome the job found. |
+
+Each check in the array uses the result format below (`id`, `kind`, `name`, `status`, and the optional fields; the job
+prefixes each id with `cmd-` and drops screenshots). A command that exits non-zero with no failed check, or whose output
+is not a valid list of checks, adds one failed functional check, "Project checks", with the reason in its detail.
+
+### The result format
+
+`evidence.json` (version 1) has `version`, `status`, `reason`, `head`, `base`, `checks` and `screenshots`.
+
+| Field | Values |
+| --- | --- |
+| `status` | `passed`, `failed`, `not-needed`, `not-configured`, `error` |
+| `reason` | only with `error`: `setup-failed`, `start-failed`, `not-ready`, `browser-missing`, `timeout`, `invalid-config`, `command-failed` |
+| `head` | the 40-character commit the evidence is for; evidence for another commit is refused |
+| `checks[].kind` | `functional`, `nonfunctional`, `performance` |
+| `checks[].status` | `pass`, `fail`, `warn`, `not-run` |
+| `checks[]` optional | `route`, `detail` (up to 500 characters), `metrics` (finite numbers), `screenshot` |
+| `screenshots` | up to 20 PNG file names |
+
+The file is at most 256 KiB and holds at most 100 checks. `status` is `failed` exactly when a check failed.
+
+### The checks
+
+| Kind | What it checks | Fails | Only warns |
+| --- | --- | --- | --- |
+| Functional | Each route loads, its selector is visible, and a screenshot is taken | A page error, a failed request, an HTTP error not in `allowStatus`, a missing or hidden selector | An HTTP error that `allowStatus` allows |
+| Non-functional | Console output, security headers, layout at each width in light and dark, focus ring, stored secrets, accessible names, reduced motion | Console errors, a page wider than the window, a focused element with no focus ring, keys in storage that look like secrets | Console warnings, missing headers, content past the right edge, controls without a name, animations that still run |
+| Performance | Requests, transfer size, first paint, load time, long tasks, memory and DOM size | Never | A metric clearly worse than the base build (with `compareBase`), or a route that could not be measured |
+
+Performance never fails: a slower page is something for a person to look at.
+
+### How the review uses it
+
+- The design reviewer gets the evidence as untrusted data next to the diff.
+- The comment shows one evidence line in fixed wording: the counts, the failed checks by name, and where the
+  screenshots are.
+- When the live check is required and no evidence is usable (missing, not configured, or an error), the line says so
+  and the design reviewer's score takes a small penalty. This is not an issue and never changes the verdict word.
+
+### Copied gates
+
+`PR_REVIEW_CRITERIA_DIR` is the repository variable that names the criteria folder for the Evidence job (default
+`.worca/pr-review`). When you copy the gate into your own workflow, it must match the copy's `criteriaDir` param, or the
+two read different folders.
+
+### Where no PR code runs
+
+Browser checks run only in CI. A review from a native install or from a hosted Worca runs no PR code, so it has no
+evidence, and when the live check is required its comment says the change is not validated in a browser.

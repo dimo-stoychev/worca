@@ -4,13 +4,13 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseUnifiedDiff } from '../gate/diff.mjs';
-import { loadCriteria, DEFAULTS_DIR } from '../gate/criteria.mjs';
-import { scanDiff } from '../gate/scan.mjs';
+import { scanCheckout, DIFF_ARGS } from '../gate/scan-checkout.mjs';
+import { readEvidence } from '../gate/evidence.mjs';
+import { renderEvidenceMd } from '../ci/evidence/format.mjs';
 
 const REF = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}(?:[~^]\d{0,3})*$/;
 const SENTENCE = 'Review this pull request.';
 const NOT_A_CHECKOUT = "The run's folder is not a git checkout, so there is nothing to diff.";
-const DIFF_ARGS = ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--diff-filter=ACMRD'];
 
 function runGit(cwd, args, maxBuffer = 256 * 1024 * 1024) {
   return spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer });
@@ -60,6 +60,10 @@ function skipFiles(outputs, reason, base, head) {
   writeFileSync(outputs.skipped.path, `# Review skipped\n\n${reason}\n\nBase: ${base || '(none)'}\nHead: ${head || '(none)'}\n`, 'utf8');
 }
 
+function writeEvidence(outputs, evidence, summary) {
+  if (outputs.evidence) writeFileSync(outputs.evidence.path, renderEvidenceMd(evidence, summary), 'utf8');
+}
+
 function skipped(reason) {
   return { summary: `Skipped: ${reason}`, verdict: { summary: reason, issues: [{ severity: 'major', title: 'Review skipped', detail: reason, location: '' }] } };
 }
@@ -71,6 +75,7 @@ export default async function ({ inputs, outputs, params, ctx, log }) {
     writeFileSync(outputs.diff.path, `# Pull request diff\n\n${NOT_A_CHECKOUT}\n`, 'utf8');
     writeFileSync(outputs.scan.path, `${JSON.stringify({ version: 1, base: null, head: null }, null, 2)}\n`, 'utf8');
     skipFiles(outputs, NOT_A_CHECKOUT, '', '');
+    writeEvidence(outputs, null, readEvidence({ dir: '' }).summary);
     return skipped(NOT_A_CHECKOUT);
   }
 
@@ -82,17 +87,16 @@ export default async function ({ inputs, outputs, params, ctx, log }) {
   if (!safeDir(params.criteriaDir)) throw new Error('prReviewGate: "criteriaDir" must be a folder inside the repository');
 
   const head = runGit(ctx.cwd, ['rev-parse', 'HEAD']).stdout.trim();
-  const { criteria, sources, warnings } = loadCriteria({ cwd: ctx.cwd, base, dir: params.criteriaDir, defaultsDir: DEFAULTS_DIR });
-  for (const w of warnings) log('warn', w);
-
-  const diffOf = (ctxLines) => {
-    const r = runGit(ctx.cwd, [...DIFF_ARGS, `-U${ctxLines}`, `${base}...HEAD`]);
+  const git = (args) => {
+    const r = runGit(ctx.cwd, args);
     if (r.status !== 0) throw new Error(`prReviewGate: git diff failed: ${(r.stderr || '').trim() || `exit ${r.status}`}`);
     return r.stdout;
   };
-  const u0 = diffOf(0);
-  const u3 = diffOf(3);
-  const scan = scanDiff(parseUnifiedDiff(u0), criteria);
+  const { sources, warnings, scan } = scanCheckout({
+    cwd: ctx.cwd, base, criteriaDir: params.criteriaDir, exec: git,
+  });
+  for (const w of warnings) log('warn', w);
+  const u3 = git([...DIFF_ARGS, '-U3', `${base}...HEAD`]);
 
   const maxBytes = Number.isFinite(params.maxDiffBytes) && params.maxDiffBytes > 0 ? params.maxDiffBytes : 512000;
   const { text, cut } = boundDiff(u3, maxBytes);
@@ -105,7 +109,12 @@ export default async function ({ inputs, outputs, params, ctx, log }) {
     fence + 'diff', text.replace(/\n$/, ''), fence, note,
   ].join('\n'), 'utf8');
 
-  writeFileSync(outputs.scan.path, `${JSON.stringify({ version: 1, base, head, criteria: { sources, warnings }, ...scan }, null, 2)}\n`, 'utf8');
+  const { evidence, summary: ev } = readEvidence({
+    dir: process.env.PR_REVIEW_EVIDENCE_DIR || '', head, required: scan.liveCheck.required, criteriaDir: params.criteriaDir, log,
+  });
+  writeEvidence(outputs, evidence, ev);
+  const evidenceScan = { status: ev.status, line: ev.line, failed: ev.failed, counts: ev.counts };
+  writeFileSync(outputs.scan.path, `${JSON.stringify({ version: 1, base, head, criteria: { sources, warnings }, ...scan, evidence: evidenceScan }, null, 2)}\n`, 'utf8');
 
   if (scan.skip) {
     skipFiles(outputs, scan.skip.reason, base, head);
@@ -113,6 +122,6 @@ export default async function ({ inputs, outputs, params, ctx, log }) {
   }
   writeFileSync(outputs.skipped.path, `# Review skipped\n\nNot skipped.\n\nBase: ${base}\nHead: ${head}\n`, 'utf8');
   const roles = Object.entries(scan.reviewers).filter(([, r]) => r.needed).map(([k]) => k).join(', ') || 'none';
-  const summary = `${scan.files} files, +${scan.addedLines} −${scan.removedLines}; ${scan.hits.length} checks hit; reviewers: ${roles}; live check ${scan.liveCheck.required ? 'required' : 'not needed'}`;
+  const summary = `${scan.files} files, +${scan.addedLines} −${scan.removedLines}; ${scan.hits.length} checks hit; reviewers: ${roles}; live check ${scan.liveCheck.required ? `required; evidence ${ev.status}` : 'not needed'}`;
   return { summary, verdict: { summary, issues: [] } };
 }

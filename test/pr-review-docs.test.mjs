@@ -84,3 +84,12 @@ test('docs: CI review is documented', () => {
   assert.ok(read('docs/git-automations.md').includes('pr-review.md#reviewing-in-ci-github-actions'));
   assert.doesNotMatch(read('plugins/pr-review/README.md'), /@[A-Za-z0-9-]+/);
 });
+
+test('docs: browser evidence is documented', () => {
+  const page = read('docs/pr-review.md');
+  for (const s of ['Browser evidence (CI)', 'evidence.json', 'PR_REVIEW_CHECKS_OUT', 'PR_REVIEW_BASE_URL', 'CHROME_BIN', 'pr-review-evidence', 'untrusted', 'PR_REVIEW_CRITERIA_DIR']) {
+    assert.ok(page.includes(s), s);
+  }
+  const readme = read('plugins/pr-review/README.md');
+  assert.ok(readme.includes('ci/evidence/') && readme.includes('#browser-evidence-ci'));
+});

@@ -12,6 +12,7 @@
   "outputs": [
     { "id": "diff", "type": "md", "when": "clean", "filename": "pr-diff-cycle{cycle}.md" },
     { "id": "scan", "type": "json", "when": "clean", "filename": "pr-scan-cycle{cycle}.json" },
+    { "id": "evidence", "type": "md", "when": "clean", "filename": "pr-evidence-cycle{cycle}.md" },
     { "id": "skipped", "type": "md", "when": "blocking", "filename": "pr-skip-cycle{cycle}.md" }
   ],
   "params": [

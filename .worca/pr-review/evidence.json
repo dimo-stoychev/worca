@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "setup": "npm ci --ignore-scripts --no-audit --no-fund",
+  "start": "node src/cli/worca-cc.mjs ui start --port $PORT --mock",
+  "readyPath": "/",
+  "routes": [
+    {
+      "path": "/#chat",
+      "name": "chat"
+    },
+    {
+      "path": "/#runs",
+      "name": "runs"
+    },
+    {
+      "path": "/#projects",
+      "name": "projects"
+    },
+    {
+      "path": "/#stats",
+      "name": "stats"
+    },
+    {
+      "path": "/#settings",
+      "name": "settings"
+    }
+  ]
+}

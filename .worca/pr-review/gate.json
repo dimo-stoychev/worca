@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "skip": {
+    "docsOnly": true,
+    "paths": [],
+    "maxChangedLines": 5000
+  },
+  "size": {
+    "ignore": [
+      "test/**",
+      "tests/**",
+      "**/__tests__/**",
+      "**/*.{test,spec}.*",
+      "docs/**",
+      "**/*.md",
+      "**/*.rst",
+      "**/*.txt",
+      "**/fixtures/**",
+      "**/package-lock.json",
+      "**/npm-shrinkwrap.json",
+      "**/yarn.lock",
+      "**/pnpm-lock.yaml",
+      "**/Cargo.lock",
+      "**/go.sum",
+      "**/poetry.lock"
+    ],
+    "bands": [
+      {
+        "name": "small",
+        "max": 200
+      },
+      {
+        "name": "medium",
+        "max": 600
+      },
+      {
+        "name": "large",
+        "max": 1500
+      },
+      {
+        "name": "very large"
+      }
+    ]
+  },
+  "liveCheck": {
+    "paths": [
+      "ui/public/**",
+      "**/*.{css,scss,html,jsx,tsx,vue,svelte}",
+      "public/**",
+      "assets/**",
+      "static/**"
+    ],
+    "ignore": [
+      ".github/**",
+      "docs/**",
+      "test/**",
+      "tests/**"
+    ]
+  },
+  "reviewers": {
+    "security": {
+      "always": true
+    },
+    "core": {
+      "always": true
+    },
+    "tests": {
+      "always": true
+    },
+    "design": {
+      "paths": [
+        "ui/public/**",
+        "**/*.{css,scss,html,jsx,tsx,vue,svelte}",
+        "public/**",
+        "assets/**",
+        "static/**"
+      ]
+    }
+  },
+  "questions": [
+    {
+      "id": "deps-without-lock",
+      "lens": "security",
+      "when": [
+        "**/package.json",
+        "**/requirements*.txt",
+        "**/pyproject.toml",
+        "**/go.mod",
+        "**/Cargo.toml",
+        "**/Gemfile"
+      ],
+      "unless": [
+        "**/package-lock.json",
+        "**/npm-shrinkwrap.json",
+        "**/yarn.lock",
+        "**/pnpm-lock.yaml",
+        "**/Cargo.lock",
+        "**/go.sum",
+        "**/poetry.lock",
+        "**/Gemfile.lock",
+        "**/composer.lock"
+      ],
+      "text": "A dependency manifest changed but no lockfile did. Is the new version range intended, and will installs stay reproducible?"
+    },
+    {
+      "id": "source-without-tests",
+      "lens": "tests",
+      "when": [
+        "**/*.{js,mjs,cjs,ts,tsx,jsx,py,go,rs,rb,java,kt,cs,php,swift}"
+      ],
+      "unless": [
+        "test/**",
+        "tests/**",
+        "**/__tests__/**",
+        "**/*.{test,spec}.*"
+      ],
+      "text": "Source files changed and no test did. Is the changed behaviour covered by an existing test, or is a test missing?"
+    },
+    {
+      "id": "ci-changed",
+      "lens": "gates",
+      "when": [
+        ".github/workflows/**",
+        ".gitlab-ci.yml",
+        "azure-pipelines.yml"
+      ],
+      "unless": [],
+      "text": "A CI definition changed. Check the permissions it grants and that every action or image it uses is pinned."
+    }
+  ]
+}

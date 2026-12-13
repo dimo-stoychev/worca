@@ -113,3 +113,76 @@ test('workflow: a broken Post publishes a neutral check', () => {
   assert.match(run(s), /name='PR review'/);
 });
 
+const evidence = wf.jobs.evidence;
+const checkouts = (job) => job.steps.filter((s) => /actions\/checkout/.test(s.uses || ''));
+
+test('workflow: evidence: no secrets, a read token and no persisted credentials', () => {
+  assert.ok(evidence);
+  assert.deepEqual(evidence.permissions, { contents: 'read' });
+  assert.doesNotMatch(JSON.stringify(evidence), /secrets\.|github\.token|GITHUB_TOKEN/);
+  assert.ok(checkouts(evidence).length >= 2);
+  for (const s of checkouts(evidence)) assert.equal(s.with['persist-credentials'], false);
+  assert.match(evidence.if, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
+  assert.match(evidence.if, /vars\.PR_REVIEW_IMAGE != ''/);
+  assert.equal(evidence.name, 'Evidence');
+  assert.equal(evidence['timeout-minutes'], 45);
+});
+
+test('workflow: evidence: setup-node writes no cache and uses .nvmrc', () => {
+  const s = evidence.steps.find((x) => /actions\/setup-node/.test(x.uses || ''));
+  assert.equal(s.with['node-version-file'], '.nvmrc');
+  assert.ok(!('cache' in s.with));
+});
+
+test('workflow: evidence: the plugin comes from the pinned ref, the PR into pr/', () => {
+  const [plugin, pr] = [
+    checkouts(evidence).find((s) => !s.with.path),
+    checkouts(evidence).find((s) => s.with.path === 'pr'),
+  ];
+  assert.match(plugin.with.ref, /vars\.PR_REVIEW_PLUGIN_REF/);
+  assert.match(plugin.with.repository, /vars\.PR_REVIEW_PLUGIN_REPO/);
+  assert.match(plugin.with['sparse-checkout'], /plugins\/pr-review/);
+  assert.match(plugin.with['sparse-checkout'], /\.nvmrc/);
+  assert.equal(plugin.with['sparse-checkout-cone-mode'], false);
+  assert.match(pr.with.ref, /github\.event\.pull_request\.head\.sha/);
+  assert.equal(pr.with['fetch-depth'], 0);
+  const guard = evidence.steps.find((s) => /PR_REVIEW_PLUGIN_REF/.test(run(s)) && /\[0-9a-f\]\{40\}/.test(run(s)));
+  assert.ok(guard);
+  assert.match(run(guard), /PR_REVIEW_CRITERIA_DIR/);
+  const ev = evidence.steps.find((s) => /run-evidence\.mjs/.test(run(s)));
+  assert.match(run(ev), /--checkout pr/);
+  assert.ok('CHROME_BIN' in ev.env || /CHROME_BIN/.test(JSON.stringify(ev)));
+});
+
+test('workflow: evidence: the artifact is uploaded always', () => {
+  const s = evidence.steps.find((x) => /actions\/upload-artifact/.test(x.uses || ''));
+  assert.equal(s.if, 'always()');
+  assert.equal(s.with.name, 'pr-review-evidence');
+  assert.equal(s.with['retention-days'], 7);
+  assert.equal(s.with['if-no-files-found'], 'ignore');
+});
+
+test('workflow: review needs evidence but runs when it is skipped or fails', () => {
+  assert.deepEqual([].concat(review.needs), ['evidence']);
+  assert.match(review.if, /^\$\{\{ !cancelled\(\) && /);
+  assert.match(review.if, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
+});
+
+test('workflow: review downloads the evidence and passes PR_REVIEW_EVIDENCE_DIR', () => {
+  const dl = review.steps.find((s) => /actions\/download-artifact/.test(s.uses || ''));
+  assert.equal(dl.with.name, 'pr-review-evidence');
+  assert.equal(dl['continue-on-error'], true);
+  assert.match(dl.with.path, /pr-review-evidence/);
+  assert.ok(review.steps.indexOf(dl) < review.steps.indexOf(reviewStep()));
+  assert.match(run(reviewStep()), /-e PR_REVIEW_EVIDENCE_DIR=\/work\/evidence/);
+});
+
+test('workflow: Post still has no checkout and no secret', () => {
+  for (const s of post.steps) assert.doesNotMatch(JSON.stringify(s), /secrets\./);
+  for (const s of checkouts(post)) assert.doesNotMatch(s.with.ref || '', /head\.sha/);
+  assert.equal(post.needs, 'review');
+});
+
+test('workflow: evidence: no expression inside a run script', () => {
+  for (const s of evidence.steps) assert.doesNotMatch(run(s), /\$\{\{/, s.name);
+});

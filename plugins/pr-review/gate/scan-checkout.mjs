@@ -1,0 +1,18 @@
+// plugins/pr-review/gate/scan-checkout.mjs — the base-diff scan, shared by the gate and the evidence
+// runner so both decide "live check needed" the same way: load the criteria from the BASE branch, take
+// the -U0 diff, parse it and scan it.
+import { parseUnifiedDiff } from './diff.mjs';
+import { loadCriteria, DEFAULTS_DIR } from './criteria.mjs';
+import { scanDiff } from './scan.mjs';
+
+export const DIFF_ARGS = ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--diff-filter=ACMRD'];
+
+/** `exec(gitArgs)` runs git in the checkout and returns stdout; it throws when git fails. */
+export function scanCheckout({ cwd, base, criteriaDir, exec }) {
+  const loaded = loadCriteria({ cwd, base, dir: criteriaDir, defaultsDir: DEFAULTS_DIR });
+  const u0 = exec([...DIFF_ARGS, '-U0', `${base}...HEAD`]);
+  const scan = scanDiff(parseUnifiedDiff(u0), loaded.criteria);
+  return { criteria: loaded.criteria, sources: loaded.sources, warnings: loaded.warnings, scan };
+}
+
+export const liveCheckOf = (args) => scanCheckout(args).scan.liveCheck;

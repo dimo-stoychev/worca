@@ -297,7 +297,7 @@ function envelope(cwd, { task = 'Review this pull request. Run `git diff pr-base
     out, logs,
     env: {
       inputs: { task: { path: taskPath } },
-      outputs: { diff: { path: join(out, 'diff.md') }, scan: { path: join(out, 'scan.json') }, skipped: { path: join(out, 'skip.md') } },
+      outputs: { evidence: { path: join(out, 'evidence.md') }, diff: { path: join(out, 'diff.md') }, scan: { path: join(out, 'scan.json') }, skipped: { path: join(out, 'skip.md') } },
       params: { base: '', criteriaDir: '.worca/pr-review', maxDiffBytes: 512000, ...params },
       ctx: { cwd },
       log: (...a) => logs.push(a),
@@ -477,4 +477,97 @@ test('criteria: duplicate question and area ids, and an area named code, are ref
   const a = readDefault('areas.json');
   a.areas.push({ id: 'code', paths: ['x/**'] });
   assert.ok(validateCriteria('areas.json', a).errors.some((e) => /"code"/.test(e)));
+});
+
+// ── gate: the evidence folder ───────────────────────────────────────────────────────────────
+async function withEvidence(files, second, fn) {
+  const dir = repoWith(second);
+  const ev = tmpDir('prgate-ev-');
+  for (const [name, text] of Object.entries(files ?? {})) writeFileSync(join(ev, name), text);
+  const prev = process.env.PR_REVIEW_EVIDENCE_DIR;
+  if (files === null) delete process.env.PR_REVIEW_EVIDENCE_DIR;
+  else process.env.PR_REVIEW_EVIDENCE_DIR = ev;
+  try {
+    const { env, out, logs } = envelope(dir);
+    const r = await gate(env);
+    const scan = JSON.parse(readFileSync(join(out, 'scan.json'), 'utf8'));
+    await fn({ r, scan, logs, md: readFileSync(join(out, 'evidence.md'), 'utf8'), head: git(dir, 'rev-parse', 'HEAD') });
+  } finally {
+    if (prev === undefined) delete process.env.PR_REVIEW_EVIDENCE_DIR;
+    else process.env.PR_REVIEW_EVIDENCE_DIR = prev;
+  }
+}
+
+const evJson = (head, over = {}) => JSON.stringify({
+  version: 1, status: 'passed', head, base: 'main',
+  checks: [{ id: 'home', kind: 'functional', name: 'Home loads', status: 'pass' }], screenshots: [], ...over,
+});
+
+test('gate: evidence: no dir means unavailable', async () => {
+  await withEvidence(null, { 'src/app.tsx': 'x\n' }, ({ r, scan, md }) => {
+    assert.equal(scan.evidence.status, 'unavailable');
+    assert.match(scan.evidence.line, /^Live check: required; browser checks run only in CI/);
+    assert.match(r.summary, /live check required; evidence unavailable/);
+    assert.match(md, /^# Browser evidence/);
+  });
+});
+
+test('gate: evidence: a valid file reaches the evidence output and the scan', async () => {
+  const dir = repoWith({ 'src/app.tsx': 'x\n' });
+  const head = git(dir, 'rev-parse', 'HEAD');
+  const ev = tmpDir('prgate-ev-');
+  writeFileSync(join(ev, 'evidence.json'), evJson(head));
+  const prev = process.env.PR_REVIEW_EVIDENCE_DIR;
+  process.env.PR_REVIEW_EVIDENCE_DIR = ev;
+  try {
+    const { env, out } = envelope(dir);
+    const r = await gate(env);
+    const scan = JSON.parse(readFileSync(join(out, 'scan.json'), 'utf8'));
+    assert.equal(scan.version, 1);
+    assert.equal(scan.evidence.status, 'passed');
+    assert.equal(scan.evidence.counts.pass, 1);
+    assert.match(scan.evidence.line, /^Live check: 1 checks passed in a headless browser/);
+    assert.match(r.summary, /evidence passed/);
+    const md = readFileSync(join(out, 'evidence.md'), 'utf8');
+    assert.match(md, /### Home loads/);
+  } finally {
+    if (prev === undefined) delete process.env.PR_REVIEW_EVIDENCE_DIR;
+    else process.env.PR_REVIEW_EVIDENCE_DIR = prev;
+  }
+});
+
+test('gate: evidence: a file for another commit or with a hostile name is refused and logged', async () => {
+  const other = 'a'.repeat(40);
+  await withEvidence({ 'evidence.json': evJson(other) }, { 'src/app.tsx': 'x\n' }, ({ scan, logs, md }) => {
+    assert.equal(scan.evidence.status, 'error');
+    assert.match(scan.evidence.line, /the evidence did not validate/);
+    assert.ok(logs.some((l) => l[0] === 'warn' && /another commit/.test(l[1])));
+    assert.ok(!md.includes('another commit'));
+  });
+  await withEvidence({ 'evidence.json': evJson(other, { screenshots: ['../x.png'] }) }, { 'src/app.tsx': 'x\n' }, ({ scan, logs }) => {
+    assert.equal(scan.evidence.status, 'error');
+    assert.ok(logs.some((l) => l[0] === 'warn'));
+  });
+});
+
+test('gate: evidence: not required and no file writes an empty line', async () => {
+  await withEvidence({}, { 'src/feature.mjs': 'x\n' }, ({ r, scan }) => {
+    assert.equal(scan.evidence.status, 'missing');
+    assert.equal(scan.evidence.line, '');
+    assert.match(r.summary, /live check not needed$/);
+  });
+});
+
+import { mkdirSync as mkdirEv } from 'node:fs';
+import { readEvidence as readEvidenceDir } from '../plugins/pr-review/gate/evidence.mjs';
+
+test('gate evidence: a directory or an oversize file named evidence.json is refused, not thrown', () => {
+  const dir = tmpDir('ev-dir');
+  mkdirEv(joinPath(dir, 'evidence.json'));
+  const r = readEvidenceDir({ dir, head: 'a'.repeat(40), required: true });
+  assert.equal(r.evidence, null);
+  const dir2 = tmpDir('ev-big');
+  writeFileSync(joinPath(dir2, 'evidence.json'), 'x'.repeat(2 * 1024 * 1024));
+  const r2 = readEvidenceDir({ dir: dir2, head: 'a'.repeat(40), required: true });
+  assert.equal(r2.evidence, null);
 });

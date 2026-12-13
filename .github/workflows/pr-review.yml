@@ -1,8 +1,11 @@
 # Reviews a same-repository pull request with Worca, headless, and posts the result as a check run.
 #
 # Why pull_request_target: this workflow file and the plugin scripts come from the base branch, so a
-# pull request cannot change its own reviewer. The PR code is checked out only in the Review job,
-# read-only, and is never built or run. The Post job holds the write token and never sees PR code.
+# pull request cannot change its own reviewer. The PR code is checked out in the Evidence and Review jobs,
+# read-only, and is built and run only in the Evidence job. The Post job holds the write token and never sees PR code.
+#
+# The Evidence job is the only job that builds and runs the PR's code. It holds no secret and only a read
+# token, does not persist it, writes no cache, and its result is untrusted data for the review.
 # The workflow does nothing until the repository variables PR_REVIEW_IMAGE and PR_REVIEW_PLUGIN_REF are set.
 name: PR review
 
@@ -17,11 +20,81 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  evidence:
+    name: Evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    if: ${{ github.event_name == 'pull_request_target' && vars.PR_REVIEW_IMAGE != '' && github.event.pull_request.draft == false && (github.event.action != 'labeled' || github.event.label.name == (vars.PR_REVIEW_LABEL || 'worca-review')) && github.event.pull_request.head.repo.full_name == github.repository }}
+    permissions:
+      contents: read
+    env:
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_REVIEW_PLUGIN_REF: ${{ vars.PR_REVIEW_PLUGIN_REF }}
+      PR_REVIEW_CRITERIA_DIR: ${{ vars.PR_REVIEW_CRITERIA_DIR || '.worca/pr-review' }}
+    steps:
+      - name: Check the pin and settings
+        run: |
+          bad=0
+          if ! printf '%s' "$PR_REVIEW_PLUGIN_REF" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "PR review: PR_REVIEW_PLUGIN_REF must be a full commit SHA"; bad=1
+          fi
+          if ! printf '%s' "$PR_REVIEW_CRITERIA_DIR" | grep -Eq '^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$' || printf '%s' "$PR_REVIEW_CRITERIA_DIR" | grep -Fq '..'; then
+            echo "PR review: PR_REVIEW_CRITERIA_DIR must be a plain relative folder"; bad=1
+          fi
+          exit $bad
+
+      - name: Check out the plugin CI scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ vars.PR_REVIEW_PLUGIN_REPO || 'worca-org/worca' }}
+          ref: ${{ vars.PR_REVIEW_PLUGIN_REF }}
+          sparse-checkout: |
+            plugins/pr-review
+            .nvmrc
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Check out the PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      # Missing Chrome is not an error here: the runner records the browser checks as skipped.
+      - name: Locate Chrome
+        run: |
+          CHROME="$(command -v google-chrome || command -v google-chrome-stable || true)"
+          echo "CHROME_BIN=$CHROME" >> "$GITHUB_ENV"
+
+      - name: Evidence
+        run: |
+          node plugins/pr-review/ci/evidence/run-evidence.mjs --checkout pr --base-ref "$BASE_REF" --head "$HEAD_SHA" --criteria-dir "$PR_REVIEW_CRITERIA_DIR" --out "$RUNNER_TEMP/pr-review-evidence"
+        env:
+          CHROME_BIN: ${{ env.CHROME_BIN }}
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr-review-evidence
+          path: ${{ runner.temp }}/pr-review-evidence/
+          retention-days: 7
+          if-no-files-found: ignore
+
   review:
     name: Review
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    if: ${{ github.event_name == 'pull_request_target' && vars.PR_REVIEW_IMAGE != '' && github.event.pull_request.draft == false && (github.event.action != 'labeled' || github.event.label.name == (vars.PR_REVIEW_LABEL || 'worca-review')) && github.event.pull_request.head.repo.full_name == github.repository }}
+    needs: [evidence]
+    if: ${{ !cancelled() && github.event_name == 'pull_request_target' && vars.PR_REVIEW_IMAGE != '' && github.event.pull_request.draft == false && (github.event.action != 'labeled' || github.event.label.name == (vars.PR_REVIEW_LABEL || 'worca-review')) && github.event.pull_request.head.repo.full_name == github.repository }}
     permissions:
       contents: read
     env:
@@ -92,6 +165,13 @@ jobs:
               node /plugin/ci/review-task.mjs --worca-app "$(npm root -g)/@worca/app" --event /work/event.json --out /work/task.md
             '
 
+      - name: Download evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: pr-review-evidence
+          path: ${{ runner.temp }}/pr-review-evidence
+
       - name: Review
         env:
           ANTHROPIC_API_KEY: ${{ secrets.PR_REVIEW_ANTHROPIC_API_KEY }}
@@ -99,7 +179,7 @@ jobs:
           WORCA_EGRESS_MODE: allow
           WORCA_EGRESS_ALLOW: ${{ vars.PR_REVIEW_EGRESS_ALLOW || 'api.anthropic.com' }}
         run: |
-          # The folder the next plan fills with evidence; empty for now.
+          # The evidence folder; empty when the Evidence job produced nothing.
           mkdir -p "$RUNNER_TEMP/pr-review-evidence"
           set +e
           docker run --rm --user "$(id -u):$(id -g)" \
@@ -108,7 +188,7 @@ jobs:
             -v "$RUNNER_TEMP/pr-review-evidence:/work/evidence:ro" \
             -e HOME=/work/home -e WORCA_HOME=/work/home -e WORCA_FLAGS \
             -e ANTHROPIC_API_KEY -e WORCA_EGRESS_MODE -e WORCA_EGRESS_ALLOW \
-            -e PR_REVIEW_WORKFLOW \
+            -e PR_REVIEW_WORKFLOW -e PR_REVIEW_EVIDENCE_DIR=/work/evidence \
             "$PR_REVIEW_IMAGE" sh -c '
               worca --project /work/pr --file /work/task.md --workflow "$PR_REVIEW_WORKFLOW" --no-human --yes --no-checkout-settings
             ' 2>&1 | tee "$RUNNER_TEMP/worca/run.log"
