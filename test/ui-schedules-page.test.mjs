@@ -628,9 +628,11 @@ test('nothing waits and runs are done: the examples, then Done; the headline dro
 });
 
 test('the calendar: open, arrow keys move the focus, Enter picks, Escape closes and focuses the day button, picking the picked day clears it, Back to all days', async () => {
-  // The ticket starts later today: the default (now + 100 min) is tomorrow in the last 100 minutes of a day.
-  const endOfToday = new Date(); endOfToday.setHours(23, 59, 59, 0);
-  const m = mount({ tickets: [ticket('t_a', { runAt: iso(Math.min(Date.now() + 100 * MIN + 30_000, Math.max(Date.now() + 1000, endOfToday.getTime()))) })] });
+  // Noon: the ticket starts 100 minutes from now, and late in the evening that is tomorrow, not the day picked here.
+  const realNow = Date.now;
+  const noon = new Date().setHours(12, 0, 0, 0);
+  Date.now = () => noon;
+  const m = mount({ tickets: [ticket('t_a')] });
   try {
     await m.view.load();
     const aside = m.host.querySelector('aside#schedules-cal.sx-cal');
@@ -690,7 +692,7 @@ test('the calendar: open, arrow keys move the focus, Enter picks, Escape closes 
     assert.equal(m.host.querySelector('.sx-dayhead'), null);
     assert.equal(m.dayBtn.querySelector('.sx-day-label').textContent, 'Any day');
     assert.equal(document.activeElement, m.dayBtn);
-  } finally { m.view.destroy(); }
+  } finally { m.view.destroy(); Date.now = realNow; }
 });
 
 test('the empty state: an example click calls openExample; a modified click keeps the link', async () => {
