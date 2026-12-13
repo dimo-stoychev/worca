@@ -237,15 +237,20 @@ test('geminiPreflight verifies agy login --status and refuses missing binary or 
   assert.equal(older.refusal, undefined);
   assert.match(older.warning, /version 1\.5\.29.*1\.5\.30/);
 
-  // Model availability pre-check against `agy models` (R-po-15 / A-6): refuses unoffered models, fails open if list cannot be read.
+  // Model pre-check against `agy models` (R-po-15 / A-6): a listed id, in any case, or a listed id without its effort
+  // suffix (agy 1.5.30 runs `--model gemini-4-neon --effort high`) passes; anything else only warns, since agy also
+  // runs custom models from its own settings that the list does not show. Nothing is checked if the list cannot be read.
   const withModels = fakeGemini(tmp(), 'ok', { modelsOut: 'gemini-4-neon-high  Gemini 4 Neon (High)\n' });
   assert.deepEqual(await geminiPreflight({ bin: withModels.bin, models: ['gemini-4-neon-high'] }), {});
+  assert.deepEqual(await geminiPreflight({ bin: withModels.bin, models: ['GEMINI-4-NEON-HIGH', 'gemini-4-neon'] }), {});
   const badModel = await geminiPreflight({ bin: withModels.bin, models: ['gemini-2.5-pro'] });
-  assert.equal(badModel.cause, 'model');
-  assert.match(badModel.refusal, /does not offer model "gemini-2\.5-pro"/);
+  assert.equal(badModel.refusal, undefined, 'an unlisted model never refuses the run');
+  assert.match(badModel.warning, /does not list model "gemini-2\.5-pro"; unless it is a custom model/);
+  const twoWarnings = await geminiPreflight({ bin: fakeGemini(tmp(), 'ok', { version: '1.5.29', modelsOut: 'gemini-4-neon-high  X\n' }).bin, models: ['gemini-2.5-pro'] });
+  assert.match(twoWarnings.warning, /does not list model "gemini-2\.5-pro".*; Antigravity CLI .* is version 1\.5\.29/);
   assert.deepEqual(await geminiPreflight({ bin: fake.bin, models: ['gemini-2.5-pro'] }), {}, 'fails open when agy models fails');
 
-  // RunHarness.engineStartRefusal passes the run's AGY model into geminiPreflight and refuses unoffered models non-overridably.
+  // RunHarness.engineStartRefusal passes the run's AGY model into geminiPreflight: an unlisted one does not refuse the start.
   // Sandbox HOME so settings.json writes never touch the developer's real ~/.worca-cc/settings.json.
   const proj = tmp();
   const prevAllow = process.env.WORCA_TEST_ALLOW_HOME_FALLBACK;
@@ -255,10 +260,7 @@ test('geminiPreflight verifies agy login --status and refuses missing binary or 
   try {
     await addGlobalModel({ id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', engine: 'gemini' });
     const o = createOrchestrator({ projectDir: proj, prompt: 'hi', guardrailsId: 'permissive', workMode: 'folder', claude: { engine: 'gemini', model: 'gemini-2.5-pro', bin: withModels.bin } });
-    const ref = await o.engineStartRefusal();
-    assert.ok(ref);
-    assert.equal(ref.overridable, false);
-    assert.match(ref.error, /does not offer model "gemini-2\.5-pro"/);
+    assert.equal(await o.engineStartRefusal(), null);
   } finally {
     if (prevAllow === undefined) delete process.env.WORCA_TEST_ALLOW_HOME_FALLBACK;
     else process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = prevAllow;
