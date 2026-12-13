@@ -1,9 +1,10 @@
 // test/helpers/no-real-claude/assert-none.mjs
-// Post-suite check for the PATH guard (package.json "test"). A non-empty
-// real-claude-spawns.log means a test reached the guard shim with a real
-// invocation (anything but --version/--help). generateTitle and friends swallow
-// spawn failures, so without this the escape would stay silent. Prints the
-// offenders and exits 1.
+// Post-suite check for the real-claude guard (tools/test.mjs). A non-empty
+// real-claude-spawns.log means a test spawned claude with a real invocation
+// (anything but --version/--help/auth status): recorded at the call by the
+// in-process guard (preload.mjs, `test=` names the file) or by the PATH shim.
+// generateTitle and friends swallow spawn failures, so without this the escape
+// would stay silent. Prints the offenders and exits 1.
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 

@@ -1,7 +1,9 @@
 #!/bin/sh
-# PATH guard for `npm test` (see package.json "test"). It sits FIRST on PATH so any
-# code path that falls back to a bare `claude` lookup hits this file instead of the
-# developer's real Claude Code binary. Background (2026-08-30): the pipeline title
+# PATH guard for `npm test` (tools/test.mjs). The suite's own copy (writeGuardBin, which
+# carries the suite's log for a spawn whose env was scrubbed) sits FIRST on PATH and runs
+# this file, so any code path that falls back to a bare `claude` lookup hits it instead
+# of the developer's real Claude Code binary. The backstop of preload.mjs, which catches
+# a node process's spawn at the call. Background (2026-08-30): the pipeline title
 # kickoff forwarded neither bin nor mock and spawned the real binary 157x per suite
 # run — live haiku calls, ~/.claude.json bloat, stranded ~/.claude.json.tmp.* files.
 #

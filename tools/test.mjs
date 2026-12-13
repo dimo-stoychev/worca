@@ -257,6 +257,20 @@ export function suiteTmp(tmp, { platform = process.platform, outsideRoot = '/tmp
   try { return mkdtempSync(join(root, `worca-cc-test-tmp-${pid}-`)); } catch { return null; }
 }
 
+const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+
+/**
+ * The suite's own guard dir, first on PATH: a `claude` that hands the suite's log to the repo's shim when the spawn's
+ * env lost WORCA_NO_REAL_CLAUDE_LOG (PATH survives every scrub). A POSIX sh script, as the shim; on Windows the
+ * in-process guard (test/helpers/no-real-claude/preload.mjs) is the only one.
+ */
+export function writeGuardBin(dir, log, shim = join(ROOT, 'test', 'helpers', 'no-real-claude', 'claude')) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'claude'), `#!/bin/sh\n# The suite's real-claude guard (tools/test.mjs writeGuardBin).\n`
+    + `: \${WORCA_NO_REAL_CLAUDE_LOG:=${shq(log)}}\nexport WORCA_NO_REAL_CLAUDE_LOG\nexec ${shq(shim)} "$@"\n`, { mode: 0o755 });
+  return dir;
+}
+
 async function main() {
   let o;
   try { o = parseArgs(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exit(2); }
@@ -318,9 +332,16 @@ async function main() {
     measureTails: o.measureTails, ...(progress ? { progress: progress.child } : {}),
     ...(o.failuresOut ? { failuresOut: failuresFile } : {}), ...(o.namePattern !== null ? { testNamePatterns: [o.namePattern] } : {}) }));
 
+  // The real-claude guard: one log per suite, which every recorder agrees on even when a spawn's env is scrubbed (a chat
+  // turn keeps only a short allow-list, never WORCA_*): the in-process guard carries it in its NODE_OPTIONS URL and the
+  // PATH shim in its own per-suite copy (writeGuardBin). An outer suite's guard (a test that starts a suite) is dropped.
+  const guardLog = join(testHome, 'real-claude-spawns.log');
+  // Loaded here, not at the top: a copy of tools/ without test/helpers (a tool's own test sandbox) still imports this file.
+  const { preloadImport, withoutPreload } = await import('../test/helpers/no-real-claude/preload.mjs');
   const env = { ...process.env, WORCA_HOME: scoped ? testHome : '.worca-cc-test', HOME: home, USERPROFILE: home,
-    WORCA_NO_REAL_CLAUDE_LOG: join(testHome, 'real-claude-spawns.log'), // read by the shim and assert-none.mjs
-    NODE_OPTIONS: [process.env.NODE_OPTIONS, '--disable-warning=ExperimentalWarning'].filter(Boolean).join(' ') };
+    WORCA_NO_REAL_CLAUDE_LOG: guardLog, // read by the shim and assert-none.mjs
+    NODE_OPTIONS: [withoutPreload(process.env.NODE_OPTIONS), '--disable-warning=ExperimentalWarning', preloadImport({ log: guardLog, tmp: tmpBase })]
+      .filter(Boolean).join(' ') };
   delete env.WORCA_HOST_PID; // a test run is never a worca-hosted child
   delete env.WORCA_FLAGS; // feature flags (docs/feature-flags.md): a developer's shell flags never reach the suite
   delete env.WORCA_TEST_CONCURRENCY; // the worker cap travels in files.json (parseArgs); a test file never sees the runner's value
@@ -343,7 +364,7 @@ async function main() {
     'WORCA_ADO_BOARDS_TOKEN', 'WORCA_BB_TOKEN', 'WORCA_BB_READ_TOKEN', 'WORCA_BB_WRITE_TOKEN', 'WORCA_BB_EMAIL', 'WORCA_BB_GIT_TOKEN', 'WORCA_BB_GIT_USER', 'WORCA_GH_AS_PERSON', 'WORCA_BROKER_URL',
     'WORCA_BB_SERVER_HOSTS', 'WORCA_BB_SERVER_TOKEN', 'WORCA_BB_SERVER_READ_TOKEN', 'WORCA_BB_SERVER_WRITE_TOKEN']) delete env[k];
   const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
-  env[pathKey] = join(ROOT, 'test', 'helpers', 'no-real-claude') + delimiter + (env[pathKey] || '');
+  env[pathKey] = writeGuardBin(join(work, 'no-real-claude'), guardLog) + delimiter + (env[pathKey] || '');
 
   const limitMin = Number(process.env.WORCA_TEST_SUITE_TIMEOUT_MIN);
   const timeoutMs = (Number.isFinite(limitMin) && limitMin > 0 ? limitMin : SUITE_TIMEOUT_MIN) * 60_000;
