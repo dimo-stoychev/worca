@@ -117,18 +117,24 @@ export function planClone({ url, branch = null, name = null } = {}, { projectsRo
 }
 
 function classify(stderr, host = 'github.com') {
-  const s = String(stderr || '');
-  if (/Authentication failed|could not read Username|terminal prompts disabled|403/i.test(s)) {
+  // Only git's own words count. Its "Cloning into '<folder>'..." line echoes the folder, and the URL and curl's
+  // timings ("after 134031 ms") hold digits too, so an HTTP status counts only in git's phrase for it
+  // ("The requested URL returned error: 403"): a bare 403 / 404 once read a temp folder named after pid 2403 as a refusal.
+  const s = String(stderr || '').split('\n').filter((line) => !line.startsWith('Cloning into ')).join('\n');
+  if (/Authentication failed|could not read Username|terminal prompts disabled|returned error: 403\b/i.test(s)) {
     return new CloneError('auth-failed', isAzureHost(host)
       ? 'Azure DevOps refused the credential: check WORCA_ADO_TOKEN (Code: Read) and that it can see this repository'
       : isBitbucketHost(host)
         ? 'Bitbucket refused the credential: check WORCA_BB_TOKEN (Repositories: Read) and that it can see this repository'
         : isBitbucketServerHost(host)
           ? 'Bitbucket Server refused the credential: check WORCA_BB_SERVER_TOKEN (HTTP access token, Repository: Read) and that it can see this repository'
-          : 'GitHub refused the credential: check the token or that the App is installed on this repository');
+          : host === 'github.com'
+            ? 'GitHub refused the credential: check the token or that the App is installed on this repository'
+            // any other host gets no credential from worca (host-credentials.mjs#gitEnvFor strips them all)
+            : `${host} refused the clone: worca holds no credential for this host (only for github.com, Azure DevOps and Bitbucket)`);
   }
   if (/Remote branch .* not found/i.test(s)) return new CloneError('not-found', 'that branch does not exist');
-  if (/Repository not found|not found|404/i.test(s)) {
+  if (/Repository not found|not found|returned error: 404\b/i.test(s)) {
     return new CloneError('not-found', 'repository not found, or the credential cannot see it');
   }
   const last = s.trim().split('\n').filter(Boolean).pop() || 'git clone failed';

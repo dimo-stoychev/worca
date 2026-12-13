@@ -218,6 +218,16 @@ test('runClone: failures map to codes and always remove the folder', async () =>
     assert.equal(existsSync(p.dir), false, 'the partial clone is removed');
     assert.ok(!err.message.includes('ghs_secret'), 'a token in git output never reaches the message');
   }
+  // git's own words for each refusal, as git 2.54 prints them for a server that answers 403, 401 and 404
+  const said = [
+    ["Cloning into '/srv/p/a'...\nfatal: unable to access 'https://github.com/acme/a.git/': The requested URL returned error: 403\n", 'auth-failed'],
+    ["Cloning into '/srv/p/b'...\nfatal: could not read Username for 'https://github.com': terminal prompts disabled\n", 'auth-failed'],
+    ["Cloning into '/srv/p/c'...\nfatal: repository 'https://github.com/acme/c.git/' not found\n", 'not-found'],
+  ];
+  for (const [stderr, want] of said) {
+    const err = await runClone(plan({ url: `https://github.com/acme/said${said.findIndex((c) => c[0] === stderr)}` }), { spawnImpl: fakeGit({ exit: 128, stderr }), credential: cred() }).catch((e) => e);
+    assert.equal(err.code, want, stderr);
+  }
   const p = plan({ url: 'https://github.com/acme/slow' });
   const err = await runClone(p, { spawnImpl: fakeGit({ hang: true }), credential: cred(), timeoutMs: 30 }).catch((e) => e);
   assert.equal(err.code, 'timeout');
@@ -225,6 +235,34 @@ test('runClone: failures map to codes and always remove the folder', async () =>
   const mint = await runClone(plan({ url: 'https://github.com/acme/nomint' }), { spawnImpl: fakeGit(), credential: async () => ({ env: {}, error: 'the GitHub App is not installed on acme/nomint' }) }).catch((e) => e);
   assert.equal(mint.code, 'auth-failed');
   assert.match(mint.message, /not installed on acme\/nomint/);
+});
+
+test('runClone: a 403 or 404 in the folder, the URL or a timing is no status code; the clone simply failed', async () => {
+  // The stderr CI got for test/api-clone-project.test.mjs (runs 49156658316 and 49130124638): git echoes the folder in
+  // "Cloning into", and the suite's temp folder carries the runner's pid (2403 read as a 403, 2404 as a 404).
+  const dns = (pid) => `Cloning into '/tmp/worca-cc-test-tmp-${pid}-3HE4js/worca-cc-clone-root-7Hd1Zn/nothing'...\n`
+    + "fatal: unable to access 'https://git.worca-test.invalid/acme/nothing.git/': Could not resolve host: git.worca-test.invalid\n";
+  const cases = [
+    ['https://git.worca-test.invalid/acme/nothing', 'pid-2403', dns(2403)],
+    ['https://git.worca-test.invalid/acme/nothing', 'pid-2404', dns(2404)],
+    ['https://github.com/acme/api', 'timing', "fatal: unable to access 'https://github.com/acme/api.git/': Failed to connect to github.com port 443 after 134031 ms: Couldn't connect to server\n"],
+    ['https://github.com/acme/http-404', 'repo-name', "fatal: unable to access 'https://github.com/acme/http-404.git/': Could not resolve host: github.com\n"],
+  ];
+  for (const [url, name, stderr] of cases) {
+    const err = await runClone(plan({ url, name }), { spawnImpl: fakeGit({ exit: 128, stderr }), credential: cred() }).catch((e) => e);
+    assert.equal(err.code, 'failed', name);
+    assert.equal(err.message, stderr.trim().split('\n').pop(), `${name}: git's last line, as said`);
+  }
+});
+
+test('a refused clone names its host: GitHub only for github.com, never for a host worca holds no credential for', async () => {
+  const stderr = (host) => `Cloning into '/srv/p/x'...\nfatal: could not read Username for 'https://${host}': terminal prompts disabled\n`;
+  const gl = await runClone(plan({ url: 'https://gitlab.com/acme/gl-auth1' }), { spawnImpl: fakeGit({ exit: 128, stderr: stderr('gitlab.com') }), credential: cred() }).catch((e) => e);
+  assert.equal(gl.code, 'auth-failed');
+  assert.equal(gl.message, 'gitlab.com refused the clone: worca holds no credential for this host (only for github.com, Azure DevOps and Bitbucket)');
+  const gh = await runClone(plan({ url: 'https://github.com/acme/gh-auth1' }), { spawnImpl: fakeGit({ exit: 128, stderr: stderr('github.com') }), credential: cred() }).catch((e) => e);
+  assert.equal(gh.code, 'auth-failed');
+  assert.equal(gh.message, 'GitHub refused the credential: check the token or that the App is installed on this repository');
 });
 
 test('cloneProject: a registered name is refused before cloning; a failed registration removes the folder', async () => {

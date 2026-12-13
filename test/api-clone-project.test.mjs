@@ -26,7 +26,9 @@ const post = (b) => fetch(`${base}/api/projects/clone`, { method: 'POST', header
 
 before(async () => {
   homeDir = tmpDir('worca-cc-clone-home-');
-  rootDir = tmpDir('worca-cc-clone-root-');
+  // "403" and "404" in the projects root on purpose: git echoes the folder ("Cloning into '…'"), and CI's temp folder,
+  // named after the runner's pid, once read as a refusal (pid 2403 → auth-failed, 2404 → not-found). Every run checks it.
+  rootDir = tmpDir('worca-cc-clone-root-403-404-');
   prevHome = process.env.WORCA_HOME;
   prevRoot = process.env.WORCA_PROJECTS_ROOT;
   process.env.WORCA_HOME = homeDir;
