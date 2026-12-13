@@ -354,3 +354,14 @@ test('settle: the status counts every check, and a cut list keeps the failing on
   const fine = settleChecks(Array.from({ length: 100 }, (_, i) => passCheck(i)));
   assert.deepEqual([fine.status, fine.checks.length, fine.cut], ['passed', 100, 0]);
 });
+
+test('settle: of two checks with one id, a failing one wins over a passing one, in the first one\'s place', () => {
+  const fail = { ...passCheck(1), status: 'fail', detail: 'broke' };
+  for (const pair of [[passCheck(1), fail], [fail, passCheck(1)]]) {
+    const s = settleChecks([passCheck(0), ...pair, passCheck(2)]);
+    assert.deepEqual(s.checks.map((c) => [c.id, c.status]), [['c0', 'pass'], ['c1', 'fail'], ['c2', 'pass']]);
+    assert.equal(s.status, 'failed');
+  }
+  const invalid = { ...passCheck(1), metrics: { loadMs: NaN } };
+  assert.deepEqual(settleChecks([passCheck(1), invalid]).checks.map((c) => [c.id, c.status]), [['c1', 'fail']]);
+});

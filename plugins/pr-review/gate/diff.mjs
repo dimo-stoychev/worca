@@ -50,13 +50,16 @@ function headerPath(line) {
 const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)/;
 
 /** The new path of every changed file, in diff order, from `git diff --name-status -z` output: NUL-separated, so
- *  no path text can be read as anything else. A rename or copy lists its old path first; the new one is taken. */
+ *  no path text can be read as anything else. A rename or copy lists its old path first; the new one is taken.
+ *  One entry per section of the diff: a type change (T) is printed as a deletion and a creation, so its path is listed twice. */
 export function parseNameStatus(text) {
   const parts = String(text).split('\0');
   const paths = [];
   for (let i = 0; i + 1 < parts.length; i += 2) {
+    const typeChange = parts[i].startsWith('T');
     if (/^[RC]/.test(parts[i])) i += 1;
     paths.push(parts[i + 1]);
+    if (typeChange) paths.push(parts[i + 1]);
   }
   return paths;
 }
@@ -67,15 +70,26 @@ export function parseUnifiedDiff(text, paths = null) {
   const entries = [];
   let cur = null;
   let n = 0;
+  let sections = 0;
+  let merged = false;
   let inHunk = false;
   for (const raw of String(text).split('\n')) {
     const line = raw.length > MAX_LINE + 1 ? raw.slice(0, MAX_LINE + 1) : raw;
     if (line.startsWith('diff --git ')) {
       // More files than given paths: that file keeps its raw header as the key, which matches no docs or skip path.
-      const h = paths ? { key: paths[entries.length] ?? line.slice('diff --git '.length), ambiguous: false } : headerPath(line);
+      const h = paths ? { key: paths[sections] ?? line.slice('diff --git '.length), ambiguous: false } : headerPath(line);
+      sections += 1;
+      inHunk = false;
+      // A type change is two sections of one path (a deletion, then a creation): both land in one file.
+      const twin = paths && sections > 1 && paths[sections - 2] === h.key ? entries[entries.length - 1] : null;
+      merged = !!twin;
+      if (twin) {
+        cur = twin.file;
+        cur.status = 'M';
+        continue;
+      }
       cur = { status: 'M', added: [], removed: [] };
       entries.push({ key: h.key, ambiguous: h.ambiguous, file: cur });
-      inHunk = false;
       continue;
     }
     if (!cur) continue;
@@ -94,6 +108,7 @@ export function parseUnifiedDiff(text, paths = null) {
         entry.key = named[1];
         entry.ambiguous = false;
       }
+      if (merged) continue;
       if (line.startsWith('new file mode')) cur.status = 'A';
       else if (line.startsWith('deleted file mode')) cur.status = 'D';
       continue;
@@ -107,6 +122,6 @@ export function parseUnifiedDiff(text, paths = null) {
       n += 1;
     }
   }
-  for (const p of (paths || []).slice(entries.length)) entries.push({ key: p, file: { status: 'M', added: [], removed: [] } });
+  for (const p of (paths || []).slice(sections)) entries.push({ key: p, file: { status: 'M', added: [], removed: [] } });
   return new Map(entries.map((e) => [e.key, e.file]));
 }

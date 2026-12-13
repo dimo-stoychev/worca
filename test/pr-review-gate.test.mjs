@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseUnifiedDiff } from '../plugins/pr-review/gate/diff.mjs';
+import { parseUnifiedDiff, parseNameStatus } from '../plugins/pr-review/gate/diff.mjs';
 import { globToRegExp, matchesAny } from '../plugins/pr-review/gate/glob.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 import gate, { resolveBase } from '../plugins/pr-review/scripts/pr-review-gate.mjs';
@@ -82,7 +82,7 @@ test('glob: ** and * and braces match as the skill\'s rule', () => {
 
 // ---- criteria ----
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname as dirnameOf, join as joinPath } from 'node:path';
 import { gitDir } from './helpers/git-dir.mjs';
 import { DEFAULTS_DIR, loadCriteria, validateCriteria } from '../plugins/pr-review/gate/criteria.mjs';
@@ -608,4 +608,58 @@ test('gate: a code file renamed so its diff header reads like a docs path is sti
   const scan = JSON.parse(readFileSync(join(out, 'scan.json'), 'utf8'));
   assert.equal(scan.areas.docs, undefined);
   assert.equal(scan.areas.code, 1);
+});
+
+test('gate: a PR that only changes a file into a symlink is reviewed, and a mixed PR keeps that file', async () => {
+  const dir = gitDir('prgate');
+  commit(dir, { 'README.md': '# hi\n', 'src/run.mjs': 'export const a = 1;\n', 'src/target.mjs': 'export const t = 1;\n' }, 'first');
+  git(dir, 'branch', 'pr-base');
+  rmSync(join(dir, 'src', 'run.mjs'));
+  symlinkSync('target.mjs', join(dir, 'src', 'run.mjs'));
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'type change');
+  const only = envelope(dir);
+  const r = await gate(only.env);
+  assert.deepEqual(r.verdict.issues, [], 'not skipped');
+  const scan = JSON.parse(readFileSync(join(only.out, 'scan.json'), 'utf8'));
+  assert.equal(scan.files, 1);
+  assert.match(readFileSync(join(only.out, 'diff.md'), 'utf8'), /new file mode 120000/);
+
+  commit(dir, { 'src/other.mjs': 'export const marker = 2;\n' }, 'more');
+  const mixed = envelope(dir);
+  await gate(mixed.env);
+  const scan2 = JSON.parse(readFileSync(join(mixed.out, 'scan.json'), 'utf8'));
+  assert.equal(scan2.files, 2);
+  assert.equal(scan2.areas.code, 2);
+  const diff = readFileSync(join(mixed.out, 'diff.md'), 'utf8');
+  assert.match(diff, /new file mode 120000/);
+  assert.match(diff, /\+export const marker = 2;/);
+});
+
+test('gate: a submodule pointer change is reviewed even when the base .gitmodules says ignore = all', async () => {
+  const dir = gitDir('prgate');
+  commit(dir, { 'README.md': '# hi\n', '.gitmodules': '[submodule "mod"]\n\tpath = mod\n\turl = ./nowhere\n\tignore = all\n' }, 'first');
+  git(dir, 'update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},mod`);
+  git(dir, 'commit', '-q', '-m', 'submodule');
+  git(dir, 'branch', 'pr-base');
+  git(dir, 'update-index', '--cacheinfo', `160000,${'2'.repeat(40)},mod`);
+  git(dir, 'commit', '-q', '-m', 'bump');
+  const { env, out } = envelope(dir);
+  const r = await gate(env);
+  assert.deepEqual(r.verdict.issues, [], 'not skipped');
+  assert.equal(JSON.parse(readFileSync(join(out, 'scan.json'), 'utf8')).files, 1);
+  assert.match(readFileSync(join(out, 'diff.md'), 'utf8'), /\+Subproject commit 2{40}/);
+});
+
+test('diff: a type change lists its path once per section, and both sections land in one file', () => {
+  assert.deepEqual(parseNameStatus('T\0f\0M\0g\0'), ['f', 'f', 'g']);
+  const text = [
+    'diff --git a/f b/f', 'deleted file mode 100644', '--- a/f', '+++ /dev/null', '@@ -1 +0,0 @@', '-one',
+    'diff --git a/f b/f', 'new file mode 120000', '--- /dev/null', '+++ b/f', '@@ -0,0 +1 @@', '+g',
+    'diff --git a/g b/g', '--- a/g', '+++ b/g', '@@ -1,0 +2 @@', '+y',
+  ].join('\n');
+  const m = parseUnifiedDiff(text, ['f', 'f', 'g']);
+  assert.deepEqual([...m.keys()], ['f', 'g']);
+  assert.deepEqual([m.get('f').status, m.get('f').removed, m.get('f').added.map((x) => x.text)], ['M', ['one'], ['g']]);
+  assert.deepEqual(m.get('g').added.map((x) => x.text), ['y']);
 });

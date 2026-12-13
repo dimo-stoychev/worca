@@ -59,18 +59,26 @@ const cleanName = (s) => String(s).replace(/[^A-Za-z0-9 ._:/#()-]/g, '_').slice(
 const cleanRoute = (s) => String(s).replace(/[^A-Za-z0-9/#?=&._-]/g, '_').slice(0, 200);
 
 /**
- * The checks as they are written: one per id; a check that does not validate becomes a failed check of its own, so it
+ * The checks as they are written: one per id (of two with one id, a failing one wins, in the first one's place); a
+ * check that does not validate becomes a failed check of its own, so it
  * never takes the others with it. `status` counts every check. Past MAX_CHECKS the list is cut for display: failing
  * checks are kept first, and a last check says how many were cut and how many of those failed.
  */
 export function settleChecks(all) {
-  const ids = new Set();
-  const checks = all.filter((c) => !ids.has(c?.id) && ids.add(c?.id)).map((c, i) => {
+  const settle = (c, i) => {
     const err = checkError(c, i);
     if (!err) return c;
     const invalid = { id: c?.id, kind: c?.kind, name: 'Invalid check result', status: 'fail', detail: cleanText(`invalid check result: ${err}`, 400) };
     return checkError(invalid, i) ? { ...invalid, id: `invalid-${i + 1}`, kind: 'functional' } : invalid;
-  });
+  };
+  const byId = new Map();
+  for (const c of all) {
+    const first = byId.get(c?.id);
+    const check = settle(c, first ? first.i : byId.size);
+    if (!first) byId.set(c?.id, { i: byId.size, check });
+    else if (check.status === 'fail' && first.check.status !== 'fail') first.check = check;
+  }
+  const checks = [...byId.values()].map((x) => x.check);
   const status = statusOfChecks(checks);
   if (checks.length <= MAX_CHECKS) return { checks, status, cut: 0 };
   const room = MAX_CHECKS - 1;

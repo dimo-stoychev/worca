@@ -51,7 +51,7 @@ function boundDiff(u3, maxBytes, paths) {
   let used = 0;
   let n = 0;
   while (n < sections.length && used + Buffer.byteLength(sections[n]) <= maxBytes) used += Buffer.byteLength(sections[n++]);
-  return { text: sections.slice(0, n).join(''), cut: { bytes: used, rest: paths.slice(n) } };
+  return { text: sections.slice(0, n).join(''), cut: { bytes: used, rest: [...new Set(paths.slice(n))] } };
 }
 
 function skipFiles(outputs, reason, base, head) {

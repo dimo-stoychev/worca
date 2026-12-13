@@ -20,6 +20,7 @@ import { loadScriptRegistry } from '../src/core/script-registry.mjs';
 import { registryPortsFn } from '../src/core/graph/registry-ports.mjs';
 import { validateGraph } from '../src/shared/graph/validate.mjs';
 import { runAgentExecution } from '../src/core/graph/executor.mjs';
+import { firstAddedLines } from './fixtures/pr-review-walk/scripts/proofAssemble.mjs';
 
 useTempHome(after);
 
@@ -123,7 +124,18 @@ test('walk: the impl row is a valid verdict the review automation can post', () 
   assert.ok(posted.body && posted.body.trim().length > 0);
   assert.ok((posted.comments || []).some((c) => c.path === 'src/feature.mjs'), JSON.stringify(posted));
   const inline = posted.comments.find((c) => c.path === 'src/feature.mjs');
-  assert.ok(inline.line >= 1 && inline.line <= 4, `line ${inline.line} is one of the four lines the second commit added`);
+  assert.equal(inline.line, 1, 'the first line the second commit added');
+});
+
+test('fixture: a file-only location is anchored to the first added line, not to the hunk start', () => {
+  const diff = [
+    'diff --git a/src/a.mjs b/src/a.mjs', '--- a/src/a.mjs', '+++ b/src/a.mjs',
+    '@@ -1,4 +1,5 @@', ' one', ' two', '-three', '+THREE', '+four', ' five',
+    '@@ -20,2 +21,3 @@', ' x', '+late', ' y',
+    'diff --git a/src/gone.mjs b/src/gone.mjs', '--- a/src/gone.mjs', '+++ /dev/null', '@@ -1 +0,0 @@', '-bye',
+    'diff --git a/src/b.mjs b/src/b.mjs', '--- /dev/null', '+++ b/src/b.mjs', '@@ -0,0 +1,2 @@', '+first', '+second',
+  ].join('\n');
+  assert.deepEqual([...firstAddedLines(diff)], [['src/a.mjs', 3], ['src/b.mjs', 1]]);
 });
 
 function implRows() {

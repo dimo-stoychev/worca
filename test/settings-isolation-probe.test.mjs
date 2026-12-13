@@ -70,6 +70,22 @@ test('probe argv: each mode adds exactly its flags', () => {
   assert.throws(() => probeArgv('nope'), /unknown mode/);
 });
 
+test('probe modes: the two flag sets core emits for a settings-free run are modes of their own', () => {
+  const ctx = { noCheckoutSettings: true, node: { key: 'n', engine: 'claude' } };
+  const coreFlags = (extra) => {
+    const args = buildClaudeArgs(runOpts({ ...ctx, ...extra }, { role: 'implementer', prompt: 'x' }));
+    return { sources: valueAfter(args, '--setting-sources'), strict: args.includes('--strict-mcp-config'), noSlash: args.includes('--disable-slash-commands') };
+  };
+  const modeFlags = (id) => {
+    const f = MODES.find((m) => m.id === id).flags;
+    return { sources: valueAfter(f, '--setting-sources'), strict: f.includes('--strict-mcp-config'), noSlash: f.includes('--disable-slash-commands') };
+  };
+  assert.deepEqual(modeFlags('core-empty'), { sources: '', strict: true, noSlash: true });
+  assert.deepEqual(modeFlags('core-user'), { sources: 'user', strict: true, noSlash: true });
+  assert.deepEqual(coreFlags({}), modeFlags('core-empty'));
+  assert.deepEqual(coreFlags({ claudeSettingSources: ['user', 'project'] }), modeFlags('core-user'));
+});
+
 test('signals: markers, the init event and the reply are read per item', () => {
   const dir = tmp('probe-markers');
   try {

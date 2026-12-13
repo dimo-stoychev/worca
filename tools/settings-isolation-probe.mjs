@@ -13,8 +13,8 @@
 // CLI. Keep --out outside the worktree. Exit: 0 isolated; 1 inconclusive or failed; 2 usage, or a live run without the
 // opt-in; 3 NOT ISOLATED.
 //
-// Core cannot emit every mode (buildClaudeArgs drops an empty --setting-sources), so the shared prefix comes from
-// buildClaudeArgs and each mode's own flags are appended here.
+// The shared prefix comes from buildClaudeArgs and each mode's own flags are appended here, so every mode is spelled
+// out in one list; `core-empty` and `core-user` are the flag sets core itself emits for a settings-free run.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -39,6 +39,10 @@ export const MODES = [
   { id: 'user-only', flags: ['--setting-sources', 'user'] },
   { id: 'empty-sources', flags: ['--setting-sources', ''] },
   { id: 'empty-sources-strict', flags: ['--setting-sources', '', '--strict-mcp-config'] },
+  // The two flag sets core emits for a settings-free run (runOpts with noCheckoutSettings, src/core/phases.mjs):
+  // no source at all, or the person's own `user` source when the run keeps it.
+  { id: 'core-empty', flags: ['--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands'] },
+  { id: 'core-user', flags: ['--setting-sources', 'user', '--strict-mcp-config', '--disable-slash-commands'] },
   { id: 'bare-strict', flags: ['--bare', '--strict-mcp-config'], needsApiKey: true },
 ];
 
