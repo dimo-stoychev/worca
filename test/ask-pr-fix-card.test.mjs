@@ -51,7 +51,7 @@ const until = async (pred, ms = 5000) => { const t0 = Date.now(); while (!pred()
 
 // ── Shaper s5 (D20–D22): a fix run is a round of the PR's run — no card, row or link of its own ──
 const { seedPipelineRow } = await import('./helpers/db-seed.mjs');
-const { roundsOf } = await import('../src/core/shape/rounds.mjs');
+const { roundsOf } = await import('../src/core/run-rounds.mjs');
 
 test('s5: a fix run posts no card, no row and no link; the chats holding the PR get round-changed', async () => {
   const a = chatWith(prCard({ url: GH, draft: false, existed: false }));

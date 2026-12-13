@@ -5,7 +5,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { buildRunRecord, personKey, RECORD_FIELDS } from '../src/core/metrics/record.mjs';
+import { buildRunRecord, personKey, sharedPersonKey, sharedActor, RECORD_FIELDS } from '../src/core/metrics/record.mjs';
 import { groupByPerson } from '../src/shared/team-metrics/timeline.mjs';
 import { NOW, projectDone } from './fixtures/team-metrics/snapshots.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
@@ -91,4 +91,16 @@ test('groupByPerson: keys with the same git name are one person (two emails); lo
   ]);
   // Order does not matter: the same groups from the reversed list.
   assert.deepEqual(groupByPerson([...items].reverse()).map((g) => g.items.length).sort(), [1, 1, 1, 2]);
+});
+
+test('sharedPersonKey: the personKey hash, extended to values without "@"', () => {
+  assert.equal(sharedPersonKey('Ada@X.com '), personKey('ada@x.com'));
+  assert.match(sharedPersonKey('Ada Lovelace'), /^[0-9a-f]{16}$/);
+  assert.equal(sharedPersonKey('  Ada Lovelace'), sharedPersonKey('ada lovelace'));
+  assert.equal(sharedPersonKey(''), null);
+  assert.equal(sharedPersonKey(null), null);
+  assert.equal(sharedPersonKey('ci@local'), null);
+  assert.equal(personKey('ada'), null, 'personKey keeps its contract');
+  assert.equal(sharedActor('ada'), `${sharedPersonKey('ada')}@shared`);
+  assert.equal(sharedActor(''), null);
 });

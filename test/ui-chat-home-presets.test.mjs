@@ -66,7 +66,7 @@ test('createChatHome: a visit lists the presets and a chip click calls deps.useP
     flags: async () => ({ scripts: true, tasks: false }),
     presets: async () => ({ presets: [P('g1')], target: null }),
     usePreset: (id) => used.push(id),
-    threadForRun: async () => null, openThread: () => {}, openRunPanel: () => {}, setIntent: () => {}, prefill: () => {},
+    threadForRun: async () => null, openThread: () => {}, openRun: () => {}, setIntent: () => {}, prefill: () => {},
     navigate: () => {}, level: () => 'expert',
   };
   const home = createChatHome({ doc, host: doc.querySelector('[data-chat-home]'), heroSlot: doc.querySelector('[data-chat-hero-slot]'), deps });
@@ -97,7 +97,7 @@ for (const [level, want] of [['simple', '#new'], ['advanced', '#settings/presets
       runs: () => ({ needs: [], running: [], finished: [], project: null }), threads: async () => [],
       workflows: async () => ({ list: [], portsFn: null }), flags: async () => ({ scripts: true, tasks: false }),
       presets: async () => ({ presets: Array.from({ length: 7 }, (_, i) => P(`g${i}`)), target: null, workflowNames: {} }),
-      usePreset: () => {}, threadForRun: async () => null, openThread: () => {}, openRunPanel: () => {}, setIntent: () => {}, prefill: () => {},
+      usePreset: () => {}, threadForRun: async () => null, openThread: () => {}, openRun: () => {}, setIntent: () => {}, prefill: () => {},
       navigate: (h) => went.push(h), level: () => level,
     };
     const home = createChatHome({ doc, host: doc.querySelector('[data-chat-home]'), heroSlot: doc.querySelector('[data-chat-hero-slot]'), deps });

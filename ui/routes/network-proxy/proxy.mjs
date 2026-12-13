@@ -45,7 +45,7 @@ app.post('/api/proxy/login', async (req, res) => {
   const body = req.body || {};
   const login = { domain: body.domain, user: body.user, password: typeof body.password === 'string' ? body.password : '' };
   body.password = undefined;   // the request object never holds it past this point
-  // The native host saves through the vault (secretVault) and maps its refusals itself; the catch makes sure an async
+  // The native host saves through the vault and maps its refusals itself; the catch makes sure an async
   // rejection always answers, with only an error code (D12).
   try {
     const r = await proxyHost.login(login);

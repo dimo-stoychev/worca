@@ -16,12 +16,10 @@ export const INTENT_ADDON_ID = 'intent';
 
 /** Each intent: chip label + icon, the placeholder while it is set, the sentence the sent text starts with, and —
  *  where the composer could not be sent empty otherwise — the text a quick action leaves in it (`prefill`). A tile's
- *  `badge` shows under its label on the home. Shaper (`shape`) is Shape it first's.
+ *  `badge` shows under its label on the home.
  *  Every one is a real Ask Worca capability (src/core/ask/tools.mjs — the map is in home-features.mjs). */
 export const INTENTS = Object.freeze({
   run: Object.freeze({ label: 'New run', icon: 'run', placeholder: 'Describe the task…', lead: INTENT_LEADS.run }),
-  shape: Object.freeze({ label: 'Shape a plan', icon: 'shape', placeholder: 'Describe the problem…',
-    lead: INTENT_LEADS.shape }),
   workflow: Object.freeze({ label: 'Build workflow', icon: 'workflow', placeholder: 'Describe the workflow…', lead: INTENT_LEADS.workflow }),
   schedule: Object.freeze({ label: 'Schedule a run', icon: 'schedule', placeholder: 'What should run, and when?', lead: INTENT_LEADS.schedule }),
   track: Object.freeze({ label: 'Track a run', icon: 'track', placeholder: 'Which run? Pick one or type its name', lead: INTENT_LEADS.track }),
@@ -56,13 +54,13 @@ export function intentText(id, text, workflow = null) {
 const asWorkflow = (w) => (w && typeof w.id === 'string' && w.id
   ? Object.freeze({ id: w.id, name: String(w.name || w.id) }) : null);
 
-/** The person's sent text split for their bubble (D21): the Shaper lead is for the model only, so a message
- *  that opens with it — alone, or then a blank line — shows the intent chip and the rest. Exact match. A role
- *  paragraph right after the lead (the role picker's) leaves the bubble too and comes back as `role`. The same
+/** The person's sent text split (D21): the Shaper lead (INTENT_LEADS.shape) is for the model only, so a message
+ *  that opens with it — alone, or then a blank line — splits into the intent and the rest. Exact match. A role
+ *  paragraph right after the lead comes back as `role` (read by shape/proposal.mjs sentShapeRole). The same
  *  paragraph typed by the person at that spot is read the same way and hidden too: accepted, it is the picker's shape. */
 export function splitIntentLead(text) {
   const s = String(text ?? '');
-  const lead = INTENTS.shape.lead;
+  const lead = INTENT_LEADS.shape;
   if (s === lead) return { intent: 'shape', text: '' };
   if (s.startsWith(`${lead}\n\n`)) {
     const rest = s.slice(lead.length + 2);

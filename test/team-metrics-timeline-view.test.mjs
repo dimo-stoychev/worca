@@ -113,3 +113,12 @@ test('popover: status, reason, PR links (http only), runs', () => {
   const evil = { ...ship, prs: [{ ...ship.prs[0], url: 'javascript:alert(1)' }] };
   assert.equal(renderTimelinePopover(evil, { doc, now: NOW }).querySelector('a'), null);
 });
+
+test('an @shared actor with a known name: the row author and the popover "Driven by" show the name, not the key', () => {
+  const key = 'aaaaaaaaaaaaaaaa@shared';
+  const its = buildWorkItems([{ ...rec({ id: 'sh', start: local(2026, 9, 20, 9), actor: key, project: 'acme/api' }), actorName: 'Ada Lovelace' }], { now: NOW });
+  const dd = (pop, label) => [...pop.querySelectorAll('dt')].find((d) => d.textContent === label).nextElementSibling.textContent;
+  assert.equal(dd(renderTimelinePopover(its[0], { doc, now: NOW }), 'Driven by'), 'Ada Lovelace');
+  const outside = { ...its[0], kind: 'pr', prs: [{ number: 9, state: 'OPEN', createdAt: iso(local(2026, 9, 20)) }], runs: [] };
+  assert.equal(dd(renderTimelinePopover(outside, { doc, now: NOW }), 'Author'), 'Ada Lovelace');
+});

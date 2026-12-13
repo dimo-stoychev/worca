@@ -869,8 +869,8 @@ test('updatePlugin: swapping an existing `current` link (junction on Windows) le
   assert.equal(existsSync(oldManifest), true, 'old version files survive the swap (target not deleted through the link)');
 });
 
-// ── secretVault on: plain uninstall keeps data/ and its vault entries; purge and orphan purge release them ─────────
-test('flag on: plain uninstall keeps the entries and a reinstall reads them; purge and purgePluginData leave none', async () => {
+// ── vault on: plain uninstall keeps data/ and its vault entries; purge and orphan purge release them ─────────
+test('vault on: plain uninstall keeps the entries and a reinstall reads them; purge and purgePluginData leave none', async () => {
   const { fakeVault } = await import('./helpers/vault-on.mjs');
   const { readPluginConfig } = await import('../src/core/plugin-config.mjs');
   const { isVaultRef } = await import('../src/core/secrets/refs.mjs');

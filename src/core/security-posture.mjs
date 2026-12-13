@@ -85,7 +85,7 @@ export function boxImageInside({ env = process.env, specHashOf = () => null } = 
  * @param {string} [o.execEnvLabel]       its label ("Local sandbox (Docker)")
  * @param {object|null} [o.proxy]         proxyHost.status() (state, upstream, login, managed, sidecar), or null
  * @param {(key: string) => string|null} [o.specHashOf]
- * @param {{flagOn: boolean, vaultOn: boolean}|null} [o.secretVault]  the secret vault facts, for the "Secrets at rest" row
+ * @param {{vaultOn: boolean, container: boolean, settingsKeys?: boolean}|null} [o.secretVault]  the secret vault facts, for the "Secrets at rest" row
  * @returns {{where: string, whereLabel: string, rows: {id: string, label: string, status: string, value: string, tone: string,
  *   detail: string, title?: string}[], execEnv: {name: string, label: string, sandboxed: boolean}, boxImage: object|null}}
  */
@@ -143,9 +143,8 @@ export function securityPosture({ env = process.env, remoteMode = false, execEnv
       : boxed ? `Agents run inside this ${WHERE_LABEL[where].toLowerCase()}.` : 'Agents run on this machine, not sandboxed.',
     label, name !== 'local' ? 'ok' : 'neutral');
 
-  // Secrets at rest (the secretVault flag): no row with the flag off and no vault in use.
-  const atRest = secretVault ? secretsAtRestRow({ where, flagOn: !!secretVault.flagOn, vaultOn: !!secretVault.vaultOn }) : null;
-  if (atRest) rows.push(atRest);
+  // Secrets at rest: no row only when the vault facts are not there (they could not be read, or the chat's own posture).
+  if (secretVault) rows.push(secretsAtRestRow({ container: !!secretVault.container, vaultOn: !!secretVault.vaultOn, settingsKeys: secretVault.settingsKeys }));
 
   const boxImage = where === 'native' || where === 'hosted' ? null : boxImageInside({ env, specHashOf });
   return { where, whereLabel: WHERE_LABEL[where], rows, execEnv: { name, label, sandboxed }, boxImage };

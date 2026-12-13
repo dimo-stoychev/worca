@@ -123,3 +123,11 @@ test('series: spend stacks per row and sums to the total; hours leave Ask Worca 
   assert.equal(total, m.total.units);
   assert.equal(allocationSeries(m, RUNS, { buckets: [0, 1], metric: 'hours' }).some((x) => x.kind === 'ask'), false);
 });
+
+test('a person row is labelled by the run\'s personLabel, keyed by the person value', () => {
+  const key = 'aaaaaaaaaaaaaaaa@shared';
+  const m = allocate([run('p1', 2, {}, { person: key, personLabel: 'Ada Lovelace' }), run('p2', 1, {}, { person: 'bbbbbbbbbbbbbbbb@shared' })],
+    { by: 'person', thenBy: null, rate: 35, askUsd: 0 });
+  assert.equal(m.rows.find((r) => r.value === key).label, 'Ada Lovelace');
+  assert.equal(m.rows.find((r) => r.value === 'bbbbbbbbbbbbbbbb@shared').label, 'bbbbbbbbbbbbbbbb@shared');
+});

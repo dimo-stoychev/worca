@@ -32,7 +32,7 @@ test('an id the list no longer holds reads "Workflow removed", never the id; an 
 });
 
 test('each catalog engine reads its label; an unknown engine never shows its id', () => {
-  assert.deepEqual(Object.keys(ENGINES).map(presetEngineName), ['Claude Code', 'OpenAI Codex', 'GitHub Copilot', 'Cursor', 'Gemini CLI', 'Goose', 'OpenCode', 'Qwen Code']);
+  assert.deepEqual(Object.keys(ENGINES).map(presetEngineName), ['Claude Code', 'OpenAI Codex', 'GitHub Copilot', 'Cursor', 'Antigravity (AGY)', 'Goose', 'OpenCode', 'Qwen Code']);
   assert.equal(presetEngineName(undefined), 'Claude Code');
   assert.equal(presetEngineName('gemini-x'), UNKNOWN_ENGINE_LABEL);
   assert.equal(UNKNOWN_ENGINE_LABEL, 'Unknown engine');

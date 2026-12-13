@@ -7,20 +7,23 @@ import { currentSpecHash } from '../../../src/core/exec-env/box-image.mjs';
 import { execEnvSetting } from '../../../src/core/settings.mjs';
 import { REMOTE_MODE, proxyHost } from '../../server.mjs';
 
-/** The secret vault's facts for the "Secrets at rest" row, or null with the flag off and no vault in use. Config files
- *  only (summary.mjs): never the OS key store, so the posture never prompts for the Keychain. */
+/** The secret vault's facts for the "Secrets at rest" row: `{ vaultOn, container, settingsKeys? }`. Config files only (summary.mjs):
+ *  never the OS key store, so the posture never prompts for the Keychain. */
 export async function secretVaultFacts() {
-  const { secretVaultFlagOn, vaultInUse } = await import('../../../src/core/secrets/flag.mjs');
-  const flagOn = secretVaultFlagOn();
-  if (!flagOn && !vaultInUse()) return null;
+  const { vaultInUse } = await import('../../../src/core/secrets/flag.mjs');
+  const { vaultUnavailableHere } = await import('../../../src/core/secrets/place.mjs');
+  const container = vaultUnavailableHere(process.env) !== null;
   let vaultOn = false;
+  let settingsKeys;
   if (vaultInUse()) {
     try {
-      const { vault } = (await import('../../../src/core/secrets/summary.mjs')).secretCounts();
+      const { secretCounts, settingsKeysHere } = await import('../../../src/core/secrets/summary.mjs');
+      if (!settingsKeysHere()) settingsKeys = false;
+      const { vault } = secretCounts();
       vaultOn = Object.values(vault).some((n) => n > 0);
     } catch { vaultOn = false; }
   }
-  return { flagOn, vaultOn };
+  return { vaultOn, container, ...(settingsKeys === false ? { settingsKeys } : {}) };
 }
 
 /** The posture payload; `proxyStatus` and `vaultFacts` are injectable for tests. */

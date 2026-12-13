@@ -33,6 +33,14 @@ import { STALE_INDEX_LOCK_MS } from '../src/core/git-lock.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
+import { stopAt, afterStarts } from './helpers/engines.mjs';
+import { writeGraphWorkflow } from '../src/core/workflows.mjs';
+import { getDb } from '../src/core/db.mjs';
+import { GRAPH_SHAPER_WORKFLOW } from '../src/core/graph/shaper-workflow.mjs';
+import { runAgentExecution } from '../src/core/graph/executor.mjs';
+import { createPrAutoFinisher } from '../src/core/pr-auto-finish.mjs';
+import { readRunPrAuto } from '../src/core/pr-auto.mjs';
+import { RunHarness } from '../src/core/run-harness.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
@@ -1167,5 +1175,231 @@ test('detached workspace: same-branch → every member fast-forwards ITS OWN sou
     assert.deepEqual(branchList(a).filter((x) => x.startsWith('worca-cc/')), []);
     assert.deepEqual(branchList(b).filter((x) => x.startsWith('worca-cc/')), []);
     assert.ok(branchList(b).includes('dev'));
+  });
+});
+
+// ── C14: a single-project run whose branch never moved leaves no branch (07-3) ─────────────────
+
+/** task → planner → End: the mock planner writes only into the plan store, never into the checkout. */
+const PLAN_ONLY = {
+  id: 'wf_rrt_plan_only', name: 'RRT plan only', domain: 'coding',
+  nodes: [
+    { id: 'n_task', kind: 'task', x: 0, y: 0, config: {} },
+    { id: 'n_plan', kind: 'agent', key: 'planner', x: 200, y: 0, config: {} },
+    { id: 'n_end', kind: 'end', x: 400, y: 0, config: {} },
+  ],
+  wires: [
+    { id: 'w1', from: { node: 'n_task', port: 'task' }, to: { node: 'n_plan', port: 'task' } },
+    { id: 'w2', from: { node: 'n_plan', port: 'plan' }, to: { node: 'n_end', port: 'result' } },
+  ],
+};
+let planOnlySaved = null;
+const planOnly = async (repo, extra = {}) => {
+  planOnlySaved ||= writeGraphWorkflow(PLAN_ONLY);
+  await planOnlySaved;
+  return createOrchestrator({ projectDir: repo, workflowId: PLAN_ONLY.id, prompt: 'x', auto: true, claude: { mock: true }, branch: { source: 'main' }, ...extra });
+};
+const auditOf = (id) => getDb().prepare('SELECT text FROM pipeline_events WHERE pipeline_id = ? ORDER BY id').all(id).map((r) => r.text);
+const savedBranch = (id) => JSON.parse(getDb().prepare('SELECT branch FROM pipelines WHERE id = ?').get(id).branch);
+
+async function expectDropped(orch, repo) {
+  const st = orch.getState();
+  const feature = st.branch.feature;
+  assert.ok(feature, 'the run had a branch');
+  assert.ok(!branchList(repo).includes(feature), 'the empty branch is gone');
+  assert.equal(st.branch.branchKept, false);
+  assert.equal(st.branch.branchDeleted?.reason, 'unchanged');
+  assert.equal(savedBranch(st.id).branchKept, false, 'the row says so too');
+  assert.equal(savedBranch(st.id).branchDeleted?.reason, 'unchanged');
+  assert.ok(auditOf(st.id).some((l) => l.includes(`(deleted branch \`${feature}\`; no changes)`)), auditOf(st.id).join('\n'));
+}
+
+test('detached: a single-project run that changed nothing drops its branch', async () => {
+  const repo = await freshRepo();
+  await withMode('detached', async () => {
+    const orch = await planOnly(repo);
+    const res = await orch.run();
+    assert.equal(res.status, 'done', JSON.stringify(res));
+    await expectDropped(orch, repo);
+    assert.equal(orch.getState().branch.worktreeRemoved, true);
+  });
+});
+
+test('legacy: a single-project run that changed nothing drops its branch too', async () => {
+  const repo = await freshRepo();
+  await withMode('legacy', async () => {
+    const orch = await planOnly(repo);
+    const res = await orch.run();
+    assert.equal(res.status, 'done', JSON.stringify(res));
+    await expectDropped(orch, repo);
+    assert.ok(!existsSync(orch.getState().branch.worktreeDir), 'the legacy checkout is removed');
+  });
+});
+
+test('a run that changed nothing on a reused branch keeps it', async () => {
+  const repo = await freshRepo();
+  git(repo, 'branch', 'worca/existing', 'main');
+  await withMode('detached', async () => {
+    const orch = await planOnly(repo, { branch: { source: 'main', feature: 'worca/existing' } });
+    const res = await orch.run();
+    assert.equal(res.status, 'done', JSON.stringify(res));
+    const st = orch.getState();
+    assert.equal(st.branch.feature, 'worca/existing');
+    assert.ok(branchList(repo).includes('worca/existing'), 'a branch this run did not create is never dropped');
+    assert.equal(st.branch.branchKept, true);
+    assert.equal(st.branch.branchDeleted, undefined);
+  });
+});
+
+test('a stopped run that changed nothing drops its branch', async () => {
+  const repo = await freshRepo();
+  await withMode('detached', async () => {
+    const orch = await planOnly(repo);
+    const res = await stopAt(orch, afterStarts(1));
+    assert.equal(res.status, 'stopped', JSON.stringify(res));
+    await expectDropped(orch, repo);
+  });
+});
+
+// ── S29 / C18: a run whose agents all say writesProject: false commits nothing (07-3) ──────────────────────────────
+
+const SHAPER_COPY = {
+  ...GRAPH_SHAPER_WORKFLOW, id: 'wf_rrt_shaper_copy', name: 'RRT Shaper copy',
+  // Δ2: a user-layer agent with a built-in's key is skipped as shadowing it, so the copy names its own key.
+  nodes: GRAPH_SHAPER_WORKFLOW.nodes.map((n) => (n.id === 'n_sweep' ? { ...n, key: 'planSweepCopy' } : n)),
+};
+let shaperSaved = null;
+async function saveShaperGraphs() {
+  shaperSaved ||= (async () => {
+    await writeGraphWorkflow(GRAPH_SHAPER_WORKFLOW);
+    // A user-layer copy of planSweep WITHOUT the key (Δ2): <worcaHome>/agents.
+    const dir = join(worcaHome(), 'agents');
+    await mkdir(dir, { recursive: true });
+    const meta = JSON.parse(await readFile(new URL('../agents/planSweep.meta.json', import.meta.url), 'utf8'));
+    delete meta.writesProject;
+    await writeFile(join(dir, 'planSweepCopy.meta.json'),
+      JSON.stringify({ ...meta, key: 'planSweepCopy', displayName: 'Sweep copy', agentFile: 'planSweepCopy.md' }, null, 2), 'utf8');
+    await writeFile(join(dir, 'planSweepCopy.md'), await readFile(new URL('../agents/worca-cc-plan-sweep.md', import.meta.url), 'utf8'), 'utf8');
+    await writeGraphWorkflow(SHAPER_COPY);
+  })();
+  await shaperSaved;
+}
+const PR_READY = { open: 'ready', slices: 'each', scope: 'project', source: { open: 'project', slices: 'default' } };
+/** Δ6: the runner acts only on n_sweep: it writes src/x.js into the checkout, then runs the step as the mock does. */
+const sweepWritesX = async (ctx) => {
+  if (ctx.node?.id === 'n_sweep') {
+    await mkdir(join(ctx.projectDir, 'src'), { recursive: true });
+    await writeFile(join(ctx.projectDir, 'src', 'x.js'), 'export const x = 1;\n', 'utf8');
+  }
+  return runAgentExecution(ctx);
+};
+const shaperRun = async (repo, { workflowId = GRAPH_SHAPER_WORKFLOW.id, producer = null, ...extra } = {}) => {
+  await saveShaperGraphs();
+  return createOrchestrator({ projectDir: repo, workflowId, prompt: 'Team accounts: roles, invites, billing.', auto: true,
+    claude: { mock: true }, branch: { source: 'main' }, ...(producer ? { runners: { producer } } : {}), ...extra });
+};
+
+test('a run of agents that do not write the project, one of which wrote `src/x.js`: nothing is committed, the checkout is kept, the audit names the file, no pull request opens', { timeout: 120000 }, async () => {
+  const repo = await freshRepo();
+  await withMode('detached', async () => {
+    const orch = await shaperRun(repo, { producer: sweepWritesX, prAuto: PR_READY });
+    const res = await orch.run();
+    assert.equal(res.status, 'done', JSON.stringify(res));
+    const st = orch.getState();
+    const feature = st.branch.feature;
+    assert.equal(st.branch.commitFailed?.code, 'not_written', `commitFailed: ${JSON.stringify(st.branch.commitFailed ?? null)}`);
+    assert.equal(st.branch.worktreeRemoved, false, 'Δ4: the kept checkout is never stamped removed');
+    assert.ok(existsSync(join(st.branch.worktreeDir, 'src', 'x.js')), 'the checkout still holds src/x.js');
+    assert.ok(branchList(repo).includes(feature), 'the kept checkout holds the branch');
+    assert.equal(git(repo, 'rev-list', '--count', `main..${feature}`), '0', 'the branch has no commit ahead of main');
+    const audit = auditOf(st.id);
+    assert.ok(audit.includes('This run\'s steps do not change the project. 1 changed file was left uncommitted: src/x.js'), audit.join('\n'));
+    const manifest = JSON.parse(await readFile(join(st.pipelineDir, 'run.json'), 'utf8'));
+    assert.equal(manifest.retain?.reason, 'commit_failed', 'Δ4: not_written lives only in commitFailed.code');
+    const opened = [];
+    const fin = createPrAutoFinisher({ openRunPrs: async (id, o) => { opened.push({ id, ...o }); return { ok: true, url: 'https://x/pull/1', prs: [] }; } });
+    await fin.afterSettled({ ...st, projectDir: repo, target: 'project' });
+    assert.deepEqual(opened, [], 'no pull request opens');
+    assert.equal(readRunPrAuto(st.id).outcome?.reason, `the run committed no work on ${feature}`);
+  });
+});
+
+test('the same graph with one agent that does not declare it commits as today', { timeout: 120000 }, async () => {
+  const repo = await freshRepo();
+  await withMode('detached', async () => {
+    const orch = await shaperRun(repo, { workflowId: SHAPER_COPY.id, producer: sweepWritesX });
+    const res = await orch.run();
+    assert.equal(res.status, 'done', JSON.stringify(res));
+    const st = orch.getState();
+    assert.equal(st.stepper.graph.nodes.find((n) => n.id === 'n_sweep').key, 'planSweepCopy', 'the copy ran');
+    assert.equal(st.branch.commitFailed, undefined, 'no retention is recorded');
+    assert.ok(treeOf(repo, st.branch.feature).includes('src/x.js'), 'src/x.js is committed on the branch');
+    assert.equal(st.branch.branchKept, true);
+    assert.ok(!existsSync(join(worcaHome(), 'runs', st.id)), 'the run root is removed');
+  });
+});
+
+// 07-3 C18.7: the changed-file list, on a real checkout, with a stub harness whose `_git` runs git itself.
+const listChanged = (cwd, opts) => RunHarness.prototype._changedProjectFiles.call({
+  _git: async (args, o) => {
+    const r = spawnSync('git', args, { cwd: o.cwd, encoding: 'utf8' });
+    return { ok: r.status === 0, code: r.status, stdout: r.stdout, stderr: r.stderr };
+  },
+  _addableExcludes: async (ex) => ex,
+}, cwd, opts);
+
+test('_changedProjectFiles: never Worca\'s engine config or the mounts; a rename counts once, by its new path, staged or not; null off git', async () => {
+  const repo = await freshRepo();
+  await mkdir(join(repo, '.gemini'), { recursive: true });
+  await writeFile(join(repo, '.gemini', 'settings.json'), '{}\n');
+  await mkdir(join(repo, 'mnt'), { recursive: true });
+  await writeFile(join(repo, 'mnt', 'note.md'), 'mounted\n');
+  await mkdir(join(repo, 'src'), { recursive: true });
+  await writeFile(join(repo, 'src', 'y.js'), 'y\n');
+  assert.deepEqual(await listChanged(repo, { excludePathspecs: [':(exclude)mnt'], unstagePaths: ['.gemini/settings.json'] }), ['src/y.js']);
+  const renamed = await freshRepo();
+  await writeFile(join(renamed, 'a.txt'), 'a file long enough for git to see it as renamed\n');
+  git(renamed, 'add', 'a.txt');
+  git(renamed, 'commit', '-qm', 'a');
+  git(renamed, 'mv', 'a.txt', 'b.txt');
+  assert.deepEqual(await listChanged(renamed, {}), ['b.txt'], 'a staged rename (R )');
+  git(renamed, 'reset', '-q');
+  git(renamed, 'add', '-N', 'b.txt');
+  assert.deepEqual(await listChanged(renamed, {}), ['b.txt'], 'an unstaged rename ( R): its original path is no entry of its own');
+  assert.equal(await listChanged(await tmp('worca-cc-rrt-nogit-'), {}), null);
+});
+
+test('a run of agents that do not write the project whose git status fails: kept as a status failure, never not_written, the branch stays', { timeout: 120000 }, async () => {
+  const repo = await freshRepo();
+  const real = RunHarness.prototype._changedProjectFiles;
+  RunHarness.prototype._changedProjectFiles = async () => null;
+  try {
+    await withMode('detached', async () => {
+      const orch = await shaperRun(repo, { producer: sweepWritesX });
+      const res = await orch.run();
+      assert.equal(res.status, 'done', JSON.stringify(res));
+      const st = orch.getState();
+      assert.equal(st.branch.commitFailed?.step, 'status', JSON.stringify(st.branch.commitFailed ?? null));
+      assert.notEqual(st.branch.commitFailed?.code, 'not_written');
+      assert.equal(st.branch.branchDeleted, undefined);
+      assert.ok(branchList(repo).includes(st.branch.feature), 'the branch stays');
+    });
+  } finally {
+    RunHarness.prototype._changedProjectFiles = real;
+  }
+});
+
+test('a run of agents that do not write the project and changed nothing: no retention, the branch is dropped', { timeout: 120000 }, async () => {
+  const repo = await freshRepo();
+  await withMode('detached', async () => {
+    const orch = await shaperRun(repo);
+    const res = await orch.run();
+    assert.equal(res.status, 'done', JSON.stringify(res));
+    const st = orch.getState();
+    assert.equal(st.branch.commitFailed, undefined, 'the memory mount and the other mounts do not count');
+    await expectDropped(orch, repo);
+    assert.ok(!existsSync(join(worcaHome(), 'runs', st.id)), 'no run root is kept');
+    const manifest = JSON.parse(await readFile(join(st.pipelineDir, 'run.json'), 'utf8'));
+    assert.equal(manifest.retain ?? null, null);
   });
 });

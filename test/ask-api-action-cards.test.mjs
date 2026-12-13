@@ -342,42 +342,58 @@ test('startAskTurn wiring (askChatTurnDeps): chat actions run as "<person> via w
   } finally { h.apply = apply; h.awaySwitch = awaySwitch; }
 });
 
-test('askChatTurnDeps: changes/route go to askShapeAction with the turn\'s thread; other kinds stay on the host', async () => {
+test('askChatTurnDeps: changes goes to askChangesAction with the turn\'s thread; route and requirement stay on the host (plan 08, D18)', async () => {
   const d = mod._testing.askChatTurnDeps('ada@example.com');
   assert.deepEqual(await d.chatAction({ kind: 'changes', pipelineId: 'aaaa0001', request: 'x' }, { threadId: 'ask_x' }),
     { ok: false, notice: 'Not applied: this chat does not follow run aaaa0001' });
-  // Small runs C4 (D14): kind 'requirement' is a Shaper card tool too.
-  assert.deepEqual(await d.chatAction({ kind: 'requirement', featureId: 'f1', requirement: 'R-po-1', text: 'x', reason: 'r' }, { threadId: 'ask_x' }),
-    { ok: false, notice: 'Not applied: this chat follows no run or feature' });
+  const h = host(); const { apply } = h;
+  const seen = [];
+  h.apply = async (req) => { seen.push(req.kind); return { ok: false, notice: 'host' }; };
+  try {
+    for (const kind of ['route', 'requirement']) assert.deepEqual(await d.chatAction({ kind, featureId: 'f1', text: 'x' }, { threadId: 'ask_x' }), { ok: false, notice: 'host' });
+    await d.chatAction({ kind: 'changes', pipelineId: 'aaaa0001', request: 'x' }, { threadId: 'ask_x' });
+  } finally { h.apply = apply; }
+  assert.deepEqual(seen, ['route', 'requirement'], 'the old Shaper card tools are gone; changes never reaches the host');
 });
 
-test('Small runs C4: a req-change card applies once through the change path, flips to applied; a refusal keeps it proposed', async () => {
-  const { getDb } = await import('../src/core/db.mjs');
-  const { createSliceFeature } = await import('../src/core/shape/features.mjs');
-  const { id: pid } = await seedPipeline(project.path, { title: 'Run 1', status: 'done' });
-  getDb().prepare('UPDATE pipelines SET shape_stats = ? WHERE id = ?').run(JSON.stringify({ smallRuns: true }), pid);
-  const outline = { why: 'two', agreed: [{ id: 'R-po-1', text: 'one as agreed' }, { id: 'R-po-2', text: 'two as agreed' }],
-    slices: [1, 2].map((i) => ({ id: `s${i}`, title: `Part ${i}`, goal: 'g', inScope: [], outOfScope: [], acceptance: [], dependsOn: [], estimate: 'M', requirements: [`R-po-${i}`] })) };
-  const f = createSliceFeature({ pipelineId: pid, projectDir: project.path, title: 'Reset emails', outline, perspectives: ['product'], workflowId: 'wf_shape',
-    smallRuns: true, care: { position: 'lean', chosenBy: 'person', worcaPick: 'balanced' } });
-  const card = (over) => ({ state: 'proposed', card: { type: 'req-change', featureId: f.id, featureTitle: 'Reset emails', requirement: 'R-po-2',
-    from: 'two as agreed', to: 'two, changed', reason: 'r', landsAs: 'not-started', ...over } });
-  const stale = seed(card({ from: 'old text' }));
-  const no = await cardPost(stale, { verb: 'start' });
-  assert.equal(no.status, 409);
-  assert.deepEqual(await no.json(), { error: 'R-po-2 changed since: read it again', code: 'STALE' });
-  assert.equal(store.listMessages(stale.threadId).at(-1).blocks[0].state, 'proposed');
-  const s = seed(card());
-  assert.equal((await cardPost(s, { verb: 'save' })).status, 400, 'a route verb on a req-change card');
-  const ok = await cardPost(s, { verb: 'start' });
-  assert.equal(ok.status, 200, await ok.clone().text());
-  const body = await ok.json();
-  assert.equal(body.block.state, 'applied');
-  assert.deepEqual(body.block.card.result.changes, [{ id: 'R-po-2', case: 'not-started', run: 2 }]);
-  assert.equal(JSON.parse(getDb().prepare('SELECT outline FROM shape_features WHERE id = ?').get(f.id).outline).agreed[1].text, 'two, changed');
-  assert.equal((await cardPost(s, { verb: 'start' })).status, 409, 'not proposed any more');
-  const d = seed(card({ from: 'two, changed', to: 'three' }));
-  assert.equal((await (await cardPost(d, { verb: 'not-now' })).json()).block.state, 'declined');
+test('a stored ship, route or req-change card can only be dismissed: Start answers 4xx and the card stays proposed; Dismiss flips it (plan 08, 08-8a)', async () => {
+  const cards = {
+    ship: { type: 'ship', featureId: 'f_00000001', featureTitle: 'Invites', title: 'Invites' },
+    route: { type: 'route', featureId: 'f_00000001', text: 'make the legend smaller' },
+    'req-change': { type: 'req-change', featureId: 'f_00000001', featureTitle: 'Invites', requirement: 'R-po-2', from: 'two', to: 'three', landsAs: 'not-started' },
+  };
+  const presses = { ship: [{ mode: 'one' }, { verb: 'ship-one' }], route: [{ verb: 'own' }, { verb: 'save' }], 'req-change': [{ verb: 'start' }, { verb: 'not-now' }] };
+  for (const [type, card] of Object.entries(cards)) {
+    const s = seed({ state: 'proposed', card });
+    for (const body of presses[type]) {
+      const r = await cardPost(s, body);
+      assert.ok(r.status >= 400 && r.status < 500, `${type} ${JSON.stringify(body)}: ${r.status}`);
+      assert.equal(store.listMessages(s.threadId).at(-1).blocks[0].state, 'proposed', `${type} stays proposed`);
+    }
+    const d = await cardPost(s, { state: 'dismissed' });
+    assert.equal(d.status, 200, `${type}: ${await d.clone().text()}`);
+    assert.equal((await d.json()).block.state, 'dismissed');
+  }
+});
+
+test('a changes card with a featureId can only be dismissed; a plain run\'s changes card keeps its verbs (plan 08, 08-8a)', async () => {
+  const landing = { kind: 'round', title: 'Changes to Invites · on feat/x', start: 'Start round 2', target: { roundOf: 'aaaa0001', round: 2, sourceBranch: 'feat/x', pr: null } };
+  const s = seed({ state: 'proposed', card: { type: 'changes', text: 'smaller legend', landing, run: { prompt: 'smaller legend', projectDir: project.path, sourceBranch: 'feat/x', sameAsSource: true }, featureId: 'f_00000001', pipelineId: 'aaaa0001' } });
+  for (const body of [{ verb: 'start' }, { verb: 'not-now' }]) {
+    const r = await cardPost(s, body);
+    assert.ok(r.status >= 400 && r.status < 500, `${JSON.stringify(body)}: ${r.status}`);
+    assert.equal(store.listMessages(s.threadId).at(-1).blocks[0].state, 'proposed');
+  }
+  const d = await cardPost(s, { state: 'dismissed' });
+  assert.equal(d.status, 200, await d.clone().text());
+  assert.equal((await d.json()).block.state, 'dismissed');
+  // A landing in a feature's plan is a feature card too, whatever its featureId says (the closed line reads it the same way).
+  const nextPlan = seed({ state: 'proposed', card: { type: 'changes', text: 'x', landing: { kind: 'next-plan', title: "Changes to Charts · into Run 3's plan", target: {} }, featureId: null, pipelineId: 'aaaa0001' } });
+  assert.equal((await cardPost(nextPlan, { verb: 'start' })).status, 400);
+  assert.equal((await (await cardPost(nextPlan, { state: 'dismissed' })).json()).block.state, 'dismissed');
+  const plain = seed({ state: 'proposed', card: { type: 'changes', text: 'smaller legend', landing, run: { prompt: 'smaller legend' }, featureId: null, pipelineId: 'aaaa0001' } });
+  assert.equal((await cardPost(plain, { state: 'dismissed' })).status, 400, 'a plain run\'s changes card answers its own verbs');
+  assert.equal((await (await cardPost(plain, { verb: 'not-now' })).json()).block.state, 'declined');
 });
 
 test('one turn\'s set_away_now and change_setting both land: the Away switch shares the settings write queue (refine cycle 2)', async () => {

@@ -41,8 +41,6 @@
 .run-prog-sec[data-stage="review"]{--sec-ink:color-mix(in srgb,var(--ink) 80%,var(--line-2));}
 .run-prog-sec[data-stage="ready"]{--sec-ink:color-mix(in srgb,var(--ink) 100%,var(--line-2));}
 .run-prog-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--sec-ink,var(--ink-2));transition:width .6s ease;}
-/* Shaper small runs slice 8 (G11): a held run's bar stands still (run-progress-bar.mjs data-still). */
-.run-prog[data-still="on"] .run-prog-fill{transition:none;}
 .run-prog[data-pulse="on"] .run-prog-sec.is-current > .run-prog-fill::after{content:"";position:absolute;top:0;right:0;bottom:0;width:2px;background:var(--surface);animation:wr-pulse 1.6s ease-in-out infinite;}
 .run-prog-marks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;margin-top:5px;font-size:11px;color:var(--ink-3);}
 .run-prog-mark{min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -58,12 +56,11 @@
 .run-prog-stage.is-current > .run-prog-stage-name,.run-prog-agent.is-current{color:var(--ink);font-weight:600;}
 .run-prog.is-compact{margin-top:10px;}
 .run-prog.is-compact .run-prog-marks{display:none;}
-.ask-rc-prog{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 /* The group's continuous bar (runs redesign §2.3). */
 .run-chain-label{font-size:11px;color:var(--ink-3);margin-bottom:4px;}
 .run-chain-track{position:relative;height:6px;border-radius:var(--r-xs);background:var(--line-2);overflow:hidden;}
 .run-chain-track > .run-prog-fill{background:var(--ink-2);}
-@media (prefers-reduced-motion: reduce){.run-prog-fill,.runs-row-prog > i{transition:none;}.run-prog[data-pulse="on"] .run-prog-sec.is-current > .run-prog-fill::after{animation:none;}}
+@media (prefers-reduced-motion: reduce){.run-prog-fill{transition:none;}.run-prog[data-pulse="on"] .run-prog-sec.is-current > .run-prog-fill::after{animation:none;}}
 /* The one status dot (runs redesign §2.1; ui/public/status-dot.mjs). The colour is currentColor; the symbol is 12px. */
 .status-dot{display:inline-block;flex:none;vertical-align:middle;width:8px;height:8px;border-radius:50%;background:currentColor;}
 .status-dot.is-peach{color:var(--peach);}
@@ -74,18 +71,48 @@
 .status-dot.is-grey{color:var(--slate);}
 .status-dot.is-dark-grey{color:var(--ink-2);}
 .status-dot.is-grey-ring{color:var(--slate);background:none;box-shadow:inset 0 0 0 2px currentColor;}
-/* Shaper small runs s4: the run with the turn (`next`) is a ring in ink; a held stop answer (`after run N`) a 12px
-   dashed ring in --ink-3, its dashes cut by a mask, with no glyph (status-dot.mjs markDot). */
-.status-dot.is-ink-ring{color:var(--ink);background:none;box-shadow:inset 0 0 0 2px currentColor;}
-.status-dot.is-dashed-ring{width:12px;height:12px;color:var(--ink-3);background:currentColor;-webkit-mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><circle cx='6' cy='6' r='5.2' fill='none' stroke='black' stroke-width='1.5' stroke-dasharray='2.4 1.7'/></svg>") center/100% 100% no-repeat;mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><circle cx='6' cy='6' r='5.2' fill='none' stroke='black' stroke-width='1.5' stroke-dasharray='2.4 1.7'/></svg>") center/100% 100% no-repeat;}
+/* Chat flow C9: a plan not yet planned, a dashed ring at the dot's own size. */
+.status-dot.is-todo{color:var(--slate);background:none;border:1.5px dashed currentColor;box-sizing:border-box;}
 .status-dot.has-sym{width:12px;height:12px;background:none;}
 .status-dot.has-sym > svg{display:block;}
+/* The green check (plan 02 C3): a chat widget's done row, 16px, the dark glyph of .status-sym on --green. */
+.status-dot.is-done-check{width:16px;height:16px;color:var(--green);}
+.status-dot.is-done-check > svg{width:16px;height:16px;}
+.status-dot.is-ask{width:14px;height:14px;color:var(--ask-disc);}
+.status-dot.is-ask > svg{width:14px;height:14px;}
+/* The group page's rail: a done member is a bare 14px check (stroke 2.4, --ink), no disc. */
+.status-dot.is-check{width:14px;height:14px;color:var(--ink);background:none;}
+.status-dot.is-check .status-ic{stroke-width:2.4;}
 .status-dot.has-ic{width:14px;height:14px;background:none;color:var(--ink-2);}
 .status-dot.has-ic > svg{display:block;}
 .status-dot.has-ic.is-peach{color:var(--peach-ink);}   /* Following a run: the run icon keeps the Following colour */
 .status-sym > g{stroke:var(--on-signal);}
 .status-dot.is-pulse{animation:wr-pulse 1.6s ease-in-out infinite;}
 @media (prefers-reduced-motion: reduce){.status-dot.is-pulse{animation:none;}}
+/* The status ring (ui/public/status-ring.mjs): a run's state on a list row, a ring that fills as the workflow's real
+   steps finish. 16px (a nested run's is 14px, running-redesign.css); the drawing is a 16-unit box. Working is a peach
+   arc on a faint track, Starting a peach centre dot, Paused a grey-blue arc with pause bars, Stopped a dark arc with a
+   square, Waiting a thin dashed ring, Finished a thin full green ring with a check; In review and Merged are the pull
+   request's own glyphs. Needs you and Failed stay the status dot's "?" and "!". */
+.status-ring{display:inline-block;flex:none;vertical-align:middle;width:16px;height:16px;line-height:0;}
+.status-ring > svg{display:block;width:100%;height:100%;}
+.status-ring circle,.status-ring path{fill:none;}
+.status-ring .ring-track{stroke:var(--ink);stroke-opacity:.14;stroke-width:2.5;}
+.status-ring .ring-arc{stroke-width:2.5;stroke-linecap:round;transition:stroke-dasharray .6s ease;}
+.status-ring .ring-mark{fill:var(--ink-2);stroke:none;}
+.status-ring.is-starting .ring-mark{fill:var(--peach);}
+.status-ring.is-working .ring-arc{stroke:var(--peach);}
+.status-ring.is-paused .ring-arc{stroke:var(--slate);}
+.status-ring.is-stopped .ring-arc{stroke:var(--ink-2);}
+.status-ring.is-waiting .ring-dash{stroke:var(--ink-3);stroke-width:1.5;stroke-dasharray:2.36 2.36;}
+.status-ring.is-finished .ring-full{stroke:var(--green);stroke-width:1.5;}
+.status-ring .ring-glyph{stroke-linecap:round;stroke-linejoin:round;stroke-width:1.5;}
+.status-ring.is-finished .ring-glyph{stroke:var(--green-ink);stroke-width:5;}
+.status-ring.is-in-review .ring-glyph{stroke:var(--green-ink);}
+.status-ring.is-merged .ring-glyph{stroke:var(--violet-ink);}
+@keyframes ring-pulse{0%,100%{opacity:1;}50%{opacity:.45;}}
+.status-ring.is-pulse{animation:ring-pulse 2.2s ease-in-out infinite;}
+@media (prefers-reduced-motion: reduce){.status-ring.is-pulse{animation:none;}.status-ring .ring-arc{transition:none;}}
 .rd-now{display:flex;flex-direction:column;gap:18px;}
 /* The run's name is the page's subject: the largest type on it. One line, cut with "…" at the column (D13): the full
    name is the h1's text and its title (app.js paintPageHead), and the bar repeats it on scroll (watchPageTitle). */
@@ -218,7 +245,7 @@
 :is(.rd-fact-tx,.rd-fact-act).is-bad{color:var(--amber-ink);}
 :is(.rd-fact-tx,.rd-fact-act).is-ok{color:var(--green-ink);}
 @media (prefers-reduced-motion: reduce){.rd-route-dot.is-pulse{animation:none;}}
-/* The shared status block is run-status-card.mjs's (.run-status below): the group page's and the chat card's. */
+/* The shared status block is run-status-card.mjs's (.run-status below): the run pages' state line and the chat card's. */
 
 /* The status glyph (run-glance.mjs renderOrb): colour is the state. */
 .rg-orb-bg{fill:var(--blue-bg);}

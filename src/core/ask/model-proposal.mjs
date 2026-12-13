@@ -11,6 +11,7 @@
 // pass through here: a key is a ${VAR} reference or nothing, and the Copilot sign-in stays
 // under Models › Providers › GitHub Copilot.
 import { isVaultRef } from '../secrets/refs.mjs';
+import { copilotBlockHost } from '../ghe-host.mjs';
 import { modelEnvRef, maskModelEnvValue, isLocalBaseUrl, isTranslatedApi, UPSTREAM_PROVIDERS, effortsForEngine } from '../model-env.mjs';
 
 export const MODEL_CHANGE_KINDS = Object.freeze(['add_model', 'edit_model', 'remove_model', 'provider', 'import_copilot', 'import_endpoint']);
@@ -135,7 +136,7 @@ export function mergeEditPatch(current, patch) {
   return out;
 }
 
-const connectionOf = (m) => (m.engine === 'cursor' ? "cursor-agent's own sign-in" : m.engine === 'gemini' || m.engine === 'qwen' ? `${m.engine}'s own sign-in` : m.engine === 'copilot' ? "the Copilot CLI's own sign-in" : m.engine === 'goose' ? "Goose's own providers" : m.engine === 'opencode' ? "OpenCode's own providers" : m.upstream && m.engine === 'codex' ? 'codex, direct to an OpenAI-compatible endpoint' : m.upstream ? `through provider ${m.upstream.provider}` : m.env && m.env.ANTHROPIC_BASE_URL ? 'custom endpoint via env' : 'Anthropic API / CLI default');
+const connectionOf = (m) => (m.engine === 'cursor' ? "cursor-agent's own sign-in" : m.engine === 'gemini' ? "Antigravity (AGY)'s own sign-in" : m.engine === 'qwen' ? `${m.engine}'s own sign-in` : m.engine === 'copilot' ? "the Copilot CLI's own sign-in" : m.engine === 'goose' ? "Goose's own providers" : m.engine === 'opencode' ? "OpenCode's own providers" : m.upstream && m.engine === 'codex' ? 'codex, direct to an OpenAI-compatible endpoint' : m.upstream ? `through provider ${m.upstream.provider}` : m.env && m.env.ANTHROPIC_BASE_URL ? 'custom endpoint via env' : 'Anthropic API / CLI default');
 const fmtEfforts = (e) => (Array.isArray(e) && e.length ? e.join(', ') : 'all');
 const fmtCost = (c) => (!c ? null : c.free ? 'free' : c.perMtok ? Object.entries(c.perMtok).map(([k, v]) => `${k} $${v}`).join(' · ') : JSON.stringify(c));
 const fmtCaps = (c) => (!c ? null : Object.entries(c).map(([k, v]) => `${k} ${v}`).join(' · '));
@@ -331,7 +332,9 @@ export function createModelChangeValidator(r) {
     const rows = changed.map((f) => ({ field: label[f], before: shown(f, before[f]), after: shown(f, after[f]) }));
     if (!rows.length) return { ok: false, errors: [MODEL_ERRORS.noChange] };
     const warnings = [];
-    if (before.githubToken && !after.githubToken) warnings.push('changing the GitHub host signs out of GitHub Copilot; the user signs in again under Models › Providers');
+    // The sign-in this warning is about, or none: Apply may drop no other (settings.mjs updateProvider).
+    const signsOut = !!(before.githubToken && !after.githubToken);
+    if (signsOut) warnings.push('changing the GitHub host signs out of GitHub Copilot; the user signs in again under Models › Providers');
     const keyRef = typeof after.apiKey === 'string' ? modelEnvRef(after.apiKey) : null;
     if (keyRef && !r.envHas(keyRef)) warnings.push(`\${${keyRef}} is not set in worca's environment; set it and restart Worca`);
     if (name !== 'copilot' && !after.apiKey && !(name === 'openai' && isLocalBaseUrl(after.baseUrl))) {
@@ -340,7 +343,9 @@ export function createModelChangeValidator(r) {
     const title = { copilot: 'GitHub Copilot', openai: 'OpenAI-compatible', anthropic: 'Anthropic-compatible' }[name];
     return { ok: true, card: {
       type: 'model', kind: 'provider', target: name, summary: `Change the ${title} provider`, note,
-      rows, warnings, change: { provider: name, set: shownSet(set, changed) },
+      rows, warnings,
+      change: { provider: name, set: shownSet(set, changed),
+        ...(name === 'copilot' ? { agreedSignOut: signsOut ? { host: copilotBlockHost(before), login: before.login || '' } : null } : {}) },
     } };
   }
 

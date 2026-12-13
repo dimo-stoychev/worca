@@ -62,6 +62,12 @@ const WEB_RE = /\b(web|ui|page|button|css|react|vue|svelte|browser|frontend|fron
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const byId = (id) => clone(RECIPE_SHAPES.find((r) => r.id === id).shape);
 
+/** Plan 03 C6: Auto's answer for a run given a plan, in its first round (no classifier call): a fresh copy of the
+ *  `plan-complete-detailed` recipe, "Implement + review the plan". */
+export function givenPlanShape() {
+  return { ...byId('plan-complete-detailed'), reasoning: 'The run was given a plan to build as written.' };
+}
+
 /**
  * The offline classifier: cheap, deterministic heuristics over the task text.
  * Never spawns anything — `npm run smoke`-style runs and the test suite depend on it.

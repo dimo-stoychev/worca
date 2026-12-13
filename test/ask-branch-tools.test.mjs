@@ -200,6 +200,14 @@ test('get_run / get_run_progress: baseSha + baseMoved when recorded (remote wins
       assert.equal(prog.baseSha, 'c'.repeat(40));
       assert.deepEqual(prog.baseMoved, { commits: 4, fetchedAt: '2026-09-30T10:00:00.000Z' });
     } },
+    // 07-3 C14: a run that changed nothing keeps its feature name in the record, but its branch was dropped at teardown.
+    { name: 'get_run names no branch for a run whose branch was dropped as unchanged', run: async () => {
+      const r = runRow({ source: 'dev', feature: 'worca-cc/x', branchKept: false, branchDeleted: { reason: 'unchanged', at: '2026-09-30T10:00:00.000Z' } });
+      const run = await createAskTools(runDeps(r)).call('get_run', { id: 'abcd1234' });
+      assert.equal(run.branch, null);
+      assert.equal(run.sourceBranch, 'dev');
+      assert.equal((await createAskTools(runDeps(runRow({ source: 'dev', feature: 'worca-cc/x' }))).call('get_run', { id: 'abcd1234' })).branch, 'worca-cc/x');
+    } },
     { name: 'get_run without baseSha keeps its keys and never calls baseMoved', run: async () => {
       let called = 0;
       const r = runRow({ source: 'dev', feature: 'worca-cc/x' });

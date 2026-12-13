@@ -6,10 +6,14 @@
 // Readers are injected so unit tests run without a DB.
 import { listProjects as realListProjects } from '../projects.mjs';
 import { listWorkspaces as realListWorkspaces } from '../workspaces.mjs';
-import { listWorkflows as realListWorkflows, GRAPH_DEFAULT_WORKFLOW, GRAPH_LEAN_WORKFLOW, GRAPH_MEMORY_DEFRAG_WORKFLOW, GRAPH_SHAPE_WORKFLOW } from '../workflows.mjs';
+import { listWorkflows as realListWorkflows, GRAPH_DEFAULT_WORKFLOW, GRAPH_LEAN_WORKFLOW, GRAPH_MEMORY_DEFRAG_WORKFLOW } from '../workflows.mjs';
 import { classifyLoops } from '../../shared/graph/loops.mjs';
 import { rankNodes } from '../../shared/graph/layout.mjs';
 import { registryPortsFn } from '../graph/registry-ports.mjs';
+import { workflowTakesPlan } from '../../shared/graph/takes-plan.mjs';
+import { workflowLeavesPlans } from '../../shared/graph/leaves-plans.mjs';
+import { portsOf } from '../../shared/graph/ports.mjs';
+import { PLAN_INDEX_FILE } from '../plan-index.mjs';
 import { listModels as realListModels, modelCostConfig } from '../config.mjs';
 import { modelFacts } from '../model-tiers.mjs';
 
@@ -52,6 +56,44 @@ export function shapeAgents(registry, { all = false } = {}) {
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
+/** Chat flow C16: (template) → whether a node of it writes the plan index, read from the nodes' ports in `portsFn`. */
+function leavesPlansOf(portsFn) {
+  const outputFilesOf = (node) => portsOf(portsFn, node).outputs
+    .map((o) => (o && typeof o.filename === 'string' ? o.filename : '')).filter(Boolean);
+  return (tpl) => workflowLeavesPlans(tpl, { outputFilesOf, fileName: PLAN_INDEX_FILE });
+}
+
+/**
+ * Chat flow C16: the two workflows "plans first" needs, read from a catalog's marks: the first that writes plans and the
+ * first that takes a plan. Null when either is missing. Never keyed on an id or a name.
+ * @returns {{ planning: { id: string, name: string }, build: { id: string, name: string } } | null}
+ */
+export function planningPair(catalog) {
+  const list = catalog && Array.isArray(catalog.workflows) ? catalog.workflows : [];
+  const pick = (mark) => list.find((w) => w && typeof w.id === 'string' && w[mark] === true) || null;
+  const planning = pick('leavesPlans');
+  const build = pick('takesPlan');
+  return planning && build ? { planning: { id: planning.id, name: planning.name }, build: { id: build.id, name: build.name } } : null;
+}
+
+/**
+ * Chat flow C13 / C16: the validators' `planning` dep. `leaves(template)`: the workflow writes the plan index (the
+ * agent registry's ports). `possible()`: the catalog holds a workflow that writes plans and one that takes a plan.
+ * Neither throws; a registry or catalog that cannot be read answers false.
+ */
+export function catalogPlanning({ loadAgentRegistry = realLoadAgentRegistry, buildCatalog: build = null } = {}) {
+  return {
+    leaves(template) {
+      let registry = {};
+      try { registry = loadAgentRegistry() || {}; } catch { registry = {}; }
+      try { return leavesPlansOf(registryPortsFn(registry))(template); } catch { return false; }
+    },
+    async possible() {
+      try { return planningPair(await (build || buildCatalog)()) !== null; } catch { return false; }
+    },
+  };
+}
+
 /**
  * Pure: a stored workflow template → the catalog shape. `tpl.steps` is already
  * Array<Array<{id,key}>> (outer = ordered step groups, inner = parallel nodes,
@@ -79,6 +121,11 @@ export function shapeWorkflow(tpl, registry = {}) {
       })),
       feedbacks: (tpl.wires || []).filter((w) => w && loopWireIds.has(w.id))
         .map((w) => ({ id: w.id, from: w.from.node, to: w.to.node })),
+      // Plan 03 C8: the chat finds a workflow that takes a plan by this mark (its Task step seeds the plan store), never
+      // by its id or name. Absent, never false, so a catalog with no such workflow keeps its bytes.
+      ...(workflowTakesPlan(tpl) ? { takesPlan: true } : {}),
+      // Chat flow C16: likewise a workflow that writes plans (a step whose port writes the plan index), never by its id.
+      ...(leavesPlansOf(portsFn)(tpl) ? { leavesPlans: true } : {}),
     };
   }
   const steps = Array.isArray(tpl.steps) ? tpl.steps : [];
@@ -126,7 +173,7 @@ export function createCatalog({
     // Same order as GET /api/workflows: the graph default, the other built-ins (Memory
     // defragment — spec §7.2 wants the assistant to see it), then saved rows. wf_auto
     // stays out: it has no graph. shapeWorkflow already derives `steps` + `feedbacks`.
-    const builtins = [defaultWorkflow, ...builtinWorkflows, GRAPH_SHAPE_WORKFLOW];
+    const builtins = [defaultWorkflow, ...builtinWorkflows];
     const builtinIds = new Set(builtins.map((t) => t.id));
     const templates = [
       ...builtins,

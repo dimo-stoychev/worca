@@ -8,8 +8,10 @@ import { checkRows as checkEachRow } from './helpers/rows.mjs';
 import { openTab } from './helpers/run-tabs.mjs';
 import { useAppTimers } from './helpers/app-timers.mjs';
 import { ICONS } from '../ui/public/icons.mjs';
-import { applyFlags } from '../ui/public/flags.mjs';
-import { careRunPlan } from '../src/shared/shape/feature-record.mjs';
+/** The `careRun` a run started by the old Shaper's Care stored in its manifest (careRunPlan('balanced', { runRoles }),
+ *  as feature-record.mjs wrote it before it left in plan 08, 08-12a). */
+const careRunPlan = (position, { runRoles }) => ({ position, testWriter: true, planReviewers: [...runRoles], challenger: false,
+  secondOpinion: null, fixCycles: 2, modelRoles: { deep: 'deep', everyday: 'everyday', quick: 'quick' } });
 
 // The Running detail screen's body: live pipeline graph, banners, question panel.
 //
@@ -41,9 +43,6 @@ beforeEach(() => { mintIds(); bootedInTest = false; });
 
 const STEPPER2 = { steps: [{ label: 'Plan', nodes: [{ id: 'a', label: 'Planner' }] },
                            { label: 'Build', nodes: [{ id: 'b', label: 'Implementer' }] }] };
-const STEPPER3 = { steps: [{ label: 'Plan', nodes: [{ id: 'a', label: 'Planner' }] },
-                           { label: 'Build', nodes: [{ id: 'b', label: 'Implementer' }] },
-                           { label: 'Review', nodes: [{ id: 'c', label: 'Reviewer' }] }] };
 
 // A table row starts like a test of its own: fresh ids before the row builds its fixtures.
 const checkRows = (rows) => checkEachRow(rows.map((row) => ({ ...row, run: () => { mintIds(); bootedInTest = false; return row.run(); } })));
@@ -124,8 +123,6 @@ async function bootRunning({ budget = okBudget(), rows = [HISTORY_ROW], projects
       if (box.projects && url.endsWith('/api/projects')) return Promise.resolve(box.projects).then((list) => ({ ok: true, status: 200, json: async () => ({ projects: list }) }));
       // Runs redesign slice 4: the groups the Group row reads, only when a test sets box.groups.
       if (box.groups && url.includes('/api/run-groups')) return ok({ groups: box.groups });
-      // D16: the slice endpoint, only when a test sets box.slice (else the boot's benign default: not a slice).
-      if (box.slice && /\/api\/shape\/pipelines\/[^/]+\/slice$/.test(url)) return ok(box.slice);
       // The run's saved state (rdLoadData), only when a test sets box.runData.
       if (box.runData && url.startsWith(`/api/runs/${P1}?`)) return ok(box.runData);
       // s5: one saved run's detail ({id, body}), only when a test sets box.detail.
@@ -322,6 +319,21 @@ test('retained work renders from branch.commitFailed and binds Discard exactly o
   assert.equal(posts.length, 1, 'exactly one POST per click, after three paints');
   assert.deepEqual(lastToast(window.document), { tone: 'ok', title: 'Retained worktree discarded',
     detail: 'Nothing uncommitted needed saving.', action: '' }, 'no Details when no patch was saved');
+});
+
+test('07-3 C18.11: a live run whose steps do not change the project reads the left-uncommitted line, and so does the row that needs you', async () => {
+  const { window, recv } = await openDetail();
+  window.__np.getRun(ID).pipelineId = P1;
+  recv({ type: 'state', runId: ID, status: 'done', steps: [],
+    branch: { source: 'main', feature: 'worca-cc/auth', worktreeDir: '/tmp/wt',
+      commitFailed: { code: 'not_written', step: 'not-written', message: "This run's steps do not change the project." } } });
+  await settle(window);
+  assert.equal(window.document.querySelector('#run-detail .rd-header > .run-state-line').dataset.text,
+    'Needs you · the changes were left uncommitted: this run\'s steps do not change the project');
+  // 11b: the row that needs you (run 07: it carries Discard and Apply to branch) says the same, never "could not be committed".
+  const row = window.document.querySelector('#run-detail .rov-lead > .rov-need[data-need="kept"]');
+  assert.equal(row.querySelector('.rov-need-text').textContent, 'The changes were left uncommitted: this run\'s steps do not change the project.');
+  assert.ok(window.document.querySelector(DISCARD_KEPT) && window.document.querySelector(APPLY_KEPT), 'Discard and Apply to branch');
 });
 
 // The success path of setupDiscardWorktreeButton was written for History, which
@@ -1292,18 +1304,6 @@ test('a live run\'s route ends at its base branch, where the work lands once the
   assert.equal(R.querySelector('.rd-route-fold'), null);
 });
 
-test('C5: a live Verifier run (PR-exempt as verify) says why it opens no PR, once its pr-auto answer lands; no "Lands here"', async () => {
-  const ctx = await bootRunning();
-  ctx.box.prAuto = { exempt: 'verify' };
-  // Its own pipeline id: pr-auto-view's answer cache is shared by every app boot in this file (p1 is asked elsewhere).
-  const rd = await openGlance(ctx, `running/${R1}`, { id: 'p-verify', branch: { source: 'main', feature: 'worca-cc/verify-p1', worktreeDir: '/tmp/wt' } });
-  await settle(ctx.window, 6);
-  const rows = [...rd.querySelectorAll('.rd-route .rd-route-row')];
-  assert.equal(rows.length, 2, 'the branch and the PR row; nothing lands');
-  assert.equal(rows[1].querySelector('.rd-route-second').textContent, 'The Verifier checks the feature; it opens no PR of its own');
-  assert.ok(!/Opens when the changes are done|Lands here/.test(rd.querySelector('.rd-route').textContent));
-});
-
 test('needle (c): at Advanced and Expert the ▾ lists one Watch switch, whose click POSTs /api/pr/watch', async () => {
   await checkRows(['advanced', 'expert'].map((level) => ({ name: level, run: async () => {
     const { ctx, calls, menu, openMenu } = await prGlance({ level });
@@ -1445,7 +1445,9 @@ test('run 07: Escape in the row\'s Ask for changes field is the field\'s, in the
   const stopped = { watching: true, status: 'needs-person', fixRuns: 1, reason: 'cap' };
   // The History row carries no watch (C13): the page reads the stopped watch from the PR status.
   const { ctx, scr } = await prGlance({ row: prRow('OPEN'), checks: () => ok({ ...CHECKS, watch: stopped }),
-    more: (u) => (/^\/api\/shape\/pipelines\/[^/]+\/slice$/.test(u) ? ok({ threadId: 'ask_0000abcf' }) : null) });
+    // The chat that follows the run, as findFollowingThread reads it: the chat list, then that chat's run links.
+    more: (u) => (u === '/api/ask/threads?limit=50' ? ok({ threads: [{ id: 'ask_0000abcf', runLinks: 1 }] })
+      : u === '/api/ask/threads/ask_0000abcf' ? ok({ runLinks: [{ pipelineId: P1 }] }) : null) });
   await settle(ctx.window, 6);
   const ask = scr.querySelector('.rov-lead > .rov-need[data-need="watch-stopped"] [data-act="ask-changes"]');
   assert.equal(ask.disabled, false, 'a chat follows the run');
@@ -1844,17 +1846,6 @@ test('live workflow card: nothing stored, a paused run starts closed and a faile
     assert.equal(stages(), open === '1' ? 1 : 0, status);
     assert.equal(card.querySelector('.rov-title').textContent, title, status);
   }
-});
-
-test('live workflow card: the Chat run panel shows it at every width', async () => {
-  const ctx = await bootRunning();
-  const { window } = ctx;
-  const rd = await openGlance(ctx);
-  rd.dataset.presentation = 'panel';   // as presentRunScreenInPanel sets it
-  frame(ctx, glanceFrame());
-  await settle(window, 6);
-  // No stylesheet rule hides it there either: test/ui-plan-panel.test.mjs ("every width: …") pins that.
-  assert.equal(rwfOf(rd).card.hidden, false, 'a running graph run shows it in the panel too');
 });
 
 test('live workflow card: the screen dragged across 760px swaps the view, one graph and one observer at a time', async (t) => {
@@ -2324,7 +2315,7 @@ test('a run in a chain of three: its breadcrumb links the chain\'s group page; n
   assert.equal(screen.querySelectorAll('.rov-lead > .rov-line .rl-dot').length, 1);
 });
 
-test('a live slice\'s breadcrumb links the feature page; no chip; a repaint keeps one breadcrumb', async () => {
+test('a live slice\'s breadcrumb links its group page (#feature left in plan 08, slice 08-7a); no chip; a repaint keeps one breadcrumb', async () => {
   const ctx = await bootRunning();
   frame(ctx, { type: 'hello', runs: [] });
   ctx.box.groups = FEATURE_OF_THREE();
@@ -2333,7 +2324,7 @@ test('a live slice\'s breadcrumb links the feature page; no chip; a repaint keep
   const screen = await openChainRun(ctx);
   assert.equal(groupLineOf(screen).hidden, true);
   assert.equal(headChip(screen), null);
-  assert.equal(groupCrumbHref(screen), '#feature/feat_1');
+  assert.equal(groupCrumbHref(screen), '#group/feat_1');
   assert.equal(screen.querySelector('.rd-slice-line'), null, 'no slice line');
   frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: STAGED_V2(), steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }], subAgents: [], totalCostUsd: 2 });
   await settle(ctx.window, 4);
@@ -2521,6 +2512,26 @@ test('run page card head, Simple: a service started elsewhere shows Open here on
   assert.equal(runHead(doc, 'try-open')?.textContent, 'Open :4417');
 });
 
+// Its only pin left with the removed chat run panel's tests (review cycle 3 M2): the header pill opens the Actions tab.
+test('the live header\'s running-service pill opens the Actions tab on the run\'s address', async () => {
+  const svc = [{ instanceId: `act:${P1}:${KEY}:run`, runId: P1, member: KEY, actionId: 'run', label: 'Run', kind: 'service',
+    status: 'ready', ports: { PORT: 4417 }, url: 'http://localhost:4417', startedAt: Date.now(), histKey: KEY, workspaceId: null,
+    runTitle: 'Rate limit uploads' }];
+  const ctx = await boot({ fetchHandler: (url) => (url.endsWith('/api/actions/running') ? ok(svc) : null) });
+  frame(ctx, { type: 'hello', runs: [] });
+  await settle(ctx.window, 6);
+  const rd = await openGlance(ctx);
+  frame(ctx, { type: 'actions-changed', action: 'start' });
+  await settle(ctx.window, 6);
+  assert.ok(tabOf(ctx.window, 'overview').classList.contains('active'), 'precondition: on Overview');
+  const pill = rd.querySelector('.rd-row1 .act-pill');
+  assert.equal(pill && pill.textContent, 'Run :4417');
+  click(ctx.window, pill);
+  await settle(ctx.window, 6);
+  assert.equal(ctx.window.location.hash, `#running/${R1}/details/actions`);
+  assert.equal(rd.querySelector('.rd-tab.active').dataset.sec, 'actions');
+});
+
 // ---------------------------------------------------------------------------
 // Slice 2: the run page's one ⋯ (needle test e, live page). openGlance's run is r1 / pipeline p1.
 // ---------------------------------------------------------------------------
@@ -2580,10 +2591,6 @@ test('run page restyle 09, C5: ⋯ reads Save as preset, Rerun, Away mode, then 
   openRdMore(ctx);
   assert.deepEqual(rdMenuParts(ctx), ['Save as preset', 'Rerun', '|', ...AWAY_PARTS], 'narrow: still no tool, the bar shows them');
   openRdMore(ctx);
-  // The Chat panel: the run sits beside a chat (or in the tool panel), so ⋯ lists no tool at any width (D3).
-  rd.dataset.presentation = 'panel';
-  openRdMore(ctx);
-  assert.deepEqual(rdMenuParts(ctx), ['Save as preset', 'Rerun', '|', ...AWAY_PARTS], 'the panel lists no tool');
 });
 
 // Run page restyle 09 (D4): Run after is a header button on every run, a shaped run's too, and never a ⋯ item.
@@ -2713,6 +2720,21 @@ async function openChainRoute(ctx) {
   await settle(ctx.window, 8);
   return ctx.window.document.querySelector('#run-detail .rd-route');
 }
+
+// 07-3 C14 reach: a run that changed nothing keeps its feature name in the state frame, but its branch was dropped at
+// teardown. The live route never names it (nor offers to copy it) while no History row names a branch.
+test('live: a finished run whose branch was dropped as unchanged names no branch on its route', async () => {
+  const ctx = await bootRunning({ rows: [] });
+  frame(ctx, { type: 'run-created', runId: R2, title: 'Two', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
+  frame(ctx, { type: 'state', runId: R2, id: P2, status: 'done', stepper: GLANCE_MANIFEST, active: [], steps: GLANCE_STEPS(), subAgents: [],
+    totalCostUsd: 0.5, branch: { source: 'main', feature: 'feat/gone-c14', branchKept: false, worktreeRemoved: true,
+      branchDeleted: { reason: 'unchanged', at: '2026-08-19T10:05:00Z' } } });
+  go(ctx.window, `running/${R2}`);
+  await settle(ctx.window, 8);
+  const route = ctx.window.document.querySelector('#run-detail .rd-route');
+  assert.ok(route && route.querySelector('.rd-route-row'), 'the route is painted');
+  assert.doesNotMatch(route.textContent, /feat\/gone-c14/);
+});
 
 test('s2: a deep-linked live chain run builds on Run 1 and lands when the chain ships; one /api/schedules ask', async () => {
   const ctx = await bootRunning({ rows: [RUN1_ROW()] });
@@ -2944,7 +2966,7 @@ test('the run page shows Resuming… at the Resume click, and a refusal that ask
   ]);
 });
 
-// ── Shaper small runs D2 (D11, D16): one Agents place, the run's facts, the done-key refetch ─────────────────────────
+// ── Plan 08, 08-7b: the Shaper's Agents place, its run facts and its /slice reads left with the old Shaper ─────────────
 const d2Agent = (id, key) => ({ id, kind: 'agent', key, x: 0, y: 0, label: key, ports: { inputs: [], outputs: [] } });
 const d2Manifest = (careRun) => ({ version: 2, template: { id: 'wf_shape_slice_req' },
   graph: { nodes: [['n_clarify', 'clarify'], ['n_plan', 'planner'], ['n_refine', 'refiner'], ['n_impl', 'implementer'], ['n_review', 'reviewer'],
@@ -2952,183 +2974,25 @@ const d2Manifest = (careRun) => ({ version: 2, template: { id: 'wf_shape_slice_r
 const d2Row = (nodeId, status = 'done') => ({ key: `x:${nodeId}:1`, executionId: `x:${nodeId}:1`, nodeId, ordinal: 1, cycle: 1, status, startedAt: '2026-11-21T10:00:00Z' });
 const D2_CARE = careRunPlan('balanced', { runRoles: ['product', 'architect'] });
 const d2Steps = (done = ['n_clarify', 'n_plan', 'n_roles', 'n_refine'], live = 'n_tests') => done.map((id) => d2Row(id)).concat(live ? [d2Row(live, 'start')] : []);
-const D2_SLICE = { featureId: 'feat_d2', title: 'Charts everywhere', index: 2, total: 3, sliceTitle: 'Export', state: 'running', next: null, threadId: null,
-  owns: [{ id: 'R-po-1', text: 'Export the report', pass: null }, { id: 'R-arch-10', text: 'It stays fast', pass: true }],
-  startsFrom: { kind: 'run', run: 1, branch: 'f/1', text: 'the latest finished run (run 1)' },
-  stored: { planVersion: 2, planReviewed: true, tests: null } };
-const sliceGets = (ctx) => ctx.calls.filter((c) => new RegExp(`/api/shape/pipelines/${P1}/slice$`).test(c.url)).length;
-const visibleAgentsPlaces = (window) => {
-  const d = window.document;
-  const box = [...d.querySelectorAll('#run-detail .rd-run-agents')].filter((x) => !x.hidden && !x.closest('[hidden]'));
-  const tab = [...d.querySelectorAll('#run-detail .rd-tab[data-sec="agents"]')].filter((x) => !x.hidden);
-  return box.length + tab.length;
-};
-async function openCareRun({ flag = true, slice = D2_SLICE, careRun = D2_CARE, route = `running/${R1}`, state = {} } = {}) {
+
+test('08-7b: a Care run, whatever the flags: dev\'s Agents tab and tab order, no .rd-run-agents, no facts, no Shaper read', async () => {
   const ctx = await bootRunning();
-  if (flag) applyFlags({ shaperSmallRuns: true }, ctx.window.document);
-  if (slice !== undefined) ctx.box.slice = slice;
+  const { window } = ctx;
+  const asked = ctx.calls.length;
   frame(ctx, { type: 'run-created', runId: R1, title: 'Export', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
-  // careRun null: no manifest yet (the client swaps a manifest only when its node ids change, so careRun comes with it).
-  frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', ...(careRun ? { stepper: d2Manifest(careRun) } : {}), steps: d2Steps(),
-    active: [{ nodeId: 'n_tests', executionId: 'x:n_tests:1' }], subAgents: SUBS(),
-    branch: { source: 'main', feature: 'f/2', worktreeDir: '/tmp/wt' }, ...state });
-  go(ctx.window, route);
-  await settle(ctx.window, 8);
-  return ctx;
-}
-
-const D2_FRAME = () => ({ type: 'state', runId: R1, id: P1, status: 'running', stepper: d2Manifest(D2_CARE), steps: d2Steps(),
-  active: [{ nodeId: 'n_tests', executionId: 'x:n_tests:1' }], subAgents: SUBS() });
-const d2OpenTab = async (window, key) => {
-  click(window, tabOf(window, key));
-  await settle(window, 4);
-};
-
-// Slice 10 (R-ux-2, I7): a flag-started run's agents are on the Agents tab, at every level; the Overview keeps one line.
-test('slice 10 (I2): flag on, a Care run at Expert: the Agents tab shows (level simple) with the role rows, an expert "Sub-agents" title and dev\'s groups; the Overview holds the line, no rows', async () => {
-  const ctx = await openCareRun();
-  const { window } = ctx;
-  const d = window.document;
-  const tab = tabOf(window, 'agents');
-  assert.equal(tab.hidden, false);
-  assert.equal(tab.dataset.minLevel, 'simple');
-  assert.equal(d.querySelector('#run-detail .rd-run-agents .run-agents'), null, 'no role rows on the Overview');
-  assert.equal(d.querySelector('#run-detail .rd-run-agents .rd-run-subagents'), null, 'no sessions on the Overview');
-  assert.deepEqual([...d.querySelectorAll('#run-detail .rd-run-agents:not([hidden]) a.run-agents-now')].map((a) => a.textContent),
-    ['Build · writing tests · Test writer']);
-  await d2OpenTab(window, 'agents');
-  assert.ok(tabOf(window, 'agents').classList.contains('active'));
-  const sec = secOf(window, 'agents');
-  const rows = sec.querySelector('.run-agents');
-  assert.ok(rows, 'the role rows');
-  const title = rows.nextElementSibling;
-  assert.ok(title?.matches('h3.shape-cl-title.run-agents-sessions-title'), 'then the short label');
-  assert.equal(title.textContent, 'Sub-agents');
-  assert.equal(title.dataset.minLevel, 'expert');
-  const sub = title.nextElementSibling;
-  assert.ok(sub?.classList.contains('rd-run-subagents'), 'then dev\'s sub-agent detail');
-  assert.equal(sub.dataset.minLevel, 'expert');
-  assert.ok(sub.querySelector('.rd-ag-group'), 'dev\'s own groups');
-  for (const sel of ['.run-agents', '.rd-run-subagents']) assert.equal(d.querySelectorAll(`#run-detail ${sel}`).length, 1, sel);
-});
-
-test('slice 10 (D5): a frame that only finishes or adds an agent step (same sub-agents) repaints the tab\'s sub-agent groups', async () => {
-  const ctx = await openCareRun({ route: `running/${R1}/details/agents` });
-  const { window } = ctx;
-  const head = (node) => [...secOf(window, 'agents').querySelectorAll('.rd-run-subagents .rd-ag-head')]
-    .find((h) => h.querySelector('b').textContent.startsWith(node))?.querySelector('.subs-stat')?.textContent;
-  assert.equal(head('testWriter'), 'running');
-  frame(ctx, { ...D2_FRAME(), steps: d2Steps(['n_clarify', 'n_plan', 'n_roles', 'n_refine', 'n_tests'], 'n_impl'),
-    active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:1' }] });
-  await settle(window, 4);
-  assert.equal(head('testWriter'), 'done', 'the finished step\'s group');
-  assert.equal(head('implementer'), 'running', 'the new step\'s group');
-});
-
-test('slice 10 (D3): a frame without careRun (no manifest yet), then one with it: the bar is rebuilt once at the new level and the open, focused Agents tab is kept', async () => {
-  const ctx = await openCareRun({ careRun: null, route: `running/${R1}/details/agents` });
-  const { window } = ctx;
-  const dev = tabOf(window, 'agents');
-  assert.ok(dev.classList.contains('active'), 'no careRun: dev\'s tab');
-  assert.equal(dev.dataset.minLevel, 'expert');
-  assert.equal(window.document.querySelector('#run-detail .run-agents-now'), null, 'and no line');
-  dev.focus();
-  frame(ctx, D2_FRAME());
-  await settle(window, 8);
-  const tab = tabOf(window, 'agents');
-  assert.equal(tab.hidden, false);
-  assert.equal(tab.dataset.minLevel, 'simple', 'rebuilt with the run\'s level');
-  assert.ok(tab.classList.contains('active'), 'the open tab is kept');
-  assert.equal(secOf(window, 'agents').hidden, false);
-  assert.ok(secOf(window, 'agents').querySelector('.run-agents'), 'the role rows are in it');
-  assert.equal(window.document.activeElement, tab, 'focus stays on the Agents tab, never <body>');
-  assert.equal(window.document.querySelectorAll('#run-detail .rd-tab[data-sec="agents"]').length, 1);
-  frame(ctx, D2_FRAME());
-  await settle(window, 8);
-  assert.equal(tabOf(window, 'agents'), tab, 'rebuilt once: the same tab button');
-  assert.ok(tab.classList.contains('active'));
-});
-
-test('slice 10 (D4): #running/ID/details/agents with the flag on opens the Agents tab, at Simple too', async () => {
-  const ctx = await openCareRun({ route: 'new' });
-  const { window } = ctx;
-  window.document.documentElement.dataset.level = 'simple';
-  go(window, `running/${R1}/details/agents`);
-  await settle(window, 8);
-  const active = window.document.querySelector('#run-detail .rd-tab.active');
-  assert.equal(active.dataset.sec, 'agents');
-  assert.equal(secOf(window, 'agents').hidden, false);
-  assert.equal(secOf(window, 'overview').hidden, true);
-  assert.ok(secOf(window, 'agents').querySelector('.run-agents .plan-check-row'), 'with the role rows');
-});
-
-test('D2 (D10, D16): the facts paint from /slice once each; a done-key change asks again exactly once, an identical frame never', async () => {
-  const ctx = await openCareRun();
-  const { window } = ctx;
-  const d = window.document;
-  const facts = d.querySelectorAll('#run-detail .rd-run-facts');
-  assert.equal(facts.length, 1);
-  assert.equal(facts[0].closest('.rov-extra').nextElementSibling, d.querySelector('#run-detail .rd-run-agents'), 'its shell is before the Agents box (run 08, D22)');
-  const shell = facts[0].closest('.rov-extra');
-  assert.equal(shell.parentElement.firstElementChild, shell, 'the facts shell leads the blocks under the Details strip');
-  assert.equal(shell.firstElementChild.hidden, true, 'no stop line: its home is hidden');
-  const ov = secOf(window, 'overview').closest('.rd') || d.querySelector('#run-detail');
-  assert.equal((ov.textContent.match(/Starts from/g) || []).length, 1);
-  for (const id of ['R-po-1', 'R-arch-10']) assert.equal([...ov.querySelectorAll('.plan-check-id')].filter((x) => x.textContent === id).length, 1, id);
-  await d2OpenTab(window, 'agents');   // slice 10: the rows, and their stored detail, are on the Agents tab
-  const planner = [...secOf(window, 'agents').querySelectorAll('.run-agents .plan-check-row')].find((r) => r.querySelector('.plan-check-label').textContent === 'Planner');
-  assert.equal(planner?.querySelector('.plan-check-detail').textContent, 'plan v2 · after the plan review');
-  await d2OpenTab(window, 'overview');   // the done-key refetch is the Overview's
-  const before = sliceGets(ctx);
   frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: d2Manifest(D2_CARE), steps: d2Steps(),
-    active: [{ nodeId: 'n_tests', executionId: 'x:n_tests:1' }], subAgents: SUBS() });
+    active: [{ nodeId: 'n_tests', executionId: 'x:n_tests:1' }], subAgents: SUBS(), branch: { source: 'main', feature: 'f/2', worktreeDir: '/tmp/wt' } });
+  go(window, `running/${R1}`);
   await settle(window, 8);
-  assert.equal(sliceGets(ctx), before, 'an identical frame asks nothing');
-  frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: d2Manifest(D2_CARE),
-    steps: d2Steps(['n_clarify', 'n_plan', 'n_roles', 'n_refine', 'n_tests'], 'n_impl'), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:1' }], subAgents: SUBS() });
-  await settle(window, 8);
-  assert.equal(sliceGets(ctx), before + 1, 'a done-key change asks once');
-  assert.equal(d.querySelectorAll('#run-detail .rd-run-facts').length, 1);
-});
-
-test('D2 (D16): a /slice 500 creates no facts node; flag on, an unmarked feature or a dev run: no node, no refetch on done keys', async () => {
-  const fail = await bootRunning();
-  applyFlags({ shaperSmallRuns: true }, fail.window.document);
-  const boot500 = fail;
-  boot500.box.slice = null;
-  const orig = boot500.window.fetch;
-  boot500.window.fetch = (u, o) => (/\/slice$/.test(String(u)) ? (boot500.calls.push({ url: String(u) }), Promise.resolve({ ok: false, status: 500, json: async () => ({ error: 'boom' }) })) : orig(u, o));
-  globalThis.fetch = boot500.window.fetch;
-  frame(boot500, { type: 'run-created', runId: R1, title: 'Export', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
-  frame(boot500, { type: 'state', runId: R1, id: P1, status: 'running', stepper: d2Manifest(D2_CARE), steps: d2Steps(), active: [{ nodeId: 'n_tests', executionId: 'x:n_tests:1' }] });
-  go(boot500.window, `running/${R1}`);
-  await settle(boot500.window, 8);
-  assert.ok(sliceGets(boot500) >= 1, 'it asked');
-  assert.equal(boot500.window.document.querySelector('#run-detail .rd-run-facts'), null);
-
-  const { owns, startsFrom, stored, ...unmarked } = D2_SLICE;
-  assert.ok(owns && startsFrom && stored);
-  for (const slice of [unmarked, null]) {
-    const ctx = await openCareRun({ slice });
-    const before = sliceGets(ctx);
-    assert.equal(ctx.window.document.querySelector('#run-detail .rd-run-facts'), null);
-    frame(ctx, { type: 'state', runId: R1, id: P1, status: 'running', stepper: d2Manifest(D2_CARE),
-      steps: d2Steps(['n_clarify', 'n_plan', 'n_roles', 'n_refine', 'n_tests'], 'n_impl'), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:1' }] });
-    await settle(ctx.window, 8);
-    assert.equal(sliceGets(ctx), before, 'no refetch for a run without owns');
-    assert.equal(ctx.window.document.querySelector('#run-detail .rd-run-facts'), null);
-  }
-});
-
-test('D2: flag off: no .rd-run-facts, no /slice ask from the Overview, dev\'s Agents tab and tab order', async () => {
-  const ctx = await openCareRun({ flag: false });
-  const { window } = ctx;
-  assert.equal(window.document.querySelector('#run-detail .rd-run-facts'), null);
-  assert.equal(window.document.querySelector('#run-detail .rd-run-subagents'), null);
+  const d = window.document;
+  assert.equal(d.querySelector('#run-detail .rd-run-agents'), null);
+  assert.equal(d.querySelector('#run-detail .rd-run-facts'), null);
+  assert.equal(d.querySelector('#run-detail .run-agents-now'), null);
   assert.equal(tabOf(window, 'agents').hidden, false);
-  assert.equal(visibleAgentsPlaces(window), 2, 'dev: the tab and C2\'s box');
-  assert.deepEqual([...window.document.querySelectorAll('#run-detail .rd-tab')].map((b) => b.dataset.sec),
+  assert.equal(tabOf(window, 'agents').dataset.minLevel, 'expert', 'dev\'s Agents tab, never the Shaper\'s Simple one');
+  assert.deepEqual([...d.querySelectorAll('#run-detail .rd-tab')].map((x) => x.dataset.sec),
     ['overview', 'task', 'diff', 'artifacts', 'actions', 'workflow', 'qa', 'logs', 'agents']);
+  assert.deepEqual(ctx.calls.slice(asked).filter((c) => c.url.includes('/api/shape/')), [], 'no Shaper read');
 });
 
 // --- The run time is the engine's elapsed clock; the summed step time is not shown on run cards ----
@@ -3261,65 +3125,6 @@ test('a live run whose state carries no elapsed figure still shows the summed ti
   } finally { c.restore(); }
 });
 
-// --- Shaper small runs s5 (R-arch-1): the run page head reads the member's shared run status ---------------------------
-const S5_MEMBER = (position, pipelineId, status, slice) => ({ position, title: `Slice ${position}`, pipelineId, ticketId: null, status,
-  pr: null, ticket: null, adhoc: false, after: null, slice: { kind: null, waitsFor: [], buildsOn: [], ...slice } });
-const S5_GROUP = (members) => [{ id: 'feat_s5', kind: 'feature', title: 'Charts', smallRuns: true, projectKey: null, planning: null,
-  cost: { usd: 0, byPipeline: {} }, members }];
-async function s5Groups(ctx, members) {
-  applyFlags({ shaperSmallRuns: true }, ctx.window.document);
-  ctx.box.groups = S5_GROUP(members);
-  frame(ctx, { type: 'run-groups-changed' });
-  await settle(ctx.window, 6);
-}
-/** The header state line's word, what it says after the word, and its dot (run page restyle run 08: no status block). */
-const s5HeadOf = (line) => ({ word: line.querySelector('.run-state-word').textContent,
-  detail: line.querySelector('.run-state-step').hidden ? '' : line.querySelector('.run-state-step').textContent.replace(/^ · /, ''),
-  dot: line.querySelector(':scope > .status-dot') });
-
-test('s5 run page head: a marked member with an open stop reads \'waiting for you\' with \'?\'; a done member keeps dev\'s head', async () => {
-  const ctx = await bootRunning();
-  await s5Groups(ctx, [S5_MEMBER(1, 'p0', 'done', { state: 'done' }), S5_MEMBER(2, 'p1', 'running', { state: 'questions', buildsOn: [1] })]);
-  frame(ctx, { type: 'run-created', runId: 'r1', title: 'Add dark mode', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
-  frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: V2_MANIFEST, steps: V2_STEPS(), active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:2' }], subAgents: [], totalCostUsd: 1 });
-  frame(ctx, { type: 'question', runId: 'r1', ...clarify() });
-  go(ctx.window, 'running/r1');
-  await settle(ctx.window, 8);
-  const screen = ctx.window.document.querySelector('#run-detail');
-  assert.equal(statusOf(screen).dataset.state, 'needs-you');
-  const head = s5HeadOf(statusOf(screen));
-  assert.equal(head.word, 'waiting for you');
-  assert.equal(head.dot.dataset.symbol, 'question');
-  assert.doesNotMatch(head.detail, /needs you/i, head.detail);
-  assert.match(stateLine(ctx.window).textContent, /^waiting for you/, 'the header state line reads the shared word');
-  assert.equal(stateLine(ctx.window).querySelector('.status-dot').dataset.symbol, 'question');
-
-  frame(ctx, { type: 'run-created', runId: 'r0', title: 'Slice one', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T09:00:00Z', kind: 'run' });
-  frame(ctx, { type: 'state', runId: 'r0', id: 'p0', status: 'done', endReached: true, stepper: V2_MANIFEST, steps: V2_STEPS().map((x) => ({ ...x, status: 'done' })), active: [], subAgents: [], totalCostUsd: 1 });
-  go(ctx.window, 'running/r0');
-  await settle(ctx.window, 8);
-  assert.equal(statusOf(screen).dataset.state, 'ready');
-  assert.match(s5HeadOf(statusOf(screen)).word, /^Ready/, 'the ship line stays (D9)');
-});
-
-test('s5 saved run page head: a marked member that failed reads the shared word \'failed\' with \'!\' and no dev state word', async () => {
-  const ctx = await bootRunning({ rows: [HISTORY_ROW, { ...HISTORY_ROW, id: 'p2', status: 'error' }] });
-  ctx.box.detail = { id: 'p2', body: { state: { id: 'p2', status: 'error', steps: [] }, results: null } };
-  await s5Groups(ctx, [S5_MEMBER(1, 'p0', 'done', { state: 'done' }), S5_MEMBER(2, 'p2', 'error', { state: 'error', buildsOn: [1] })]);
-  go(ctx.window, `history/${KEY}/p2`);
-  await settle(ctx.window, 10);
-  const block = ctx.window.document.querySelector('#hist-detail .hd-header > .run-state-line');
-  assert.ok(block, 'the saved page painted its state line');
-  assert.equal(block.dataset.state, 'failed');
-  const head = s5HeadOf(block);
-  assert.equal(head.word, 'failed');
-  assert.equal(head.dot.dataset.symbol, 'alert');
-  for (const seg of head.detail.split(' · ')) assert.ok(!/^failed$/i.test(seg), head.detail);
-  const line = ctx.window.document.querySelector('#hist-detail .run-state-line');
-  assert.match(line.textContent, /^failed/, 'the saved header state line reads the shared word');
-  assert.equal(line.querySelector('.status-dot').dataset.symbol, 'alert');
-});
-
 // --- the header state line -------------------------------------------------
 
 const stateLine = (window) => window.document.querySelector('#run-detail .rd-header > .run-state-line');
@@ -3374,18 +3179,32 @@ test('run page restyle 09, C4: the state line\'s facts say the project and the s
   assert.equal(npLine.querySelectorAll('.run-state-chips > .kind-chip').length, 1, 'one chip after a repaint');
 });
 
-// Run page restyle 09 (D23, I15): the question card above the tabs holds the view's one primary, in the Chat panel too.
-test('run page restyle 09, D23: the panel\'s bar has no Answer while a question waits; the card holds the one primary', async () => {
+// Run page restyle 09 (D23, I15) and #1747: the question card above the tabs holds the view's one primary.
+test('run page restyle 09, D23, #1747: the bar has no Answer while a question waits; Stop stays; the card holds the one primary', async () => {
   const ctx = await bootRunning();
   const rd = await openGlance(ctx);
-  rd.dataset.presentation = 'panel';                              // as presentRunScreenInPanel sets it
   frame(ctx, { type: 'question', runId: R1, ...clarify() });
   await settle(ctx.window, 6);
   assert.equal(rd.querySelector('.rd-questions').hidden, false, 'the question card shows');
   assert.equal(rd.querySelector('.rd-bar-end [data-model-action="answer"]'), null, 'no Answer in the bar');
+  assert.deepEqual([...rd.querySelectorAll('.rd-actions [data-model-action="answer"]')].filter((b) => !b.closest('[hidden], .hidden')), [], 'no Answer among the actions either');
+  assert.equal(!rd.querySelector('.rd-stop').closest('[hidden], .hidden'), true, 'Stop stays');
   const primaries = [...rd.querySelectorAll('.btn-primary')].filter((b) => !b.closest('[hidden]'));
   assert.equal(primaries.length, 1, primaries.map((b) => `${b.className}: ${b.textContent.trim()}`).join(' | '));
   assert.ok(primaries[0].closest('.rd-questions'), 'the card\'s own');
+});
+
+// U8 (moved from the removed run panel's view test): the only dotted graph wells are the Workflow tab's and the Live
+// workflow card's.
+test('U8: the only graph wells (dotted) are in the Workflow tab or the Live workflow card', async () => {
+  const ctx = await bootRunning();
+  const rd = await openGlance(ctx);
+  click(ctx.window, rd.querySelector('.rd-tab[data-sec="workflow"]'));
+  await settle(ctx.window, 6);
+  const wells = [...rd.querySelectorAll('.run-flow-wrap')];
+  assert.ok(wells.some((w) => w.closest('.rd-sec[data-sec="workflow"]')), 'the Workflow tab has its graph well');
+  assert.ok(wells.some((w) => w.closest('.rwf')), 'the Live workflow card has its well');
+  for (const w of wells) assert.ok(w.closest('.rd-sec[data-sec="workflow"], .rwf'), 'no dotted well outside the Workflow tab and the card');
 });
 
 test('the state line keeps focus across frames and jumps to the question', async () => {

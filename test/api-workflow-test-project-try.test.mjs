@@ -5,7 +5,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -279,7 +279,8 @@ test('run-root mode legacy: a try still keeps its checkout under its run root; a
     const br = JSON.parse(row.branch);
     assert.equal(br.runRootMode, 'detached', 'the legacy setting is ignored for a try');
     assert.equal(br.worktreeKept, true);
-    assert.ok(String(br.worktreeDir).toLowerCase().startsWith(join(wh, 'runs', entry.pipelineId).toLowerCase()), br.worktreeDir);
+    // createWorktree records the checkout under the realpath of its run root (macOS: /private/var, where tmpdir() says /var).
+    assert.ok(String(br.worktreeDir).toLowerCase().startsWith(join(realpathSync(wh), 'runs', entry.pipelineId).toLowerCase()), br.worktreeDir);
     assert.ok(existsSync(br.worktreeDir), 'kept for the checks');
 
     const other = templateRepo('wftplegacy', { branch: 'main', user: true, files: { 'README.md': '# l\n' } });

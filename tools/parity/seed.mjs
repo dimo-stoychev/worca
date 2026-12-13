@@ -2,7 +2,7 @@
 export const SEED_PROMPT = 'parity: add a hello file';
 export const SEED_CHAT_TEXT = 'parity: say hi';
 const SETTLED = new Set(['done', 'stopped', 'error', 'interrupted']);
-// The Shaper's plan stop (PLAN_ASK_KIND in src/core/shape/run.mjs). Kept local: the seed imports nothing from src/
+// A plan stop (PLAN_ASK_KIND in src/shared/ask-kinds.mjs). Kept local: the seed imports nothing from src/
 // (R-arch-3); test/parity-seed.test.mjs pins it to src.
 export const PLAN_ASK_KIND = 'plan';
 const AUTO_ASK_KIND = 'workflow';      // the Auto workflow's proposal (_autoAsk in src/core/orchestrator.mjs); New run defaults to Auto
@@ -83,7 +83,6 @@ export async function seed(t, { fetchImpl = fetch, helloImpl = helloRuns, pollMs
   // The one-time notices a first load would show and record seen (the welcome; #1450's role-defaults toast, which an
   // empty role shows on every new home): seen here, so no shot depends on whether that record beat the next reload.
   await call(t, fetchImpl, '/api/onboarding', { welcomeSeen: true, roleDefaultsNoticeSeen: true });
-  await call(t, fetchImpl, '/api/worca-level/ack', { what: 'welcome' });   // the level welcome is a boot-time modal too
   const { projects } = await call(t, fetchImpl, '/api/projects', { name: 'sandbox', path: t.projectPath });
   const project = projects.find((p) => p.name === 'sandbox');   // by name: macOS realpaths /var → /private/var
   const { thread } = await call(t, fetchImpl, '/api/ask/threads', { title: 'parity thread' });

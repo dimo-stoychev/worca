@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isBitbucketHost, parseBitbucketPrUrl, parseBitbucketIssueUrl, bitbucketPrUrl } from '../src/shared/bitbucket-remote.mjs';
-import { parseRemoteUrl, forgeOf, forgeOfPrUrl, prNumberFromUrl, remoteRepoSlug, sameRepo, FORGE_LABEL } from '../src/core/forge.mjs';
+import { parseRemoteUrl, forgeOf, forgeOfPrUrl, prNumberFromUrl, remoteRepoSlug, sameRepo, FORGE_LABEL, REST_PR_FORGES } from '../src/core/forge.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
 const ID = { host: 'bitbucket.org', owner: 'acme', repo: 'api' };
@@ -59,4 +59,11 @@ test('parseBitbucketIssueUrl: /issues/N with and without a slug tail; a pull-req
     'https://bitbucket.org/acme/api/issues',
     undefined,
   ]) assert.equal(parseBitbucketIssueUrl(bad), null, String(bad));
+});
+
+// Moved from the old Shaper's shape-follow-ups.test.mjs (plan 08, 08-12a): the forges whose PR bodies are edited
+// over REST, not by `gh`.
+test('REST_PR_FORGES: Azure, Bitbucket and Bitbucket Server', () => {
+  assert.ok(REST_PR_FORGES instanceof Set);
+  assert.deepEqual([...REST_PR_FORGES].sort(), ['azure', 'bitbucket', 'bitbucket-server']);
 });

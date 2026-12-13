@@ -460,7 +460,7 @@ model {
         }
         planReviewer = agent 'Plan Review'
         decomposer = agent 'Decompose' {
-          description 'Splits a plan into vertical-slice tasks, one implementer each.'
+          description 'Splits a plan into tasks, one implementer each.'
         }
         implementer = agent 'Implementation' {
           description 'Follows the approved plan with no deviation, using TDD (red-green-refactor).'

@@ -212,11 +212,11 @@ test('hand edits below the top level never make a locked write throw', async () 
   assert.deepEqual([plain(s.projects), s.retired, plain(s.secrets)], [{}, ['billing'], {}]);
 });
 
-// ── secretVault on: removal everywhere and the load-time orphan sweep release their vault entries ──────────────────
+// ── vault on: removal everywhere and the load-time orphan sweep release their vault entries ──────────────────
 const { vaultOn, vaultOf } = await import('./helpers/mcp-store-fixtures.mjs');
 const { isVaultRef } = await import('../src/core/secrets/refs.mjs');
 
-test('flag on: removeServerEverywhere leaves no vault entry for the server', () => vaultOn(async () => {
+test('vault on: removeServerEverywhere leaves no vault entry for the server', () => vaultOn(async () => {
   const def = await addManualServer('pg', PG_RAW);
   put('sets', { sets: { billing: { name: 'Billing', slug: 'billing', members: [] }, shop: { name: 'Shop', slug: 'shop', members: [] } } });
   await putMember('billing', 'manual:pg', { values: { database: 'postgresql://ro@db/b' }, secrets: { password: 'pw-vault-1' } }, { def });
@@ -226,7 +226,7 @@ test('flag on: removeServerEverywhere leaves no vault entry for the server', () 
   assert.equal((await vaultOf().list()).length, 0);
 }));
 
-test('flag on: a hand-orphaned vaulted record leaves no entry after the next locked write', () => vaultOn(async () => {
+test('vault on: a hand-orphaned vaulted record leaves no entry after the next locked write', () => vaultOn(async () => {
   const def = await addManualServer('pg', PG_RAW);
   put('sets', { sets: { billing: { name: 'Billing', slug: 'billing', members: [] } } });
   await putMember('billing', 'manual:pg', { values: { database: 'postgresql://ro@db/b' }, secrets: { password: 'pw-vault-3' } }, { def });

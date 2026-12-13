@@ -62,6 +62,8 @@
   --on-signal:light-dark(#19191B,#19191B);   /* the '?' / '!' glyph on the flat --amber / --red: 7.3:1 / 5.5:1 */
   --line:light-dark(#ECECEA,#2A2A2A);
   --line-2:light-dark(#E3E3E0,#3A3A3A);
+  /* The mid grey of the chat's agents line: its tree characters and the band that sweeps its words; dark at 3:1 on --panel. */
+  --group-line:light-dark(#B9B9B5,#686866);
   /* The run status line (runs/run-line.css): the stretch that runs again, and a dot to go. Fills, not text (Q9). */
   --rl-soft:light-dark(#9C9C9D,#8A8A8A);
   --rl-todo:light-dark(#A9A9A5,#6E6E6E);
@@ -126,7 +128,17 @@
   --stage-tick-ink:color-mix(in srgb,var(--stage-handle) 60%,transparent);
   --seq:light-dark(#B7B7BC,#8E8E8E);   /* text role too (.ask-thinking-meter): 4.85:1 on panel */
   --t-md:light-dark(#5B8DEF,#7FA6F5);
+  /* The group card's asks blue (design 2026-12): the line, bubble, action row and Runs-tab rail of a run that asks. */
+  --ask:light-dark(#5B8DEF,#7FA6F5);--ask-bg:light-dark(#DEE8FB,#1E2A44);--ask-ink:light-dark(#2A4F9E,#A9C1F7);--ask-disc:light-dark(#9DBBF5,#4E6FAF);
   --t-md-bg:light-dark(#E4ECFD,#1E2A44);
+  /* The chat's widget cards (docs/design-system.md › Chat widgets, redesign 2026-12-09): one orange accent on the grey scale.
+     --cwg-accent fills what happens now (a working mark, the step's bubble, the primary button), with --cwg-on-accent on it;
+     --cwg-accent-ink is the large accent word (Needs you) and the lines removed; --cwg-accent-text the small accent text on
+     --cwg-accent-bg (a pressed button); --cwg-fill the raised grey of a second button; --cwg-mid a piece's total, a dashed
+     ring and a paused knob; --cwg-ink-3 the quiet text (4.5:1 on --panel in both modes, which --ink-3 is not in light). */
+  --cwg-accent:light-dark(#F26B3A,#F26B3A);--cwg-on-accent:light-dark(#1B0E07,#1B0E07);--cwg-accent-ink:light-dark(#D9480F,#F26B3A);
+  --cwg-accent-text:light-dark(#B03A0A,#F47A4A);--cwg-accent-bg:light-dark(#FBE2D6,#3B2114);
+  --cwg-fill:light-dark(#F1F1EF,#262626);--cwg-mid:light-dark(#8F8F8F,#707070);--cwg-ink-3:light-dark(#707070,#8A8A8A);
   --t-json:light-dark(#9B7BEA,#B39BF2);
   --t-json-bg:light-dark(#EEE8FC,#2A2342);
   --t-void:light-dark(#A2A2A8,#8A8A8A);
@@ -185,21 +197,30 @@
   --r-xs:4px;               /* chips, badges, tags, inner segments, bar ends */
   --r-sm:6px;               /* controls: buttons, inputs, selects, segment containers, menu items, tooltips */
   --r-md:8px;               /* cards, panels, dialogs, menus, popovers */
-  --r-lg:12px;              /* the chat composer shell and the run page's cards (.rov-card, .rov-strip) */
-  --r-pill:999px;           /* switch tracks only, and the run status line (.rl-: track, fills, bubble, cells, round chip) */
+  --r-lg:12px;              /* the chat composer shell, the raised chat cards (.rpc-card), the run page's cards (.rov-card, .rov-strip) and every card beside a chat: the widget column's and its run cards (.chat-run-card), the live strip (.chat-live-strip) */
+  --r-pill:999px;           /* switch tracks, the run status line (.rl-: track, fills, bubble, cells, round chip) and the chat widget cards' pills (buttons, bars, a folded run, the chip) */
+  --r-widget:28px;          /* a chat widget card and a followed run's card (.chat-widget, .chat-run-card): the one large corner */
   --r-card:var(--r-md);
   --r-ctrl:var(--r-sm);
   --scrollbar-w:10px;        /* the width in shell/scrollbars.css; the Chat transcript has its own (--chat-scrollbar-w, chat/chat-shell.css) */
   /* Type scale (docs/design-system.md › Type): one scale, no half sizes. 11 is the floor. */
-  --fs-caption:11px;--fs-meta:12px;--fs-body:13px;--fs-section:15px;--fs-subpage:18px;--fs-page:22px;--fs-stat:22px;--fs-display:28px;--fs-hero:32px;
+  --fs-caption:11px;--fs-meta:12px;--fs-body:13px;--fs-section:15px;--fs-subpage:18px;--fs-page:22px;--fs-stat:22px;--fs-display:28px;--fs-hero:32px;--fs-figure:44px;--fs-clock:64px;
   --lh-body:1.5;--lh-title:1.25;
   --shadow-pop:0 6px 28px light-dark(rgba(25,25,27,.10),rgba(0,0,0,.55)),0 1px 2px light-dark(rgba(25,25,27,.06),rgba(0,0,0,.4));
   --shadow-sheet:0 18px 60px light-dark(rgba(25,25,27,.14),rgba(0,0,0,.65)),0 2px 6px light-dark(rgba(25,25,27,.06),rgba(0,0,0,.4));
   --shadow-menu:0 12px 34px light-dark(rgba(25,25,27,.12),rgba(0,0,0,.8));
   --shadow-dock:0 -8px 24px light-dark(rgba(25,25,27,.08),rgba(0,0,0,.45));   /* a panel docked at the bottom (step log drawer) */
   --knob-shadow:0 1px 3px light-dark(rgba(0,0,0,.18),rgba(0,0,0,.6));
+  --shadow-raised:0 1px 2px light-dark(rgba(0,0,0,.06),rgba(0,0,0,.4));   /* the raised chat cards only (.rpc-card) */
+  /* The cards beside a chat only (.chat-widget, .chat-run-card): a soft halo around the card and a deeper shadow under
+     it. Each layer ends 9px from the card's sides (the column clips there) and the lower one about 19px under it, which
+     the 32px between two runs hold; inside a run the next card covers it. */
+  --shadow-widget:0 2px 8px light-dark(rgba(25,25,27,.07),rgba(0,0,0,.5)),0 10px 18px -9px light-dark(rgba(25,25,27,.18),rgba(0,0,0,.8));
   /* Spacing (docs/design-system.md › Spacing): one card padding, one compact padding for tiles and list cards. */
   --pad-card:24px;--pad-tile:16px;
+  /* Bar heights, border included (› Spacing): the top bar, the logo row and the tool panel's tab strip share one line;
+     the chat head and the tool panel's first bar under the strip share the next. */
+  --topnav-h:48px;--chat-head-h:52px;
   /* Named color-mix recipes (› Colour): a recipe used twice is a token. Per-element ones (var(--c), currentColor) stay inline. */
   --btn-hover:color-mix(in srgb,var(--ink) 7%,var(--panel));
   --quiet-hover:color-mix(in srgb,var(--ink) 7%,light-dark(rgba(0,0,0,0),rgba(237,237,237,.08)));   /* ink 7% in light; about 14% in dark, where 7% is lost on the black page */

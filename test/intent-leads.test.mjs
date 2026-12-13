@@ -6,8 +6,10 @@ import { INTENT_LEADS, stripIntentLead } from '../src/shared/intent-leads.mjs';
 import { answererLeadKeys } from '../src/shared/answerer.mjs';
 import { INTENTS, workflowLead } from '../ui/public/chat/intent.mjs';
 
-test('the composer sends exactly the shared leads', () => {
-  assert.deepEqual(Object.keys(INTENTS).sort(), Object.keys(INTENT_LEADS).sort());
+// Plan 08, 08-4: the composer no longer offers the Shaper; its lead stays shared for the old story reader until 08-12a.
+test('the composer sends exactly the shared leads, the Shaper\'s aside', () => {
+  assert.equal(INTENTS.shape, undefined);
+  assert.deepEqual(Object.keys(INTENTS).sort(), Object.keys(INTENT_LEADS).filter((id) => id !== 'shape').sort());
   for (const [id, it] of Object.entries(INTENTS)) assert.equal(it.lead, INTENT_LEADS[id], id);
 });
 
@@ -24,14 +26,14 @@ test('stripIntentLead drops a lead line and its blank line, and nothing else', (
 // The role line (the composer's role picker): one paragraph right after the Shaper lead, for the model only.
 const LEAD = INTENT_LEADS.shape;
 
-test('R-po-1: shapeRoleLine words every lead key the flag allows, and refuses any other', () => {
+test('R-po-1: shapeRoleLine words every lead key, and refuses any other (Compliance went with the small-runs flag)', () => {
   assert.equal(shared.SHAPE_ROLE_PREFIX, 'Asking as: ');
-  assert.equal(shared.shapeRoleLine('compliance'), 'Asking as: compliance.');
-  for (const key of answererLeadKeys({ smallRuns: true })) {
+  for (const key of answererLeadKeys()) {
     assert.equal(shared.shapeRoleLine(key), `Asking as: ${key}.`);
     assert.equal(shared.parseShapeRoleLine(`Asking as: ${key}.`), key);
   }
-  for (const bad of ['boss', 'release', 'Compliance', 'toString', '', null, undefined]) {
+  assert.equal(shared.parseShapeRoleLine('Asking as: compliance.'), null);
+  for (const bad of ['compliance', 'boss', 'release', 'Compliance', 'toString', '', null, undefined]) {
     assert.throws(() => shared.shapeRoleLine(bad), TypeError, String(bad));
   }
 });
@@ -46,7 +48,8 @@ test('parseShapeRoleLine matches the exact line only', () => {
 
 test('stripIntentLead drops the role paragraph after the Shaper lead (the chat title never shows it)', () => {
   assert.equal(stripIntentLead(`${LEAD}\n\nAsking as: qa.\n\nUploads fail`), 'Uploads fail');
-  assert.equal(stripIntentLead(`${LEAD}\n\nAsking as: compliance.`), '');
+  assert.equal(stripIntentLead(`${LEAD}\n\nAsking as: qa.`), '');
+  assert.equal(stripIntentLead(`${LEAD}\n\nAsking as: compliance.`), 'Asking as: compliance.', 'no lead any more: kept');
   assert.equal(stripIntentLead(`${LEAD}\n\nAsking as: ux.\n\nUploads fail\n\nOn large files`), 'Uploads fail\n\nOn large files');
 });
 
@@ -63,15 +66,3 @@ test('a typed "Asking as:" anywhere but the exact paragraph right after the Shap
   keep(`${LEAD}\n\nAsking as: qa.\n\nAsking as: ux.`, 'Asking as: ux.');   // one role paragraph, not every one
 });
 
-test('stripping the role line does not read the flag: the same result with the flag off and on', () => {
-  const prev = process.env.WORCA_FLAGS;
-  const text = `${LEAD}\n\nAsking as: compliance.\n\nUploads fail`;
-  try {
-    for (const flags of [undefined, 'shaperSmallRuns']) {
-      if (flags === undefined) process.env.WORCA_FLAGS = '-shaperSmallRuns'; else process.env.WORCA_FLAGS = flags;
-      assert.equal(stripIntentLead(text), 'Uploads fail', String(flags));
-    }
-  } finally {
-    if (prev === undefined) delete process.env.WORCA_FLAGS; else process.env.WORCA_FLAGS = prev;
-  }
-});

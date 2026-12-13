@@ -98,7 +98,7 @@ for it, which you review before it runs. More in [Runs](docs/runs.md).
 | Runs | Pause and resume across restarts, live view, logs, one-click PRs, Watch PR, run on the source branch | [Runs](docs/runs.md) |
 | | Workflow editor, built-in agents, script cards, the composer chat, sharing workflows | [Workflows](docs/workflows.md), [Scripts](docs/scripts.md) |
 | | Run presets: save a New run setup and reuse it | [Run presets](docs/run-presets.md) |
-| | Shaper: shape a thin or large task before anything is built | [Shaper](docs/shape-it-first.md) |
+| | Shaper: turn a large task into plans before anything is built | [Shaper](docs/workflows.md#shaper) |
 | | Scheduled runs and run trains | [Scheduled runs](docs/scheduled-runs.md) |
 | | Away mode: Worca answers what a run waits on while you are away | [Away mode](docs/away-mode.md) |
 | Outputs | Presentation decks, Architecture (C4) models, Promo videos | [Workflows](docs/workflows.md#presentations) |

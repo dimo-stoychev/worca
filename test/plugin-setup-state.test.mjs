@@ -106,7 +106,7 @@ test('pluginSetupState: required fields still empty per task source, profile and
   ]);
 });
 
-test('flag on: a vaulted required secret the vault cannot read right now is not listed as missing', async () => {
+test('vault on: a vaulted required secret the vault cannot read right now is not listed as missing', async () => {
   const { mkdtempSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { fakeVault } = await import('./helpers/vault-on.mjs');

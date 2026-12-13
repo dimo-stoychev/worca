@@ -145,4 +145,11 @@ test('Simple lists Auto, Default and the workflows saved from chat (origin auto)
   assert.equal(sel.value, 'wf_default', 'the selection is kept');
   await setLevel('advanced', 'simple');
   assert.deepEqual(optionIds(sel), ['wf_auto', 'wf_default', 'wf_chat', 'wf_mine', 'wf_plug'], 'Advanced: every saved workflow');
+  // The workflow already wanted stays listed in Simple whatever it is: a non-default value is never hidden from its run.
+  sel.value = 'wf_mine';
+  sel.dispatchEvent(new window.Event('change'));
+  await tick(10);
+  await setLevel('simple', 'advanced');
+  assert.deepEqual(optionIds(sel), ['wf_auto', 'wf_default', 'wf_chat', 'wf_mine'], 'Simple keeps the wanted workflow');
+  assert.equal(sel.value, 'wf_mine');
 });

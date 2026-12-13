@@ -79,9 +79,12 @@ test('enable (here) → scopes lists the project → GET /api/team-metrics shape
   const r = await get(`/api/team-metrics?scope=project:${gwKey}&range=this-month`);
   assert.equal(r.status, 200);
   const j = await r.json();
-  assert.deepEqual(Object.keys(j).sort(), ['aggregate', 'display', 'fetchError', 'humanRateUsd', 'records', 'refresh', 'scope', 'stats', 'sync', 'viewer']);
-  assert.deepEqual(j.display, { levels: false }, 'no policy: levels are off');
+  assert.deepEqual(Object.keys(j).sort(), ['aggregate', 'fetchError', 'humanRateUsd', 'records', 'refresh', 'scope', 'stats', 'sync', 'viewer']);
+  assert.equal('display' in j, false, 'no display block: the page has no levels to switch');
   assert.equal(j.humanRateUsd, 35);
+  for (const [m, p] of [['GET', '/api/worca-level'], ['POST', '/api/worca-level/ack'], ['POST', '/api/worca-level/events']]) {
+    assert.equal((await fetch(`${base}${p}`, { method: m, headers: JSONH, ...(m === 'POST' ? { body: '{}' } : {}) })).status, 404, `the levels routes are gone: ${m} ${p}`);
+  }
   assert.equal(typeof j.aggregate.kpis.savedUsd, 'number');
   assert.equal(j.scope.slug, 'gateway');
   assert.equal(j.records.length, 1);
@@ -90,7 +93,7 @@ test('enable (here) → scopes lists the project → GET /api/team-metrics shape
   assert.equal(j.sync[0].pending, 0);
 });
 
-test('viewer: a local install names the git user and their actor key; a per-person sign-in names nobody', { skip }, async () => {
+test('viewer: a local install names the git user and their actor key; a per-person sign-in names the signed-in person and their key', { skip }, async () => {
   const local = (await (await get(`/api/team-metrics?scope=project:${gwKey}&range=this-month`)).json()).viewer;
   assert.deepEqual(local.names, ['m dev']);
   assert.match(local.actorKey, /^[0-9a-f]{16}$/);
@@ -99,7 +102,8 @@ test('viewer: a local install names the git user and their actor key; a per-pers
   process.env.WORCA_IDENTITY_TRUSTED_PROXIES = '127.0.0.1,::1';
   try {
     const shared = await (await fetch(`${base}/api/team-metrics?scope=project:${gwKey}&range=this-month`, { headers: { 'x-test-user': 'ada@example.com' } })).json();
-    assert.deepEqual(shared.viewer, { names: [], actorKey: null });
+    const { sharedPersonKey } = await import('../src/core/metrics/record.mjs');
+    assert.deepEqual(shared.viewer, { names: ['ada@example.com'], actorKey: sharedPersonKey('ada@example.com') });
     process.env.WORCA_IDENTITY_NAME = 'Operator Olga';
     delete process.env.WORCA_IDENTITY_HEADER;
     const operator = (await (await get(`/api/team-metrics?scope=project:${gwKey}&range=this-month`)).json()).viewer;
@@ -249,4 +253,34 @@ test('groupBy=tag:client: per-tag rows summing to the total; tag= narrows; the A
   const tools = createAskTools({ buildCatalog: async () => ({ projects: [], workspaces: [], workflows: [] }), pinnedScope: () => null, redact: redactAskText, limits: ASK_LIMITS, metrics: deps.metrics });
   const out = await tools.call('get_team_metrics', { projectKey: gwKey, range: 'this-month', groupBy: 'tag:client', filter: { tags: ['client:acme'] } });
   assert.deepEqual(out.breakdowns.tag.map((b) => [b.label, b.usd]), narrowed.breakdowns.tag.map((b) => [b.label, b.usd]));
+});
+
+test('an @shared record whose name started a run here is served with actorName; the actor key is unchanged', { skip }, async () => {
+  const { getDb } = await import('../src/core/db.mjs');
+  const { sharedPersonKey } = await import('../src/core/metrics/record.mjs');
+  const { id } = await seedPipeline(gw, { title: 'by ada', status: 'done' });
+  getDb().prepare('UPDATE pipelines SET started_by = ? WHERE id = ?').run('Ada Lovelace', id);
+  const actor = `${sharedPersonKey('Ada Lovelace')}@shared`;
+  await sync.writeOutbox('gateway', makeRecord({ id: 'sh1', project: 'gateway', startedAt: new Date().toISOString(), usd: 1, actor }));
+  await sync.flushSlug('gateway');
+  const j = await (await get(`/api/team-metrics?scope=project:${gwKey}&range=this-month&groupBy=actor`)).json();
+  const rec = j.records.find((r) => r.id === 'sh1');
+  assert.equal(rec.actor, actor);
+  assert.equal(rec.actorName, 'Ada Lovelace');
+  const rows = j.aggregate.breakdowns.actor.rows ?? j.aggregate.breakdowns.actor;
+  assert.equal(rows.find((r) => r.key === actor).label, 'Ada Lovelace');
+});
+
+test('a laptop run with the same person key joins the @shared row, in the page and the Ask tool', { skip }, async () => {
+  const { sharedPersonKey } = await import('../src/core/metrics/record.mjs');
+  const { defaultMetricsDeps } = await import('../src/core/ask/metrics-deps.mjs');
+  const actorKey = sharedPersonKey('Ada Lovelace');
+  await sync.writeOutbox('gateway', { ...makeRecord({ id: 'lap1', project: 'gateway', startedAt: new Date().toISOString(), usd: 2, actor: 'Ada L' }), actorKey });
+  await sync.flushSlug('gateway');
+  const j = await (await get(`/api/team-metrics?scope=project:${gwKey}&range=this-month&groupBy=actor`)).json();
+  assert.equal(j.records.find((r) => r.id === 'sh1').person, 'Ada L');
+  const { agg } = await defaultMetricsDeps().metrics.read({ kind: 'project', id: gwKey }, { range: 'this-month', groupBy: 'actor' });
+  for (const rows of [j.aggregate.breakdowns.actor, agg.breakdowns.actor]) {
+    assert.deepEqual([rows.find((r) => r.key === 'Ada L').runs, rows.some((r) => r.key === `${actorKey}@shared`)], [2, false]);
+  }
 });

@@ -289,7 +289,7 @@ test('engine: on Cursor the row\'s picker opens on Cursor, and there is no sub-a
   assert.equal(ctx.doc.querySelector('#agents-rows .step-subagent').closest('.select-wrap').hidden, true);
 });
 
-for (const [engine, label] of [['gemini', 'Gemini CLI'], ['qwen', 'Qwen Code']]) {
+for (const [engine, label] of [['gemini', 'Antigravity (AGY)'], ['qwen', 'Qwen Code']]) {
   test(`engine: ${label} is offered (beta); it sends engine ${engine} and says helper jobs run on Claude`, async () => {
     const ctx = await boot({ run: (_body, n) => ok({ runId: `r${n}` }) });
     const doc = ctx.doc;

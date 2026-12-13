@@ -16,7 +16,7 @@ test('registryPortsFn resolves builtin ports and synthesizes the await gate', ()
 
 test('the real-sidecar helper mirrors the registry', () => {
   const metas = realAgentMetas();
-  assert.equal(metas.length, 37);
+  assert.equal(metas.length, 36);   // M5 (D13): the feature verifier and the three requirements agents left
   const a = realPortsFn()({ id: 'n', kind: 'agent', key: 'reviewer', x: 0, y: 0, config: {} });
   const b = registryPortsFn(loadAgentRegistry(undefined, { userAgentsDir: null }))(
     { id: 'n', kind: 'agent', key: 'reviewer', x: 0, y: 0, config: {} });

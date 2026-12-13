@@ -179,6 +179,14 @@ test('writeState UPSERT preserves creation-immutable columns absent from a later
   assert.equal(row.started_at, '2026-06-01T00:00:00Z', 'started_at preserved (A11a)');
 });
 
+test('started_by_source is written once, read back by rowToState, and survives a later upsert that lacks it', async () => {
+  const { readPipelineStateById } = await import('../src/core/artifacts.mjs');
+  await writeState('/d-cccc4444', fullState({ id: 'cccc4444', startedBy: 'ada@x.com', startedBySource: 'header' }));
+  await writeState('/d-cccc4444', fullState({ id: 'cccc4444', status: 'done', phase: 'done' }));
+  assert.equal(getDb().prepare('SELECT started_by_source FROM pipelines WHERE id = ?').get('cccc4444').started_by_source, 'header');
+  assert.equal((await readPipelineStateById('cccc4444')).startedBySource, 'header');
+});
+
 // A11(a) + 3.5 fix — base_name/date_prefix are the one createPipeline-owned pair
 // that the orchestrator sets LATER (orchestrator.mjs:351-352), not in
 // createPipeline's INSERT (§0.2). They must FILL from a later writeState

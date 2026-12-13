@@ -35,34 +35,3 @@ test('ask_question is listed only with deps.chatQuestions (other chats keep thei
   const names = on.list().map((d) => d.name);
   assert.equal(names[names.length - 1], 'ask_question', 'appended at the end');
 });
-
-test('validateQuestion: optional heading and why — trimmed, kept only when given, one line, bounded', () => {
-  const base = { answer: 'choice', question: 'Which?', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] };
-  const plain = validateQuestion(base).card;
-  assert.equal('heading' in plain, false);
-  assert.equal('why' in plain, false);
-  const withBoth = validateQuestion({ ...base, heading: '  Your turn: plan it first?  ', why: ' Because. ' });
-  assert.equal(withBoth.ok, true);
-  assert.equal(withBoth.card.heading, 'Your turn: plan it first?');
-  assert.equal(withBoth.card.why, 'Because.');
-  assert.equal(validateQuestion({ ...base, heading: 'x'.repeat(80) }).ok, true);
-  assert.deepEqual(validateQuestion({ ...base, heading: 'x'.repeat(81) }).errors, ['heading must be one line (≤ 80)']);
-  assert.deepEqual(validateQuestion({ ...base, heading: 'a\nb' }).errors, ['heading must be one line (≤ 80)']);
-  assert.deepEqual(validateQuestion({ ...base, heading: 7 }).errors, ['heading must be one line (≤ 80)']);
-  assert.equal(validateQuestion({ ...base, why: 'x'.repeat(200) }).ok, true);
-  assert.deepEqual(validateQuestion({ ...base, why: 'x'.repeat(201) }).errors, ['why must be one line (≤ 200)']);
-  assert.deepEqual(validateQuestion({ ...base, why: 'a\nb' }).errors, ['why must be one line (≤ 200)']);
-  assert.equal(validateQuestion({ ...base, flow: 'shape-choice' }).card.flow, undefined, 'flow is the server\'s alone');
-});
-
-test('questionEventPrompt: a shape-choice card adds one follow sentence; other cards stay byte-identical', () => {
-  const { card } = validateQuestion({ answer: 'choice', question: 'Which?', options: [{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }] });
-  const plain = questionEventPrompt({ cardId: 'card_1', card, answerText: 'Beta', choice: 'b' });
-  assert.equal(plain, '[worca event] question card card_1 answered: option "b" ("Beta"). The question was "Which?". Continue from the answer.');
-  const sc = { ...card, flow: 'shape-choice' };
-  const shaper = questionEventPrompt({ cardId: 'card_1', card: sc, answerText: 'Use Shaper', choice: 'use_shaper' });
-  assert.ok(shaper.startsWith('[worca event] question card card_1 answered: option "use_shaper"'));
-  assert.ok(shaper.endsWith('Now propose_run the same task with `shape` and the perspectives you judged.'));
-  const asIs = questionEventPrompt({ cardId: 'card_1', card: sc, answerText: 'Run as is', choice: 'run_as_is' });
-  assert.ok(asIs.endsWith('Now propose_run the same task without `shape`.'));
-});

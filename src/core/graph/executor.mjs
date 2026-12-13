@@ -33,8 +33,6 @@
 // document — including the prompt block that tells a producer where to write the
 // task files and what the manifest looks like.
 import { join, dirname, relative, basename, isAbsolute, resolve as resolvePath } from 'node:path';
-import { prototypeBlock } from '../../shared/shape/prototype.mjs';
-import { storyHandoverBlock } from '../../shared/shape/story-handover.mjs';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 
@@ -54,13 +52,9 @@ import {
 import { SUBAGENT_MODELS } from '../model-env.mjs';
 import { AWAIT_PORT } from '../../shared/graph/constants.mjs';
 import { withRecheck } from '../../shared/graph/verdict.mjs';
-import { perspectivesBlock } from '../../shared/shape/perspectives.mjs';
 import { roleChecklistOf, genericRoleBrief, roleTargetOf } from '../../shared/graph/role-review-step.mjs';
-import { reviewChecklistBlock } from '../../shared/shape/review-checklist.mjs';
-import { slicingBlock, outlineFeedbackBlock, FLAT_NOTE, sliceScopeBlock } from '../../shared/shape/slices.mjs';
-import { planConcernBlock, planConcernOverrideBlock, requirementConcernBlock } from '../../shared/review/plan-concern.mjs';
+import { requirementConcernBlock } from '../../shared/review/plan-concern.mjs';
 import { criterionIds } from '../../shared/review/coverage.mjs';
-import { outlineFileState, planOutputOf } from '../shape/outline-file.mjs';
 import { runScriptExecution } from './script-runner.mjs';
 import { BUSY_PROBE_MS, treeBusy, watchSpawns } from '../agent-tree.mjs';
 // Skills registry §4.1: the CLI's refusal of `--plugin-dir` under managed `disableSideloadFlags` (P3's one regex).
@@ -500,33 +494,6 @@ function substituteHints(raw, ctx) {
  *  exactly the sidecar string (substituteHints trims), so every existing prompt is byte-identical. */
 const joinHints = (a, b) => [a, b].map((s) => String(s || '').trim()).filter(Boolean).join('\n\n');
 
-/** The agents whose prompt carries the Perspectives block (spec D5: the planner writes for them, Refine checks them). */
-const PERSPECTIVE_AGENT_KEYS = new Set(['planner', 'refiner']);
-/** Spec §3.8: the agent that may write the slice outline, and the agents that get the slice scope (F15). */
-export const SLICE_PLANNER_KEY = 'planner';
-export const SLICE_SCOPE_AGENT_KEYS = PERSPECTIVE_AGENT_KEYS;
-/** Shaper small runs E6: the agents whose prompt carries the story from the first step, per variant: the agents that
- *  write the requirements in a requirements run, clarify and the planner in a small run. */
-export const STORY_HANDOVER_KEYS = Object.freeze({
-  requirements: Object.freeze(['requirementsDrafter', 'requirementsReviewer', 'requirementsRefiner']),
-  small: Object.freeze(['clarify', 'planner']),
-});
-/** Shaper small runs C2: the Test writer's agent key (builtin-workflows.mjs `withTestWriter` places it as `n_tests`). */
-export const TEST_WRITER_AGENT_KEY = 'testWriter';
-
-/** The Planner's slicing text: the rules plus a revise note while the outline is open, the flat note after
- *  Don't slice, '' otherwise. Driven by ctx fields the orchestrator sets, never by ctx.shape alone. */
-function slicingPromptBlock(ctx) {
-  if (ctx.shapeOutlineNote?.decision === 'flat') return FLAT_NOTE;
-  if (!ctx.shapeSlicing) return '';
-  return slicingBlock({ file: ctx.shapeSlicing.file, size: ctx.shapeSlicing.size || null, requirements: ctx.shapeSlicing.requirements === true,
-    smallRuns: ctx.shapeSlicing.smallRuns === true, care: ctx.shapeSlicing.care })
-    + (ctx.shapeOutlineNote?.decision === 'revise' ? outlineFeedbackBlock(ctx.shapeOutlineNote.feedback) : '')
-    + mockMarkers({ MOCK_SLICES: ctx.shapeSlicing.file }) + '\n\n';
-}
-/** The node key whose verdict carries the plan's checklist (spec D7). Workspace runs swap it out. */
-export const CHECKLIST_REVIEWER_KEY = 'reviewer';
-
 /**
  * The decomposition contract, rendered for ANY node whose output is wired into an
  * `expands` input (graph-derived — no key is named): where the task files go and what
@@ -545,7 +512,7 @@ function decompositionContractBlock(expandsPort, runCtx) {
 /** The MOCK marker set for this execution, per the resolution chain. Only markers
  *  `runMock` reads are emitted (MOCK_ROLE, MOCK_CYCLE, MOCK_BASE, MOCK_OUT, MOCK_JSON,
  *  MOCK_IN, MOCK_PRIOR, MOCK_TASKS_DIR). */
-function markersFor({ role, ordinal, runCtx, outputs, verdict, bindings, ports, expandsPort, priorCount, perspective, planText, requirementsText, roleSpec, planConcernFile }) {
+function markersFor({ role, ordinal, runCtx, outputs, verdict, bindings, ports, expandsPort, priorCount, perspective, planText, requirementsText, roleSpec }) {
   const markers = { MOCK_ROLE: role, MOCK_CYCLE: ordinal, MOCK_BASE: runCtx.baseName };
   if (role === MOCK_ROLE_CLARIFY) {
     markers.MOCK_OUT = outputs[answersPortOf(ports)?.id]?.path;
@@ -558,7 +525,7 @@ function markersFor({ role, ordinal, runCtx, outputs, verdict, bindings, ports, 
     markers.MOCK_OUT = paths[0];
     // The generic producer's further outputs (E8 requires each fired output to exist): '' for a
     // single-output node, which mockMarkers skips, so those prompts stay byte-identical.
-    if (role === 'generic-producer' || role === 'requirements-refine') markers.MOCK_OUTS = paths.slice(1).join('|');
+    if (role === 'generic-producer') markers.MOCK_OUTS = paths.slice(1).join('|');
   }
   if (verdict?.path) markers.MOCK_JSON = verdict.path;
   const primaryIn = (ports?.inputs || [])
@@ -571,10 +538,6 @@ function markersFor({ role, ordinal, runCtx, outputs, verdict, bindings, ports, 
   markers.MOCK_PERSPECTIVE = perspective || '';
   markers.MOCK_CHECKLIST = perspective ? (roleChecklistOf(roleSpec)?.items(perspective, planText || '', requirementsText || '') || []).join(',') : '';
   markers.MOCK_FINDINGS = bindings.findings?.path || '';
-  // An agreed requirements file (an extra `requirements` input): the mock planner writes a delivery line per criterion.
-  markers.MOCK_REQUIREMENTS = bindings.requirements?.path || '';
-  // #990 s5: the implementer's plan-concern file, only when one is offered, so every other prompt is unchanged.
-  if (planConcernFile) markers.MOCK_PLAN_CONCERN = planConcernFile;
   return markers;
 }
 
@@ -584,8 +547,8 @@ function roleBriefFor(ctx) {
   const spec = ctx.roleSpec;
   const provider = roleChecklistOf(spec);
   const concerns = ctx.bindings?.requirements && roleTargetOf(spec).requirementConcerns
-    ? requirementConcernBlock(criterionIds(ctx.roleRequirementsText || ''), { proposals: ctx.roleProposals === true }) : '';
-  if (provider) return provider.brief(ctx.role, ctx.rolePlanText || '', { houseBrief: ctx.houseBrief, shape: ctx.roleShape || null }) + concerns;
+    ? requirementConcernBlock(criterionIds(ctx.roleRequirementsText || '')) : '';
+  if (provider) return provider.brief(ctx.role, ctx.rolePlanText || '', { houseBrief: ctx.houseBrief }) + concerns;
   return genericRoleBrief(spec.roles.find((r) => r.key === ctx.role) || { key: ctx.role, label: ctx.role }, spec.target) + concerns;
 }
 
@@ -619,48 +582,23 @@ export function buildAgentPrompt(ctx) {
   const relative = detachedWorkspace(ctx);
   const routed = ctxEndpointRouted(ctx);
   const hints = substituteHints(joinHints(meta.promptHints, node?.config?.promptHints), ctx);
-  const perspectives = PERSPECTIVE_AGENT_KEYS.has(node?.key) && Array.isArray(ctx.shape?.perspectives)
-    ? perspectivesBlock(ctx.shape.perspectives, { refiner: node.key === 'refiner', agreedIds: ctx.shapeAgreedIds || [] })
-    : '';
-  const slicing = node?.key === SLICE_PLANNER_KEY ? slicingPromptBlock(ctx) : '';
-  const sliceScope = SLICE_SCOPE_AGENT_KEYS.has(node?.key) && ctx.shapeSliceScope
-    ? sliceScopeBlock({ ...ctx.shapeSliceScope, refiner: node.key !== SLICE_PLANNER_KEY })
-    : '';
-  // Spec D7: the approved plan's R-… items, set by the orchestrator for a shaped run's reviewer only. Driven by the
-  // list, never by ctx.shape, so every unshaped and shaped-without-items prompt stays byte-identical.
-  const checklist = reviewChecklistBlock(ctx.checklistItems);
-  // #990 s5: set by the orchestrator only for an implementer below a plan approval stop, so every other prompt stays
-  // byte-identical.
-  const concernFile = ctx.planConcern?.file || '';
-  const concern = planConcernBlock(concernFile) + planConcernOverrideBlock(ctx.planConcernOverride);
-  // Shaper small runs C1 (D14): the confirmed prototype, set by the orchestrator only for a run whose slice owns a screen
-  // requirement; every agent node gets it, and every other prompt stays byte-identical.
-  const prototype = ctx.shapePrototype ? prototypeBlock(ctx.shapePrototype) : '';
-  // Shaper small runs E6: the story at Start, set by the orchestrator only for the agents of STORY_HANDOVER_KEYS.
-  const story = ctx.shapeStory ? storyHandoverBlock(ctx.shapeStory) : '';
   const title = meta.displayName || node?.key || node?.id || 'agent';
   // Spec §3: a role reviewer's prompt carries ITS role brief only (ctx.role is set per composite slice); a provider's
   // brief carries the house brief for the role that wants it.
   const roleBrief = ctx.role ? roleBriefFor(ctx) : '';
-  // The siblings block is for implementer tasks sharing a tree; other reviewers are not shown (spec §3).
-  const siblings = ctx.slice && !ctx.role ? siblingsBlock(ctx.slice.siblings) : '';
+  // The siblings block is for slices sharing a run; other reviewers are not shown (spec §3). An agent that edits code
+  // gets the shared-tree rules; any other gets the note for writers of their own files (C12).
+  const siblings = ctx.slice && !ctx.role ? siblingsBlock(ctx.slice.siblings, { code: meta.sideEffect === 'code' }) : '';
   const answersBlock = (ports.inputs || []).some((p) => p?.as === 'answers')
     ? '## Clarifications already answered\n\n' + renderAnswers(ctx.priorAnswers || []) + '\n'
     : '';
 
   return (
     taskHeader(headerCtx, title) +
-    (checklist ? '\n' + checklist : '') +
     '\n## What to do\n\n' +
     baseInstruction(meta.runnerType, meta) + '\n\n' +
     (hints ? hints + '\n\n' : '') +
-    perspectives +
     roleBrief +
-    sliceScope +
-    slicing +
-    concern +
-    prototype +
-    story +
     modeBlock(selectMode({ ports, bindings, freshPorts: trigger.freshPorts })) +
     fanOutDirective(ctxFanOut(ctx), { omitProjectAgents: relative, subagentModel: ctxSubagentModel(ctx), endpointRouted: routed, investigator: !!ctxSubagentEffort(ctx), engine: node?.engine, personalOff: ctx?.pluginsOff === true, parentModel: ctxParentModel(ctx) }) +
     workspaceFanOutDirective(meta.workspaceStrategy, ctx.workspace, { relative, endpointRouted: routed, serial: node?.noSubagents === true }) +
@@ -675,7 +613,6 @@ export function buildAgentPrompt(ctx) {
       expandsPort,
       priorCount: (ctx.priorAnswers || []).length,
       perspective: ctx.role || null, planText: ctx.rolePlanText, requirementsText: ctx.roleRequirementsText, roleSpec: ctx.role ? ctx.roleSpec : null,
-      planConcernFile: concernFile,
     }))
   );
 }
@@ -959,15 +896,9 @@ export async function runAgentExecution(ctx) {
   // E9: notable outside paths ride a structured record (state.scopeNotices, one quiet line on the run page) and a
   // short run log line, never a warning banner; expected ones stay in the manifest only.
   const scopeNotice = scopeRecord(ctx, scope);
-  // An agent that stopped to ask (the questions loop resumes it with the answers), or a slicing Planner
-  // that stopped at its slice outline (the outline loop resumes it), has not finished: its outputs and
+  // An agent that stopped to ask (the questions loop resumes it with the answers) has not finished: its outputs and
   // verdict come on the resumed spawn, which is checked like any other.
-  // D10: the outline file's state is classified once, here; the orchestrator's outline loop reads `outlineState`.
-  const outlineState = typeof ctx.shapeSlicing?.file === 'string'
-    ? await outlineFileState(ctx.shapeSlicing.file, { baseline: ctx.shapeSlicing.baseline || null, planFile: planOutputOf(outputs) })
-    : null;
-  const asked = (ctx.questionsFile ? (await readAskFile(ctx.questionsFile)).kind !== 'none' : false)
-    || (outlineState != null && outlineState !== 'flat');
+  const asked = ctx.questionsFile ? (await readAskFile(ctx.questionsFile)).kind !== 'none' : false;
   if (!asked) {
     checkVerdict(ctx, verdict?.path, review, warnings);          // E1: a missing verdict throws
     await assertOutputsWritten(ctx, ports, outputs, review);      // E8: so does an unwritten output
@@ -982,7 +913,6 @@ export async function runAgentExecution(ctx) {
     sessionId,
     prompt,
     systemPrompt,
-    ...(outlineState ? { outlineState } : {}),
   };
 }
 
@@ -1069,7 +999,6 @@ export async function runClarifierExecution(ctx) {
   const answersPort = answersPortOf(ports);
   const answersPath = outputs[answersPort?.id]?.path;
   if (!answersPath) throw new Error(`clarifier node "${node?.id}": no json output port to write the questions to`);
-  if (ctx.carriedClarify) return carryClarify(ctx, { node, ports, outputs, answersPath, prompt, meta });
 
   let sessionId;
   if (!ctx.resumeSessionId) await clearAllocated({ outputs, bindings: ctx.bindings });   // E6
@@ -1128,7 +1057,7 @@ export async function runClarifierExecution(ctx) {
         const formBy = clarifyAnswerer(ctx, `${CLARIFY_ASK_KIND}-${node.id}-${ordinal}`);
         const formNight = clarifyNightDecision(ctx, `${CLARIFY_ASK_KIND}-${node.id}-${ordinal}`);
         const answerRow = { kind: 'form', form: gate.ask.form, version: gate.ask.version, values, ...(formBy ? { answeredBy: formBy } : {}), ...(formNight ? { night: formNight } : {}) };
-        auditClarify(ctx, meta, node, formBy, Object.keys(values || {}).length);
+        auditClarify(ctx, meta, node, formBy);
         await writeStepQuestions(ctx.pipelineId, ctx.executionId, ordinal, {
           agentKey: node?.key, nodeId: node?.id, answers: answerRow,
         });
@@ -1177,29 +1106,13 @@ export async function runClarifierExecution(ctx) {
         agentKey: node?.key, nodeId: node?.id, answers: row,
       });
       await writeClarify(ctx.pipelineId, { answers: row });
-      auditClarify(ctx, meta, node, by, Array.isArray(answers) ? answers.length : null);
+      auditClarify(ctx, meta, node, by);
     }
   }
 
   await mkdir(dirname(answersPath), { recursive: true }).catch(() => {});
   await writeFile(answersPath, JSON.stringify({ questions, answers }, null, 2) + '\n', 'utf8');
   return { outputs: publishable(ports, outputs), questions, answers, sessionId, prompt, warnings };
-}
-
-/** D19: a later slice publishes the feature's Clarify answers (slice 1's) without spawning or asking. */
-async function carryClarify(ctx, { node, ports, outputs, answersPath, prompt, meta }) {
-  const { questions: q = null, answers: a = null } = ctx.carriedClarify || {};
-  const form = a && a.kind === 'form';
-  const questions = !form && Array.isArray(q?.questions) ? q.questions : [];
-  const answers = !form && Array.isArray(a?.answers) ? a.answers : [];
-  if (ctx.pipelineId) {
-    if (q || a) await writeClarify(ctx.pipelineId, { ...(q ? { questions: q } : {}), ...(a ? { answers: a } : {}) });
-    appendAuditById(ctx.pipelineId, `${meta?.displayName || node?.key || 'Clarify'}: skipped, this ${ctx.carriedClarify?.replan ? 'run' : 'slice'} uses the feature's answers.`);
-  }
-  const file = form ? { form: a.form, version: a.version, values: a.values || {} } : { questions, answers };
-  await mkdir(dirname(answersPath), { recursive: true }).catch(() => {});
-  await writeFile(answersPath, JSON.stringify(file, null, 2) + '\n', 'utf8');
-  return { outputs: publishable(ports, outputs), questions, answers, sessionId: null, prompt, warnings: [] };
 }
 
 /** The night mode decision record behind a clarifier ask (the orchestrator's nightDecision
@@ -1215,13 +1128,9 @@ function clarifyAnswerer(ctx, id) {
 }
 
 /** The audit line for a human clarifier answer (actor stored always; named unless 'local'). */
-function auditClarify(ctx, meta, node, by, answers = null) {
+function auditClarify(ctx, meta, node, by) {
   if (!by || !ctx.pipelineId) return;
-  // Shaper D7: the orchestrator's logMeta seam gives the row's record (null on a run that is not marked, or no seam).
-  let record = null;
-  try { record = typeof ctx.logMeta === 'function' ? ctx.logMeta({ kind: 'decision', source: 'clarify', actor: by, ...(answers != null ? { facts: { answers } } : {}) }) : null; }
-  catch { record = null; }
-  appendAuditById(ctx.pipelineId, `${meta?.displayName || node?.key || 'Clarify'}: questions answered${byActor(by)}.`, { actor: by, meta: record });
+  appendAuditById(ctx.pipelineId, `${meta?.displayName || node?.key || 'Clarify'}: questions answered${byActor(by)}.`, { actor: by });
 }
 
 // ── flow executors (pure engine: instant, $0, no process spawn) ───────────────

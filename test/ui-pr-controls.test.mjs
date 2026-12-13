@@ -1,6 +1,6 @@
 // test/ui-pr-controls.test.mjs — one look for every pull request control (docs/design-system.md, "PR controls"): Create PR
 // and Push are primary, View PR is secondary, every one is a .btn led by an icons.mjs glyph, none is full width, and the
-// run page's button sits in the header's group (run page restyle 10); the group page's in its card head.
+// run page's button sits in the header's group (run page restyle 10); the group page's in its card's action row.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -54,10 +54,10 @@ test('run page restyle 10: the one PR slot is in the header group; the card head
   assert.equal(page.querySelectorAll('.hd-header .hd-publish').length, 0, 'never in the Details header');
 });
 
-test('one ship flow: the group page card has the run page head with exactly one PR slot', () => {
+test('one ship flow: the group card action row has exactly one PR slot', () => {
   const root = buildGroupPage(doc());
   assert.equal(root.querySelectorAll('.rd-pr-slot').length, 1);
-  const slot = root.querySelector('.gpage-card > .rd-sheet-head > .rd-head-acts > .rd-pr-slot');
+  const slot = root.querySelector('.gpage-card .gcard-act-btns > .gcard-act-head > .rd-pr-slot');
   assert.ok(slot, 'the slot is in the card head');
   assert.ok(slot.hasAttribute('data-needs-git'), 'the slot hides with git off');
 });
@@ -82,7 +82,7 @@ test('the head lays the buttons out after the live row, and under the status in 
 });
 
 test('no PR control is full width, and the CTA glyphs come from icons.mjs', () => {
-  for (const f of ['app.js', 'chat/run-card.mjs', 'run-status-card.mjs']) assert.doesNotMatch(read(f), /btn-block/, f);
+  for (const f of ['app.js', 'chat/run-line-row.mjs', 'run-status-card.mjs']) assert.doesNotMatch(read(f), /btn-block/, f);
   assert.doesNotMatch(read('app.js'), /CTA_ICONS|rd-cta-ico/);
   assert.ok(Object.hasOwn(ICONS, 'pr-create'));
   assert.doesNotMatch(read('app.js'), /Push the source branch/, 'Push says the header\'s "Push" (its tooltip names the branch)');
@@ -131,13 +131,17 @@ test('slice 3: the run page bar skips the head actions, so it makes no Create PR
 });
 
 test('PR text links are --blue-ink-strong at weight 600', () => {
-  for (const sel of ['.rd-prs-link', '.chat-rc-watch-pr', '.ask-prcard-link', '.ask-shipcard-pr', '.hd-pr-repo-link']) {
+  for (const sel of ['.rd-prs-link', '.ask-prcard-link', '.hd-pr-repo-link']) {
     const d = decls(sel);
     assert.match(d, /color:var\(--blue-ink-strong\)/, sel);
     assert.match(d, /font-weight:600/, sel);
     assert.doesNotMatch(d, /font-weight:400|--green-ink/, sel);
   }
   assert.equal(decls('.hd-pr-repo-link.merged'), '', 'a merged repo link is not greyed');
+  // Chat flow C18: the large chat run card is gone (a run in the chat is one line), and its watch and fix lines with it.
+  for (const sel of ['.chat-rc-watch-pr', '.chat-rc-watch', '.chat-rc-fix', '.chat-rc-fix-pr', '.chat-rc-changes[hidden]', '.chat-rc-labels']) {
+    assert.equal(decls(sel), '', `${sel} has no rule: nothing draws it`);
+  }
 });
 
 test('Create PR dialog, Try it first: a secondary 32px .btn on the footer left', () => {

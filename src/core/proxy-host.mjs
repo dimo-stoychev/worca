@@ -189,7 +189,7 @@ export function createProxyHost({ egress, apply = () => null, io = {} } = {}) {
   }
 
   /** POST /api/proxy/login: hash and save, then the running connector swaps the login. @returns {{status, body}} */
-  // With the secretVault flag on (native install) the save and the delete go through the vault, so both are async.
+  // With the secret vault on (native install) the save and the delete go through the vault, so both are async.
   // A refused vault save answers 400 (a pasted reference) or 503 (the vault is unusable) with its code (D12).
   const vaultRefusal = (err) => (err?.name === 'SettingsVaultError'
     ? { status: err.code === 'VAULT_REF_REFUSED' ? 400 : 503, body: { error: err.message, code: err.code } } : null);

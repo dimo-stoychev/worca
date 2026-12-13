@@ -66,7 +66,7 @@ Click **Activity** in the top bar. A pop-over opens under the button with three 
 Each tab shows how many rows it holds. The pop-over opens on the first tab that has rows. A tab with none says
 **Nothing needs you**, **Nothing running** or **Nothing scheduled**.
 
-Every row is a link. Click it, or press **Enter**, and Worca opens that run (or Design build, or the Schedules tab)
+Every row is a link. Click it, or press **Enter**, and Worca opens that run (or Design build, or that schedule's row on the Schedules page)
 and closes the pop-over. Each row shows a title, the project, a state word and a time.
 
 On **Scheduled**, rows are grouped by when they start: **Missed**, **Today**, **Tomorrow**, **This week**,

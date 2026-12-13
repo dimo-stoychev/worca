@@ -31,7 +31,7 @@ beforeEach(() => writeUser({}));
 
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX shell fixtures' } : {};
 const ENGINES = [
-  { engine: 'gemini', fake: fakeGemini, hint: GEMINI_SIGNED_OUT_HINT, signedOut: { lines: [{ type: 'init', session_id: 's' }, { type: 'result', status: 'error', error: { type: 'unknown', message: 'API key not valid. Please pass a valid API key.' } }], exit: 1 } },
+  { engine: 'gemini', fake: fakeGemini, hint: GEMINI_SIGNED_OUT_HINT, signedOut: { lines: [{ event: 'init', conversation_id: 's', init: { model: 'gemini-4-neon-high' } }, { event: 'result', result: { status: 'ERROR', error: 'Not logged in. Run agy login.' } }], exit: 1 } },
   { engine: 'qwen', fake: fakeQwen, hint: QWEN_SIGNED_OUT_HINT, signedOut: { lines: [{ type: 'result', subtype: 'error_during_execution', is_error: true, error: { message: 'No auth type is selected.' } }], exit: 1 } },
 ];
 

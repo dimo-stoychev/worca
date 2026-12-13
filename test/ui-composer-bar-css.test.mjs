@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readStyleCss } from '../src/core/read-style-css.mjs';
-import { cssRules } from './helpers/css-rules.mjs';
 
 const css = readStyleCss();
 const part = readFileSync('ui/public/chat/composer-bar.css', 'utf8');
@@ -94,94 +93,9 @@ test('fit tiers: today\'s width-only hiding is undone for the compact row\'s own
 });
 
 test('the lent gear\'s Lead and Builders pickers keep their words and efforts in a narrow conversation (R5, Task 7 browser proof)', () => {
-  // chat-run-panel.css's @container chat-convo (max-width:520px) and chat-shell.css's phone rules hide every
+  // chat-shell.css's @container chat-convo (max-width:520px) and its phone rules hide every
   // .chat-page .ask-model-btn-engine/-effort, which reaches the gear's popup (composer-settings.mjs) inside the row.
   const rule = `${BAR} .dz-set-pop .dz-model-btn > :is(.ask-model-btn-engine,.ask-model-btn-effort):not([hidden]){display:inline;}`;
   assert.ok(part.includes(rule));
   assert.ok(part.indexOf(rule) < part.indexOf('/* Fit (ask-panel.mjs fitBar)'), 'not a fit-tier rule: it sits above the Fit block');
-});
-
-/** The part's rules in file order (test/helpers/css-rules.mjs), one per selector, with their declarations split out. */
-function partRules() {
-  const out = [];
-  for (const r of cssRules(part)) {
-    const decls = r.body.split(';').map((d) => d.trim().replace(/\s*:\s*/, ':').replace(/,\s*/g, ', ')).filter(Boolean);
-    for (const sel of selectorList(r.sel)) out.push({ sel: sel.replace(/\s*>\s*/g, ' > ').replace(/,\s+/g, ','), decls, media: r.media, order: out.length });
-  }
-  return out;
-}
-/** A selector list split at its top-level commas (never inside :is() or :has()). */
-function selectorList(head) {
-  const out = [''];
-  let depth = 0;
-  for (const ch of head) {
-    if (ch === '(') depth += 1;
-    if (ch === ')') depth -= 1;
-    if (ch === ',' && !depth) out.push('');
-    else out[out.length - 1] += ch;
-  }
-  return out.map((x) => x.trim()).filter(Boolean);
-}
-/** Class-level specificity: classes, attributes and pseudo-classes; :is, :has and :not count their heaviest argument. */
-function weight(sel) {
-  let total = 0;
-  const rest = sel.replace(/:(?:is|has|not)\(((?:[^()]|\([^()]*\))*)\)/g, (_, args) => {
-    total += Math.max(...selectorList(args).map(weight));
-    return '';
-  });
-  return total + (rest.match(/\.[\w-]+|\[[^\]]*\]|(?<!:):(?!:)[\w-]+/g) || []).length;
-}
-/** The value of `prop` that wins among `rules`: the heaviest selector, then the later one. */
-function winner(rules, prop) {
-  let won = null;
-  for (const r of rules) {
-    const value = r.decls.filter((d) => d.startsWith(`${prop}:`)).at(-1)?.slice(prop.length + 1);
-    if (value === undefined) continue;
-    const w = weight(r.sel);
-    if (!won || w > won.w || (w === won.w && r.order > won.order)) won = { w, order: r.order, value };
-  }
-  return won?.value;
-}
-const SW = `${BAR} > .ask-guide-sw`;
-const has = (rules, wanted) => wanted.filter((d) => !rules.some((r) => r.decls.some((x) => (d instanceof RegExp ? d.test(x) : x === d)))).map(String);
-
-test('R-ux-1: the Refiner switch in the bar never shrinks, has the small button\'s height (40px on a coarse pointer) and the meta label', () => {
-  const rules = partRules();
-  const own = rules.filter((r) => r.sel.endsWith(SW));
-  assert.ok(own.length, `a rule for ${SW}`);
-  assert.deepEqual(has(own.filter((r) => !r.media), ['flex:none', /^(min-)?height:28px$/]), []);
-  assert.deepEqual(has(own.filter((r) => /pointer\s*:\s*coarse/.test(r.media)), [/^(min-)?height:40px$/]), [], 'coarse pointer');
-  const label = rules.filter((r) => r.sel.includes(SW) && r.sel.endsWith('.switch-label'));
-  assert.deepEqual(has(label, ['font-size:var(--fs-meta)']), []);
-  assert.deepEqual(rules.filter((r) => r.sel.endsWith('.ask-guide-sw') && r.decls.includes('display:none')).map((r) => r.sel), [], 'never folded out of the bar');
-  assert.equal(part.match(/@keyframes/g).length, 1, 'no new animation');
-});
-
-test('the switch\'s tip is placed on the bar and wraps: shown on hover and keyboard focus with the bar\'s animation, never over an open menu, popover or measure, and with no motion under reduced motion', () => {
-  const rules = partRules();
-  const span = rules.filter((r) => !r.media && r.sel.includes(BAR) && r.sel.endsWith('.ask-guide-sw-tip'));
-  assert.deepEqual(has(span, ['position:static']), [], 'the span, so its box is placed against the bar');
-  // The app's switch makes its label the tip's containing block (`:where(label, div, span):has(> .sw-input)
-  // {position:relative}` in settings/info-tooltips.css); in the bar the label is static too, so the tip spans the bar.
-  assert.deepEqual(has(rules.filter((r) => !r.media && r.sel === SW), ['position:static']), [], 'the switch row is static in the bar');
-  // The base tip rule is `[data-tip]{position:relative}`: the span's own rule must win over it.
-  assert.equal(winner([...rules.filter((r) => !r.media && r.sel === `${BAR} [data-tip]`), ...span], 'position'), 'static');
-  const after = rules.filter((r) => !r.media && r.sel.includes('.ask-guide-sw-tip') && r.sel.endsWith('::after'));
-  const base = rules.filter((r) => !r.media && r.sel === `${BAR} [data-tip]::after`);
-  const shown = after.filter((r) => r.sel.includes('.ask-guide-sw:is(:hover,:focus-within) > .ask-guide-sw-tip') && r.decls.includes('display:block'));
-  assert.ok(shown.length, 'shown on .ask-guide-sw:is(:hover,:focus-within)');
-  const atRest = [...base, ...after.filter((r) => !/:hover|:focus|aria-expanded|\.ask-pop|data-measure/.test(r.sel))];
-  for (const [prop, want] of [['left', '0'], ['transform', 'none'], ['white-space', 'normal'], ['max-width', 'min(320px, 100%)'], ['display', 'none']]) {
-    assert.equal(winner(atRest, prop), want, `at rest, ${prop}`);
-  }
-  assert.ok(winner([...base, ...after.filter((r) => !/aria-expanded|\.ask-pop|data-measure/.test(r.sel))], 'text-overflow') !== 'ellipsis'
-    || winner(atRest, 'overflow') === 'visible', 'the sentence is never cut with an ellipsis');
-  assert.match(winner(shown, 'animation') || '', /^ask-bar-tip /);
-  for (const [why, mark] of [['an open menu', '[aria-expanded="true"]'], ['a popover', '.ask-pop'], ['a measure', '[data-measure]']]) {
-    const hides = rules.filter((r) => !r.media && r.sel.includes(mark) && /(\[data-tip\]|\.ask-guide-sw-tip)::after$/.test(r.sel));
-    assert.equal(winner([...shown, ...hides], 'display'), 'none', `hidden during ${why}`);
-  }
-  const still = rules.filter((r) => /prefers-reduced-motion\s*:\s*reduce/.test(r.media) && r.sel.includes('.ask-guide-sw') && r.sel.endsWith('::after'));
-  const duration = [...shown.map((r) => ({ ...r, decls: r.decls.map((d) => d.replace(/^animation:ask-bar-tip (\S+).*/, 'animation-duration:$1')) })), ...still];
-  assert.equal(winner(duration, 'animation-duration'), '0s', 'reduced motion');
 });

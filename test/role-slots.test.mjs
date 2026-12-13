@@ -31,9 +31,10 @@ test('cleanPick trims, drops blanks, non-strings and over-long values; null when
 test('pickOnEngine keeps a pick the engine runs, drops a Claude-only model on codex, maps the effort with effortOn', () => {
   assert.deepEqual(pickOnEngine({ model: 'claude-opus-5-5', effort: 'max' }, 'claude', env('claude')), { model: 'claude-opus-5-5', effort: 'max' });
   assert.deepEqual(pickOnEngine({ model: 'claude-opus-5-5', effort: 'max' }, 'codex', env('codex')), {}, 'dropped whole: no effort rides alone');
-  assert.deepEqual(pickOnEngine({ model: 'gpt-5.5', effort: 'max' }, 'codex', env('codex')), { model: 'gpt-5.5', effort: 'high' }, 'nearest codex effort');
+  assert.deepEqual(pickOnEngine({ model: 'gpt-5.5', effort: 'max' }, 'codex', env('codex')), { model: 'gpt-5.5', effort: 'max' });
+  assert.deepEqual(pickOnEngine({ model: 'gpt-5.5', effort: 'none' }, 'codex', env('codex')), { model: 'gpt-5.5', effort: 'minimal' }, 'nearest codex effort');
   assert.deepEqual(pickOnEngine({ model: 'gpt-5.5', effort: 'low' }, 'codex', env('codex')), { model: 'gpt-5.5', effort: 'low' });
-  assert.deepEqual(pickOnEngine({ effort: 'max' }, 'codex', env('codex')), {}, 'an effort without a model is kept only when the engine lists it');
+  assert.deepEqual(pickOnEngine({ effort: 'none' }, 'codex', env('codex')), {}, 'an effort without a model is kept only when the engine lists it');
   assert.deepEqual(pickOnEngine({ effort: 'high' }, 'codex', env('codex')), { effort: 'high' });
   assert.deepEqual(pickOnEngine(null, 'claude', env('claude')), {});
 });
@@ -69,8 +70,8 @@ test('resolveRolePicks: run > project > template per role, with the source; a ro
 test('resolveRolePicks: a model the engine does not run is dropped, and the entry keeps what was wanted', () => {
   const picks = resolveRolePicks({ roles: ROLES, overlay: {}, project: {}, engine: 'codex', ...env('codex') });
   assert.deepEqual(picks, { security: { source: 'template', wanted: { model: 'claude-haiku-4-5', effort: 'medium' } } });
-  const mapped = resolveRolePicks({ roles: ROLES, overlay: { fit: { model: 'gpt-5.5', effort: 'max' } }, project: undefined, engine: 'codex', ...env('codex') });
-  assert.deepEqual(mapped.fit, { model: 'gpt-5.5', effort: 'high', source: 'run' });
+  const mapped = resolveRolePicks({ roles: ROLES, overlay: { fit: { model: 'gpt-5.5', effort: 'none' } }, project: undefined, engine: 'codex', ...env('codex') });
+  assert.deepEqual(mapped.fit, { model: 'gpt-5.5', effort: 'minimal', source: 'run' });
 });
 
 test('node and role picks share pickOrDrop', () => {
@@ -88,17 +89,17 @@ test('node and role picks share pickOrDrop', () => {
 test('pickOrDrop: a pick the engine cannot run comes back as dropped; a kept or mapped pick drops nothing', () => {
   assert.deepEqual(pickOrDrop({ model: 'claude-opus-5-5', effort: 'max' }, 'codex', env('codex')),
     { pick: {}, dropped: { model: 'claude-opus-5-5', effort: 'max' } });
-  assert.deepEqual(pickOrDrop({ model: 'gpt-5.5', effort: 'max' }, 'codex', env('codex')), { pick: { model: 'gpt-5.5', effort: 'high' }, dropped: null }, 'a mapped effort is no drop');
+  assert.deepEqual(pickOrDrop({ model: 'gpt-5.5', effort: 'none' }, 'codex', env('codex')), { pick: { model: 'gpt-5.5', effort: 'minimal' }, dropped: null }, 'a mapped effort is no drop');
   assert.deepEqual(pickOrDrop({ model: 'claude-opus-5-5', effort: 'max' }, 'claude', env('claude')), { pick: { model: 'claude-opus-5-5', effort: 'max' }, dropped: null });
-  assert.deepEqual(pickOrDrop({ effort: 'max' }, 'codex', env('codex')), { pick: {}, dropped: { effort: 'max' } }, 'an effort-only pick the engine lacks');
+  assert.deepEqual(pickOrDrop({ effort: 'none' }, 'codex', env('codex')), { pick: {}, dropped: { effort: 'none' } }, 'an effort-only pick the engine lacks');
   assert.deepEqual(pickOrDrop({ effort: 'high' }, 'codex', env('codex')), { pick: { effort: 'high' }, dropped: null });
   assert.deepEqual(pickOrDrop(null, 'codex', env('codex')), { pick: {}, dropped: null });
   assert.deepEqual(pickOrDrop({}, 'codex', env('codex')), { pick: {}, dropped: null });
 });
 
 test('resolveRolePicks: an effort-only pick the engine lacks is recorded as wanted', () => {
-  const picks = resolveRolePicks({ roles: ROLES, overlay: { fit: { effort: 'max' } }, project: {}, engine: 'codex', ...env('codex') });
-  assert.deepEqual(picks.fit, { source: 'run', wanted: { effort: 'max' } });
+  const picks = resolveRolePicks({ roles: ROLES, overlay: { fit: { effort: 'none' } }, project: {}, engine: 'codex', ...env('codex') });
+  assert.deepEqual(picks.fit, { source: 'run', wanted: { effort: 'none' } });
 });
 
 const NODES = () => ({
@@ -171,8 +172,8 @@ test('pickEngine and cleanPick: an engine is a harness name beside a model, else
   assert.deepEqual(cleanPick({ model: 'gpt-5.5', engine: 7 }), { model: 'gpt-5.5' });
 });
 test('pickOrDrop: a pin is judged on its own harness and kept; Auto drops a pin to another harness; with neither, ignored', () => {
-  assert.deepEqual(pickOrDrop({ model: 'gpt-5.5', effort: 'max', engine: 'codex' }, 'claude', { ...env('claude'), envOf }),
-    { pick: { model: 'gpt-5.5', effort: 'high', engine: 'codex' }, dropped: null });
+  assert.deepEqual(pickOrDrop({ model: 'gpt-5.5', effort: 'none', engine: 'codex' }, 'claude', { ...env('claude'), envOf }),
+    { pick: { model: 'gpt-5.5', effort: 'minimal', engine: 'codex' }, dropped: null });
   assert.deepEqual(pickOrDrop({ model: 'claude-opus-5-5', effort: 'max', engine: 'codex' }, 'claude', { ...env('claude'), envOf }),
     { pick: {}, dropped: { model: 'claude-opus-5-5', effort: 'max', engine: 'codex' } });
   assert.deepEqual(pickOrDrop({ model: 'claude-opus-5-5', engine: 'claude' }, 'claude', { ...env('claude'), envOf }),

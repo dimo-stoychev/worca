@@ -4,6 +4,7 @@
 // bucket of its startedAt: team records carry one total per run. The record format is read, never changed.
 import { resolveRange, recordTags } from './aggregate.mjs';
 import { canonicalMetricsSlug } from './slug.mjs';
+import { personOf, personLabelOf } from './people.mjs';
 import { parseTag } from '../run-tags.mjs';
 import { allocate, valueOf, TOP_N } from '../cost/allocation.mjs';
 
@@ -14,7 +15,7 @@ const toUnits = (usd) => Math.round((Number(usd) || 0) * UNIT);
 const STATUS = { done: 'finished', failed: 'failed', stopped: 'stopped' };
 const startOf = (r) => Date.parse(r?.startedAt);
 
-/** One record → one report fact. person = actor; a workspace run's project is the workspace (spend is never split). */
+/** One record → one report fact. person = the actor their runs count under (people.mjs); a workspace run's project is the workspace (spend is never split). */
 export function recordFact(r) {
   const tags = {};
   for (const t of recordTags(r)) {
@@ -27,7 +28,8 @@ export function recordFact(r) {
     : (typeof t.project === 'string' && t.project ? canonicalMetricsSlug(t.project) : null);
   return {
     id: r.id,
-    person: typeof r.actor === 'string' && r.actor ? r.actor : null,
+    person: personOf(r),
+    ...(personLabelOf(r) !== personOf(r) ? { personLabel: personLabelOf(r) } : {}),
     project,
     workflow: r.workflow?.name || r.workflow?.id || null,
     status: STATUS[r.result] || null,
@@ -136,14 +138,14 @@ export function missingKeyTodos(runs, dims = []) {
     const missing = keys.filter((k) => valueOf(r, `tag:${k}`) === null);
     if (!missing.length) continue;
     const p = valueOf(r, 'person');
-    if (!byPerson.has(p)) byPerson.set(p, { person: p, units: 0, runs: 0, keys: new Set() });
+    if (!byPerson.has(p)) byPerson.set(p, { person: p, label: p === null ? 'Unallocated' : r.personLabel || p, units: 0, runs: 0, keys: new Set() });
     const row = byPerson.get(p);
     row.runs += 1;
     row.units += toUnits(r.usd);
     for (const k of missing) row.keys.add(k);
   }
   const rows = [...byPerson.values()].map((x) => ({
-    person: x.person, label: x.person ?? 'Unallocated', runs: x.runs, spentUsd: x.units / UNIT, keys: keys.filter((k) => x.keys.has(k)),
+    person: x.person, label: x.label, runs: x.runs, spentUsd: x.units / UNIT, keys: keys.filter((k) => x.keys.has(k)),
   })).sort((a, b) => b.spentUsd - a.spentUsd || b.runs - a.runs || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
   return { keys, rows };
 }

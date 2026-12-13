@@ -8,7 +8,7 @@ import { attachmentDisposition } from '../download-filename.mjs';
 import { isGenericBinary } from '../../shared/artifact-kinds.mjs';
 import { costLimitResetPeriod } from '../settings.mjs';
 import { gitAvailable, GIT_MISSING } from '../git-available.mjs';
-import { actorOf } from '../identity.mjs';
+import { actorOf, resolveIdentity } from '../identity.mjs';
 import { workspaceTarget } from '../ask/workflow-deps.mjs';
 import { RequirementsError, SCOPE_TYPES, parseFeatureSeq } from './spec.mjs';
 import { checkTarget, readinessTarget } from './target.mjs';
@@ -990,7 +990,7 @@ export function registerRequirementsRoutes(app, { broadcast, server, deps = {} }
       const b = req.body || {};
       const r = await startFeature(seq, { reason: b.reason, workflowId: b.workflowId, sourceBranch: b.sourceBranch, reportBack: b.reportBack, overlay: b.overlay,
         note: b.note, noteOverrides: b.noteOverrides, confirmRunning: b.confirmRunning, allowUnguardedEngine: b.allowUnguardedEngine },
-      { by: by(req) }, { startRun: d.startRun, target: await targetFor(f), runSummary: d.runSummary });
+      { by: by(req), bySource: resolveIdentity(req).source }, { startRun: d.startRun, target: await targetFor(f), runSummary: d.runSummary });
       onChange(seq);
       res.status(201).json({ runId: r.runId, version: r.version, ...await featureView(seq, d) });
     },

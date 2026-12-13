@@ -694,3 +694,220 @@ test('an Ask card handoff carrying an engine picks it on New Pipeline, keeps it 
   assert.ok(run, 'the form posted');
   assert.equal(run.body.engine, 'codex');
 });
+
+// ── Defragment ▾ › Schedule… (the split on the health card) ──────────────────────────────────────────────────
+// The schedule dialog module is shared by every boot of this file (only app.js is cache-busted): close it in each row.
+const DEF_SERIES = { id: 'sch_def', kind: 'recurring', title: 'Memory defragment (global)', projectDir: '/Users/me/dev/alpha', workspaceId: null,
+  rule: { freq: 'weekly', interval: 1, weekdays: ['mo'], time: '09:00', tz: Intl.DateTimeFormat().resolvedOptions().timeZone, anchor: '2026-01-05', end: { type: 'never' } },
+  overlap: 'skip', maxFailures: 3, failureStreak: 0, ifMissed: 'skip', graceMin: 30, status: 'active', pauseReason: null, runsCount: 0,
+  nextRunAt: new Date(Date.now() + 86_400_000).toISOString(), lastRun: null, summary: { workflowId: 'wf_memory_defrag', memoryScope: 'global', prompt: 'Defragment global memory.' } };
+const SCHED_ANSWER = { runId: 'tk_def', scheduleId: 'sch_def' };
+// The person's own schedule defaults (Settings › Runs › Scheduled runs), none of them the built-in ones (run, 360, 3):
+// the Memory page opens the dialog before the Schedules page ever loaded, so the dialog must read them itself.
+const MY_SCHED_DEFAULTS = { ifMissed: 'skip', graceMin: 30, maxFailures: 5 };
+const schedHandler = (posts) => (u, o) => {
+  const method = String((o && o.method) || 'GET').toUpperCase();
+  if (u === '/api/settings' && method === 'GET') return json({ config: { steps: {}, customModels: [] }, models: [], efforts: [], branches: [], schedule: MY_SCHED_DEFAULTS });
+  if (u.endsWith('/api/run') && method === 'POST') { posts.push(JSON.parse(o.body)); return Promise.resolve({ ok: true, status: 202, json: async () => SCHED_ANSWER }); }
+  if (u.includes('/api/schedules/history')) return json({ starts: [] });
+  // The page opens #schedules/s:<id> only when its list holds that series.
+  if (u.includes('/api/schedules')) return json({ schedules: posts.length ? [DEF_SERIES] : [], tickets: [], chains: [], stoppedChains: [], counts: { scheduled: 0, missed: 0, recurring: posts.length ? 1 : 0 }, defaults: { ifMissed: 'skip', graceMin: 30, maxFailures: 3 } });
+  return null;
+};
+const settleN = async (n = 12) => { for (let i = 0; i < n; i++) await tick(); };
+const sdlg = (window) => window.document.getElementById('schedule-dialog');
+async function closeSchedDialog(window) {
+  const d = sdlg(window);
+  if (d) { click(window, d.querySelector('.sx-ns-cancel')); await settleN(6); }
+}
+function withDomParser(window, fn) {
+  const real = globalThis.DOMParser;
+  globalThis.DOMParser = window.DOMParser;
+  return Promise.resolve().then(fn).finally(() => { globalThis.DOMParser = real; });
+}
+const defragMenuOf = (window) => window.document.querySelector('.mem-defrag-menu');
+
+test('Defragment ▾: the caret opens a one-item menu (Schedule…); Escape and an outside press close it; a repaint closes it too', async () => {
+  const { window } = await boot();
+  await go(window, 'settings/memory');
+  const pane = memPane(window);
+  const caret = pane.querySelector('.mem-defrag-more');
+  assert.ok(caret, 'the split has a caret');
+  assert.equal(caret.disabled, false);
+  click(window, caret);
+  await tick();
+  const menu = defragMenuOf(window);
+  assert.ok(menu, 'the menu opened');
+  assert.equal(menu.parentElement, caret.closest('.btn-split'), 'inside the split (the mini split drops it below)');
+  assert.deepEqual([...menu.querySelectorAll('.menu-item .wfv-menu-l')].map((n) => n.textContent), ['Schedule…']);
+  assert.equal(caret.getAttribute('aria-expanded'), 'true');
+  menu.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  assert.equal(defragMenuOf(window), null, 'Escape closes it');
+  assert.equal(window.document.activeElement, caret, 'and hands the focus back to the caret');
+  assert.equal(caret.getAttribute('aria-expanded'), 'false');
+
+  click(window, caret);
+  await tick();
+  assert.ok(defragMenuOf(window));
+  window.document.body.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+  assert.equal(defragMenuOf(window), null, 'an outside press closes it');
+
+  // A memory-changed repaint rebuilds the card: the open menu goes with its old caret, and the focus lands on the new one.
+  click(window, caret);
+  await tick();
+  assert.ok(defragMenuOf(window));
+  WSStub.last._message({ type: 'memory-changed', scope: 'global' });
+  await settleN(8);
+  assert.equal(defragMenuOf(window), null, 'the repaint closed the menu');
+  const fresh = memPane(window).querySelector('.mem-defrag-more');
+  assert.notEqual(fresh, caret, 'the card was rebuilt');
+  assert.equal(fresh.getAttribute('aria-expanded'), 'false');
+  assert.equal(window.document.activeElement, fresh, 'the focus stays on the split');
+  // A second click opens it again (menu.mjs's current menu was closed, not left behind).
+  click(window, fresh);
+  await tick();
+  assert.ok(defragMenuOf(window), 'the new caret opens it');
+  click(window, fresh);
+  await tick();
+  assert.equal(defragMenuOf(window), null, 'and its second click closes it');
+});
+
+test('Defragment ▾ › Schedule… opens the New schedule dialog over Settings, preset to Memory defragment, Global, the host project and weekly Monday 09:00; Schedule posts and lands on the series', async () => {
+  const posts = [];
+  const { window } = await boot({ fetchHandler: schedHandler(posts) });
+  await withDomParser(window, async () => {
+    await go(window, 'settings/memory');
+    click(window, memPane(window).querySelector('.mem-defrag-more'));
+    await tick();
+    click(window, defragMenuOf(window).querySelector('.menu-item'));
+    await settleN(14);
+    const d = sdlg(window);
+    assert.ok(d, 'the dialog opened');
+    assert.equal(window.location.hash, '#settings/memory', 'over the page shown now');
+    assert.equal(d.querySelector('#sx-ns-workflow').value, 'wf_memory_defrag');
+    assert.equal(d.querySelector('#sx-ns-project').value, 'p:/Users/me/dev/alpha', 'the global run\'s host project');
+    assert.equal(d.querySelector('.sx-ns-scope').hidden, false, 'the Memory row shows');
+    assert.deepEqual([...d.querySelectorAll('.sx-ns-scopes [aria-pressed="true"]')].map((b) => b.dataset.scope), ['global']);
+    assert.equal(d.querySelector('#sx-ns-task').hidden, true, 'a defragment takes no task');
+    assert.deepEqual([...d.querySelectorAll('.sx-ns-presets [aria-pressed="true"]')].map((b) => b.dataset.preset), ['weekly']);
+    assert.deepEqual([...d.querySelectorAll('.sx-ns-days [aria-pressed="true"]')].map((b) => b.dataset.day), ['mo']);
+    assert.equal(d.querySelector('#sx-ns-at').value, '09:00');
+    click(window, d.querySelector('.sx-ns-ok'));
+    await settleN(20);
+    assert.equal(posts.length, 1, 'one POST');
+    const body = posts[0];
+    assert.deepEqual(Object.keys(body).sort(), ['graceMin', 'guardrailsId', 'ifMissed', 'memoryScope', 'projectDir', 'prompt', 'repeat', 'title', 'workflowId']);
+    assert.equal(body.ifMissed, 'skip', 'the person\'s own defaults, not the built-in ones');
+    assert.equal(body.graceMin, 30);
+    assert.equal(body.repeat.maxFailures, 5);
+    assert.equal(body.workflowId, 'wf_memory_defrag');
+    assert.equal(body.memoryScope, 'global');
+    assert.equal(body.projectDir, '/Users/me/dev/alpha');
+    assert.equal(body.prompt, 'Defragment global memory.');
+    assert.equal(body.title, 'Memory defragment (global)');
+    assert.equal(body.guardrailsId, 'normal');
+    assert.equal(body.repeat.rule.freq, 'weekly');
+    assert.deepEqual(body.repeat.rule.weekdays, ['mo']);
+    assert.equal(body.repeat.rule.time, '09:00');
+    assert.equal(window.location.hash, '#schedules/s:sch_def', 'lands on the new series');
+    assert.equal(sdlg(window), null, 'the dialog closed');
+  });
+});
+
+test('Defragment ▾ › Schedule… after the Schedules page loaded and the defaults changed since: the POST carries the CURRENT defaults, not the page\'s old copy', async () => {
+  const posts = [];
+  let cur = { ifMissed: 'run', graceMin: 360, maxFailures: 3 };   // what the server answers now
+  const base = schedHandler(posts);
+  const { window } = await boot({ fetchHandler: (u, o) => {
+    const method = String((o && o.method) || 'GET').toUpperCase();
+    if (u === '/api/settings' && method === 'GET') return json({ config: { steps: {}, customModels: [] }, models: [], efforts: [], branches: [], schedule: cur });
+    if (u.includes('/api/schedules') && !u.includes('/history') && method === 'GET') {
+      return json({ schedules: posts.length ? [DEF_SERIES] : [], tickets: [], chains: [], stoppedChains: [], counts: { scheduled: 0, missed: 0, recurring: posts.length ? 1 : 0 }, defaults: cur });
+    }
+    return base(u, o);
+  } });
+  await withDomParser(window, async () => {
+    await go(window, 'schedules');
+    await settleN(14);
+    // Settings › Runs › Scheduled runs saved elsewhere (another tab, Chat): the Schedules page's copy is now stale.
+    cur = { ...MY_SCHED_DEFAULTS };
+    WSStub.last._message({ type: 'settings-changed' });
+    await go(window, 'settings/memory');
+    click(window, memPane(window).querySelector('.mem-defrag-more'));
+    await tick();
+    click(window, defragMenuOf(window).querySelector('.menu-item'));
+    await settleN(14);
+    const d = sdlg(window);
+    assert.ok(d, 'the dialog opened');
+    click(window, d.querySelector('.sx-ns-ok'));
+    await settleN(20);
+    assert.equal(posts.length, 1, 'one POST');
+    assert.equal(posts[0].ifMissed, 'skip', 'the defaults as they are now');
+    assert.equal(posts[0].graceMin, 30);
+    assert.equal(posts[0].repeat.maxFailures, 5);
+    await closeSchedDialog(window);
+  });
+});
+
+test('Defragment ▾ › Schedule…: Cancel stays on Settings › Memory and posts nothing; the focus lands on the current caret after a repaint', async () => {
+  const posts = [];
+  const { window } = await boot({ fetchHandler: schedHandler(posts) });
+  await withDomParser(window, async () => {
+    await go(window, 'settings/memory');
+    click(window, memPane(window).querySelector('.mem-defrag-more'));
+    await tick();
+    click(window, defragMenuOf(window).querySelector('.menu-item'));
+    await settleN(14);
+    assert.ok(sdlg(window), 'the dialog opened');
+    WSStub.last._message({ type: 'memory-changed', scope: 'global' });   // the card rebuilds under the dialog
+    await settleN(8);
+    await closeSchedDialog(window);
+    assert.equal(sdlg(window), null);
+    assert.equal(posts.length, 0, 'nothing was posted');
+    assert.equal(window.location.hash, '#settings/memory', 'Cancel leaves the page as it is');
+    assert.equal(window.document.activeElement, memPane(window).querySelector('.mem-defrag-more'), 'the focus is on the caret shown now');
+  });
+});
+
+test('Defragment ▾ › Schedule…: a host project removed while the dialog\'s lists load opens nothing (no other project stands in)', async () => {
+  const posts = [];
+  const BETA = { key: 'beta-00000002', name: 'beta', path: '/Users/me/dev/beta', exists: true };
+  let projects = [...PROJECTS, BETA];
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const sched = schedHandler(posts);
+  const { window } = await boot({ projects, fetchHandler: (u, o) => {
+    if (u.includes('/api/projects')) return json({ projects });
+    if (u.includes('/api/workspaces')) return held.then(() => json({ workspaces: [] }));   // Advanced reads the workspaces first
+    return sched(u, o);
+  } });
+  await withDomParser(window, async () => {
+    await go(window, 'settings/memory');
+    window.document.documentElement.dataset.level = 'advanced';
+    click(window, memPane(window).querySelector('.mem-defrag-more'));
+    await tick();
+    click(window, defragMenuOf(window).querySelector('.menu-item'));
+    await settleN(6);
+    projects = [BETA];   // alpha, the host, is removed meanwhile
+    WSStub.last._message({ type: 'projects-changed', action: 'deleted', key: PROJECTS[0].key });
+    await settleN(8);
+    release();
+    await settleN(14);
+    const d = sdlg(window);
+    if (d) {
+      const target = d.querySelector('#sx-ns-project').value;
+      await closeSchedDialog(window);
+      assert.fail(`a dialog opened on ${target}`);
+    }
+    assert.equal(posts.length, 0);
+    assert.equal(window.location.hash, '#settings/memory', 'the page stays');
+  });
+});
+
+test('Defragment ▾ with no project registered: the caret is disabled and says why', async () => {
+  const { window } = await boot({ projects: [] });
+  await go(window, 'settings/memory');
+  const caret = memPane(window).querySelector('.mem-defrag-more');
+  assert.equal(caret.disabled, true);
+  assert.equal(caret.title, 'Register a project on the Projects page to host the global defragment run.');
+});

@@ -184,16 +184,6 @@ test('the run prompt uses the newest STARTED spec, not a newer draft', async () 
   assert.ok(!optsOf(r.runId).prompt.includes('DRAFT ONLY'));
 });
 
-test('a shaped start passes the composed prompt and the attached features to the run', async () => {
-  const f = feat('Shaped');
-  const r = await send({ requirements: [{ seq: f.seq }], workflowId: 'wf_shape', shape: { slices: 'off' } });
-  assert.equal(r.status, 200, JSON.stringify(r.body));
-  const o = optsOf(r.runId);
-  assert.ok(o.shape, 'shape reached the run');
-  assert.match(o.prompt, new RegExp(`# FEAT-${f.seq} v1: Shaped`));
-  assert.equal(o.attachedRequirements[0].seq, f.seq);
-});
-
 test('attach, then a NEWER start, then run: the run carries the newer started version (invariant 2)', async () => {
   const f = feat('Moving', { spec: specWith('first text') });
   createStart({ featureSeq: f.seq, version: 2, runId: `old-run-${f.seq}-v2`, spec: specWith('second text'), title: 'Moving', ready: true });

@@ -377,7 +377,7 @@ test('Models is a page of its own: the catalog, the Engines card from GET /api/s
       assert.equal(list().querySelector('.mv-cp-host-field').hidden, false, 'the host field shows');
       list().querySelector('.mv-cp-host').value = 'bad host';
       await save();
-      assert.deepEqual(bodies, ['{"accountType":"ghe-com","enterpriseHost":"bad host","maxConcurrent":4}']);
+      assert.deepEqual(bodies, ['{"accountType":"ghe-com","enterpriseHost":"bad host","maxConcurrent":4,"agreedSignOut":null}']);
       assert.match(list().querySelector('.card-alert').textContent, /Not saved.*enterpriseHost must be a GHE\.com host like acme\.ghe\.com/);
       assert.equal(list().querySelector('.mv-cp-host').value, 'bad host', 'the typed host stays');
       assert.equal(list().querySelector('.mv-cp-account').value, 'ghe-com');
@@ -395,6 +395,7 @@ test('Models is a page of its own: the catalog, the Engines card from GET /api/s
       const res = (body) => ({ ok: true, status: 200, json: async () => body });
       const bodies = [];
       const { window, doc } = await boot({ routes: {
+        '/api/providers/copilot/models': { models: [] },   // routes match by prefix: the list read must not "save"
         '/api/providers/copilot': () => { stored = { ...stored, connected: false, login: null, enterpriseHost: 'other.ghe.com', githubHost: 'other.ghe.com' }; return res({ copilot: stored }); },
         '/api/providers': () => res({ copilot: stored }),
       } });
@@ -411,11 +412,79 @@ test('Models is a page of its own: the catalog, the Engines card from GET /api/s
       await save('other.ghe.com');
       doc.getElementById('confirm-ok').click();
       await settle();
-      assert.deepEqual(bodies, ['{"accountType":"ghe-com","enterpriseHost":"other.ghe.com","maxConcurrent":4}']);
+      assert.deepEqual(bodies, ['{"accountType":"ghe-com","enterpriseHost":"other.ghe.com","maxConcurrent":4,"agreedSignOut":{"host":"acme.ghe.com","login":"ada"}}']);
       assert.match(list().querySelector('.mv-pv-row[data-provider="copilot"] .mv-pv-msg').textContent, /Signed out: sign in again on other\.ghe\.com\./);
       // Same host while signed out: no confirm.
       await save('other.ghe.com');
       assert.equal(bodies.length, 2);
+    } },
+    { name: 'signed in: the yes reads again, and another account or host is asked about before the PATCH', run: async () => {
+      let stored = { connected: true, login: 'ada', accountType: 'ghe-com', enterpriseHost: 'acme.ghe.com', githubHost: 'acme.ghe.com', maxConcurrent: 4 };
+      const res = (body) => ({ ok: true, status: 200, json: async () => body });
+      let down = false;
+      const { window, doc, calls } = await boot({ routes: {
+        '/api/providers/copilot/models': { models: [] },
+        '/api/providers/copilot': () => res({ copilot: stored }),
+        '/api/providers': () => (down ? { ok: false, status: 500, json: async () => ({ error: 'down' }) } : res({ copilot: stored })),
+      } });
+      await go(window, 'models/providers');
+      const patches = () => calls.filter((c) => c === 'PATCH /api/providers/copilot').length;
+      const answer = async (id) => { doc.getElementById(id).click(); await settle(); };
+      const list = () => doc.querySelector('#providers-list');
+      list().querySelector('.mv-cp-host').value = 'other.ghe.com';
+      list().querySelector('.mv-pv-row[data-provider="copilot"] .mv-pv-save').click();
+      await settle();
+      stored = { ...stored, login: 'carol', enterpriseHost: 'beta.ghe.com', githubHost: 'beta.ghe.com' };   // the CLI, while the question is up
+      await answer('confirm-ok');
+      assert.equal(patches(), 0, 'the yes was about @ada on acme.ghe.com');
+      assert.match(doc.getElementById('confirm-modal').textContent, /signs you out of GitHub Copilot \(@carol\).*belongs to beta\.ghe\.com/);
+      await answer('confirm-ok');
+      assert.equal(patches(), 1);
+      // A failed read sends nothing; an account that already moved to the typed host has nothing left to ask.
+      const save = async () => { list().querySelector('.mv-cp-host').value = 'other.ghe.com'; list().querySelector('.mv-pv-row[data-provider="copilot"] .mv-pv-save').click(); await settle(); };
+      await save();
+      down = true;
+      await answer('confirm-ok');
+      assert.equal(patches(), 1);
+      assert.match(list().querySelector('.card-alert').textContent, /Not saved.*Couldn't check the GitHub Copilot sign-in\./);
+      down = false;
+      await save();
+      stored = { ...stored, enterpriseHost: 'other.ghe.com', githubHost: 'other.ghe.com' };
+      await answer('confirm-ok');
+      assert.equal(patches(), 2);
+      assert.match(doc.getElementById('confirm-modal').className, /hidden/);
+    } },
+    { name: 'a Save the server refuses for another sign-in reads again and asks about it, with or without a first question', run: async () => {
+      const res = (body, ok = true, status = 200) => ({ ok, status, json: async () => body });
+      for (const connected of [true, false]) {
+        let stored = { connected, login: connected ? 'ada' : null, accountType: 'ghe-com', enterpriseHost: 'acme.ghe.com', githubHost: 'acme.ghe.com', maxConcurrent: 4 };
+        let refuse = true;
+        const { window, doc } = await boot({ routes: {
+          '/api/providers/copilot/models': { models: [] },
+          // @carol signs in between the page's read and its first save.
+          '/api/providers/copilot': () => {
+            if (!refuse) return res({ copilot: { ...stored, connected: false, login: null } });
+            refuse = false; stored = { ...stored, connected: true, login: 'carol' };
+            return res({ error: 'The sign-in changed.', code: 'COPILOT_SIGN_IN_CHANGED' }, false, 409);
+          },
+          '/api/providers': () => res({ copilot: stored }),
+        } });
+        await go(window, 'models/providers');
+        const agreed = [];
+        const inner = window.fetch;
+        globalThis.fetch = window.fetch = (u, opts = {}) => { if (String(u) === '/api/providers/copilot' && opts.method === 'PATCH') agreed.push(JSON.parse(opts.body).agreedSignOut); return inner(u, opts); };
+        const list = () => doc.querySelector('#providers-list');
+        const answer = async () => { doc.getElementById('confirm-ok').click(); await settle(16); };
+        list().querySelector('.mv-cp-host').value = 'other.ghe.com';
+        list().querySelector('.mv-pv-row[data-provider="copilot"] .mv-pv-save').click();
+        await settle(16);
+        if (connected) await answer();
+        assert.match(doc.getElementById('confirm-modal').textContent, /signs you out of GitHub Copilot \(@carol\).*belongs to acme\.ghe\.com/);
+        assert.equal(agreed.length, 1);
+        await answer();
+        assert.deepEqual(agreed, [connected ? { host: 'acme.ghe.com', login: 'ada' } : null, { host: 'acme.ghe.com', login: 'carol' }]);
+        assert.equal(list().querySelector('.card-alert'), null, 'the refusal that was asked again about is not left up');
+      }
     } },
     { name: 'sign-in on a tenant shows "Waiting for approval on acme.ghe.com…" and links the tenant verificationUri', run: async () => {
       const res = (body) => ({ ok: true, status: 200, json: async () => body });
@@ -457,7 +526,7 @@ test('Models is a page of its own: the catalog, the Engines card from GET /api/s
       list().querySelector('.mv-cp-host').value = 'acme.ghe.com';
       list().querySelector('.mv-cp-signin').click();
       await settle(16);
-      assert.deepEqual(bodies, ['{"accountType":"ghe-com","enterpriseHost":"acme.ghe.com","maxConcurrent":4}']);
+      assert.deepEqual(bodies, ['{"accountType":"ghe-com","enterpriseHost":"acme.ghe.com","maxConcurrent":4,"agreedSignOut":null}']);
       const patched = calls.indexOf('PATCH /api/providers/copilot');
       const login = calls.indexOf('POST /api/providers/copilot/login');
       assert.ok(patched >= 0 && login >= 0, 'both calls were made');
@@ -1134,6 +1203,28 @@ test('at Simple, #connectors still opens under a banner naming Advanced', async 
   assert.equal(doc.getElementById('level-banner-pill').dataset.lv, 'advanced');
 });
 
+test('Team metrics at Simple opens the page with the Expert banner', async () => {
+  const { window, doc } = await boot({ level: 'simple' });
+  await go(window, 'team-metrics');
+  assert.deepEqual(shownView(doc), ['team-metrics']);
+  const banner = doc.getElementById('level-banner');
+  assert.equal(banner.hidden, false, 'the banner shows');
+  assert.match(banner.textContent, /Team metrics is part of Expert mode/);
+});
+
+test('a link to #schedules at Simple opens the page with the banner', async () => {
+  const { window, doc } = await boot({ level: 'simple' });
+  const a = doc.createElement('a');
+  a.setAttribute('href', '#schedules');
+  doc.body.append(a);
+  a.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  window.dispatchEvent(new window.Event('hashchange'));
+  await settle();
+  assert.equal(window.location.hash, '#schedules');
+  assert.deepEqual(shownView(doc), ['schedules']);
+  assert.equal(doc.getElementById('level-banner').hidden, false);
+});
+
 test('Marketplace is a page of its own: its loader and background refresh, its title, its level banner, and no Settings tab', async () => {
   await checkRows([
     { name: 'a team policy change elsewhere repaints the Marketplace page\'s required-plugins strip', run: async () => {
@@ -1535,7 +1626,7 @@ test('Providers tab: fold state, reveal, and repaint that keeps typing', async (
       assert.deepEqual(bodies, [], 'a change saves nothing');
       row.querySelector('.mv-pv-save').click();
       await settle(12);
-      assert.deepEqual(bodies, ['/api/providers/copilot {"accountType":"enterprise","maxConcurrent":4}']);
+      assert.deepEqual(bodies, ['/api/providers/copilot {"accountType":"enterprise","maxConcurrent":4,"agreedSignOut":null}']);
       assert.deepEqual(errors, []);
     } },
     { name: 'the Copilot row\'s Import models… opens Add model at step 2 on Copilot over the Catalogue', run: async () => {

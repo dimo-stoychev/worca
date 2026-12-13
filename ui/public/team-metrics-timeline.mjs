@@ -327,7 +327,7 @@ function itemRow(doc, it, { mode, win, X, zoom, now }) {
   const t = h(doc, 'div', 'tl-title');
   t.append(h(doc, 'i', 'tl-dot'), Object.assign(h(doc, 'span', 'tl-title-text', it.title), { title: it.title }));
   if (it.kind === 'pr') { const tag = h(doc, 'span', 'tl-outside', 'outside Worca'); tag.title = 'A pull request with no Worca run behind it'; t.append(tag); }
-  const who = mode === 'people' ? it.project : (it.actor || 'Unattributed');
+  const who = mode === 'people' ? it.project : (it.actorName || it.actor || 'Unattributed');
   const ref = it.ticket?.ref || (it.prs[0]?.number != null ? `#${it.prs[0].number}` : null);
   const meta = h(doc, 'div', 'tl-meta mono');
   meta.append(`${[ref, who].filter(Boolean).join(' · ')} · `, h(doc, 'span', 'tl-st', it.status === 'done' && it.prKnown && !it.prs.length ? 'Done, no PR' : st.label));
@@ -455,12 +455,12 @@ export function renderTimelinePopover(it, { doc = globalThis.document, now = Dat
   const row = (k, v) => { if (v == null || v === '') return; dl.append(h(doc, 'dt', null, k)); const dd = h(doc, 'dd'); if (typeof v === 'string') dd.textContent = v; else dd.append(v); dl.append(dd); };
   const open = it.prs.some((p) => p.state === 'OPEN');
   if (outside) {
-    row('Author', !it.actor ? 'Unattributed' : it.login && it.login !== it.actor ? `${it.actor} (@${it.login})` : it.actor);
+    row('Author', !it.actor ? 'Unattributed' : it.login && it.login !== it.actor ? `${it.actorName || it.actor} (@${it.login})` : (it.actorName || it.actor));
     row('Opened', fmtDay(it.first));
     if (it.mergedAt != null) row('Time to merge', fmtSpan(it.mergedAt - it.first));
     else if (open) row('Open for', fmtSpan(now - it.first));
   } else {
-    row('Driven by', it.actors.length ? it.actors.join(', ') : 'Unattributed');
+    row('Driven by', it.actors.length ? (it.actorLabels || it.actors).join(', ') : 'Unattributed');
     row('Attempts', `${it.runs.length}${it.failed ? ` (${it.failed} failed)` : ''}`);
     if (it.reviewCycles) row('Review cycles', String(it.reviewCycles));
     row('Agent time', fmtSpan(it.activeMs));

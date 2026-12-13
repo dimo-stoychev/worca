@@ -321,7 +321,6 @@ test('every SETTINGS_POST_KEYS key is exempt from the legacy "no known key clear
       namingModel: null,
       secondOpinionModel: null,
       commandSummaryModel: null,
-      guideModel: null,
       workspaceScan: null,
       schedule: {},
       nightMode: {}, nightModeToggle: 'auto',
@@ -345,6 +344,15 @@ test('every SETTINGS_POST_KEYS key is exempt from the legacy "no known key clear
       assert.ok(k in probes, `test probe missing for new key ${k}`);
       const j = await (await postJson({ [k]: probes[k] })).json();
       assert.equal(j.root, target, `a ${k}-only POST must not clear root`);
+    }
+    // A retired key (a stale tab's Helper jobs row, an old client) is accepted and ignored: never the root-clearing body.
+    const { RETIRED_SETTINGS_KEYS } = await import('../src/core/settings.mjs');
+    assert.deepEqual([...RETIRED_SETTINGS_KEYS], ['guideModel']);
+    for (const k of RETIRED_SETTINGS_KEYS) {
+      assert.ok(!SETTINGS_POST_KEYS.includes(k), `${k} is retired, not read`);
+      const r = await postJson({ [k]: { model: 'x' } });
+      assert.equal(r.status, 200, k);
+      assert.equal((await r.json()).root, target, `a ${k}-only POST must not clear root`);
     }
     assert.equal((await (await postJson({})).json()).root, '', 'the legacy contract itself still holds');
   } finally {
@@ -568,6 +576,47 @@ test('chat.summariseCommands defaults on, saves false, rejects a non-boolean (#9
   const body = await r.json();
   assert.equal(body.field, 'chat');
   assert.equal(typeof body.error, 'string');
+});
+
+test('chat.replyToRuns round-trips and refuses a non-boolean with chat replyToRuns must be true or false', async () => {
+  let s = await (await fetch(`${base}/api/settings`)).json();
+  assert.equal(s.chat.replyToRuns, true, 'on by default (plan 06 C16)');
+  let r = await postJson({ chat: { replyToRuns: false } });
+  assert.equal(r.status, 200);
+  s = await (await fetch(`${base}/api/settings`)).json();
+  assert.equal(s.chat.replyToRuns, false);
+  assert.equal(s.chat.suggestions, true, 'the other chat prefs are kept');
+  r = await postJson({ chat: { replyToRuns: 'no' } });
+  assert.equal(r.status, 400);
+  const body = await r.json();
+  assert.equal(body.field, 'chat');
+  assert.equal(typeof body.error, 'string');   // settingsErrorReply's words; the core's own are pinned on setChatPrefs below
+  const { setChatPrefs } = await import('../src/core/settings.mjs');
+  await assert.rejects(setChatPrefs({ replyToRuns: 'no' }), { message: 'chat replyToRuns must be true or false' });
+  r = await postJson({ chat: { replyToRuns: true } });
+  assert.equal(r.status, 200);
+  assert.equal((await (await fetch(`${base}/api/settings`)).json()).chat.replyToRuns, true);
+});
+
+test('chat.runStart: auto by default, ask round-trips, anything else is refused with chat runStart must be "auto" or "ask" (chat flow C1)', async () => {
+  let s = await (await fetch(`${base}/api/settings`)).json();
+  assert.equal(s.chat.runStart, 'auto', 'Worca starts the work the person asks for by default (D1)');
+  let r = await postJson({ chat: { runStart: 'ask' } });
+  assert.equal(r.status, 200);
+  s = await (await fetch(`${base}/api/settings`)).json();
+  assert.equal(s.chat.runStart, 'ask');
+  assert.equal(s.chat.replyToRuns, true, 'the other chat prefs are kept');
+  for (const bad of ['AUTO', '', true, null, 1, 'never']) {
+    r = await postJson({ chat: { runStart: bad } });
+    assert.equal(r.status, 400, JSON.stringify(bad));
+    assert.equal((await r.json()).field, 'chat');
+  }
+  const { setChatPrefs, chatPrefs } = await import('../src/core/settings.mjs');
+  await assert.rejects(setChatPrefs({ runStart: 'never' }), { message: 'chat runStart must be "auto" or "ask"' });
+  assert.equal(chatPrefs().runStart, 'ask', 'a refused patch writes nothing');
+  r = await postJson({ chat: { runStart: 'auto' } });
+  assert.equal(r.status, 200);
+  assert.equal((await (await fetch(`${base}/api/settings`)).json()).chat.runStart, 'auto');
 });
 
 test('chat.sourceBranch at user level is refused: 400 on field chat.sourceBranch, names the project\'s Settings, writes nothing', async () => {

@@ -1,5 +1,5 @@
 // test/ui-design-view.test.mjs — the Design page (ui/public/design/view.mjs): `#design` draws nothing of its own (app.js
-// sends it to the design start, test/ui-design-route.test.mjs), a design's address handed to `openDesign` (its chat opens
+// sends it to the Chat home's Your designs, test/ui-design-route.test.mjs), a design's address handed to `openDesign` (its chat opens
 // on the Chat page: test/ui-design-studio.test.mjs), and a bad id. The rig is a
 // JSDOM page holding `#design-host`, its window on the fake clock (as
 // test/helpers/design-stage-rig.mjs), and a fake `fetch` by route.

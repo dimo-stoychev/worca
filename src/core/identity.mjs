@@ -75,3 +75,15 @@ export function chatActor({ platform, userName, userId } = {}) {
   const who = clean(userName) || clean(userId != null ? String(userId) : '') || 'someone';
   return clean(`${who} via ${via}`) || `someone via ${via}`;
 }
+
+const SOURCES = Object.freeze(['access', 'header', 'operator', 'local']);
+
+/** Who started a run and the identity source that named them: { startedBy, startedBySource }. A fired ticket
+ *  (`internal`, never from HTTP) credits whoever clicked "Run now", else the person stored with it; an in-process start
+ *  brings its own name (req._startedBy); a request is its resolved identity. A source nobody named is null. */
+export function startOrigin(req, { internal = null, stored = {} } = {}, env = process.env) {
+  const named = (name, source) => (typeof name === 'string' && name ? { startedBy: name, startedBySource: SOURCES.includes(source) ? source : null } : null);
+  if (internal) return named(internal.runNowBy, internal.runNowBySource) || named(stored.startedBy, stored.startedBySource) || { startedBy: null, startedBySource: null };
+  const who = resolveIdentity(req, env);
+  return named(req._startedBy, req._startedBySource) || { startedBy: who.name, startedBySource: who.source };
+}

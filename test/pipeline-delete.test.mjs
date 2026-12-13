@@ -136,6 +136,100 @@ test('deletePipeline removes dir, indexed plan/review files, local branch; keeps
   }
 });
 
+test('Δ8: Discard on a not_written run removes the branch; Discard on a commit_failed run keeps it', async () => {
+  const prev = process.env.WORCA_HOME;
+  try {
+    for (const [id, code] of [['notwr001', 'not_written'], ['notwr002', 'commit_failed']]) {
+      const repo = await freshRepo();
+      const wt = await createWorktree({ projectDir: repo, pipelineId: id, sourceBranch: 'main', featureBranch: `worca-cc/${id}` });
+      const baseSha = spawnSync('git', ['-C', wt.worktreeDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+      await mkdir(join(wt.worktreeDir, 'src'), { recursive: true });
+      await writeFile(join(wt.worktreeDir, 'src', 'x.js'), 'left uncommitted\n');
+      await freshStore(repo, {
+        id, base: 'not-written', datePrefix: '04-12-26', status: 'done',
+        branch: {
+          source: 'main', feature: wt.branch, worktreeDir: wt.worktreeDir, baseSha, worktreeRemoved: false, branchKept: true,
+          commitFailed: { code, step: code === 'not_written' ? 'not-written' : 'commit', message: 'm', at: new Date().toISOString() },
+        },
+      });
+      const report = await discardRetainedWorktrees({ key: 'proj-00000001', id });
+      assert.equal(report.discarded, true, code);
+      assert.equal(existsSync(wt.worktreeDir), false, `${code}: the checkout is released`);
+      assert.equal(report.patches.length, 1, `${code}: the patch is saved first`);
+      const { state } = await readPipelineByKey('proj-00000001', id);
+      assert.equal(state.branch.commitFailed, undefined, code);
+      if (code === 'not_written') {
+        assert.ok(!(await listLocalBranches(repo)).includes(wt.branch), 'the empty branch goes with the files (README Q12)');
+        assert.equal(state.branch.branchKept, false);
+        assert.equal(state.branch.branchDeleted?.reason, 'unchanged');
+      } else {
+        assert.ok((await listLocalBranches(repo)).includes(wt.branch), 'a failed commit\'s branch is kept');
+        assert.equal(state.branch.branchKept, true);
+        assert.equal(state.branch.branchDeleted, undefined);
+      }
+    }
+  } finally {
+    if (prev === undefined) delete process.env.WORCA_HOME; else process.env.WORCA_HOME = prev;
+  }
+});
+
+// A not_written record on a branch this run did NOT create: the person's own branch, reused (no baseSha; its startHead
+// is the tip it started from). Discard drops the files and keeps that branch.
+async function notWrittenCheckout(repo, id, { reused }) {
+  const featureBranch = `worca-cc/${id}`;
+  if (reused) {
+    spawnSync('git', ['-C', repo, 'branch', featureBranch], { encoding: 'utf8' });
+    spawnSync('git', ['-C', repo, 'checkout', '-q', featureBranch], { encoding: 'utf8' });
+    spawnSync('git', ['-C', repo, 'commit', '-q', '--allow-empty', '-m', 'the person\'s own work'], { encoding: 'utf8' });
+    spawnSync('git', ['-C', repo, 'checkout', '-q', 'main'], { encoding: 'utf8' });
+  }
+  const wt = await createWorktree({ projectDir: repo, pipelineId: id, sourceBranch: 'main', featureBranch });
+  const head = spawnSync('git', ['-C', wt.worktreeDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+  await writeFile(join(wt.worktreeDir, 'x.js'), 'left uncommitted\n');
+  const branch = { source: 'main', feature: wt.branch, worktreeDir: wt.worktreeDir, startHead: head, worktreeRemoved: false, branchKept: true,
+    ...(reused ? { reusedExisting: true } : { baseSha: head }),
+    commitFailed: { code: 'not_written', step: 'not-written', message: 'm', at: new Date().toISOString() } };
+  return { wt, branch, head };
+}
+
+test('Δ8: Discard on a not_written run that reused the person\'s branch (no baseSha) keeps that branch', async () => {
+  const prev = process.env.WORCA_HOME;
+  try {
+    const repo = await freshRepo();
+    const { wt, branch, head } = await notWrittenCheckout(repo, 'notwr003', { reused: true });
+    await freshStore(repo, { id: 'notwr003', base: 'not-written', datePrefix: '04-12-26', status: 'done', branch });
+    const report = await discardRetainedWorktrees({ key: 'proj-00000001', id: 'notwr003' });
+    assert.equal(report.discarded, true);
+    assert.equal(existsSync(wt.worktreeDir), false, 'the checkout is released');
+    assert.equal(gitIn(repo, 'rev-parse', `refs/heads/${wt.branch}`).stdout.trim(), head, 'the person\'s branch is kept');
+    const { state } = await readPipelineByKey('proj-00000001', 'notwr003');
+    assert.equal(state.branch.branchDeleted, undefined);
+    assert.equal(state.branch.branchKept, true);
+  } finally {
+    if (prev === undefined) delete process.env.WORCA_HOME; else process.env.WORCA_HOME = prev;
+  }
+});
+
+test('Δ8: Discard on a not_written workspace run reads each member\'s own record: its own branch goes, a reused one stays', async () => {
+  const prev = process.env.WORCA_HOME;
+  try {
+    const repoA = await freshRepo();
+    const repoB = await freshRepo();
+    const a = await notWrittenCheckout(repoA, 'notwrws1', { reused: false });
+    const b = await notWrittenCheckout(repoB, 'notwrws1', { reused: true });
+    await freshWorkspaceStore({ wkey: 'wks-notwr-0000bbbb', id: 'notwrws1', base: 'not-written', datePrefix: '04-12-26', status: 'done',
+      members: [{ projectDir: repoA, branch: a.branch }, { projectDir: repoB, branch: b.branch }] });
+    const report = await discardRetainedWorktrees({ workspaceKey: 'wks-notwr-0000bbbb', id: 'notwrws1' });
+    assert.equal(report.discarded, true);
+    assert.ok(!(await listLocalBranches(repoA)).includes(a.wt.branch), 'A: the branch this run made and never moved goes');
+    assert.equal(gitIn(repoB, 'rev-parse', `refs/heads/${b.wt.branch}`).stdout.trim(), b.head, 'B: the reused branch stays');
+    const { state } = await readPipelineByKey('workspaces/wks-notwr-0000bbbb', 'notwrws1');
+    assert.deepEqual(Object.values(state.branches).map((br) => br.branchDeleted?.reason ?? null), ['unchanged', null]);
+  } finally {
+    if (prev === undefined) delete process.env.WORCA_HOME; else process.env.WORCA_HOME = prev;
+  }
+});
+
 test('discardRetainedWorktrees snapshots untracked work, removes only the checkout, and clears retention', async () => {
   const repo = await freshRepo();
   const wt = await createWorktree({
@@ -622,14 +716,64 @@ test('archive keeps a run branch that another live same-branch run committed ont
   }
 });
 
+// 07-3 C14 keeps a dropped branch's NAME in the record. A later run may reuse that name (typed, or Smart naming:
+// uniqueBranch only suffixes while the old branch exists) and commit onto it: archiving the old run must not delete it.
+const DROPPED = { reason: 'unchanged', at: '2026-12-04T00:00:00Z' };
+function reusedBranchWithCommit(repo, name) {
+  gitIn(repo, 'branch', name);
+  gitIn(repo, 'checkout', '-q', name);
+  gitIn(repo, 'commit', '-q', '--allow-empty', '-m', 'run B work');
+  const sha = gitIn(repo, 'rev-parse', 'HEAD').stdout.trim();
+  gitIn(repo, 'checkout', '-q', 'main');            // not checked out anywhere: `git branch -D` would succeed
+  return sha;
+}
+
+test('archive of a run whose branch was dropped as unchanged keeps a newer run\'s branch of the same name', async () => {
+  const repo = await freshRepo();
+  const sha = reusedBranchWithCommit(repo, 'fix/login');
+  const prev = process.env.WORCA_HOME;
+  await freshStore(repo, { id: 'drop0001', base: 'login', datePrefix: '04-12-26', status: 'error', title: 'A',
+    branch: { source: 'main', feature: 'fix/login', worktreeDir: '/gone', worktreeRemoved: true, branchKept: false, branchDeleted: DROPPED } });
+  try {
+    const report = await deletePipeline({ key: 'proj-00000001', id: 'drop0001' });
+    assert.ok(report && report.ok);
+    assert.equal(report.branch, null, 'archive deletes no branch for a dropped record');
+    assert.equal(gitIn(repo, 'rev-parse', 'refs/heads/fix/login').stdout.trim(), sha, 'run B\'s branch and commit survive');
+  } finally {
+    if (prev === undefined) delete process.env.WORCA_HOME; else process.env.WORCA_HOME = prev;
+  }
+});
+
+test('archive of a workspace run: a member branch dropped as unchanged keeps a newer branch of the same name', async () => {
+  const repoA = await freshRepo();
+  const repoB = await freshRepo();
+  const shaB = reusedBranchWithCommit(repoB, 'worca-cc/ws-drop');
+  gitIn(repoA, 'branch', 'worca-cc/ws-drop');         // A's member changed: its own branch goes as before
+  const prev = process.env.WORCA_HOME;
+  await freshWorkspaceStore({ wkey: 'wks-drop-0000aaaa', id: 'wsdrop01', base: 'ws-drop', datePrefix: '04-12-26', status: 'done',
+    members: [
+      { projectDir: repoA, branch: { source: 'main', feature: 'worca-cc/ws-drop', worktreeRemoved: true, branchKept: true } },
+      { projectDir: repoB, branch: { source: 'main', feature: 'worca-cc/ws-drop', worktreeRemoved: true, branchKept: false, branchDeleted: DROPPED } },
+    ] });
+  try {
+    const report = await deletePipeline({ workspaceKey: 'wks-drop-0000aaaa', id: 'wsdrop01' });
+    assert.ok(report && report.ok);
+    assert.ok(!(await listLocalBranches(repoA)).includes('worca-cc/ws-drop'), 'a kept member branch is still removed');
+    assert.equal(gitIn(repoB, 'rev-parse', 'refs/heads/worca-cc/ws-drop').stdout.trim(), shaB, 'the reused name in B survives');
+  } finally {
+    if (prev === undefined) delete process.env.WORCA_HOME; else process.env.WORCA_HOME = prev;
+  }
+});
+
 test('purgePipeline stores credit_key from started_by (lowercased) and still nulls started_by; an existing credit_key is kept', async () => {
   const prev = process.env.WORCA_HOME;
   try {
     const a = await freshStore(await freshRepo(), { id: 'cccc0001', base: 'credit-a', datePrefix: '01-01-26', status: 'done', title: 'A' });
-    getDb().prepare("UPDATE pipelines SET started_by = 'Ana@X.io' WHERE id = ?").run('cccc0001');
+    getDb().prepare("UPDATE pipelines SET started_by = 'Ana@X.io', started_by_source = 'header' WHERE id = ?").run('cccc0001');
     await purgePipeline({ key: a.key, id: 'cccc0001' });
-    const row = getDb().prepare('SELECT started_by, credit_key, deleted_at FROM pipelines WHERE id = ?').get('cccc0001');
+    const row = getDb().prepare('SELECT started_by, started_by_source, credit_key, deleted_at FROM pipelines WHERE id = ?').get('cccc0001');
     assert.equal(row.started_by, null);
+    assert.equal(row.started_by_source, null, 'the source goes with the name');
     assert.equal(row.credit_key, 'ana@x.io');
     assert.ok(row.deleted_at);
 

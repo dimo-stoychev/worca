@@ -5,7 +5,6 @@ import { validateGraph, SESSION_ISSUE_CODES } from '../src/shared/graph/validate
 import { removeNode } from '../src/shared/graph/template.mjs';
 import { pruneSessions, sessionsOf } from '../src/shared/graph/sessions.mjs';
 import { SEED_TEMPLATES } from '../src/core/graph/seed-templates.mjs';
-import { GRAPH_SHAPE_WORKFLOW } from '../src/core/graph/builtin-workflows.mjs';
 import { realPortsFn } from './helpers/graph-ports.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
@@ -66,10 +65,14 @@ test('every rule fires with its pinned message, nodeId and sessionId', async () 
       const w = validateGraph(join(seed('wf_no-clarify'), ['n_decompose', 'n_impl', 'n_review']), portsFn).warnings.filter((x) => x.code === 'V29');
       assert.deepEqual(w, [{ code: 'V29', nodeId: 'n_impl', sessionId: S, message: `node 'n_impl' fans out ×N in session '${S}'; its tasks run outside the session; fix rounds run inside` }]);
     } },
-    { name: 'V29 role-review member (W): Shaper [roles, refine]', run: () => {
-      const r = validateGraph(join(structuredClone(GRAPH_SHAPE_WORKFLOW), ['n_roles', 'n_refine']), portsFn);
+    // The old Shaper's [roles, refine] pair left with its constant (plan 08, 08-12a): a role review on the diff is one too.
+    { name: 'V29 role-review member (W): [impl, role-review reviewer]', run: () => {
+      const t = seed('wf_quick-fix');
+      t.nodes.find((n) => n.id === 'n_review').config.roleReview = { source: 'declared', target: 'diff', sink: 'implementer',
+        roles: [{ key: 'correctness', label: 'Correctness' }, { key: 'security', label: 'Security' }] };
+      const r = validateGraph(join(t, ['n_impl', 'n_review']), portsFn);
       assert.deepEqual(r.errors, []);
-      assert.deepEqual(r.warnings, [{ code: 'V29', nodeId: 'n_roles', sessionId: S, message: `node 'n_roles' fans out ×N in session '${S}'; its tasks run outside the session; fix rounds run inside` }]);
+      assert.deepEqual(r.warnings, [{ code: 'V29', nodeId: 'n_review', sessionId: S, message: `node 'n_review' fans out ×N in session '${S}'; its tasks run outside the session; fix rounds run inside` }]);
     } },
     { name: 'V28 does NOT fire on wf_provided-plan [impl, review] (loop through a flow card)', run: () => {
       assert.deepEqual(issues(join(seed('wf_provided-plan'), ['n_impl', 'n_review'])).filter((i) => i.code === 'V28'), []);

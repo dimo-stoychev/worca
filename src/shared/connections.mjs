@@ -14,7 +14,7 @@ import { ENGINES, MODEL_ENGINE_NAMES, engineLabel } from './engine-switch.mjs';
 
 export const PROVIDER_LABELS = Object.freeze({ copilot: 'GitHub Copilot', openai: 'OpenAI-compatible', anthropic: 'Anthropic-compatible' });
 /** The name of each harness's own sign-in, as a provider. */
-export const SIGNIN_LABELS = Object.freeze({ claude: 'Claude sign-in', codex: 'ChatGPT sign-in', cursor: 'Cursor sign-in', gemini: 'Gemini CLI sign-in', goose: 'Goose providers', opencode: 'OpenCode providers', qwen: 'Qwen Code sign-in', copilot: 'Copilot sign-in' });
+export const SIGNIN_LABELS = Object.freeze({ claude: 'Claude sign-in', codex: 'ChatGPT sign-in', cursor: 'Cursor sign-in', gemini: 'Antigravity sign-in', goose: 'Goose providers', opencode: 'OpenCode providers', qwen: 'Qwen Code sign-in', copilot: 'Copilot sign-in' });
 
 const signinEngine = (m) => (m && MODEL_ENGINE_NAMES.includes(m.engine) ? m.engine : 'claude');
 
@@ -84,33 +84,59 @@ export function harnessesLabel(m) {
 // Effort vocabularies per harness (model-env.mjs EFFORTS / CODEX_EFFORTS / CURSOR_EFFORTS / COPILOT_EFFORTS / GOOSE_EFFORTS / OPENCODE_EFFORTS / GEMINI_EFFORTS / QWEN_EFFORTS; kept equal by a test).
 export const HARNESS_EFFORTS = Object.freeze({
   claude: Object.freeze(['medium', 'high', 'xhigh', 'max']),
-  codex: Object.freeze(['minimal', 'low', 'medium', 'high']),
+  codex: Object.freeze(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']),
   cursor: Object.freeze([]),
   copilot: Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
-  gemini: Object.freeze(['low', 'medium', 'high']),
+  gemini: Object.freeze(['none', 'low', 'medium', 'high', 'xhigh', 'max']),
   goose: Object.freeze(['low', 'medium', 'high', 'max']),
   opencode: Object.freeze(['minimal', 'low', 'medium', 'high', 'max']),
   qwen: Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']),
 });
+
+/** The efforts a harness gives a model whose own support there is unknown: a stored entry without `efforts`, a model
+ *  of another harness it reaches, a built-in no cache lists. Codex's are the four it had before its per-model lists
+ *  (model-env.mjs CODEX_DEFAULT_EFFORTS, kept equal by a test); every other harness's are its whole vocabulary. */
+export const HARNESS_DEFAULT_EFFORTS = Object.freeze({ ...HARNESS_EFFORTS, codex: Object.freeze(['minimal', 'low', 'medium', 'high']) });
+
+/** Every effort word, lowest first. */
+const EFFORT_RANK = Object.freeze({ none: -1, minimal: 0, low: 1, medium: 2, high: 3, xhigh: 4, max: 5, ultra: 6 });
+
+/** The effort of `list` nearest `effort` (a tie goes to the lower one), or null for an unknown word or an empty list. */
+function nearestIn(effort, list) {
+  if (!list.length || !(effort in EFFORT_RANK)) return null;
+  if (list.includes(effort)) return effort;
+  const r = EFFORT_RANK[effort];
+  return list.reduce((best, e) => (Math.abs(EFFORT_RANK[e] - r) < Math.abs(EFFORT_RANK[best] - r) ? e : best), list[0]);
+}
 
 /** An effort picked in one harness's vocabulary, as the closest one `engine` takes, or null when it takes none.
  *  A model that runs on two harnesses keeps one effort list (its own engine's); the other harness gets the nearest. */
 export function effortOn(effort, engine) {
   const list = HARNESS_EFFORTS[engine || 'claude'];
   if (!effort || !list) return effort || null;
-  if (!list.length) return null;
-  if (list.includes(effort)) return effort;
-  const rank = { none: -1, minimal: 0, low: 1, medium: 2, high: 3, xhigh: 4, max: 5 };
-  if (!(effort in rank)) return null;
-  return list.reduce((best, e) => (Math.abs(rank[e] - rank[effort]) < Math.abs(rank[best] - rank[effort]) ? e : best), list[0]);
+  return nearestIn(effort, list);
 }
 
-/** An entry's efforts as `engine` offers them (mapped, de-duplicated, in that harness's order). */
+/** `effort` as one model takes it, `list` being the model's own efforts: the effort itself when listed, else the
+ *  highest listed one below it, else the lowest listed one. null with no effort, an empty list (the model takes none:
+ *  send none) or an effort word outside EFFORT_RANK. */
+export function effortWithin(effort, list) {
+  if (!effort || !Array.isArray(list) || !list.length || !(effort in EFFORT_RANK)) return null;
+  if (list.includes(effort)) return effort;
+  const known = list.filter((e) => e in EFFORT_RANK).sort((a, b) => EFFORT_RANK[a] - EFFORT_RANK[b]);
+  if (!known.length) return null;
+  const below = known.filter((e) => EFFORT_RANK[e] < EFFORT_RANK[effort]);
+  return below.length ? below.at(-1) : known[0];
+}
+
+/** An entry's efforts as `engine` offers them (mapped, de-duplicated, in that harness's order). An entry of another
+ *  harness is mapped onto `engine`'s default efforts (HARNESS_DEFAULT_EFFORTS): its support there is unknown. */
 export function effortsOn(m, engine) {
   const list = HARNESS_EFFORTS[engine || 'claude'];
   if (!list) return Array.isArray(m?.efforts) ? [...m.efforts] : [];
   const own = Array.isArray(m?.efforts) ? m.efforts : [];
-  const mapped = new Set(own.map((e) => effortOn(e, engine)).filter(Boolean));
+  const target = (m?.engine || 'claude') === (engine || 'claude') ? list : HARNESS_DEFAULT_EFFORTS[engine || 'claude'];
+  const mapped = new Set(own.map((e) => nearestIn(e, target)).filter(Boolean));
   return list.filter((e) => mapped.has(e));
 }
 

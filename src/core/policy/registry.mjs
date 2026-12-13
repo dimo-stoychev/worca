@@ -20,7 +20,7 @@ import { FIELD_LABELS } from '../../shared/away-mode/labels.mjs';
 import { normaliseDimension, MAX_DIMENSIONS } from '../../shared/tag-dimensions.mjs';
 import { MODEL_ROLES, TEAM_ROLE_HARNESSES } from '../../shared/model-roles.mjs';
 import { ENGINES } from '../../shared/engine-switch.mjs';
-import { PR_OPEN, PR_SLICES } from '../../shared/pr-auto.mjs';
+import { PR_OPEN } from '../../shared/pr-auto.mjs';
 
 export const POLICY_SCHEMA = 1;
 export const KINDS = Object.freeze(['default', 'soft', 'hard']);
@@ -32,7 +32,7 @@ export const TEXT_MAX = 200;
 // settings.mjs UI_LEVELS (not importable here: the registry stays a leaf); test/policy-registry.test.mjs pins equality.
 const SETUP_UI_LEVELS = Object.freeze(['simple', 'advanced', 'expert']);
 // `EFFORTS` (below) is the Claude scale; Codex roles use this one.
-const ROLE_CODEX_EFFORTS = Object.freeze(['minimal', 'low', 'medium', 'high']);
+const ROLE_CODEX_EFFORTS = Object.freeze(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 
 const GROUPS = Object.freeze({
   cost: 'Cost', ask: 'Chat', guardrails: 'Guardrails', models: 'Models', setup: 'Setup', plugins: 'Plugins', runs: 'Runs',
@@ -82,9 +82,7 @@ export const FIELDS = Object.freeze([
   { key: 'workflows.default', group: 'runs', label: 'Default workflow', help: 'A built-in (wf_*) or plugin (wfp_*) workflow id. Applies when the project has no active workflow.', type: 'string', kinds: ['default'] },
   { key: 'run.humanInLoop', group: 'runs', label: 'Human in the loop', help: 'Applies until the project sets its own switch.', type: 'bool', kinds: ['default'] },
   { key: 'pr.open', group: 'runs', label: 'Create a PR when a run finishes', help: 'Applies until the project or workspace sets its own.', type: 'enum', values: PR_OPEN, kinds: ['default'] },
-  { key: 'pr.slices', group: 'runs', label: 'Shaper features: pull requests', help: 'each: a PR per slice, stacked. one: one PR when the feature is done. Applies until the project sets its own.', type: 'enum', values: PR_SLICES, kinds: ['default'], workspaceRuns: false },
   { key: 'metrics.record', group: 'runs', label: 'Record runs to team metrics', help: 'Expected on: the Projects cell hints when "Include my runs" is off.', type: 'bool', kinds: ['soft'] },
-  { key: 'metrics.showLevels', group: 'runs', label: 'Show Worca levels in Team metrics', help: 'Off unless set to on: the Level column and the leaderboard badges.', type: 'bool', kinds: ['default'] },
   { key: 'worca.minVersion', group: 'runs', label: 'Minimum Worca version', help: 'An older client shows a banner and logs a note.', type: 'semver', kinds: ['soft'] },
   { key: 'runs.tagDimensions', group: 'runs', label: 'Tag dimensions', help: 'Keys every run is asked for (like a cost centre), with allowed values and a default. Mandatory keys warn; with "Require mandatory tags" on they block a start.', type: 'tagDimensions', kinds: ['soft'] },
   { key: 'runs.enforceTags', group: 'runs', label: 'Require mandatory tags', help: 'On: a run cannot start while a mandatory tag has no value after pre-fill, or a tag is outside its values.', type: 'bool', kinds: ['soft'] },
@@ -120,7 +118,7 @@ const PLUGIN_NAME_RE = /^[a-z][a-z0-9-]{0,63}$/;
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 // Zero-import leaves only: model-env for the bridged-model `upstream` validator every
 // catalog layer shares (model-bridge-design.md §6.3), night/config for the night.* rules.
-import { assertModelUpstream, upstreamEnvConflict, codexUpstreamProblem, MODEL_ENGINES, OWN_SIGNIN_ENGINES, aModelOf, modelIdProblem, effortsForEngine } from '../model-env.mjs';
+import { assertModelUpstream, upstreamEnvConflict, codexUpstreamProblem, MODEL_ENGINES, OWN_SIGNIN_ENGINES, aModelOf, modelIdProblem, effortsForEngine, defaultEffortsFor } from '../model-env.mjs';
 import { fieldError as nightFieldError, NIGHT_EFFORTS } from '../night/config.mjs';
 // The MCP definition rules (MCP registry spec §4.1, §4.3): pure, shared with manual definitions.
 import { validateMcpDefinition, screenNonSecretValue, SERVER_NAME_RE } from '../mcp/definitions.mjs';
@@ -330,7 +328,7 @@ function baseError(meta, value) {
           if (!MODEL_ROLES.includes(r)) return `${hn}: role "${r}" is not one of ${MODEL_ROLES.join(' | ')}`;
           if (!isPlainObject(sel) || !(typeof sel.model === 'string' && MODEL_ID_RE.test(sel.model))) return `${hn}.${r}: model must be an upstream model id`;
           for (const k of Object.keys(sel)) if (k !== 'model' && k !== 'effort') return `${hn}.${r}: unknown field "${k}"`;
-          // Codex takes its own effort scale (team-policy-view.mjs CODEX_EFFORTS: minimal | low | medium | high).
+          // Codex takes its own effort scale (minimal | low | medium | high | xhigh | max | ultra).
           const allowed = hn === 'codex' ? ROLE_CODEX_EFFORTS : EFFORTS;
           if (sel.effort != null && !allowed.includes(sel.effort)) return `${hn}.${r}: effort must be one of ${allowed.join(' | ')}`;
         }
@@ -445,7 +443,7 @@ function normalizeModels(raw, warnings) {
     const codex = engine === 'codex';                 // KEEP: the upstream check below reads `codex`
     const allowed = engine === 'claude' ? EFFORTS : effortsForEngine(engine);
     const efforts = Array.isArray(m.efforts) ? m.efforts.filter((e) => allowed.includes(e)) : [];
-    entry.efforts = efforts.length ? efforts : (engine === 'claude' ? ['medium', 'high'] : [...allowed]);
+    entry.efforts = efforts.length ? efforts : (engine === 'claude' ? ['medium', 'high'] : [...defaultEffortsFor(engine)]);   // Codex: its four defaults
     if (OWN_SIGNIN_ENGINES.includes(engine)) {
       // A model of an own-sign-in engine (Cursor, Gemini CLI, Goose, OpenCode, Qwen Code) runs through the engine's own sign-in: no routing env, no upstream.
       if (m.env != null) { warnings.push(`catalogs.models: ${m.id}: ${aModelOf(engine)} takes no env; entry dropped`); continue; }

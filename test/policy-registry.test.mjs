@@ -148,12 +148,14 @@ test('helpers: tierRank, semverAtLeast, looksLikeSecret', () => {
   assert.equal(looksLikeSecret('abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrst'), true);
 });
 
-test('metrics.showLevels is a bool of the default kind', () => {
-  const e = fieldMeta('metrics.showLevels');
-  assert.equal(e.type, 'bool'); assert.deepEqual(e.kinds, ['default']); assert.equal(e.group, 'runs');
-  assert.equal(validateValue(e, true), null);
-  assert.equal(validateValue(e, false), null);
-  assert.match(validateValue(e, 'yes'), /./);
+test('an old policy that still sets metrics.showLevels loads: the other fields stay, one unknown-field warning, no throw', () => {
+  const { doc, warnings } = normalizePolicyDoc({ fields: {
+    'metrics.showLevels': { kind: 'default', value: true },
+    'run.humanInLoop': { kind: 'default', value: false },
+  } });
+  assert.deepEqual(doc.fields, { 'run.humanInLoop': { kind: 'default', value: false } });
+  assert.deepEqual(warnings.filter((w) => /showLevels/.test(w)), ['unknown field metrics.showLevels']);
+  assert.equal(warnings.length, 1);
 });
 
 test('ask.webEnabled / ask.webAllowedDomains', () => {
@@ -172,7 +174,7 @@ test('catalog models: a Codex entry keeps its engine, Codex efforts and a Respon
   const { doc, warnings } = normalizePolicyDoc({
     schema: 1,
     catalogs: { models: [
-      { id: 'acme-codex', engine: 'codex', efforts: ['low', 'max'] },
+      { id: 'acme-codex', engine: 'codex', efforts: ['low', 'max', 'none'] },
       { id: 'acme-codex-env', engine: 'codex', env: { ANTHROPIC_BASE_URL: 'https://x' } },
       { id: 'acme-codex-local', engine: 'codex', upstream: { provider: 'openai', api: 'openai-responses', model: 'qwen', baseUrl: 'http://gw.acme:8000/v1', apiKey: '${ACME_KEY}' } },
       { id: 'acme-codex-chat', engine: 'codex', upstream: { provider: 'openai', api: 'openai-chat', model: 'qwen' } },
@@ -182,7 +184,7 @@ test('catalog models: a Codex entry keeps its engine, Codex efforts and a Respon
     ] },
   });
   assert.deepEqual(doc.catalogs.models, [
-    { id: 'acme-codex', label: 'acme-codex', efforts: ['low'], engine: 'codex' },
+    { id: 'acme-codex', label: 'acme-codex', efforts: ['low', 'max'], engine: 'codex' },
     { id: 'acme-codex-local', label: 'acme-codex-local', efforts: ['minimal', 'low', 'medium', 'high'], engine: 'codex',
       upstream: { provider: 'openai', api: 'openai-responses', model: 'qwen', baseUrl: 'http://gw.acme:8000/v1', apiKey: '${ACME_KEY}' } },
     { id: 'acme-claude', label: 'acme-claude', efforts: ['high'] },
@@ -338,14 +340,12 @@ test('fmtValue shows roles and records in words', () => {
   assert.equal(fmtValue(fieldMeta('setup.networkWait'), { enabled: true, maxWaitMin: 60 }), 'enabled on · maxWaitMin 60');
 });
 
-test('pr.open and pr.slices: default-kind enums in the Runs group', () => {
+test('pr.open: a default-kind enum in the Runs group; pr.slices is no field (plan 08)', () => {
   assert.deepEqual(fieldMeta('pr.open').values, ['none', 'draft', 'ready']);
-  assert.deepEqual(fieldMeta('pr.slices').values, ['each', 'one']);
-  for (const k of ['pr.open', 'pr.slices']) {
-    assert.equal(fieldMeta(k).group, 'runs', k);
-    assert.equal(fieldMeta(k).type, 'enum', k);
-    assert.deepEqual(fieldMeta(k).kinds, ['default'], k);
-  }
+  assert.equal(fieldMeta('pr.open').group, 'runs');
+  assert.equal(fieldMeta('pr.open').type, 'enum');
+  assert.deepEqual(fieldMeta('pr.open').kinds, ['default']);
+  assert.equal(fieldMeta('pr.slices'), null);
   const keys = FIELDS.filter((f) => f.group === 'runs').map((f) => f.key);
   assert.equal(keys.indexOf('pr.open'), keys.indexOf('run.humanInLoop') + 1);
 });
@@ -362,5 +362,13 @@ test('workspaceRuns: pr.slices is dropped with a warning, pr.open is kept', () =
   } });
   assert.deepEqual(doc.workspaceRuns['pr.open'], { kind: 'default', value: 'draft' });
   assert.equal(doc.workspaceRuns['pr.slices'], undefined);
-  assert.ok(warnings.includes('workspaceRuns.pr.slices: not allowed for workspace runs; dropped'), warnings.join(' | '));
+  assert.ok(warnings.includes('workspaceRuns.unknown field pr.slices'), warnings.join(' | '));
+});
+
+test('plan 08 (review focus 5): a file with pr.slices and one known field gives the warning "unknown field pr.slices" and applies the known field', () => {
+  const { doc, warnings } = normalizePolicyDoc({ schema: 1, fields: {
+    'pr.slices': { kind: 'default', value: 'one' }, 'pr.open': { kind: 'default', value: 'draft' },
+  } });
+  assert.deepEqual(warnings, ['unknown field pr.slices']);
+  assert.deepEqual(doc.fields, { 'pr.open': { kind: 'default', value: 'draft' } });
 });

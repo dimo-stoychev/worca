@@ -1,6 +1,6 @@
 // ui/public/chat/design-format.mjs — the Chat home's Design cards arm this composer add-on ({ id: 'design-format' },
 // extensions.mjs): a removable chip naming the format (Page, Presentation, Pitch deck, Video, Document), the format's
-// placeholder, and — on send — a design started through the Design start path (`start`, injected by app.js) instead
+// placeholder, and — on send — a design started through library.mjs startDesign (`start`, injected by app.js) instead
 // of a chat message. The chip looks like the intent chip (intent.mjs) and is its mutual exclusion partner (app.js glue).
 // The placeholder is owned and given back exactly as intent.mjs does, so another add-on's is never wiped.
 import { registerComposerAddon } from './extensions.mjs';
@@ -22,7 +22,9 @@ const known = (k) => typeof k === 'string' && Object.hasOwn(DESIGN_FORMATS, k);
  * @param {{ start: (o: { kind: string, text: string, projectKey: string|null, files: object[], fast?: boolean, models?: object|null,
  *   pictures?: boolean, engine?: () => string|null }) => Promise<{ ok: boolean, id?: string, error?: string, canceled?: boolean }>,
  *   enabled?: () => boolean, settings?: (doc: Document, scope: { projectKey: string|null }) => object|null }} o
- *   `settings` builds the design start's gear (start-settings.mjs), shown beside the chip while a format is armed; its picks go to `start`.
+ *   `settings` builds a new design's gear (start-settings.mjs), shown in the composer's end slot (`ctx.endEl`, beside
+ *   the model button) while a format is armed; its picks go to `start`. A host with no end slot gets no gear, and the
+ *   start then uses the design's own defaults.
  */
 export function createDesignFormatAddon({ start, enabled = () => true, settings = null }) {
   let current = null;
@@ -68,13 +70,27 @@ export function createDesignFormatAddon({ start, enabled = () => true, settings 
     const onHome = () => !page || page.dataset.view === 'home';
     let shown = null;
     let mine = null;
-    let gear = null;     // the design start's gear while a format is armed: built on arm, destroyed on clear and on destroy
+    // A new design's gear while a format is armed: built on arm into the composer's end slot (beside the model),
+    // destroyed on clear and on destroy. Each add and each drop asks the composer to refit its bar.
+    let gear = null;
     let gearKey = null;
     const scopeKey = () => (call('scope') || {}).projectKey || null;
+    function addGear() {
+      const end = ctx.endEl;   // a getter, not a function: call() would skip it
+      if (typeof settings !== 'function' || gear || !end || typeof end.appendChild !== 'function') return;
+      gearKey = scopeKey();
+      gear = settings(doc, { projectKey: gearKey }) || null;
+      if (!gear) return;
+      if (gear.el) end.appendChild(gear.el);
+      call('refit');
+    }
     function dropGear() {
       if (!gear) return;
-      try { gear.destroy(); } catch { /* the gear's own trouble */ }
+      const g = gear;
       gear = null;
+      try { g.destroy(); } catch { /* the gear's own trouble */ }
+      if (g.el && typeof g.el.remove === 'function') g.el.remove();   // a destroy that threw before its own remove
+      call('refit');
     }
 
     function own(text) { mine = text; call('setPlaceholder', text); }
@@ -93,11 +109,7 @@ export function createDesignFormatAddon({ start, enabled = () => true, settings 
           ic.innerHTML = KIND_ICONS[current];
           label.textContent = f.label;
           if (chip.parentNode !== leadEl) leadEl.appendChild(chip);
-          if (typeof settings === 'function' && !gear) {
-            gearKey = scopeKey();
-            gear = settings(doc, { projectKey: gearKey }) || null;
-            if (gear && gear.el) chip.appendChild(gear.el);
-          }
+          addGear();
           own(f.placeholder);
           call('announce', f.label);
         } else {

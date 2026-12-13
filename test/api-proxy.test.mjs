@@ -452,7 +452,7 @@ test('an agent caller cannot run Auto-detect: it fetches a PAC file and starts p
   } finally { testing.setSystemProxyDetect(null); }
 });
 
-test('secretVault on: an unusable vault answers 503 VAULT_UNREACHABLE and the file keeps its old record', async () => {
+test('vault on: an unusable vault answers 503 VAULT_UNREACHABLE and the file keeps its old record', async () => {
   const { readFileSync, rmSync, mkdirSync } = await import('node:fs');
   const { writeFakeState, createFakeOsStore } = await import('./helpers/os-store-fake.mjs');
   const { createVault, vaultFile } = await import('../src/core/secrets/vault.mjs');
@@ -465,7 +465,9 @@ test('secretVault on: an unusable vault answers 503 VAULT_UNREACHABLE and the fi
   mkdirSync(join(dir, 'fake'), { recursive: true });
   writeFakeState(join(dir, 'fake', 'state.json'), { state: 'locked' });
   const keep = { WORCA_FLAGS: process.env.WORCA_FLAGS, WORCA_TEST_OS_STORE: process.env.WORCA_TEST_OS_STORE };
-  Object.assign(process.env, { WORCA_FLAGS: 'secretVault', WORCA_TEST_OS_STORE: join(dir, 'fake', 'state.json') });
+  delete process.env.WORCA_FLAGS;
+  Object.assign(process.env, { WORCA_TEST_OS_STORE: join(dir, 'fake', 'state.json') });
+  (await import('../src/core/secrets/settings-vault.mjs'))._resetSettingsVaultForTests();
   try {
     const r = await call('POST', '/api/proxy/login', { domain: 'ACME', user: 'jdoe', password: 'Other!' });
     assert.equal(r.status, 503, r.text);

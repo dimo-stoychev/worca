@@ -45,6 +45,7 @@ test('askTrackRun: a finished run, or a settled runs-Map entry, links once and i
       assert.equal(links[0].runId, id, 'no live UUID: the pipeline id keys the row (D5)');
       assert.equal(links[0].pipelineId, id);
       assert.equal(links[0].cardId, null);
+      assert.equal(links[0].origin, 'track', 'track_run links with the default origin (S20)');
       mod._testing.askTrackRun(t.id, { id }, null);
       assert.equal(listRunLinks(t.id).length, 1, 'idempotent per (thread, pipeline) — app-level: the PK is (thread, run_id) and linkRun throws on a collision');
       assert.equal(mod._testing.askFollowers.get(t.id), undefined);
@@ -102,7 +103,7 @@ test('askTrackRun live links: under its UUID with one follower, taking over a pi
       const dir = await makeProjectDir();
       const { id } = await seedPipeline(dir, { title: 'Orphan', status: 'running', steps: [] });
       const t = createThread();
-      linkRun(t.id, { runId: 'uuid-ORPHAN', cardId: 'card_00000009', status: 'running' });   // what POST /api/run inserts before the first state
+      linkRun(t.id, { runId: 'uuid-ORPHAN', cardId: 'card_00000009', status: 'running', origin: 'card' });   // what POST /api/run inserts before the first state
       const entry = makeEntry({ id: 'uuid-ORPHAN', pipelineId: id, status: 'running', projectDir: dir, title: 'Orphan' });
       mod.runs.set(entry.id, entry);
       try {
@@ -112,6 +113,7 @@ test('askTrackRun live links: under its UUID with one follower, taking over a pi
         assert.equal(links.length, 1, 'the uuid row is adopted, not duplicated (the PK is (thread, run_id))');
         assert.equal(links[0].pipelineId, id, 'and it learns its pipeline id');
         assert.equal(links[0].cardId, 'card_00000009', 'the proposal card keeps its link');
+        assert.equal(links[0].origin, 'card', 'and its origin: track_run never re-makes the row');
       } finally {
         for (const f of mod._testing.askFollowers.get(t.id) || []) f.detach();
         mod.runs.delete(entry.id);

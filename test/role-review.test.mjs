@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { rolesForRound, roleBriefBlock, houseBriefBlock, roleItems, openBlocking,
   currentPass, roleSummaries, reviewedLine, liveRoleRows, worstText, countsText, attachRoleReviews }
-  from '../src/shared/shape/role-review.mjs';
+  from '../src/shared/review/role-review.mjs';
 // Slice 7: a namespace read, so a missing new export fails only its own test, not the whole file.
-import * as roleReviewModule from '../src/shared/shape/role-review.mjs';
+import * as roleReviewModule from '../src/shared/review/role-review.mjs';
 import { findingsMarkdown, refinerVerdict, roleRecord } from '../src/shared/graph/role-review-step.mjs';
 import { applyDispositions } from '../src/shared/review/findings.mjs';
-import { perspectiveByKey } from '../src/shared/shape/perspectives.mjs';
+import { perspectiveByKey } from '../src/shared/review/perspectives.mjs';
 
 /** One reviewer's record by perspective key, through the engine's roleRecord. */
 const rec = (key, round, verdict, ids) => roleRecord({ key, label: perspectiveByKey(key)?.label || key }, round, verdict, ids);
@@ -254,8 +254,8 @@ test('attachRoleReviews: a plan ask gets the plan pass, a gate its node\'s pass;
 
 // Small runs B3: a stored picked list keeps Compliance in every reader; roles() stays as at the checkpoint.
 test('PERSPECTIVE_ROLE_CHECKLIST keeps a stored Compliance; rolesForRound reviews it in round 1; roles() is unchanged', async () => {
-  const { PERSPECTIVE_ROLE_CHECKLIST } = await import('../src/shared/shape/role-review.mjs');
-  const { PERSPECTIVES } = await import('../src/shared/shape/perspectives.mjs');
+  const { PERSPECTIVE_ROLE_CHECKLIST } = await import('../src/shared/review/role-review.mjs');
+  const { PERSPECTIVES } = await import('../src/shared/review/perspectives.mjs');
   assert.deepEqual(PERSPECTIVE_ROLE_CHECKLIST.normalizePicked(['product', 'ux', 'compliance']), ['product', 'ux', 'compliance']);
   assert.deepEqual(rolesForRound(['product', 'ux', 'compliance'], 1).map((r) => r.key), ['product', 'ux', 'compliance']);
   assert.deepEqual(PERSPECTIVE_ROLE_CHECKLIST.roles(), PERSPECTIVES.map(({ key, label }) => ({ key, label })));
@@ -318,18 +318,18 @@ const COVER_ROUND = { pass: 1, round: 1, node: 'n_review', target: 'diff', plan:
 test('s12 roleSummaries {criteria}: the coverage role reads "Story criteria", the record keeps "Requirements"; the default is today\'s', () => {
   const rr = { rounds: [COVER_ROUND] };
   const stored = JSON.stringify(rr);
-  assert.deepEqual(roleSummaries(rr, { node: 'n_review', criteria: true }).map((r) => [r.key, r.label, r.text]),
+  assert.deepEqual(roleSummaries(rr, { node: 'n_review', labels: { requirements: 'Story criteria' } }).map((r) => [r.key, r.label, r.text]),
     [['correctness', 'Correctness', 'Correctness · no findings'], ['requirements', 'Story criteria', 'Story criteria · 1 open']]);
   assert.deepEqual(roleSummaries(rr, { node: 'n_review' }).map((r) => [r.label, r.text]),
     [['Correctness', 'Correctness · no findings'], ['Requirements', 'Requirements · 1 open']]);
-  assert.equal(roleSummaries(rr, { node: 'n_review', criteria: false })[1].label, 'Requirements');
+  assert.equal(roleSummaries(rr, { node: 'n_review' })[1].label, 'Requirements');
   assert.equal(JSON.stringify(rr), stored, 'the stored role label is untouched');
 });
 
 test('s12 liveRoleRows {criteria}: the landed code round names the coverage role "Story criteria"; the default is today\'s', () => {
   const landed = { status: 'running', progressFacts: { roleReview: { nodeId: 'n_review', round: 1 } },
     roleReviews: { rounds: [COVER_ROUND] }, active: [], steps: [] };
-  assert.deepEqual(liveRoleRows(landed, { stage: 'review', criteria: true }).rows.map((x) => [x.key, x.label, x.state]),
+  assert.deepEqual(liveRoleRows(landed, { stage: 'review', labels: { requirements: 'Story criteria' } }).rows.map((x) => [x.key, x.label, x.state]),
     [['correctness', 'Correctness', 'no findings'], ['requirements', 'Story criteria', '1 major']]);
   assert.deepEqual(liveRoleRows(landed, { stage: 'review' }).rows.map((x) => x.label), ['Correctness', 'Requirements']);
   assert.equal(COVER_ROUND.roles[1].label, 'Requirements');

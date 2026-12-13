@@ -15,7 +15,7 @@
 // Secrets: mode 0600, atomic temp+rename (settings.mjs:89-92 idiom),
 // {"$env":"VAR"} indirection resolved at READ time only — stored verbatim so the
 // value never touches disk. Explicitly NOT in worca-cc.db.
-// With the secretVault flag on, a typed secret is stored as a Worca vault reference (owner `NAME/PROFILE/KEY`),
+// With the secret vault on, a typed secret is stored as a Worca vault reference (owner `NAME/PROFILE/KEY`),
 // resolved at READ time too; writePluginConfig and deleteProfile are async for that (they seal before, and release
 // the entries they dropped after, their sync read-modify-write). Every other function is sync.
 
@@ -90,8 +90,8 @@ function writeBucket(file, profile, bucket, opts) {
   writeJsonAtomic(file, { $format: ENVELOPE_FORMAT, profiles: all }, opts);
 }
 
-// The store-vault module while the vault is in use (flag on, or a vault file a migration left), else null (nothing but
-// flag.mjs loads). `sealing` is the flag itself: with it off a vault left in use still releases, but new values stay plain.
+// The store-vault module while the vault is in use (on, or a vault file a migration left), else null (nothing but
+// flag.mjs loads). `sealing` is whether the vault is on: with it off a vault left in use still releases, but new values stay plain.
 async function storeVault() {
   const { secretVaultEnabled, vaultInUse } = await import('./secrets/flag.mjs');
   if (!vaultInUse()) return null;
@@ -173,7 +173,7 @@ export function createProfile(name, id, label) {
 }
 
 /**
- * Delete a profile and everything stored under it (config, secrets, state, ticket updates), then (secretVault on)
+ * Delete a profile and everything stored under it (config, secrets, state, ticket updates), then (vault in use)
  * the vault entries its secrets held. Callers are responsible for the bindings that named it — see
  * source-bindings.mjs#clearBindingsForProfile.
  */
@@ -325,7 +325,7 @@ export function readPluginConfig(name, configSchema = [], profile) {
 /** Route values by schema: secret:true -> secrets.json (0600), else config.json,
  *  both inside `profile`'s bucket. undefined / redaction-marker values keep the
  *  prior stored value; null clears. $env refs are stored verbatim. Both writes
- *  are temp+rename atomic. With the secretVault flag on, typed secrets are sealed
+ *  are temp+rename atomic. With the secret vault on, typed secrets are sealed
  *  into fresh vault entries first, and the entries this profile no longer holds
  *  are released after the write. @throws {SettingsVaultError} a refused secret */
 export async function writePluginConfig(name, configSchema = [], values = {}, profile) {

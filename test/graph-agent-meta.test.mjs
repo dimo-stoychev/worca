@@ -127,6 +127,16 @@ test('capability fields', () => {
   assert.equal(meta.placeable, false);
 });
 
+test('writesProject: false is kept, true and absent leave no key, a string is an error \'writesProject must be true or false\'', () => {
+  assert.equal(normalizeAgentMeta(base({ writesProject: false })).meta.writesProject, false);
+  assert.deepEqual(errs(base({ writesProject: false })), []);
+  assert.equal('writesProject' in normalizeAgentMeta(base({ writesProject: true })).meta, false, 'true is the default: no key');
+  assert.equal('writesProject' in normalizeAgentMeta(base()).meta, false, 'absent: no key');
+  for (const bad of ['false', 0, null, {}]) {
+    assert.ok(errs(base({ writesProject: bad })).includes('writesProject must be true or false'), JSON.stringify(bad));
+  }
+});
+
 test('mockRole is validated against the injected vocabulary — unknown warns and drops', () => {
   const warnings = [];
   const okMeta = normalizeAgentMeta(base({ mockRole: 'reviewer' }), { mockWriterRoles: ROLES, warn: (m) => warnings.push(m) });

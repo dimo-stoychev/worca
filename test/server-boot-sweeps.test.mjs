@@ -278,8 +278,7 @@ test('boot: a file left reading fails INTERRUPTED; old read folders and temp bod
   assert.equal((await bootMaintenance({ log: () => {} })).recoveredAttachmentReads, 0, 'idempotent');
 });
 
-// Slice 5 (R-arch-1, D6): the boot marks the runs it is about to resume as soon as the reconcile has named them,
-// before bootMaintenance's first await, so they hold their turn before the scheduler's first tick.
+// bootMaintenance names the reconciled runs through onReconciled before its first await (the boot itself passes none).
 test('bootMaintenance reports the reconciled ids before its first await', async () => {
   seedPipelineRow({ id: 'bootmk01', status: 'running', heartbeatAt: '2000-01-01T00:00:00.000Z' });
   let seen = null;
@@ -300,14 +299,13 @@ test('bootMaintenance: a throwing onReconciled does not stop maintenance', async
   assert.ok(res.legacy, 'the later sweeps still ran');
 });
 
-test('boot wiring: the boot bootMaintenance call passes onReconciled, and its rejection handler clears the marks', () => {
+test('boot wiring: the boot runs bootMaintenance, then the auto-resume, and its rejection handler records the failure', () => {
   const src = readServerSource(undefined, { routes: false });
   const main = src.slice(src.indexOf('if (isMain) {'));
-  const from = main.indexOf('bootMaintenance({');
-  assert.ok(from > 0, 'the boot call passes options');
+  const from = main.indexOf('bootMaintenance().then(');
+  assert.ok(from > 0, 'the boot calls bootMaintenance');
   const boot = main.slice(from, main.indexOf("server.on('error'"));
-  assert.match(boot, /^bootMaintenance\(\{\s*onReconciled\b[\s\S]*?markBootResumes\(\s*bootResumePicks\(/);
+  assert.match(boot, /^bootMaintenance\(\)\.then\(\(summary\) => \{[\s\S]*?autoResumeOnBoot\(\{ interruptedIds: summary\?\.reconciledIds/);
   const rejected = boot.slice(boot.lastIndexOf('}, (err) => {'));
   assert.ok(rejected.includes('bootMaintenanceFailed = true'), 'the rejection handler of the boot call');
-  assert.ok(rejected.includes('bootResuming.clear()'));
 });

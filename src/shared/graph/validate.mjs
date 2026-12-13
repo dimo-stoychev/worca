@@ -102,31 +102,6 @@ function limitIssue(template, limits) {
   return null;
 }
 
-const APPROVE_KEYS = new Set(['kind', 'port', 'check', 'agreed', 'decisions', 'coverage']);
-const APPROVE_CHECKS = new Set(['criteria']);
-
-/** The optional `config.approve` keys: `check` (criteria), `agreed`/`coverage` (md inputs of the node, extra inputs
- *  included) and `decisions` (a json output). Port checks need the node's ports (`ports` null: skipped). */
-function approveKeyIssues(id, approve, ports) {
-  const out = [];
-  const unknown = Object.keys(approve).filter((k) => !APPROVE_KEYS.has(k));
-  if (unknown.length) out.push(`node '${id}' config.approve has unknown key(s): ${unknown.join(', ')}`);
-  if (approve.check !== undefined && !APPROVE_CHECKS.has(approve.check)) out.push(`node '${id}' config.approve.check must be 'criteria'`);
-  const has = (list, k, type) => (list || []).some((p) => p && p.id === k && p.type === type);
-  for (const k of ['agreed', 'coverage']) {
-    const v = approve[k];
-    if (v === undefined) continue;
-    if (typeof v !== 'string' || !v) out.push(`node '${id}' config.approve.${k} must name an md input`);
-    else if (ports && !has(ports.inputs, v, 'md')) out.push(`node '${id}' config.approve.${k} '${v}' is not an md input of this agent`);
-  }
-  const d = approve.decisions;
-  if (d !== undefined) {
-    if (typeof d !== 'string' || !d) out.push(`node '${id}' config.approve.decisions must name a json output`);
-    else if (ports && !has(ports.outputs, d, 'json')) out.push(`node '${id}' config.approve.decisions '${d}' is not a json output of this agent`);
-  }
-  return out;
-}
-
 /** Resolve every node's ports ONCE and derive the views the rules read. */
 function buildContext(template, portsFn, limits) {
   const nodes = (Array.isArray(template?.nodes) ? template.nodes : []).filter(isObject);
@@ -636,20 +611,12 @@ export const RULES = [
     }
   } },
 
-  // Shape it first (spec D2/D3): the node approval stop and the Clarify cap. `approve` must name an md OUTPUT of
-  // the node (the held file); maxQuestions is 1..8 (the protocol cap); promptHints is a string.
-  { code: 'V23', level: 'E', check({ nodes, metaOf, inputsOf, outputsOf }, add) {
+  // Agent config values: the Clarify cap (maxQuestions 1..8, the protocol cap), promptHints a string. An old saved
+  // workflow's `approve` (the removed plan approval stop) is a known key, accepted and ignored (S25).
+  { code: 'V23', level: 'E', check({ nodes }, add) {
     for (const n of nodes) {
       if (n.kind !== 'agent' || !isObject(n.config)) continue;
-      const { approve, maxQuestions, promptHints } = n.config;
-      if (approve !== undefined) {
-        if (!isObject(approve) || approve.kind !== 'plan' || typeof approve.port !== 'string' || !approve.port) {
-          add(`node '${n.id}' config.approve must be { kind: 'plan', port: '<output port>' }`, { nodeId: n.id });
-        } else if (metaOf(n.id) && !outputsOf(n.id).some((p) => p && p.id === approve.port && p.type === 'md')) {
-          add(`node '${n.id}' config.approve.port '${approve.port}' is not an md output of this agent`, { nodeId: n.id });
-        }
-        if (isObject(approve)) approveKeyIssues(n.id, approve, metaOf(n.id) ? { inputs: inputsOf(n.id), outputs: outputsOf(n.id) } : null).forEach((m) => add(m, { nodeId: n.id }));
-      }
+      const { maxQuestions, promptHints } = n.config;
       if (maxQuestions !== undefined && !(Number.isInteger(maxQuestions) && maxQuestions >= 1 && maxQuestions <= 8)) {
         add(`node '${n.id}' config.maxQuestions must be an integer from 1 to 8`, { nodeId: n.id });
       }

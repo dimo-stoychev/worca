@@ -91,3 +91,11 @@ test('recordFacts: All time draws at most 3660 days; an older record still count
   assert.ok(all.buckets.length <= 122, `${all.buckets.length} buckets`);
   assert.deepEqual(all.runs.map((f) => [f.id, f.usd, f.spend.length]), [['old', 5, 0], ['new', 2, 1]]);
 });
+
+test('recordFact carries the known name of an @shared actor as personLabel (display only)', () => {
+  const key = 'aaaaaaaaaaaaaaaa@shared';
+  const f = recordFact({ ...makeRecord({ id: 'pl1', actor: key }), actorName: 'Ada Lovelace' });
+  assert.equal(f.person, key);
+  assert.equal(f.personLabel, 'Ada Lovelace');
+  assert.equal(recordFact(makeRecord({ id: 'pl2', actor: key })).personLabel, undefined);
+});

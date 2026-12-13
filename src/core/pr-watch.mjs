@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getDb, tx } from './db.mjs';
-import { tailBytes } from './git-info.mjs';
+import { latestChecks, tailBytes } from './git-info.mjs';
 import { inheritFromRun, stagedFilesOf } from './run-inherit.mjs';
 import { PR_FIX_WORKFLOW_ID } from './graph/builtin-workflows.mjs';
 import { limitBlocked, noteLimited, readLimitKeyOfPrUrl, _testing as hostLimitsTesting } from './host-rate-limit.mjs';
@@ -201,7 +201,7 @@ export function collectTriggers(pr, alreadyHandled = [], { conflictOnly = false,
     if (conflictOnly || !seen.has(key)) return { ...none, fire: true, conflict: { base: pr.base, baseSha: pr.baseSha }, handledKeys: [key] };
   }
   if (conflictOnly) return none;
-  const contexts = Array.isArray(pr.contexts) ? pr.contexts : [];
+  const contexts = latestChecks(pr.contexts);
   const hasRequired = contexts.some((c) => c.isRequired === true);
   const scoped = hasRequired ? contexts.filter((c) => c.isRequired === true) : contexts;
   const settled = scoped.every(completed);

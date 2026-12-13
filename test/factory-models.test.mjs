@@ -18,7 +18,7 @@ test('factoryNodePick: one pick per helper and role-review step, null elsewhere'
   assert.deepEqual(factoryNodePick('workspaceUsageMapper', null), { setting: 'workspaceScan', pick: scan });
   assert.deepEqual(factoryNodePick('workspaceSynthesizer', null), { setting: 'workspaceScan', pick: { model: 'claude-sonnet-5', effort: 'medium' } });
   assert.deepEqual(factoryNodePick('planReviewer', RR), { setting: 'steps.planReviewer', pick: { model: 'claude-sonnet-5-5', effort: 'medium' } });
-  assert.deepEqual(factoryNodePick('requirementsReviewer', { roles: [] }), { setting: 'steps.requirementsReviewer', pick: { model: 'claude-sonnet-5-5', effort: 'medium' } });
+  assert.equal(factoryNodePick('requirementsReviewer', { roles: [] }), null, 'the old Shaper\'s requirements reviewer has no factory pick (08-12a)');
   assert.equal(factoryNodePick('planReviewer', null), null, 'a plain plan review keeps the user default');
   assert.equal(factoryNodePick('planner', RR), null);
   assert.equal(FACTORY_MODELS.helpers.workspaceScan, WORKSPACE_SCAN_DEFAULT_MODELS);
@@ -115,7 +115,7 @@ test('signInRefusalText: one item per source', () => {
 
 test('factoryModelsPayload: the Claude steps and the two Models-page helpers', () => {
   assert.deepEqual(factoryModelsPayload(), { claude: {
-    steps: { planReviewer: { model: 'claude-sonnet-5-5', effort: 'medium' }, requirementsReviewer: { model: 'claude-sonnet-5-5', effort: 'medium' } },
+    steps: { planReviewer: { model: 'claude-sonnet-5-5', effort: 'medium' } },
     helpers: { secondOpinion: { model: 'claude-opus-5-5', effort: 'medium' } },
   } });
 });

@@ -230,7 +230,7 @@ test('the typed-plus ratchet lost the four slice-3 files', () => {
   assert.deepEqual(debt.typedPlus, []);
   assert.doesNotMatch(read('ui/public/app.js'), /'\+ Add model…'/);
   assert.match(read('ui/public/engine-settings-view.mjs'), /doc\.createElement\('option'\), \{ value: '', textContent: `Override a/);
-  assert.doesNotMatch(read('ui/public/shape/release-row.mjs'), /'\+ Add a release'/);
+  assert.doesNotMatch(read('ui/public/history/release-row.mjs'), /'\+ Add a release'/);
 });
 
 test('sideways scroll: the Marketplace header wraps and a long marketplace URL breaks at 290 and 375px', () => {

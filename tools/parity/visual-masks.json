@@ -1,7 +1,7 @@
 {
-  "runs": [".runs-row-sub", ".runs-row-prog"],
-  "live-run": [".runs-row-sub", ".runs-row-prog", ".run-state-facts", ".rov-nums", ".nrun .dur", ".nrun .cost"],
-  "history": [".runs-row-sub", ".runs-row-prog", ".hd-day", ".hd-clock", ".hd-dur", ".hd-cost", ".hd-cmt-time", ".rd-cost-row", ".run-state-facts", ".rov-nums"],
+  "runs": [".runs-row-sub", ".status-ring"],
+  "live-run": [".runs-row-sub", ".status-ring", ".run-state-facts", ".rov-nums", ".nrun .dur", ".nrun .cost"],
+  "history": [".runs-row-sub", ".status-ring", ".hd-day", ".hd-clock", ".hd-dur", ".hd-cost", ".hd-cmt-time", ".rd-cost-row", ".run-state-facts", ".rov-nums"],
   "chat-home": [".runs-row-sub"],
   "stats": [".stat-tile:has-text(\"Time worked\") .stat-value"],
   "chat-thread": [".runs-row-sub"]

@@ -8,7 +8,7 @@ evidence, the CI history and the fix. `test/test-offenders.test.mjs` keeps this 
 Three loaded full-suite runs and five alone runs per file showed no offender failure on this tree. That cannot rule
 out a rare flake. The five dev push runs under [Post-merge check](#post-merge-check) are the second check.
 
-The browser offenders (the extension Playwright spec and four CDP proofs) are rows of the same Verdicts table, by
+The browser offenders (the extension Playwright spec and three CDP proofs) are rows of the same Verdicts table, by
 spec or proof path. Each is checked with its own harness while `npm run test:fast` runs in the background:
 `env -u FORCE_COLOR -u PORT HOME="$(mktemp -d "$TMPDIR/home.XXXXXX")" npm run verify:NAME` for a proof (a fresh HOME
 per run), and `npm run e2e:extension -- visual.spec.mjs -g "tokens resolve|computed styles"` for the spec. That
@@ -39,9 +39,8 @@ Words used:
 | `test/ask-panel-voice.test.mjs` | deterministic | green | 5/5 alone; 0 failures in full-1, full-2, full-3 | 8 runs, all 2026-11-23: PV6 (`:796`) read a chip that #1546 removed, after #1546 and #1468 merged one after the other ("Cannot read properties of null (reading 'textContent')") | `c03361ebd` (#1555): PV6 reads the voice state from the input placeholder |
 | `test/ui-ship-words.test.mjs` | deterministic | green | 5/5 alone; 0 failures in full-1, full-2, full-3 | 8 runs, 2026-11-20 to 2026-11-23: the wording guard (`:52`) caught `` `${T.prsOpened} pull request opened` `` in `src/shared/worca-levels.mjs` (#1506). The guard did its job | `5c990240f` (#1545): the milestone says "PR created" |
 | `e2e/extension/visual.spec.mjs` | deterministic | green | 0 failures in browser-4, browser-5, browser-6 (4 tests each: tokens resolve and computed styles, light and dark) | 5 dev runs, job `extension-e2e`, light and dark: "computed styles of Ask elements …" (`:58` then, `:63` now) read `"padding-left": "8px"` against `"10px"` on the bar buttons, after `b4374eed9` (#1546) gave the app's `.ask-model-btn` `padding:0 8px`, CSS the sidebar does not load. Green on every dev run since 45230448507 | `538d89ee0` (#1554) takes side padding out of the comparison for the two bar buttons |
-| `tools/verify-composer-cdp.mjs` | environment; deterministic | green | 0 failures in browser-1, browser-2, browser-3 (20 checks each). With a HOME holding the real `settings.json` (`welcomeSeen`, `setupFinished`): exit 0, its sha256 unchanged | (env) local only: the proof sandboxed `WORCA_HOME` but not `HOME`, so the worca-level summary dialog covered the canvas at check (1), 3 of 3 on a developer machine, and its `POST /api/settings` wrote the real settings file. (det) 2 dev runs and about 20 PR runs, 2026-11-24 to 2026-11-25: FAIL (11) an unexpected `wfv-howto-btn` in the top bar, FAIL (18) the wider top-left bar, after #1443 | (env) this page's change: `HOME` and `USERPROFILE` point at the temp home before `ui/server.mjs` is imported; Chrome gets the real HOME back (`test/verify-composer-cdp.test.mjs`). (det) `be80c31e7` (#1580) |
+| `tools/verify-composer-cdp.mjs` | environment; deterministic | green | 0 failures in browser-1, browser-2, browser-3 (20 checks each). With a HOME holding the real `settings.json` (`welcomeSeen`, `setupFinished`): exit 0, its sha256 unchanged | (env) local only: the proof sandboxed `WORCA_HOME` but not `HOME`, so a boot-time dialog covered the canvas at check (1), 3 of 3 on a developer machine, and its `POST /api/settings` wrote the real settings file. (det) 2 dev runs and about 20 PR runs, 2026-11-24 to 2026-11-25: FAIL (11) an unexpected `wfv-howto-btn` in the top bar, FAIL (18) the wider top-left bar, after #1443 | (env) this page's change: `HOME` and `USERPROFILE` point at the temp home before `ui/server.mjs` is imported; Chrome gets the real HOME back (`test/verify-composer-cdp.test.mjs`). (det) `be80c31e7` (#1580) |
 | `tools/verify-theme-cdp.mjs` | deterministic | green | 0 failures in browser-1, browser-2, browser-3 | "project Back": 2 PR runs, 2026-11-21 and 2026-11-24, never on a dev push, cause not identified; the post-merge window watches it. "one button style / dark / system-dark": 2 dev runs and PR runs after #1443 (`.topnav-howto` at font-size 0px). "page intro": 2 PR runs after `06aabffa2` redesigned Connectors | "project Back": none (open). #1443: `be80c31e7` (#1580). Page intro: `cfcc71db9` |
-| `tools/verify-feature-page-cdp.mjs` | deterministic | green | 0 failures in browser-1, browser-2, browser-3 | 2 dev runs and PR runs, 2026-11-24: "the group page at 290px" measured the `.topnav-howto` button at font-size 0px, after #1443 | `be80c31e7` (#1580) |
 | `tools/verify-requirements-cdp.mjs` | deterministic | green | 0 failures in browser-1, browser-2, browser-3 | 10 runs (2 dev, 8 PR), 2026-11-19 to 2026-11-22: "back on the feature" and "the start records the file it sent", after #1500 changed how runs start | `b8889ce73`: the proof starts runs through the run setup overlay |
 
 ## Evidence runs
@@ -87,6 +86,7 @@ ports were the defaults. Seconds are `/usr/bin/time -p` real time. One log per r
 kept in `evidence/` with its sha256. `browser-4` to `browser-6` ran later the same day at HEAD `7d9d4bd88` plus this
 page's change, under the same load: each round ran only the spec's own harness,
 `env -u FORCE_COLOR -u PORT npm run e2e:extension -- visual.spec.mjs -g "tokens resolve|computed styles"`.
+The feature-page proof of `browser-1` to `browser-3` left with the old Shaper; its seconds stay as recorded.
 
 | Run | Date | HEAD | Load | Log sha256 | Results | Offender seconds |
 |---|---|---|---|---|---|---|
@@ -141,20 +141,18 @@ The browser offenders, from the last 120 failed `ci.yml` runs, read the same way
 - `tools/verify-composer-cdp.mjs`, job `cdp` (the rest group): FAIL (11), an unexpected `wfv-howto-btn` in the top
   bar, and FAIL (18), the wider top-left bar, after #1443. dev: 45357178869, 45409974761, plus about 20 PR runs up to
   PR 45576083436 (2026-11-25, a branch without the fix). Locally it also failed 3 of 3 on a machine whose real
-  `~/.worca-cc/settings.json` holds `onboarding.welcomeSeen` and `onboarding.setupFinished`: the worca-level summary
+  `~/.worca-cc/settings.json` holds `onboarding.welcomeSeen` and `onboarding.setupFinished`: a boot-time
   dialog covered the canvas at check (1).
 - `tools/verify-theme-cdp.mjs`, job `cdp` (`theme` group). "project Back", cause not identified, PR: 44917572665
   (2026-11-21), 45378688636 (2026-11-24), never on a dev push. "one button style / dark / system-dark" after #1443,
   dev: 45357178869, 45409974761. "page intro" after `06aabffa2`, PR: 45003518603, 45005394485.
-- `tools/verify-feature-page-cdp.mjs`, job `cdp` (the rest group): "the group page at 290px" measured the
-  `.topnav-howto` button at font-size 0px after #1443. dev: 45357178869, 45409974761.
 - `tools/verify-requirements-cdp.mjs`, job `cdp` (the rest group): "back on the feature" and "the start records the
   file it sent" after #1500, 10 runs. dev: 44760932899, 44821482637. PR: 45028494841 and 7 runs on 2026-11-20.
 
 ## Post-merge check
 
 Fill in after each slice merges: the next 5 push runs of `ci.yml` on `dev`, counted from that slice's merge commit
-(the `Window` column). A failure of any of the 11 offenders that is not quarantined reopens its row. That offender is
+(the `Window` column). A failure of any of the 10 offenders that is not quarantined reopens its row. That offender is
 then quarantined in a follow-up PR (an entry in `test/quarantine.json`, outcome `quarantined` here). The browser rows
 watch the theme proof's "project Back" by name. The CI gate checklist links this section.
 

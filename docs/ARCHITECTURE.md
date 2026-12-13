@@ -142,7 +142,7 @@ one sub-agent per plan task (cap 8).
 look checks out up to 8 members detached under a throwaway dir (`auto-look-*` in
 `<worcaHome>/tmp/ask`), and a boot sweep removes looks a crashed chat child left behind
 after one hour. `propose_run` also takes `noProject: true` (a run in its own folder; no
-schedule, chain or slices yet).
+schedule or chain yet).
 
 **Agents, scripts and graphs from Chat.** Ask has the Workflows chat's composer tools minus the canvas:
 `draft_agent` and `draft_script` put a draft card in the chat (nothing is written until the user presses Save, or saves

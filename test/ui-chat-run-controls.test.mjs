@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { runPageOn, helloRun } from './helpers/run-page-boot.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { chatCardBuilder, composerAddons } from '../ui/public/chat/extensions.mjs';
+import { buildRunQuestionCard } from '../ui/public/chat/run-question-card.mjs';
 import { useSharedApp } from './helpers/shared-app-boot.mjs';
 
 const app = useSharedApp({ before, beforeEach, after });
@@ -20,6 +21,13 @@ const MANIFEST = { version: 2, template: { id: 'wf_review', name: 'Review only' 
     { id: 'n_end', kind: 'end', key: null, x: 0, y: 0, label: 'End', color: '', ports: { inputs: [{ id: 'result', type: 'any' }], outputs: [], await: false } }],
   wires: [{ id: 'w1', from: { node: 'n_plan', port: 'out' }, to: { node: 'n_rev', port: 'task' }, loop: false },
     { id: 'w2', from: { node: 'n_rev', port: 'out' }, to: { node: 'n_end', port: 'result' }, loop: false }] } };
+/** The line inside a progress card (chat flow plan C18: a run in the chat is one line). */
+const lineIn = (el) => el.querySelector('.rpc-line[data-line="started"]');
+const OLD_CARD = '.chat-rc, .ask-rc';
+/** A run question card (chat/run-question-card.mjs) for one question of the run, over the app's store and controls. */
+const questionCard = (ctx, id, { questionId, kind = 'questions', step = 'Planner' }) => buildRunQuestionCard(
+  { kind: 'card', id, state: 'proposed', card: { type: 'run-question', run: PID, runId: RUN_ID, questionId, step, questionKind: kind, summary: 'A question' } },
+  { doc: ctx.window.document, win: ctx.window, runStore: ctx.window.__np.askRunStore, announce: () => {} }, ctx.window.__np.chatRunControls);
 const STATE = (over = {}) => ({ type: 'state', runId: RUN_ID, id: PID, title: 'Fix login', status: 'running', startedAt: '2026-10-11T10:00:00.000Z', stepper: MANIFEST,
   steps: [{ key: 'x:n_plan:2', executionId: 'x:n_plan:2', nodeId: 'n_plan', ordinal: 2, cycle: 2, status: 'running', activeMs: 3000, runningSince: null, costUsd: 0.2, startedAt: '2026-10-11T10:00:01.000Z' }],
   active: [{ nodeId: 'n_plan', executionId: 'x:n_plan:2' }], totalCostUsd: 0.2, subAgents: [], ...over });
@@ -186,44 +194,32 @@ test('chat question parity across a resume: the same question re-asked by the ne
   assert.ok([...panel.querySelectorAll('.af-err')].some((s) => !s.hidden), 'the new lineage\'s 422 marks reach the card panel');
 });
 
-test('the registered progress card goes live from frames, shows the run page question, posts through postAnswer, and the receipt follows the resolution', async () => {
+test('the registered progress line goes live from frames, says the run waits while it asks (the question is its own card), and View run hands the run to openRun', async () => {
   const ctx = await bootApp();
   helloRun(ctx, { runId: RUN_ID, pipelineId: PID, title: 'Fix login' });
   ctx.dispatch(STATE());
   await ctx.settle();
   const build = chatCardBuilder('progress');
-  assert.equal(typeof build, 'function', 'app.js registered the chat run card');
+  assert.equal(typeof build, 'function', 'app.js registered the run line');
   const doc = ctx.window.document;
   const opened = [];
   const built = build({ kind: 'card', id: 'card_00000001', state: 'tracked', card: { type: 'progress', pipelineId: PID, runId: RUN_ID, projectKey: 'proj-00000001', title: 'Fix login', label: 'proj' } },
-    { doc, win: ctx.window, fetch: (...a) => ctx.window.fetch(...a), openRunPanel: (...a) => opened.push(a), openArtifact: () => {}, announce: () => {} });
+    { doc, win: ctx.window, fetch: (...a) => ctx.window.fetch(...a), openRun: (...a) => opened.push(a), openArtifact: () => {}, announce: () => {} });
   doc.body.appendChild(built.el);
-  const el = built.el;
-  assert.ok(el.classList.contains('chat-rc'));
-  assert.equal(el.querySelector('.chat-rc-status').dataset.state, 'working');
-  assert.ok(el.querySelector('.chat-rc-well .gv-stage'), 'the Workflows graph is mounted');
-  assert.equal(el.querySelector('.chat-rc-agent-cycle').textContent, 'cycle 2');
-  assert.equal(el.querySelector('.chat-rc-pause').disabled, false);
+  const line = lineIn(built.el);
+  assert.ok(line, 'one line');
+  assert.equal(built.el.querySelector(OLD_CARD), null, 'no large run card');
+  assert.equal(line.dataset.state, 'working');
+  assert.equal(line.querySelector('.rpc-line-stop').hidden, false, 'a run this tab has live, at work: Stop');
   ctx.dispatch({ type: 'question', runId: RUN_ID, id: 'q-1', kind: 'questions', agent: 'planner', nodeId: 'n_plan',
     questions: [{ id: 'q1', question: 'Which database?', options: ['Postgres', 'SQLite', ''] }] });
   await ctx.settle();
-  const q = el.querySelector('.chat-rc-q');
-  assert.equal(q.hidden, false);
-  assert.equal(q.querySelector('.chat-rc-q-head').textContent, 'A question from Planner');
-  assert.equal(el.querySelector('.chat-rc-agent.is-waiting .chat-rc-agent-name').textContent, 'Planner');
-  q.querySelector('.qopt').click();
-  q.querySelector('.btn-primary').click();
-  await ctx.settle();
-  const post = ctx.calls.find((c) => c.url === '/api/answer');
-  assert.ok(post, 'POST /api/answer');
-  const body = JSON.parse(post.opts.body);
-  assert.equal(body.id, 'q-1');
-  assert.deepEqual(body.payload.answers.map((a) => a.choice), ['Postgres']);
-  ctx.dispatch({ type: 'question-resolved', runId: RUN_ID, id: 'q-1' });
-  await ctx.settle();
-  assert.equal(el.querySelector('.chat-rc-receipt summary').textContent, '1 answer sent · Planner');
-  el.querySelector('a.ask-rc-open').click();
+  assert.equal(line.dataset.state, 'needs-you');
+  assert.equal(built.el.querySelector('.qpanel'), null, 'the line mounts no question');
+  assert.equal(line.querySelector('.rpc-line-stop').hidden, false, 'a run that asks can be stopped');
+  line.querySelector('.rpc-line-act').click();
   assert.equal(opened.at(-1)[0].pipelineId, PID);
+  assert.equal(opened.at(-1)[0].runId, RUN_ID);
   built.dispose();
 });
 
@@ -288,68 +284,82 @@ test('chat question parity: a card panel mounted while an answer is in flight is
   await pending;
 });
 
-test('the registered card answers a recovery question with the recovery step card\'s own buttons, and names the decision (R11, shaper-cards D4/D5)', async () => {
+test('the run question card answers a recovery question with the recovery step card\'s own buttons, once (R11, shaper-cards D4/D5)', async () => {
   const ctx = await bootApp({ fetchHandler: (url) => (url === '/api/answer' ? Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true }) }) : null) });
   helloRun(ctx, { runId: RUN_ID, pipelineId: PID, title: 'Fix login' });
   ctx.dispatch(STATE());
-  await ctx.settle();
-  const doc = ctx.window.document;
-  const built = chatCardBuilder('progress')({ kind: 'card', id: 'card_00000002', state: 'tracked', card: { type: 'progress', pipelineId: PID, runId: RUN_ID, projectKey: 'proj-00000001', title: 'Fix login' } },
-    { doc, win: ctx.window, fetch: (...a) => ctx.window.fetch(...a), openRunPanel: () => {}, openArtifact: () => {}, announce: () => {} });
-  doc.body.appendChild(built.el);
   ctx.dispatch({ type: 'question', runId: RUN_ID, id: 'rec-1', kind: 'recovery', nodeId: 'n_plan', recovery: { cls: 'rate_limit', message: '429', options: [{ id: 'retry' }, { id: 'pause' }] } });
   await ctx.settle();
-  built.el.querySelector('.chat-rc-q .recovery-retry').click();
+  const card = questionCard(ctx, 'card_00000002', { questionId: 'rec-1', kind: 'recovery' });
+  ctx.window.document.body.appendChild(card.el);
+  await ctx.settle();
+  card.el.querySelector('.recovery-retry').click();
   await ctx.settle();
   assert.deepEqual(JSON.parse(ctx.calls.find((c) => c.url === '/api/answer').opts.body).payload, { decision: 'retry' });
   ctx.dispatch({ type: 'question-resolved', runId: RUN_ID, id: 'rec-1' });
   await ctx.settle();
   assert.equal(ctx.calls.filter((c) => c.url === '/api/answer').length, 1, 'posted once: the card\'s delegate does not double-post');
-  assert.equal(built.el.querySelector('.chat-rc-receipt summary').textContent, 'Retried');
-  built.dispose();
+  card.dispose();
 });
 
-test('the registered card follows a resume at once (no frame reaches it) and a stop from another surface reaches it; a resume without a button still runs', async () => {
-  const cardCtx = (ctx) => ({ doc: ctx.window.document, win: ctx.window, fetch: (...a) => ctx.window.fetch(...a), openRunPanel: () => {}, openArtifact: () => {}, announce: () => {} });
+test('the registered line follows a stop from another surface (the run page) and a resume of its run; a resume without a button still runs', async () => {
+  const cardCtx = (ctx) => ({ doc: ctx.window.document, win: ctx.window, fetch: (...a) => ctx.window.fetch(...a), openRun: () => {}, openArtifact: () => {}, announce: () => {} });
   const block = (id, pid, runId) => ({ kind: 'card', id, state: 'tracked', card: { type: 'progress', pipelineId: pid, runId, projectKey: 'proj-00000001', title: 'Fix login' } });
   await checkRows([
-    { name: 'resume from the card: the card paints the new lineage before any frame', run: async () => {
-      const ctx = await bootApp({ fetchHandler: resumed('run-new') });
-      helloRun(ctx, { runId: RUN_ID, pipelineId: PID, title: 'Fix login', status: 'paused' });
-      await ctx.settle();
-      const built = chatCardBuilder('progress')(block('card_00000003', PID, RUN_ID), cardCtx(ctx));
-      ctx.window.document.body.appendChild(built.el);
-      assert.equal(built.el.querySelector('.chat-rc-pause').textContent, 'Resume');
-      built.el.querySelector('.chat-rc-pause').click();
-      await ctx.settle();
-      assert.equal(built.el.dataset.runStatus, 'starting', 'the new lineage');
-      assert.equal(built.el.querySelector('.chat-rc-pause').dataset.action, 'pause');
-      built.dispose();
-    } },
-    { name: 'resume from a REST card (a run this tab has no model of): the card paints the new lineage before any frame', run: async () => {
-      const ctx = await bootApp({ fetchHandler: (url) => (url === '/api/resume' ? Promise.resolve({ ok: true, status: 200, json: async () => ({ runId: 'run-new-5' }) })
-        : url === '/api/ask/runs/beef0005' ? Promise.resolve({ ok: true, status: 200, json: async () => ({ state: { id: 'beef0005', title: 'Old run', projectDir: '/tmp/p', status: 'paused' }, live: null, extras: null }) }) : null) });
-      await ctx.settle();
-      const built = chatCardBuilder('progress')(block('card_00000005', 'beef0005', null), cardCtx(ctx));
-      ctx.window.document.body.appendChild(built.el);
-      await ctx.settle();
-      assert.equal(built.el.querySelector('.chat-rc-pause').textContent, 'Resume', 'painted from REST');
-      built.el.querySelector('.chat-rc-pause').click();
-      await ctx.settle();
-      assert.equal(ctx.window.__np.askRunStore.get('run-new-5').pipelineId, 'beef0005');
-      assert.equal(built.el.dataset.runStatus, 'starting', 'the new lineage');
-      built.dispose();
-    } },
-    { name: 'a stop of a held paused run from another surface (the run panel) reaches the card', run: async () => {
+    { name: 'a stop of a held paused run from another surface (the run page) reaches the line', run: async () => {
       const ctx = await bootApp({ fetchHandler: (url) => (url === '/api/stop' ? Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true }) }) : null) });
       helloRun(ctx, { runId: 'run-p', pipelineId: 'beef0003', title: 'Paused run', status: 'paused' });
       await ctx.settle();
       const built = chatCardBuilder('progress')(block('card_00000004', 'beef0003', 'run-p'), cardCtx(ctx));
       ctx.window.document.body.appendChild(built.el);
+      assert.equal(lineIn(built.el).dataset.state, 'paused');
       ctx.window.__np.chatRunControls.stop({ runId: 'run-p', pipelineId: 'beef0003', status: 'paused' }, () => {});
       ctx.window.document.getElementById('stop-modal').querySelector('.stop-confirm').click();
       await ctx.settle();
-      assert.equal(built.el.dataset.runStatus, 'stopped');
+      assert.equal(lineIn(built.el).dataset.state, 'stopped');
+      assert.equal(lineIn(built.el).querySelector('.rpc-line-stop').hidden, true, 'a stopped run has no Stop');
+      built.dispose();
+    } },
+    { name: 'a resume of the run (the run page\'s Resume): the line paints the new lineage', run: async () => {
+      const ctx = await bootApp({ fetchHandler: resumed('run-new') });
+      helloRun(ctx, { runId: RUN_ID, pipelineId: PID, title: 'Fix login', status: 'paused' });
+      await ctx.settle();
+      const built = chatCardBuilder('progress')(block('card_00000003', PID, RUN_ID), cardCtx(ctx));
+      ctx.window.document.body.appendChild(built.el);
+      assert.equal(lineIn(built.el).dataset.state, 'paused');
+      ctx.dispatch({ type: 'run-created', runId: 'run-new', pipelineId: PID, title: 'Fix login', projectDir: '/tmp/p', kind: 'run', status: 'starting', startedAt: '2026-10-11T10:05:00.000Z' });
+      ctx.dispatch(STATE({ runId: 'run-new' }));
+      await ctx.settle();
+      assert.equal(ctx.window.__np.askRunStore.byPipeline(PID).runId, 'run-new');
+      assert.equal(lineIn(built.el).dataset.state, 'working', 'the new lineage');
+      built.dispose();
+    } },
+    { name: 'a resume through the chat\'s controls, no frame after it: the line leaves paused at once', run: async () => {
+      const ctx = await bootApp({ fetchHandler: resumed('run-new-9') });
+      helloRun(ctx, { runId: 'run-p9', pipelineId: 'beef0009', title: 'Fix login', status: 'paused' });
+      await ctx.settle();
+      const built = chatCardBuilder('progress')(block('card_00000009', 'beef0009', 'run-p9'), cardCtx(ctx));
+      ctx.window.document.body.appendChild(built.el);
+      assert.equal(lineIn(built.el).dataset.state, 'paused');
+      await ctx.window.__np.chatRunControls.resume({ runId: 'run-p9', pipelineId: 'beef0009' }, button(ctx));
+      await ctx.settle();
+      assert.equal(ctx.window.__np.askRunStore.byPipeline('beef0009').runId, 'run-new-9');
+      assert.equal(lineIn(built.el).dataset.state, 'starting', 'the new lineage, with no frame');
+      built.dispose();
+    } },
+    { name: 'a resume through the chat\'s controls of a run this tab does not hold (its saved copy), no frame after it: the line leaves paused at once', run: async () => {
+      const saved = { state: { id: 'beef0005', title: 'Old run', projectDir: '/tmp/p', status: 'paused' }, live: null, extras: null };
+      const handler = (url) => (url === '/api/resume' ? Promise.resolve({ ok: true, status: 200, json: async () => ({ runId: 'run-new-5' }) })
+        : url.split('?')[0].endsWith('/api/ask/runs/beef0005') ? Promise.resolve({ ok: true, status: 200, json: async () => saved }) : null);
+      const ctx = await bootApp({ fetchHandler: handler });
+      await ctx.settle();
+      const built = chatCardBuilder('progress')(block('card_00000005', 'beef0005', null), cardCtx(ctx));
+      ctx.window.document.body.appendChild(built.el);
+      await ctx.settle();
+      assert.equal(lineIn(built.el).dataset.state, 'paused', 'precondition: the saved copy reads paused');
+      await ctx.window.__np.chatRunControls.resume({ pipelineId: 'beef0005', title: 'Old run', projectDir: '/tmp/p', status: 'paused' }, button(ctx));
+      await ctx.settle();
+      assert.notEqual(lineIn(built.el).dataset.state, 'paused', 'the new lineage, with no frame');
       built.dispose();
     } },
     { name: 'resume of a REST card without a button: the saved-run flow gets a stand-in button', run: async () => {
@@ -476,7 +486,7 @@ test('resume from a REST card seeds the new run\'s log from the run\'s own Histo
   } })));
 });
 
-test('two cards for one run in one chat (a started proposal and a track_run card): an answer from one busies both, each receipt says what it saw, and disposing one keeps the other\'s panel', async () => {
+test('two run question cards for one question in one chat: an answer from one busies both, and disposing one keeps the other\'s panel', async () => {
   const waits = [];
   const ctx = await bootApp({ fetchHandler: (url, opts) => {
     if (url !== '/api/answer') return null;
@@ -485,42 +495,42 @@ test('two cards for one run in one chat (a started proposal and a track_run card
   } });
   helloRun(ctx, { runId: RUN_ID, pipelineId: PID, title: 'Fix login' });
   ctx.dispatch(STATE());
-  await ctx.settle();
-  const doc = ctx.window.document;
-  const cardCtx = { doc, win: ctx.window, fetch: (...a) => ctx.window.fetch(...a), openRunPanel: () => {}, openArtifact: () => {}, announce: () => {} };
-  const build = chatCardBuilder('progress');
-  const A = build({ kind: 'card', id: 'card_0000000a', state: 'started', runId: RUN_ID, card: { target: 'project', projectKey: 'proj-00000001', projectName: 'proj', title: 'Fix login', brief: 'Fix the login bug' } }, cardCtx);
-  const B = build({ kind: 'card', id: 'card_0000000b', state: 'tracked', card: { type: 'progress', pipelineId: PID, runId: RUN_ID, title: 'Fix login', label: 'proj' } }, cardCtx);
-  doc.body.append(A.el, B.el);
   ctx.dispatch({ type: 'question', runId: RUN_ID, id: 'q-1', kind: 'questions', agent: 'planner', nodeId: 'n_plan',
     questions: [{ id: 'q1', question: 'Which database?', options: ['Postgres', 'SQLite', ''] }] });
   await ctx.settle();
-  const qa = A.el.querySelector('.chat-rc-q');
-  const qb = B.el.querySelector('.chat-rc-q');
-  assert.ok(qa.querySelector('.qopt') && qb.querySelector('.qopt'), 'both cards show the question');
-  qa.querySelector('.qopt').click();
-  qa.querySelector('.btn-primary').click();
+  const doc = ctx.window.document;
+  const A = questionCard(ctx, 'card_0000000a', { questionId: 'q-1' });
+  const B = questionCard(ctx, 'card_0000000b', { questionId: 'q-1' });
+  doc.body.append(A.el, B.el);
+  await ctx.settle();
+  assert.ok(A.el.querySelector('.qopt') && B.el.querySelector('.qopt'), 'both cards show the question');
+  A.el.querySelector('.qopt').click();
+  A.el.querySelector('.btn-primary').click();
   await ctx.settle();
   assert.equal(ctx.calls.filter((c) => c.url === '/api/answer').length, 1);
-  assert.equal(qb.querySelector('.btn-primary').disabled, true, 'the other card\'s panel is busy too');
+  assert.equal(B.el.querySelector('.btn-primary').disabled, true, 'the other card\'s panel is busy too');
   ctx.dispatch({ type: 'question-resolved', runId: RUN_ID, id: 'q-1' });   // before the 200, as answerRun broadcasts it
   for (const r of waits) r({ ok: true, status: 200, json: async () => ({ ok: true }) });
   await ctx.settle(6);
-  assert.equal(A.el.querySelector('.chat-rc-receipt summary').textContent, '1 answer sent · Planner');
-  assert.equal(B.el.querySelector('.chat-rc-receipt summary').textContent, 'Answered · Planner');
-  // The next question mounts in both; one card goes away; the other's panel still gets the run page's 422 marks.
+  A.dispose();
+  B.dispose();
+  // The next question: one card goes away; the other's panel still gets the run page's 422 marks.
   ctx.dispatch(ASK);
   await ctx.settle();
-  assert.ok(qa.querySelector('.af-form') && qb.querySelector('.af-form'));
-  B.dispose();
-  qa.querySelectorAll('.af-choice')[0].dispatchEvent(new ctx.window.Event('click', { bubbles: true }));
-  qa.querySelector('.btn-primary').click();
+  const C = questionCard(ctx, 'card_0000000c', { questionId: ASK.id, kind: 'form' });
+  const D = questionCard(ctx, 'card_0000000d', { questionId: ASK.id, kind: 'form' });
+  doc.body.append(C.el, D.el);
+  await ctx.settle();
+  assert.ok(C.el.querySelector('.af-form') && D.el.querySelector('.af-form'));
+  D.dispose();
+  C.el.querySelectorAll('.af-choice')[0].dispatchEvent(new ctx.window.Event('click', { bubbles: true }));
+  C.el.querySelector('.btn-primary').click();
   await ctx.settle(6);
-  assert.equal([...qa.querySelectorAll('.af-err')].find((s) => !s.hidden).textContent, 'Pick one.', 'disposing B released only B\'s panel');
-  A.dispose();
+  assert.equal([...C.el.querySelectorAll('.af-err')].find((x) => !x.hidden).textContent, 'Pick one.', 'disposing D released only D\'s panel');
+  C.dispose();
 });
 
-test('a card for a run another process drives (REST only, no live model here) shows no dead Stop; once hello brings the run, Stop opens #stop-modal', async () => {
+test('a line for a run another process drives (REST only, no live model here) shows no Stop; once hello brings the run, Stop opens #stop-modal', async () => {
   const ctx = await bootApp({ fetchHandler: (url) => (url === `/api/ask/runs/${PID}`
     ? Promise.resolve({ ok: true, status: 200, json: async () => ({ state: { id: PID, title: 'Fix login', projectDir: '/tmp/p', projectKey: 'proj-00000001', status: 'running', stepper: MANIFEST, steps: [], active: [] }, live: null, extras: null }) })
     : null) });
@@ -529,23 +539,20 @@ test('a card for a run another process drives (REST only, no live model here) sh
   await ctx.settle();
   const doc = ctx.window.document;
   const built = chatCardBuilder('progress')({ kind: 'card', id: 'card_000000c1', state: 'tracked', card: { type: 'progress', pipelineId: PID, runId: PID, projectKey: 'proj-00000001', title: 'Fix login' } },
-    { doc, win: ctx.window, fetch: (...a) => ctx.window.fetch(...a), openRunPanel: () => {}, openArtifact: () => {}, announce: () => {} });
+    { doc, win: ctx.window, fetch: (...a) => ctx.window.fetch(...a), openRun: () => {}, openArtifact: () => {}, announce: () => {} });
   doc.body.appendChild(built.el);
   await ctx.settle(6);
-  const el = built.el;
+  const line = lineIn(built.el);
   const modal = doc.getElementById('stop-modal');
-  const stop = el.querySelector('.chat-rc-stop');
-  assert.equal(el.dataset.runStatus, 'running');
-  assert.equal(el.querySelector('.chat-rc-foot').hidden, false, 'Pause still says why it cannot');
-  // Never a button that does nothing: a press on it would open no modal and post nothing.
-  assert.equal(stop.disabled, true, 'no Stop this server cannot honour');
-  assert.equal(stop.title, 'Open the run to stop it');
+  const stop = line.querySelector('.rpc-line-stop');
+  assert.equal(ctx.calls.filter((c) => c.url === `/api/ask/runs/${PID}`).length, 1, 'read from the server');
+  // Never a button that does nothing: POST /api/stop stops only this server's live run or a paused row.
+  assert.equal(stop.hidden, true, 'no Stop this server cannot honour');
   helloRun(ctx, { runId: RUN_ID, pipelineId: PID, title: 'Fix login' });
   ctx.dispatch(STATE());
   await ctx.settle();
-  assert.equal(el.querySelector('.chat-rc-status').dataset.state, 'working', 'the card went live');
-  assert.equal(stop.hidden, false);
-  assert.equal(stop.disabled, false, 'this tab holds the run now: Stop is back');
+  assert.equal(line.dataset.state, 'working', 'the line went live');
+  assert.equal(stop.hidden, false, 'this tab holds the run now: Stop is back');
   stop.click();
   assert.equal(modal.classList.contains('hidden'), false, 'Stop opens the run page\'s warning');
   assert.equal(modal.dataset.runId, RUN_ID);
@@ -558,65 +565,3 @@ test('app.js registers the "→ run" composer add-on', async () => {
   assert.ok(composerAddons().some((a) => a.id === 'direction'));
 });
 
-// Shaper small runs slice 7 (D16): a resume held for its turn answers {held:true} with no runId: nothing started.
-test('S7: a held /api/resume answer keeps the paused copy and restores the Resume button', async () => {
-  const ctx = await bootApp({ fetchHandler: (url) => (url === '/api/resume'
-    ? Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true, held: true, pipelineId: 'cafe0007', after: 8 }) }) : null) });
-  helloRun(ctx, { runId: 'r-held', pipelineId: 'cafe0007', status: 'paused' });
-  await ctx.settle();
-  const np = ctx.window.__np;
-  const doc = ctx.window.document;
-  const copy = np.getRun('r-held');
-  const hash = ctx.window.location.hash;
-  const btn = button(ctx);
-  btn.innerHTML = '<span>Resume</span>';
-  await np.resumeRunFromCard('r-held', btn);
-  await ctx.settle();
-  assert.equal(ctx.calls.filter((c) => c.url === '/api/resume').length, 1);
-  assert.equal(np.getRun(undefined), undefined, 'no phantom "Starting" run (upsertRun is not called)');
-  assert.equal(np.getRun('r-held'), copy, 'the paused copy stays');
-  assert.equal(copy.status, 'paused');
-  assert.equal(copy.resumePending, false);
-  assert.equal(btn.innerHTML, '<span>Resume</span>');
-  assert.equal(btn.disabled, false);
-  assert.equal(btn.dataset.resumeState, undefined);
-  assert.equal(ctx.window.location.hash, hash, 'no navigation');
-  assert.equal(doc.getElementById('toasts').textContent.includes('Could not resume'), false);
-});
-
-// Shaper slice 11 (D6): the chat card's state line falls back to the app's openShip when the card draws no Ship card.
-test('S11: chatRunControls.openShip opens the feature\'s Ship card for mark / answer, and the Create PR dialog for create', async () => {
-  const ctx = await bootApp({ fetchHandler: (url) => (url === '/api/shape/features/f%2F1'
-    ? Promise.resolve({ ok: false, status: 404, json: async () => ({ error: 'feature not found' }) }) : null) });
-  await ctx.settle();
-  const c = ctx.window.__np.chatRunControls;
-  assert.equal(typeof c.openShip, 'function');
-  assert.deepEqual(await c.openShip('f/1', 'mark'), { ok: true });
-  assert.equal(ctx.window.location.hash, '#feature/f%2F1/requirements');
-  const res = await c.openShip('f/1', 'create', null);
-  assert.equal(ctx.calls.filter((x) => x.url === '/api/shape/features/f%2F1').length, 1);
-  assert.deepEqual(res, { ok: false, error: 'Could not create PR: feature not found' });
-  assert.deepEqual(await c.openShip('', 'mark'), { ok: false });
-});
-
-// While Refiner reads: the chat card's quiet Skip posts to the pipeline's route.
-test('chat run controls: skipStoryRead posts to the pipeline\'s story/skip route; {ok: true}, or the server\'s message', async () => {
-  const url = `/api/shape/pipelines/${PID}/story/skip`;
-  const message = 'Only the person who sent the message can skip its read.';
-  const answering = (status, body) => (u) => (u === url ? Promise.resolve({ ok: status === 200, status, json: async () => body }) : null);
-  const skipOn = async (fetchHandler) => {
-    const ctx = await bootApp({ fetchHandler });
-    await ctx.settle();
-    assert.equal(typeof ctx.window.__np.chatRunControls.skipStoryRead, 'function', 'chatRunControls has skipStoryRead');
-    const got = await ctx.window.__np.chatRunControls.skipStoryRead({ runId: RUN_ID, pipelineId: PID }, button(ctx));
-    const posts = ctx.calls.filter((c) => c.url === url);
-    assert.equal(posts.length, 1);
-    assert.equal(posts[0].opts.method, 'POST');
-    return got;
-  };
-  assert.equal((await skipOn(answering(200, { ok: true, skipped: true }))).ok, true);
-  const refused = await skipOn(answering(403, { error: { code: 'STORY_READ_NOT_YOURS', message } }));
-  assert.equal(refused.ok, false);
-  assert.equal(typeof refused.error, 'string');
-  assert.ok(refused.error.includes(message), refused.error);
-});

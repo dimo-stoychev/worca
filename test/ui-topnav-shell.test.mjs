@@ -136,7 +136,7 @@ test('the top bar box: a 48px white grid with a hairline; .main-col is a flex co
   assert.match(main, /min-height:0;/, 'or the column grows past the window and nothing scrolls');
   assert.match(main, /overflow-y:auto;/, '.main is still the one scroll container (the sticky run headers pin to it)');
   const bar = ruleBody('.topnav');
-  for (const d of ['flex:none;', 'height:48px;', 'display:grid;', 'grid-template-columns:minmax(32px,1fr) minmax(240px,440px) minmax(max-content,1fr);',
+  for (const d of ['flex:none;', 'height:var(--topnav-h);', 'display:grid;', 'grid-template-columns:minmax(32px,1fr) minmax(240px,440px) minmax(max-content,1fr);',
     'align-items:center;', 'gap:12px;', 'padding:0 16px 0 12px;', 'background:var(--panel);', 'border-bottom:1px solid var(--line);']) {
     assert.ok(bar.includes(d), `.topnav has ${d}`);
   }

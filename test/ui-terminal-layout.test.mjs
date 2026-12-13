@@ -54,6 +54,53 @@ test('the Commands list is gone: no rules for it, or for its toggle, remain', ()
   assert.doesNotMatch(app, /[?&]terminal=|ensureBlock/);
 });
 
+/** The body of the FIRST rule whose whole selector is `selector` (at a line start or after a `}`/`,`, so a
+ * descendant rule ending in the same class, such as `.sidebar.collapsed .brand{`, never matches). */
+function ruleBody(selector) {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = css.match(new RegExp('(?:^|[},])[ \\t]*' + escaped + '\\s*\\{([^}]*)\\}', 'm'));
+  return m ? m[1].replace(/\s+/g, ' ') : null;
+}
+
+test('the tool panel\'s lines meet the page\'s: the strip is the top bar\'s height, each first bar the chat head\'s', () => {
+  const root = css.match(/:root\{([^}]*)\}/)[1];
+  assert.match(root, /--topnav-h:48px;/, 'one height for the top bar, the logo row and the tool strip');
+  assert.match(root, /--chat-head-h:52px;/, 'one height for the chat head and the tool panel\'s first bars');
+  for (const sel of ['.topnav', '.brand', '.tool-head']) {
+    assert.match(ruleBody(sel), /(?:^|;)height:var\(--topnav-h\);/, `${sel}: 48px, border included`);
+  }
+  const head = ruleBody('.tool-head');
+  assert.doesNotMatch(head, /min-height/, 'the strip never grows past the top bar');
+  assert.match(head, /align-items:flex-end;/, 'the folder tabs sit on the hairline');
+  assert.match(head, /padding:0 8px 0 12px;/);
+  assert.match(head, /border-bottom:1px solid var\(--line\);/);
+  // +, maximize and hide: 28px like the tabs and on the hairline like them, so their centres meet; the hairline shows
+  // through their transparent bottom border (no fill under it on hover or pressed).
+  const btn = ruleBody('.tool-head > .btn');
+  assert.match(btn, /margin-bottom:-1px;/);
+  assert.match(btn, /background-clip:padding-box;/);
+  assert.doesNotMatch(ruleBody('.tool-max[aria-pressed="true"]'), /(?:^|;)background:/, 'a background shorthand resets the clip');
+  for (const sel of ['.chat-head', '.dz-stage-head']) {
+    assert.match(ruleBody(sel), /(?:^|;)height:var\(--chat-head-h\);/, `${sel}: 52px, border included`);
+  }
+  // Each kind's first bar takes the chat head's height on the chat page only: elsewhere (the run pages' .rd-bar/.hd-bar,
+  // the project page) it keeps its content size, so its line never ends a pixel off a run bar's.
+  for (const sel of ['.term-context', '.tool-crumbs', '.tool-browser-bar', '.tool-changes-bar']) {
+    assert.doesNotMatch(ruleBody(sel), /height|align-content/, `${sel}: content-sized off the chat page`);
+  }
+  const wraps = ruleBody('body.view-chat :is(.term-context,.tool-crumbs)');
+  assert.match(wraps, /(?:^|;)min-height:var\(--chat-head-h\);/, 'the bars that wrap: 52px at least beside a chat');
+  assert.match(wraps, /align-content:center;/, 'their lines stay together in the middle');
+  assert.match(ruleBody('body.view-chat :is(.tool-browser-bar,.tool-changes-bar)'), /(?:^|;)height:var\(--chat-head-h\);/,
+    'the one-row bars: 52px, border included, beside a chat');
+  assert.doesNotMatch(css, /(?:^|[},])[ \t]*(?:\.term-context|\.tool-crumbs|\.tool-browser-bar|\.tool-changes-bar)\{[^}]*height/m,
+    'no unscoped rule gives a first bar a height');
+  for (const sel of ['.tool-head', '.tool-head > .btn', '.term-context', '.tool-crumbs', '.tool-browser-bar', '.tool-changes-bar',
+    'body.view-chat :is(.term-context,.tool-crumbs)', 'body.view-chat :is(.tool-browser-bar,.tool-changes-bar)']) {
+    assert.doesNotMatch(ruleBody(sel), /\/\*/, `${sel}: no comment inside a rule body`);
+  }
+});
+
 test('the xterm host has no padding or border: the frame lives on .term-screen, outside what FitAddon measures', () => {
   assert.ok(css.includes('.term-host{flex:1;min-height:0;min-width:0;padding:0;border:0;}'));
   assert.match(css, /\.term-screen\{[^}]*display:flex;flex-direction:column;\}/);

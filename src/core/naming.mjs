@@ -2,7 +2,7 @@
 // entry point for starts that got no explicit name, and the single cheap model call behind the New run form.
 import { flagEnabled } from './flags.mjs';
 import { smartNaming } from './settings.mjs';
-import { auxTextCall, sanitizeTitle, isRefusalTitle } from './title.mjs';
+import { auxTextCall, sanitizeTitle, isRefusalTitle, capTitleWords } from './title.mjs';
 import { sanitizeBranchName, suggestBranchName, deriveBranchSlug, listLocalBranches } from './worktree.mjs';
 import { renderBranch, normalizeType } from '../shared/naming/pattern.mjs';
 import { modelFacts } from './model-tiers.mjs';
@@ -62,7 +62,7 @@ export const namingRuns = (chosen) => !!chosen && (!!chosen.model || chosen.sour
 
 const SYSTEM = (types) => [
   'You name a software task. Reply with ONE JSON object and nothing else:',
-  '{"title": 3-8 words, no trailing period, "type": exactly one of ' + JSON.stringify(types) + ',',
+  '{"title": 2-5 words, no trailing period, "type": exactly one of ' + JSON.stringify(types) + ',',
   '"slug": 2-5 lowercase words joined by hyphens, "reason": under 15 words saying why that type}.',
   'If you are unsure of the type use ' + JSON.stringify(types[0]) + '. Never ask questions or add commentary.',
 ].join(' ');
@@ -73,8 +73,9 @@ export function parseSuggestion(raw, types) {
   if (!m) return null;
   let o; try { o = JSON.parse(m[0]); } catch { return null; }
   if (!o || typeof o !== 'object') return null;
-  const title = sanitizeTitle(String(o.title || ''));
-  if (title && isRefusalTitle(title)) return null;
+  const whole = sanitizeTitle(String(o.title || ''));
+  if (whole && isRefusalTitle(whole)) return null;
+  const title = capTitleWords(whole);
   const slug = sanitizeBranchName(String(o.slug || '')).replace(/\//g, '-');
   if (!title && !slug) return null;
   return {
@@ -143,7 +144,7 @@ export function parseGroupName(raw) {
   if (!m) return '';
   let o; try { o = JSON.parse(m[0]); } catch { return ''; }
   const name = sanitizeTitle(String((o && o.name) || '')).slice(0, 60).trim();
-  return name && !isRefusalTitle(name) ? name : '';
+  return name && !isRefusalTitle(name) ? capTitleWords(name) : '';
 }
 
 /** One model call -> { source: 'model', name, model } or { source: 'fallback', error }. Never throws. */

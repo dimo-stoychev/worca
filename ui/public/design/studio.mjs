@@ -10,9 +10,7 @@
 import { LIVE_BUILD, pinLabel } from './stage-model.mjs';
 import { createStage } from './stage.mjs';
 import { createPlanList } from './plan-list.mjs';
-import { createKindRow, designMoreMenu, kindWord, startDesign, takeStart } from './library.mjs';
-import { createDesignsGrid } from './designs-grid.mjs';
-import { createDesignStartSettings } from './start-settings.mjs';
+import { designMoreMenu, kindWord, takeStart } from './library.mjs';
 import { createDesignExport } from './export-dialog.mjs';
 import { createPictureLog } from './pictures.mjs';
 import { iconSvg } from '../icons.mjs';
@@ -150,7 +148,7 @@ export function createDesignStudio({ doc, win, host, designId, fetch: fetchFn, s
       unpin: (pinId, path) => st.stage?.unpin(pinId, path),
       // An empty stage says the chat is reading the request, instead of showing a blank page.
       onBusy: (on) => { st.busy = !!on; st.stage?.setChatBusy(on); },
-      // The design start's first message goes through the dock's own send, once.
+      // The first message a new design was made with (library.mjs startDesign) goes through the dock's own send, once.
       initial: takeStart(designId),
       pictures,
       // The Chat page draws the chat and sends (setComposer): the dock keeps the plan, the build, its live line and note.
@@ -275,77 +273,6 @@ export function createDesignStudio({ doc, win, host, designId, fetch: fetchFn, s
       st.more?.destroy();
       planList.destroy();
       headSlot?.replaceChildren();
-      root.remove();
-    },
-  };
-}
-
-/**
- * A new design chat (#chat/new/design, the Chat home's Design tab): what to design over the Chat page's own composer, which
- * `setComposer` lends the design's controls (ask-panel setComposerExt): the kind as a pill beside the project (the
- * chat's scope pill), the gear with the Lead and Builders models, Build fast and Pictures, and the send, which makes
- * the design (makeDesign: the engine gate's dialog included), keeps the message for its chat (keepStart) and opens it
- * through `navigate('#design/<id>')`. Under the kinds sit the designs (designs-grid.mjs): the newest nine, Show all
- * designs and a search; there is no All designs button. `all` starts with every design shown (`#design`), and
- * `onAll(all)` hears Show all designs and Show fewer. The Build fast label reads the server's cap.
- * @param {{doc: Document, win: Window, host: HTMLElement, fetch: Function, navigate: (hash: string) => void,
- *   setComposer?: (ext: object) => object|null, all?: boolean, onAll?: (all: boolean) => void}} deps
- */
-export function createDesignStartPage({ doc, win, host, fetch: fetchFn, navigate, setComposer = null, all = false, onAll = () => {} }) {
-  const make = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-  // The chat home's own layout (chat-shell.css .chat-home, .chat-hero-slot), so a new design starts as a new chat does.
-  const root = make('div', 'chat-home dz-start-in-chat');
-  const hero = make('div', 'chat-hero-slot dz-start-hero');
-  const slot = make('div', 'dz-start-composer');
-  // The kind: the Design page's own row of buttons, under the composer (picked before the first send).
-  const kindRow = createKindRow(doc, { value: 'web', onPick: (k) => { kind = k; } });
-  hero.append(make('h1', 'chat-home-title', 'What should we design?'), slot, kindRow.el);
-  // The designs under the hero: what is below it cannot move the heading (.chat-home is a top-aligned column).
-  const grid = createDesignsGrid({ doc, win, fetch: fetchFn, navigate, all, onAll });
-  root.append(hero, grid.el);
-  host.replaceChildren(root);
-
-  let destroyed = false;
-  let kind = 'web';
-  let projectKey = null;
-  let gate = null;
-  // The gear (start-settings.mjs, shared with the Chat home's armed format chip): the models on the engine a design made
-  // now would build on (the project's or the Default engine), Build fast (on for a new design) and Pictures.
-  const settings = createDesignStartSettings({ doc, win, fetch: fetchFn, projectKey, mode: 'up-end' });
-  void grid.open();
-
-  const composer = setComposer ? setComposer({
-    composerSlot: slot,
-    placeholder: 'A landing page, a report, a deck, a pitch, a film',
-    sets: false,
-    endNodes: [settings.el],
-    onScope: (key) => {
-      if ((key || null) === projectKey) return;
-      projectKey = key || null;
-      settings.setProject(projectKey);
-    },
-    async send({ text, files = [], projectKey: key = null }) {
-      const r = await startDesign({ doc, fetch: fetchFn, navigate, kind, text, files, projectKey: key, fast: settings.fast(),
-        models: settings.picks(), pictures: settings.pictures(), engine: () => settings.engine(), onGate: (g) => { gate = g; }, alive: () => !destroyed });
-      if (destroyed) return { ok: false, quiet: true };
-      if (!r.ok) return { ok: false, error: r.error, quiet: !!r.canceled };
-      return { ok: true };
-    },
-  }) : null;
-  void composer;
-  return {
-    /** A design-* frame: the designs' tiles take it (a status or a picture in place, a round's end loads them again). */
-    pushFrame(f) { grid.pushFrame(f); },
-    pushAskFrame() {}, repaintChat() {},
-    /** A hello (the socket came back): the designs load again. */
-    onHello() { void grid.open(); },
-    attachStage() { return Promise.resolve(); }, detachStage() {}, hasStage: () => false, stage: () => null,
-    destroy() {
-      if (destroyed) return;
-      destroyed = true;
-      gate?.close();
-      grid.destroy();
-      settings.destroy();
       root.remove();
     },
   };

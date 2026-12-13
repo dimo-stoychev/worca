@@ -1,8 +1,7 @@
-// ui/public/design/start-settings.mjs — the gear of a design start: Lead and Builders models, Build fast and Pictures.
-// The design start page (studio.mjs createDesignStartPage) and the Chat home's armed format chip (chat/design-format.mjs)
-// both build it here, and they share ONE in-memory session state: a pick made on one is what the other shows when it is
-// built, in the same page session. Nothing is persisted (no localStorage, no server write), so persistence stays what it
-// was when only the design start had a gear. Nothing runs when this file loads.
+// ui/public/design/start-settings.mjs — the gear of a new design: Lead and Builders models, Build fast and Pictures.
+// The Chat home's armed format chip (chat/design-format.mjs) builds it here, and every gear of one page shares ONE
+// in-memory session state: a pick made on one is what the next shows when it is built, in the same page session.
+// Nothing is persisted (no localStorage, no server write). Nothing runs when this file loads.
 
 import { createComposerSettings, createPicturesRow } from './composer-settings.mjs';
 import { createModelPills } from './model-pills.mjs';

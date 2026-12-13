@@ -312,3 +312,75 @@ test('P5: a Folder primary\'s record takes the actor from a Git member, never gi
     assert.ok(cwds.includes(g), 'the spy is live: the Git member was asked');
   } finally { gitInfoTesting.reset(); syncTesting.reset(); }
 });
+
+// Team metrics name a signed-in person by a one-way key: `HASH@shared` + actorKey, only for a gate source.
+test('gate source records the shared key; operator, local and no-source keep today\'s actor; no plain address on the record', async () => {
+  const { fakeHarness } = await import('./helpers/metrics-git.mjs');
+  const { sharedPersonKey } = await import('../src/core/metrics/record.mjs');
+  const g = repo();
+  const snapOf = async (startedBy, startedBySource, extra = {}) => {
+    const h = fakeHarness({ projectDir: g, runId: 'shr' + Math.random().toString(36).slice(2, 8) });
+    h.state.startedBy = startedBy; h.state.startedBySource = startedBySource;
+    Object.assign(h, extra);
+    return snapshotFromHarness(h, { status: 'done' });
+  };
+  const key = sharedPersonKey('Ada@x.com');
+  for (const src of ['access', 'header']) {
+    const s = await snapOf('Ada@x.com', src);
+    assert.equal(s.actor, `${key}@shared`);
+    assert.equal(s.actorKey, key);
+    assert.ok(!JSON.stringify(s).toLowerCase().includes('ada@x.com'), 'no plain sign-in address');
+  }
+  const op = await snapOf('Solo Operator', 'operator');
+  assert.equal(op.actor, 'Solo Operator'); assert.equal(op.actorKey, null);
+  const local = await snapOf('local', 'local');
+  assert.equal(local.actor, 't', 'the git user'); assert.ok(local.actorKey, 'and the git key');
+  const sys = await snapOf('github:ada', null);
+  assert.equal(sys.actor, 'github:ada');
+});
+
+test('a NULL source counts as a gate name only when this instance has a gate row for it; a failing lookup falls back', async () => {
+  const { fakeHarness } = await import('./helpers/metrics-git.mjs');
+  const { sharedPersonKey } = await import('../src/core/metrics/record.mjs');
+  const g = repo();
+  const run = async (name) => {
+    const h = fakeHarness({ projectDir: g, runId: 'nul' + Math.random().toString(36).slice(2, 8) });
+    h.state.startedBy = name; h.state.startedBySource = null;
+    return snapshotFromHarness(h, { status: 'done' });
+  };
+  assert.equal((await run('Grace H')).actor, 'Grace H', 'no gate row: as today');
+  // An address is keyed on an instance that never saw it (a first start from Requirements, a run paused before the upgrade).
+  const first = await run('first@acme.test');
+  assert.equal(first.actor, `${sharedPersonKey('first@acme.test')}@shared`);
+  assert.ok(!JSON.stringify(first).includes('first@acme.test'));
+  for (const n of ['pr-watch', 'github:ada@acme.test', 'ada@acme.test via Slack']) assert.equal((await run(n)).actor, n);
+  process.env.WORCA_IDENTITY_NAME = 'op@acme.test';
+  try { assert.equal((await run('op@acme.test')).actor, 'op@acme.test'); } finally { delete process.env.WORCA_IDENTITY_NAME; }
+  getDb().prepare("INSERT INTO pipelines (id, project_key, target, status, started_by, started_by_source) VALUES ('gate0001','k','project','done','Grace H','header')").run();
+  assert.equal((await run('Grace H')).actor, `${sharedPersonKey('Grace H')}@shared`);
+});
+
+test('the starter source is persisted on the row and the live state', async () => {
+  const dir = repo();
+  spy();
+  const o = createOrchestrator({ projectDir: dir, prompt: 'x', workflowId: WF, auto: true, claude: { mock: true }, branch: { source: 'main' }, startedBy: 'Ada@x.com', startedBySource: 'header' });
+  await o.run();
+  const row = getDb().prepare('SELECT started_by_source FROM pipelines WHERE id = ?').get(o.state.id);
+  assert.equal(row.started_by_source, 'header');
+  assert.equal(o.state.startedBySource, 'header');
+});
+
+test('a resumed signed-in run still records HASH@shared (starter and source survive a pause)', async () => {
+  const dir = repo();
+  spy();
+  const o1 = createOrchestrator({ projectDir: dir, prompt: 'x', workflowId: WF, auto: true, claude: { mock: true }, runners: runners(), startedBy: 'Ada@x.com', startedBySource: 'header' });
+  o1._buildWorktreeGraph = async () => { throw new Error('graphify exploded'); };
+  const r1 = await o1.run();
+  assert.equal(r1.status, 'paused');
+  const o2 = createOrchestrator({ projectDir: dir, auto: true, claude: { mock: true }, runners: runners(), resume: readPipelineForResume(o1.state.id) });
+  await o2.resume();
+  assert.equal(o2.state.startedBy, 'Ada@x.com');
+  assert.equal(o2.state.startedBySource, 'header');
+  const snap = await snapshotFromHarness(o2, { status: 'done' });
+  assert.match(snap.actor, /@shared$/);
+});

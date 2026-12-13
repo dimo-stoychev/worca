@@ -130,12 +130,12 @@ test('signed out + empty role: defaults.claude null, refusals.claude names the E
   });
 });
 
-test('a gemini chat with no role keeps the first gemini model', async () => {
-  const rows = [...FAKE, SONNET55, { id: 'gemini-x', label: 'Gemini X', efforts: ['low', 'medium'], custom: false, hasEnv: false, engine: 'gemini', harnesses: ['gemini'] },
-    { id: 'gemini-y', label: 'Gemini Y', efforts: ['low', 'medium'], custom: false, hasEnv: false, engine: 'gemini', harnesses: ['gemini'] }];
+test('a qwen chat with no role keeps the first qwen model', async () => {
+  const rows = [...FAKE, SONNET55, { id: 'qwen-x', label: 'Qwen X', efforts: ['low', 'medium'], custom: false, hasEnv: false, engine: 'qwen', harnesses: ['qwen'] },
+    { id: 'qwen-y', label: 'Qwen Y', efforts: ['low', 'medium'], custom: false, hasEnv: false, engine: 'qwen', harnesses: ['qwen'] }];
   await withHome({}, async () => {
-    const cat = await catalogOf(rows, { geminiAvailable: () => true, notInstalled: () => null }).askCatalog();
-    assert.equal(cat.defaults.gemini.model, 'gemini-x');
+    const cat = await catalogOf(rows, { qwenAvailable: () => true, notInstalled: () => null }).askCatalog();
+    assert.equal(cat.defaults.qwen.model, 'qwen-x');
     assert.equal(cat.refusals, undefined);
   });
 });
@@ -240,11 +240,11 @@ test('askCatalog: Codex installed — no notReady, the Ask engine stays Codex (t
 test('askCatalog: an engine with no rows is checked too (the picker\'s More harnesses leaves it out)', async () => {
   const seen = [];
   const m = createAskModels({ listModels: async () => FAKE, pluginModels: () => [], secretStatus: () => [], askPrefs: () => ({ engine: 'claude', slots: {} }),
-    notInstalled: (e) => { seen.push(e); return e === 'gemini' ? 'Gemini CLI is not installed' : null; } });
+    notInstalled: (e) => { seen.push(e); return e === 'qwen' ? 'Qwen Code is not installed' : null; } });
   const cat = await m.askCatalog();
-  assert.equal(cat.models.some((x) => x.engine === 'gemini'), false, 'Gemini has no rows here');
-  assert.deepEqual(cat.notReady, { gemini: 'Gemini CLI is not installed' });
-  assert.deepEqual(cat.setupDocs, { gemini: 'https://github.com/worca-org/worca/blob/dev/docs/models.md#gemini-cli-and-qwen-code' });
+  assert.equal(cat.models.some((x) => x.engine === 'qwen'), false, 'Qwen has no rows here');
+  assert.deepEqual(cat.notReady, { qwen: 'Qwen Code is not installed' });
+  assert.deepEqual(cat.setupDocs, { qwen: 'https://github.com/worca-org/worca/blob/dev/docs/models.md#qwen-code' });
   assert.ok(seen.includes('claude') && seen.includes('qwen') && seen.includes('goose'), 'every chat engine is checked, Claude too');
 });
 
@@ -262,11 +262,11 @@ test('askCatalog: Claude Code not installed — notReady names it as any engine,
 
 test('askCatalog: no engine installed — every one in notReady; a new chat keeps the Ask engine (the pickers ask for a harness)', async () => {
   const cat = await codexCatalog({ notInstalled: (e) => `${e} is not installed` }).askCatalog();
-  assert.equal(Object.keys(cat.notReady).length, 7, 'every chat engine');
+  assert.equal(Object.keys(cat.notReady).length, 6, 'every chat engine');
   assert.equal(cat.askEngine, 'codex', 'the Ask engine, which has a model');
   assert.deepEqual(cat.default, cat.defaults.codex);
   const onClaude = await createAskModels({ listModels: async () => FAKE, pluginModels: () => [], secretStatus: () => [],
-    askPrefs: () => ({ engine: 'gemini', slots: {} }), notInstalled: (e) => `${e} is not installed` }).askCatalog();
+    askPrefs: () => ({ engine: 'qwen', slots: {} }), notInstalled: (e) => `${e} is not installed` }).askCatalog();
   assert.equal(onClaude.askEngine, 'claude', 'an Ask engine with no model: Claude, which always has built-ins');
 });
 

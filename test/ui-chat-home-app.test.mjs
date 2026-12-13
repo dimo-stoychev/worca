@@ -62,14 +62,15 @@ const moreLabels = (doc) => {
 };
 const pressMore = (doc, label) => [...doc.querySelectorAll('.wfv-menu .wfv-menu-l')].find((n) => n.textContent === label).click();
 
-test('the feature block mounts in [data-chat-home]: four tabs, five Build cards; the add-ons are registered once and a card arms the composer', async () => {
+test('the feature block mounts in [data-chat-home]: four tabs, four Build cards; the add-ons are registered once and a card arms the composer', async () => {
   const ctx = await bootChat({}, { designOn: true });
   const doc = ctx.window.document;
   const home = doc.querySelector('[data-chat-page] [data-chat-home]');
   assert.ok(home, 'P1 page');
   assert.equal(home.querySelector('.chat-home-title').getAttribute('aria-label'), 'What should worca do?');
   assert.deepEqual([...home.querySelectorAll('[role=tab]:not([hidden])')].map((t) => t.textContent), ['Build', 'Review', 'Design', 'Automate']);
-  assert.equal(home.querySelectorAll('.chat-feat-card').length, 5, 'five Build cards');
+  assert.equal(home.querySelectorAll('.chat-feat-card').length, 4, 'four Build cards (scripts off)');
+  assert.equal(home.querySelector('[data-card="script"]'), null);
   assert.equal(home.querySelector('.chat-home-promos, .chat-home-actions, .chat-home-tabs'), null);
   assert.equal(composerAddons().filter((a) => a.id === 'intent').length, 1);
   assert.equal(composerAddons().filter((a) => a.id === 'design-format').length, 1);
@@ -82,10 +83,18 @@ test('the feature block mounts in [data-chat-home]: four tabs, five Build cards;
   assert.ok(chip, 'the chip lives in the composer lead row');
   assert.equal(chip.querySelector('.chat-intent-l').textContent, 'New run');
   assert.equal(doc.querySelector('[data-chat-page] .ask-input').placeholder, 'Describe the task…');
-  card(doc, 'shape').click();
-  assert.equal(lead.querySelector('.chat-intent-l').textContent, 'Shape a plan');
+  assert.equal(home.querySelector('[data-card="shape"]'), null, 'no Shape a plan card (plan 08, 08-4)');
   assert.ok(!/Shaper/.test(home.textContent + lead.textContent), 'no "Shaper" on the home');
   assert.ok(!home.classList.contains('is-centred'));
+});
+
+test('scripts on: five Build cards, Write a script last, and the menu does not repeat it', async () => {
+  const ctx = await bootChat({ settings: { chat: { scriptTools: true } } });
+  const doc = ctx.window.document;
+  const ids = [...doc.querySelectorAll('[data-chat-home] .chat-feat-card')].map((c) => c.dataset.card);
+  assert.equal(ids.length, 5);
+  assert.equal(ids.at(-1), 'script');
+  assert.ok(!moreLabels(doc).includes('Write a script'));
 });
 
 test('a prefill card fills and focuses the real composer; a draft is kept', async () => {
@@ -164,17 +173,30 @@ test('a gated Pitch deck card opens the allow dialog in place; Allow re-posts wi
   assert.deepEqual([bodies[2].allowUnguarded, bodies[2].engine], [true, 'codex']);
 });
 
-test('an armed card shows the gear; Build fast off reaches POST /api/design as fast:false', async () => {
+test('an armed card shows the gear beside the model, its panel opening up and end-aligned; Build fast off reaches POST /api/design as fast:false', async () => {
   _resetDesignStartSettings();
   const bodies = [];
   const ctx = await bootChat({ design: created(bodies) }, { designOn: true });
   const doc = ctx.window.document;
+  const end = () => doc.querySelector('[data-chat-page] [data-chat-composer-end]');
   const lead = () => doc.querySelector('[data-chat-page] [data-chat-composer-lead]');
-  assert.equal(lead().querySelector('.dz-set'), null, 'no gear before a format is armed');
+  assert.equal(end().querySelector('.dz-set'), null, 'no gear before a format is armed');
+  assert.equal(end().hidden, true);
   pickTab(doc, 'design');
   card(doc, 'pitch').click();
-  assert.ok(lead().querySelector('.chat-design-format .dz-set'), 'the gear beside the chip');
-  const fast = lead().querySelector('.dz-fast-input');
+  const gear = end().querySelector(':scope > .dz-set');
+  assert.ok(gear, 'the gear sits in the bar\'s end slot, beside the model');
+  assert.equal(end().hidden, false);
+  assert.equal(lead().querySelector('.dz-set'), null, 'not in the chip');
+  const btn = gear.querySelector('.dz-set-btn');
+  assert.deepEqual([typeof btn.dataset.tip, btn.hasAttribute('title')], ['string', false], 'the bar\'s styled tip, no native title');
+  // up-end: the panel's right edge is the gear's (jsdom lays nothing out: the boxes are given).
+  btn.getBoundingClientRect = () => ({ left: 600, right: 632, top: 700, bottom: 732, width: 32, height: 32, x: 600, y: 700 });
+  Object.defineProperty(gear.querySelector('.dz-set-pop'), 'offsetWidth', { configurable: true, get: () => 264 });
+  btn.click();
+  assert.equal(gear.querySelector('.dz-set-pop').style.left, `${632 - 264}px`, 'the panel opens end-aligned (mode up-end)');
+  btn.click();
+  const fast = end().querySelector('.dz-fast-input');
   assert.equal(fast.checked, true);
   fast.click();
   doc.querySelector('[data-chat-page] .ask-input').value = 'Seed round deck';
@@ -182,7 +204,9 @@ test('an armed card shows the gear; Build fast off reaches POST /api/design as f
   await ctx.settle(10);
   assert.equal(bodies.length, 1);
   assert.equal(bodies[0].fast, false);
-  assert.equal(lead().querySelector('.dz-set'), null, 'the gear goes with the chip');
+  assert.deepEqual([...doc.querySelectorAll('[data-chat-page] .dz-set')].filter((g) => !g.closest('[data-ask-composer-ext-end]')), [],
+    'the gear goes with the chip (a design chat\'s own gear lives in the lent end slot)');
+  assert.deepEqual([end().childElementCount, end().hidden], [0, true], 'and the slot hides again');
   _resetDesignStartSettings();
 });
 
@@ -191,17 +215,17 @@ test('the gear\'s Lead model and Pictures reach POST /api/design through app.js\
   const bodies = [];
   const ctx = await bootChat({ design: created(bodies), gear: true }, { designOn: true });
   const doc = ctx.window.document;
-  const lead = () => doc.querySelector('[data-chat-page] [data-chat-composer-lead]');
+  const gear = () => doc.querySelector('[data-chat-page] [data-chat-composer-end] .dz-set');
   pickTab(doc, 'design');
   card(doc, 'pitch').click();
   await ctx.settle(8);
-  lead().querySelector('.dz-set-btn').click();
-  lead().querySelector('.dz-model-btn[data-role="lead"]').click();
+  gear().querySelector('.dz-set-btn').click();
+  gear().querySelector('.dz-model-btn[data-role="lead"]').click();
   const menu = doc.querySelector('.ask-pop-model:not([hidden])');
   assert.ok(menu, 'the model menu opens');
   [...menu.querySelectorAll('.ask-model-item')].find((b) => b.textContent.trim() === 'Sonnet 5.5').click();
   await ctx.settle(6);
-  const pics = lead().querySelector('.dz-pics-input');
+  const pics = gear().querySelector('.dz-pics-input');
   assert.ok(pics, 'the Pictures switch is shown');
   pics.click();
   doc.querySelector('[data-chat-page] .ask-input').value = 'Seed round deck';
@@ -218,12 +242,12 @@ test('the gear\'s engine reaches the gate: Use Claude keeps the Lead pick when t
   const bodies = [];
   const ctx = await bootChat({ design: createdGated(bodies), gear: true }, { designOn: true });
   const doc = ctx.window.document;
-  const lead = () => doc.querySelector('[data-chat-page] [data-chat-composer-lead]');
+  const gear = () => doc.querySelector('[data-chat-page] [data-chat-composer-end] .dz-set');
   pickTab(doc, 'design');
   card(doc, 'pitch').click();
   await ctx.settle(8);
-  lead().querySelector('.dz-set-btn').click();
-  lead().querySelector('.dz-model-btn[data-role="lead"]').click();
+  gear().querySelector('.dz-set-btn').click();
+  gear().querySelector('.dz-model-btn[data-role="lead"]').click();
   [...doc.querySelector('.ask-pop-model:not([hidden])').querySelectorAll('.ask-model-item')].find((b) => b.textContent.trim() === 'Sonnet 5.5').click();
   await ctx.settle(6);
   doc.querySelector('[data-chat-page] .ask-input').value = 'Seed round deck';
@@ -234,6 +258,36 @@ test('the gear\'s engine reaches the gate: Use Claude keeps the Lead pick when t
   assert.equal(bodies.length, 2);
   assert.equal(bodies[1].engine, 'claude');
   assert.equal(bodies[1].models?.lead?.model, 'claude-sonnet-5-5', 'the picks were made on claude: they stay');
+  _resetDesignStartSettings();
+});
+
+test('a plain chat (no format) has no gear in the composer; leaving Chat or the Design flag going off takes an armed one out', async () => {
+  _resetDesignStartSettings();
+  const ctx = await bootChat({}, { designOn: true });
+  const doc = ctx.window.document;
+  const composerGear = () => doc.querySelector('[data-chat-page] .ask-composer .dz-set');
+  const end = () => doc.querySelector('[data-chat-page] [data-chat-composer-end]');
+  assert.equal(composerGear(), null, 'no format: no gear');
+  assert.deepEqual([end().hidden, end().childElementCount], [true, 0]);
+  pickTab(doc, 'design');
+  card(doc, 'web').click();
+  assert.ok(end().querySelector('.dz-set'), 'precondition: armed, the gear shows');
+  ctx.window.location.hash = '#runs';
+  await ctx.settle(6);
+  ctx.window.location.hash = '#chat';
+  await ctx.settle(6);
+  assert.equal(composerGear(), null, 'leaving Chat took the gear');
+  assert.deepEqual([end().hidden, end().childElementCount], [true, 0]);
+  ctx.go('chat/new');
+  await ctx.settle(6);
+  pickTab(doc, 'design');
+  card(doc, 'web').click();
+  assert.ok(end().querySelector('.dz-set'), 'precondition: armed again');
+  applyFlags({ design: false }, doc);
+  await ctx.settle(3);
+  assert.equal(composerGear(), null, 'the flag off took the gear');
+  assert.deepEqual([end().hidden, end().childElementCount], [true, 0]);
+  applyFlags({ design: true }, doc);
   _resetDesignStartSettings();
 });
 
@@ -300,23 +354,90 @@ test('leaving Chat drops an armed design format: Runs and back shows no chip, an
   assert.equal(lead.querySelector('.chat-design-format'), null, 'New chat drops the format');
 });
 
-test('Your designs opens the designs list: the hash is #chat/new/design/all and the start page shows its full grid', async () => {
-  const TEN = Array.from({ length: 10 }, (_, i) => ({ id: `d_${String(i + 1).padStart(12, '0')}`, title: `Design ${i + 1}`, kind: 'web', status: 'done', updatedAt: '2026-11-05T10:00:00Z', costUsd: 0, thumb: null }));
-  const ctx = await bootApp({ fetchHandler: (url, opts = {}) => (String(opts.method || 'GET').toUpperCase() === 'GET' && url === '/api/design'
-    ? Promise.resolve({ ok: true, status: 200, json: async () => TEN, text: async () => JSON.stringify(TEN) }) : arms({})(url, opts)) });
-  applyFlags({ design: true }, ctx.window.document);
-  ctx.go('chat/new');
-  await ctx.settle(6);
+// Your designs (the Design tab's foot): the list opens under the cards, on the home. The shared app builds the home
+// once per file and fresh() clears storage but not the block's open state. The design sends above land on #design/d_x,
+// which no design answers, so the app goes on to #design: the list opens. Each case closes it first, and settles and
+// closes it in a finally.
+const TWELVE = Array.from({ length: 12 }, (_, i) => ({ id: `d_${String(i + 1).padStart(12, '0')}`, title: `Design ${i + 1}`, kind: 'web', status: 'done', updatedAt: '2026-11-05T10:00:00Z', costUsd: 0, thumb: null }));
+const designsArms = (list) => (url, opts = {}) => (String(opts.method || 'GET').toUpperCase() === 'GET' && url === '/api/design'
+  ? Promise.resolve({ ok: true, status: 200, json: async () => list, text: async () => JSON.stringify(list) }) : arms({})(url, opts));
+const designGets = (ctx) => ctx.calls.filter((c) => c.url === '/api/design' && String(c.opts?.method || 'GET').toUpperCase() === 'GET').length;
+const designsBtn = (doc) => doc.querySelector('[data-chat-home] .chat-feat-foot > .chat-feat-designs-btn');
+const closeDesigns = (doc) => { const b = designsBtn(doc); if (b && b.getAttribute('aria-expanded') === 'true') b.click(); };
+const homeTiles = (doc) => [...doc.querySelectorAll('[data-chat-home] #chat-feat-designs a.dz-tile')];
+
+test('Your designs opens the list under the cards: the address, the history and the home stay, ten tiles show; a design-thumb frame repaints a tile; a hello reloads', async () => {
+  const ctx = await bootApp({ fetchHandler: designsArms(TWELVE) });
   const doc = ctx.window.document;
-  pickTab(doc, 'design');
-  const link = doc.querySelector('[data-chat-home] a.chat-feat-designs');
-  assert.equal(link.textContent, 'Your designs');
-  link.dispatchEvent(new ctx.window.MouseEvent('click', { bubbles: true, cancelable: true }));
-  if (ctx.window.location.hash !== '#chat/new/design/all') ctx.window.location.hash = link.getAttribute('href');   // jsdom does not follow an anchor's default action
-  await ctx.settle(10);
-  assert.equal(ctx.window.location.hash, '#chat/new/design/all');
-  const slot = doc.querySelector('.chat-page[data-view="design"] [data-chat-design]');
-  assert.deepEqual([slot.querySelectorAll('.dz-designs a.dz-tile').length, slot.querySelector('[data-dz-show-all]').textContent], [10, 'Show fewer']);
+  try {
+    applyFlags({ design: true }, doc);
+    ctx.go('chat/new');
+    await ctx.settle(6);
+    pickTab(doc, 'design');
+    closeDesigns(doc);
+    pickTab(doc, 'build');
+    const base = designGets(ctx);
+    pickTab(doc, 'design');
+    assert.equal(designGets(ctx), base, 'closed: the tab asks nothing');
+    const btn = designsBtn(doc);
+    assert.deepEqual([btn.textContent, btn.getAttribute('aria-expanded'), btn.hidden], ['Your designs', 'false', false]);
+    assert.equal(doc.querySelector('[data-chat-home] .chat-feat-more').hidden, true, 'no More actions on the Design tab');
+    assert.equal(doc.querySelector('[data-chat-home] a[href^="#chat/new/design"]'), null, 'no #chat/new/design link');
+    const [depth, hash] = [ctx.window.history.length, ctx.window.location.hash];
+    btn.click();
+    await ctx.settle(6);
+    assert.deepEqual([ctx.window.location.hash, doc.querySelector('[data-chat-page]').dataset.view, ctx.window.history.length], [hash, 'home', depth]);
+    assert.equal(doc.querySelector('[data-chat-home] #chat-feat-designs').hidden, false);
+    assert.equal(doc.querySelectorAll('[data-chat-home] .chat-feat-card').length, 5, 'the cards stay above the list');
+    assert.equal(homeTiles(doc).length, 10);
+    assert.equal(designGets(ctx), base + 1);
+    assert.equal(doc.querySelector('[data-chat-home] .chat-feat-find input.dz-find').hidden, false, 'twelve designs: Search designs');
+    ctx.dispatch({ type: 'design-thumb', designId: TWELVE[0].id, thumb: '/api/design/d_000000000001/thumb?v=2' });
+    assert.equal(homeTiles(doc)[0].querySelector('.dz-thumb img').getAttribute('src'), '/api/design/d_000000000001/thumb?v=2', 'the frame reached the home\'s grid');
+    ctx.dispatch({ type: 'hello', runs: [] });
+    await ctx.settle(6);
+    assert.equal(designGets(ctx), base + 2, 'a hello reloads the list');
+    // A tile opens its design's chat through app.js's design navigation (openDesignChat reads the design first).
+    const read = () => ctx.calls.filter((c) => c.url === `/api/design/${TWELVE[0].id}`).length;
+    assert.equal(read(), 0, 'precondition: the design was not read');
+    homeTiles(doc)[0].dispatchEvent(new ctx.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    assert.equal(read(), 1, 'the tile opens its design');
+    await ctx.settle(6);   // no design answers the read: the home stays with the list open (D12), closed below
+  } finally {
+    closeDesigns(doc);
+  }
+});
+
+test('the Design flag off with the list open hides the button and the list, and a hello then asks nothing; back on, the open list loads again', async () => {
+  const ctx = await bootApp({ fetchHandler: designsArms(TWELVE) });
+  const doc = ctx.window.document;
+  try {
+    applyFlags({ design: true }, doc);
+    ctx.go('chat/new');
+    await ctx.settle(6);
+    pickTab(doc, 'design');
+    closeDesigns(doc);
+    designsBtn(doc).click();
+    await ctx.settle(6);
+    assert.equal(designsBtn(doc).getAttribute('aria-expanded'), 'true', 'precondition: open');
+    assert.equal(homeTiles(doc).length, 10, 'precondition: open and loaded');
+    applyFlags({ design: false }, doc);
+    await ctx.settle(3);
+    assert.deepEqual([designsBtn(doc).hidden, doc.querySelector('[data-chat-home] #chat-feat-designs').hidden, homeTiles(doc).length], [true, true, 0]);
+    assert.equal(doc.querySelector('[data-chat-home] input.dz-find'), null, 'the search field went with the list');
+    const n = designGets(ctx);
+    ctx.dispatch({ type: 'hello', runs: [] });
+    ctx.dispatch({ type: 'design-build', designId: TWELVE[0].id, status: 'done', stats: {} });
+    await ctx.settle(6);
+    assert.equal(designGets(ctx), n, 'flag off: nothing asks /api/design');
+    applyFlags({ design: true }, doc);
+    await ctx.settle(6);
+    assert.equal(designGets(ctx), n + 1, 'the flag back on: the open list on the Design tab loads');
+    assert.equal(doc.querySelectorAll('[data-chat-home] input.dz-find').length, 1, 'one search field');
+  } finally {
+    applyFlags({ design: true }, doc);
+    closeDesigns(doc);
+  }
 });
 
 test('design flag off: no Design tab', async () => {

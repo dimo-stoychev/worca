@@ -1144,7 +1144,7 @@ test('the Agents tab\'s per-node row steps through its node\'s files', async () 
   assert.equal(ctx.window.document.querySelector('.apv .apv-pos').textContent, '1 / 2');
 });
 
-test('a saved run\'s tab names the step in the popup with no History detail open (the Chat run panel re-hosts it)', async () => {
+test('a saved run\'s tab names the step in the popup with no History detail open', async () => {
   const ctx = await boot({
     fetchHandler: (url) => {
       if (url.includes('/api/runs/p1/artifacts')) {
@@ -1174,91 +1174,6 @@ test('a section something cleared gets a fresh browser on its next paint (a buil
   await settle(ctx.window, 12);
   assert.equal(sec.querySelectorAll('.afb-file').length, 1);
   assert.doesNotMatch(sec.textContent, /Loading artifacts/);
-});
-
-// Chat P4 + P5 (lead ruling): the Chat run panel re-hosts the real Artifacts tab, so its browser rows open the same
-// body-level popup. The popup's WINDOW-capture Escape runs before the panel's document-capture one and stops there:
-// one Escape closes only the popup (focus back on the row), the next closes the panel. The search field owns its
-// Escapes the same way (clear, then fold), and only then is Escape the panel's. A document capture spy (added after
-// app.js's own listeners) proves the page never saw the Escapes the popup or the field kept.
-test('in the Chat run panel the Artifacts tab opens the popup, and Escape closes the popup, then the field, then the panel', async () => {
-  const panelBoot = async () => {
-    const ctx = await boot({
-      fetchHandler: (url, opts) => {
-        if (opts.method === 'HEAD') return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
-        return url.includes('/api/runs/p1/artifact?rel=') ? ok({ rel: 'plans/plan.md', text: '# plan' }) : null;
-      },
-    });
-    frame(ctx, { type: 'run-created', runId: 'r1', title: 'Add dark mode', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
-    frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', phase: 'implement', cycle: 1,
-      stepper: STEPPER(), steps: STEPS(), subAgents: SUBS(), totalCostUsd: 1.5, prompt: 'Add a dark mode toggle.' });
-    for (const a of ARTIFACTS) frame(ctx, { ...a, runId: 'r1' });
-    go(ctx.window, 'chat/new/run/r1/artifacts');
-    await settle(ctx.window, 8);
-    const doc = ctx.window.document;
-    const panel = doc.querySelector('[data-chat-panel]');
-    assert.ok(panel && !panel.hidden, 'the run panel is open');
-    const sec = panel.querySelector('.rd-sec[data-sec="artifacts"]');
-    assert.ok(sec && sec.querySelector('.afb'), 'the panel\'s Artifacts tab is the folder browser');
-    const seen = [];
-    doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') seen.push(e.target); }, true);
-    const esc = () => (doc.activeElement || doc.body).dispatchEvent(new ctx.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    return { ctx, doc, panel, sec, seen, esc };
-  };
-  await checkRows([
-    { name: 'a row opens the popup; Escape closes only it and focus is back on the row; the next Escape closes the panel', run: async () => {
-      const { ctx, doc, panel, sec, seen, esc } = await panelBoot();
-      const hash = ctx.window.location.hash;
-      assert.equal(hash, '#chat/new/run/r1/artifacts');
-      const main = [...sec.querySelectorAll('.afb-main')].find((m) => m.querySelector('.afb-name').textContent === 'plan.md');
-      const key = main.dataset.focusKey;
-      main.focus();
-      click(ctx.window, main);
-      await settle(ctx.window, 8);
-      const v = doc.querySelector('.apv');
-      assert.ok(v, 'the popup opened');
-      assert.equal(v.parentElement, doc.body, 'body-level, not inside the panel');
-      assert.equal(v.querySelector('.apv-title').textContent, 'plan.md');
-      assert.ok(v.contains(doc.activeElement), 'focus is in the popup');
-      esc();
-      await settle(ctx.window);
-      assert.equal(doc.querySelector('.apv'), null, 'Escape closed the popup');
-      assert.equal(panel.hidden, false, 'and left the panel open');
-      assert.equal(ctx.window.location.hash, hash, 'on the same address');
-      assert.equal(seen.length, 0, 'the page never saw the popup\'s Escape');
-      assert.equal(doc.activeElement && doc.activeElement.dataset.focusKey, key, 'focus is back on the row');
-      esc();
-      await settle(ctx.window);
-      assert.equal(panel.hidden, true, 'the next Escape is the panel\'s');
-    } },
-    { name: 'the search field: the first Escape clears it, the second folds it, the third closes the panel', run: async () => {
-      const { ctx, doc, panel, sec, seen, esc } = await panelBoot();
-      const head = sec.querySelector('.afb-head');
-      const btn = sec.querySelector('.afb-sbtn');
-      click(ctx.window, btn);
-      const input = sec.querySelector('.afb-filter');
-      assert.equal(doc.activeElement, input, 'the field has the focus');
-      input.value = 'plan';
-      input.dispatchEvent(new ctx.window.Event('input', { bubbles: true }));
-      await settle(ctx.window);
-      assert.equal(sec.querySelectorAll('.afb-main').length, 1, 'one match');
-      esc();
-      await settle(ctx.window);
-      assert.equal(input.value, '', 'the first Escape cleared the query');
-      assert.ok(head.classList.contains('is-searching'), 'and kept the field open');
-      assert.equal(panel.hidden, false);
-      esc();
-      await settle(ctx.window);
-      assert.equal(head.classList.contains('is-searching'), false, 'the second Escape folded the field');
-      assert.equal(doc.activeElement, btn, 'focus is on the search button');
-      assert.equal(panel.hidden, false, 'the panel is still open');
-      assert.equal(ctx.window.location.hash, '#chat/new/run/r1/artifacts');
-      assert.equal(seen.length, 0, 'the page never saw the field\'s Escapes');
-      esc();
-      await settle(ctx.window);
-      assert.equal(panel.hidden, true, 'the third Escape is the panel\'s');
-    } },
-  ]);
 });
 
 test('a page the History pager loads hands the focus on (the control pressed is gone): the next page\'s control, else the list', async () => {

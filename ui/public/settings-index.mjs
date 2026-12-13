@@ -31,7 +31,7 @@ export const CARDS = Object.freeze([
   card('general', 'getting-started-card', 'Getting started', { alts: ['tour', 'onboarding', 'guide', 'tutorial', 'welcome'] }),
   card('general', 'about-card', 'About', { alts: ['version', 'update', 'licence', 'license'] }),
   card('general', 'security-card', 'Security', { min: 'advanced', alts: ['security', 'sandbox', 'sandboxed', 'broker', 'agent users', 'allow-list', 'hardened box', 'box image', 'posture'] }),
-  card('general', 'secret-vault-card', 'Secret vault', { flag: 'secretVault', alts: ['vault', 'secrets', 'keychain', 'credential manager', 'secret service', 'encryption', 'keys'] }),
+  card('general', 'secret-vault-card', 'Secret vault', { alts: ['vault', 'secrets', 'keychain', 'credential manager', 'secret service', 'encryption', 'keys'] }),
   card('tags', 'tag-dims-settings-card', 'Keys', { alts: ['cost tags', 'cost dimensions', 'dimensions', 'keys', 'tags', 'tagging'] }),
   card('tags', 'labels-settings-card', 'Free tags', { flag: 'runLabels', alts: ['labels', 'label', 'free tags', 'tags', 'categories'] }),
   card('runs', 'budget-settings-card', 'Budget & cost limits', { alts: ['budget', 'cost', 'spend', 'money', 'limit', 'cap', 'price'] }),
@@ -49,7 +49,6 @@ export const CARDS = Object.freeze([
   card('runs', 'e2b-settings-card', 'Execution environment', { min: 'expert', alts: ['e2b', 'docker', 'local sandbox', 'sandbox', 'remote', 'cloud', 'runs in', 'memory', 'cpus', 'runtime'] }),
   card('ask', 'ask-engine-card', 'Engine & models', { alts: ['engine', 'model', 'claude', 'codex', 'llm'] }),
   card('ask', 'chat-links-card', 'Links in answers', { flag: 'toolPanel', alts: ['links', 'file paths', 'web links', 'panel'] }),
-  card('ask', 'chat-role-card', 'Your role', { flag: 'shaperSmallRuns', alts: ['role', 'who is asking', 'shaper', 'lead'] }),
   card('ask', 'ask-settings-card', 'Limits & access', { alts: ['limits', 'access', 'tools', 'spend', 'read only'] }),
 ]);
 

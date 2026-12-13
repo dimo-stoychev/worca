@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { roundUsd } from '../cost-budget.mjs';
 import { prepare } from '../db.mjs';
+import { isSharedIdentity } from '../identity.mjs';
+import { isGateName, isSignInAddress } from './shared-actors.mjs';
 import { readPrState, isTestPipeline } from '../artifacts.mjs';
 import { RESULTS_FILE } from '../results.mjs';
 import { UI_PHASE } from '../../shared/graph/manifest.mjs';
@@ -333,6 +335,11 @@ export async function snapshotFromHarness(harness, { status, error = null } = {}
   }
   // P5: the actor's git identity comes from a Git checkout — a workspace's Folder primary is no repository of its own.
   const idDir = harness.isWorkspace ? (members.find((m) => m.workMode !== 'folder')?.projectDir ?? null) : harness.projectDir;
+  // A person a sign-in gate (access / header) named: recorded as a one-way key, never the address.
+  const startedBy = actorForRecord(harness.state && harness.state.startedBy);
+  const src = harness.state && harness.state.startedBySource;
+  const gate = !!startedBy && (isSharedIdentity(src) || (src == null && (isGateName(startedBy) || isSignInAddress(startedBy))));
+  const gateKey = gate ? sharedPersonKey(startedBy) : null;
   const results = await readResults(harness.pipeline?.dir);
   const summary = results?.summary || null;
   const branch = st.branch || null; // mirrors the primary member in workspace runs (plan §1)
@@ -401,9 +408,9 @@ export async function snapshotFromHarness(harness, { status, error = null } = {}
       : harness.pauseReason ? { reason: harness.pauseReason, detail: harness.pauseDetail ?? null } : null,
     // The person who started the run (identity.mjs) when one is known; else, as before, the
     // checkout's git user (a local install, the CLI). attribution:'none' still drops both.
-    actor: actorForRecord(harness.state && harness.state.startedBy) ?? (idDir ? await gitUserName(idDir) : null),
+    actor: gateKey ? `${gateKey}${SHARED_ACTOR_SUFFIX}` : actorForRecord(harness.state && harness.state.startedBy) ?? (idDir ? await gitUserName(idDir) : null),
     // Only for the git user: a person named by startedBy (identity.mjs) has no email here.
-    actorKey: actorForRecord(harness.state && harness.state.startedBy) ? null : personKey(idDir ? await gitUserEmail(idDir) : null),
+    actorKey: gateKey ?? (actorForRecord(harness.state && harness.state.startedBy) ? null : personKey(idDir ? await gitUserEmail(idDir) : null)),
     // The run's policy state (pipelines.policy_state) as the gates and the resume flow left it;
     // `unattended` is the harness's own auto flag, which the record needs even when nothing else
     // was written (a --yes run that stayed under every cap still carries no state row).
@@ -426,6 +433,26 @@ export function personKey(email) {
   const e = typeof email === 'string' ? email.trim().toLowerCase() : '';
   if (!e || !e.includes('@') || MACHINE_EMAIL_RE.test(e)) return null;
   return createHash('sha256').update(`worca:${e}`).digest('hex').slice(0, 16);
+}
+
+export const SHARED_ACTOR_SUFFIX = '@shared';
+export const SHARED_ACTOR_RE = /^[0-9a-f]{16}@shared$/;
+
+/**
+ * The key for a person a sign-in gate named: the personKey hash, but also for a value without
+ * "@" (a plain display name). For any real email it equals personKey. null for a non-string,
+ * an empty value or a machine (`@local`) identity.
+ */
+export function sharedPersonKey(value) {
+  const v = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!v || MACHINE_EMAIL_RE.test(v)) return null;
+  return createHash('sha256').update(`worca:${v}`).digest('hex').slice(0, 16);
+}
+
+/** `HASH@shared` for a signed-in person, or null when the value has no key. */
+export function sharedActor(value) {
+  const k = sharedPersonKey(value);
+  return k ? `${k}${SHARED_ACTOR_SUFFIX}` : null;
 }
 
 /** A recorded person (not 'local', not empty) for the metrics actor, or null to fall back. */

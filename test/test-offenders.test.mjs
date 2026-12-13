@@ -23,7 +23,6 @@ const BROWSER_OFFENDERS = [
   'e2e/extension/visual.spec.mjs',
   'tools/verify-composer-cdp.mjs',
   'tools/verify-theme-cdp.mjs',
-  'tools/verify-feature-page-cdp.mjs',
   'tools/verify-requirements-cdp.mjs',
 ];
 const OFFENDERS = [...NODE_OFFENDERS, ...BROWSER_OFFENDERS];
@@ -64,9 +63,9 @@ function record() {
   return { md, verdicts, runs };
 }
 
-test('the record lists all 11 audit offenders', () => {
+test('the record lists all 10 audit offenders', () => {
   const { verdicts } = record();
-  assert.equal(OFFENDERS.length, 11);
+  assert.equal(OFFENDERS.length, 10);
   for (const p of OFFENDERS) {
     const n = verdicts.filter((r) => r.path === p).length;
     assert.equal(n, 1, `${p}: expected exactly one Verdicts row, found ${n}`);

@@ -7,6 +7,8 @@ import * as BUILTINS from '../../src/core/graph/builtin-workflows.mjs';
 import { GRAPH_PRESENTATION_WORKFLOW } from '../../src/core/graph/presentation-workflow.mjs';
 import { GRAPH_PROMO_VIDEO_WORKFLOW } from '../../src/core/graph/promo-video-workflow.mjs';
 import { GRAPH_ARCHITECTURE_WORKFLOW } from '../../src/core/graph/architecture-workflow.mjs';
+import { GRAPH_BUILD_PLAN_WORKFLOW } from '../../src/core/graph/build-plan-workflow.mjs';
+import { GRAPH_SHAPER_WORKFLOW } from '../../src/core/graph/shaper-workflow.mjs';
 import { SEED_TEMPLATES } from '../../src/core/graph/seed-templates.mjs';
 import { buildGraphManifest } from '../../src/shared/graph/manifest.mjs';
 import { loadAgentRegistry } from '../../src/core/agent-registry.mjs';
@@ -14,13 +16,14 @@ import { loadScriptRegistry } from '../../src/core/script-registry.mjs';
 
 /**
  * Every shipped workflow template, one per id: the built-ins with a graph (the auto stub has none), the presentation,
- * promo video and architecture workflows, and the seed templates.
+ * promo video, architecture, Build the plan and Shaper (`wf_plans`) workflows, and the seed templates.
  * @returns {object[]}
  */
 export function shippedGraphs() {
   const all = [
     ...Object.values(BUILTINS).filter((v) => v && typeof v === 'object' && typeof v.id === 'string' && Array.isArray(v.nodes)),
     GRAPH_PRESENTATION_WORKFLOW, GRAPH_PROMO_VIDEO_WORKFLOW, GRAPH_ARCHITECTURE_WORKFLOW,
+    GRAPH_BUILD_PLAN_WORKFLOW, GRAPH_SHAPER_WORKFLOW,
     ...SEED_TEMPLATES,
   ];
   const byId = new Map();

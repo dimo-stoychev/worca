@@ -58,23 +58,20 @@ test('ack waits for a migration holding the lock: a notice it records in between
 
 test('noticeLines: the CLI names every key and the label, holds no value; Settings omits the label and the action', () => {
   const notice = { id: 'a'.repeat(16), label: 'macOS Keychain', keys: [...KEYS, { store: 'plugin', name: pluginKeyName({ name: 'jira', profile: 'default', key: 'apiToken' }) }], left: 1 };
-  const cli = noticeLines(notice, { surface: 'cli', settingsReachable: true });
+  const cli = noticeLines(notice, { surface: 'cli' });
   assert.deepEqual(cli, [
     'Worca moved 3 saved secrets into the vault. Its key is kept in macOS Keychain.',
     'These keys are now in the vault:',
     '  - Provider key: openai', '  - Proxy login', '  - Plugin jira, profile default: apiToken',
     '1 secret was left in the config file (too large, or saved for another Worca home).',
-    'Run `worca secrets ack` to dismiss this message, or press Got it in Settings › About.',
+    'Run `worca secrets ack` to dismiss this message, or press Got it in Settings › General › Secret vault.',
   ]);
   assert.ok(!cli.join('\n').includes(CANARY));
   const settings = noticeLines(notice, { surface: 'settings' });
   assert.ok(!settings.join('\n').includes('macOS Keychain'), 'the Secrets row above shows the label');
   assert.ok(!settings.join('\n').includes('worca secrets ack'));
   assert.equal(settings[0], 'Worca moved 3 saved secrets into the vault.');
-  const off = noticeLines(notice, { surface: 'cli', settingsReachable: false });
-  assert.equal(off.at(-1), 'Run `worca secrets ack` to dismiss this message.');
   assert.equal(noticeLines({ ...notice, label: 'Key\u001b[2Jchain\n' })[0], 'Worca moved 3 saved secrets into the vault. Its key is kept in Key [2Jchain.', 'control characters in the label are spaced out');
-  assert.ok(!off.join('\n').includes('Settings'));
 });
 
 test('key names: the D11 shapes, and control characters are dropped', () => {

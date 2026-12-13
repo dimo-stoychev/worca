@@ -63,7 +63,7 @@ test('GET /api/ask/models: per-engine defaults, Codex included; a fresh chat may
 
 test('an event turn in a Codex chat whose pick is no longer valid falls back to the Codex default only — never to Claude', async () => {
   const t = store.createThread();
-  store.updateThread(t.id, { model: 'gpt-5.5', effort: 'max' });   // an effort this Codex model does not offer
+  store.updateThread(t.id, { model: 'gpt-5.5', effort: 'none' });   // an effort this Codex model does not offer
   store.appendMessage(t.id, { role: 'user', text: 'hi' });
   store.appendMessage(t.id, { role: 'assistant', text: 'here', status: 'done', model: 'gpt-5.5', effort: 'low',
     blocks: [{ kind: 'card', id: 'card_00000901', state: 'proposed', card: { type: 'schedule', summary: 'Start now' } }] });
@@ -159,6 +159,8 @@ test('POST …/engine switches in one step; the next turn starts a fresh session
   const r = await SWITCH(id, { engine: 'claude', model: 'claude-opus-5-5', effort: 'high', dropTurns: 0 });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(r.body.engineSwitch, { engine: 'claude', model: 'claude-opus-5-5', effort: 'high' });
+  assert.equal(r.body.thread.id, id);
+  assert.equal(Object.hasOwn(r.body.thread, 'readOutside'), false, 'chat flow C4: the browser never learns the chat read outside text');
   const t = store.getThread(id);
   assert.equal(t.id, id);
   assert.deepEqual([t.engine, t.model, t.effort, t.sessionId], ['claude', 'claude-opus-5-5', 'high', null]);

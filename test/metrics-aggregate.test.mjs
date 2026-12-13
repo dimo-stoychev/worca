@@ -161,7 +161,7 @@ test('run rows: humanHours and savedUsd priced at the aggregate rate; null witho
   const noRate = aggregate(recs, { range: 'all', now: NOW });
   assert.equal(noRate.runs[0].savedUsd, -13.12, 'rate 0 (default) prices nothing: −cost');
   const lines = toCsv(agg.runs).split('\r\n');
-  assert.equal(lines[0], '\uFEFFstartedAt,title,workflow,result,costUsd,humanHours,savedUsd,wallMs,activeMs,pausedMs,reviewCycles,prNumber,prUrl,actor,source,projects,id,tags');
+  assert.equal(lines[0], '\uFEFFstartedAt,title,workflow,result,costUsd,humanHours,savedUsd,wallMs,activeMs,pausedMs,reviewCycles,prNumber,prUrl,actor,source,projects,id,tags,person');
   assert.match(lines[1], /,13\.12,12\.5,424\.38,/);
   assert.match(lines[2], /,2,,,/, 'no human → empty cells, not 0');
 });
@@ -260,11 +260,11 @@ test('isGroupBy + aggregate reject a malformed tag group-by', () => {
   assert.throws(() => aggregate(tagged, { groupBy: 'tag:' }), RangeError);
 });
 
-test('toCsv: trailing tags column, space-joined', () => {
-  assert.equal(CSV_COLUMNS.at(-1), 'tags');
+test('toCsv: trailing tags column, space-joined, then person', () => {
+  assert.deepEqual(CSV_COLUMNS.slice(-2), ['tags', 'person']);
   const csv = toCsv(aggregate(tagged, { range: 'this-month', groupBy: 'tag:client', now: NOW }).runs);
-  assert.match(csv, /,t1,client:acme spike\r\n/);
-  assert.match(csv, /,t4,\r\n/);
+  assert.match(csv, /,t1,client:acme spike,[^,\r]*\r\n/);
+  assert.match(csv, /,t4,,[^,\r]*\r\n/);
 });
 
 test('tagBreakdowns: configured keys first, then carried keys by value spend; rows equal the tag group-by', () => {
@@ -279,4 +279,23 @@ test('tagBreakdowns: the same filter and window as aggregate(); no records in ra
   assert.deepEqual(f.map((x) => x.key), ['client', 'spike']);
   assert.equal(f[0].rows.reduce((a, r) => a + r.usd, 0), 4.5);
   assert.deepEqual(tagBreakdowns(tagged, { range: 'last-month', now: NOW, keys: ['cc'] }).map((x) => [x.key, x.rows.length]), [['cc', 0]]);
+});
+
+test('an @shared actor: the label is the known name, the key (filter, CSV actor) stays the actor; the run row carries actorLabel', () => {
+  const key = 'aaaaaaaaaaaaaaaa@shared';
+  const recs = [
+    { ...makeRecord({ id: 's1', usd: 3, actor: key }), actorName: 'Ada Lovelace' },
+    { ...makeRecord({ id: 's2', usd: 2, actor: key }), actorName: 'Ada Lovelace' },
+    makeRecord({ id: 's3', usd: 1, actor: 'bbbbbbbbbbbbbbbb@shared' }),
+  ];
+  const agg = aggregate(recs, { range: 'all', now: NOW, groupBy: 'actor' });
+  const rows = agg.breakdowns.actor.rows ?? agg.breakdowns.actor;
+  const ada = rows.find((r) => r.key === key);
+  assert.equal(ada.label, 'Ada Lovelace');
+  assert.equal(rows.find((r) => r.key === 'bbbbbbbbbbbbbbbb@shared').label, 'bbbbbbbbbbbbbbbb@shared', 'unknown: the key');
+  assert.equal(aggregate(recs, { range: 'all', now: NOW, filter: { actor: key } }).runs.length, 2, 'the filter takes the key');
+  const run = agg.runs.find((r) => r.id === 's1');
+  assert.equal(run.actor, key);
+  assert.equal(run.actorLabel, 'Ada Lovelace');
+  assert.ok(toCsv([run]).includes(`,${key},`) && toCsv([run]).endsWith(',Ada Lovelace\r\n'), 'CSV: the key is the actor, the name is the person column');
 });

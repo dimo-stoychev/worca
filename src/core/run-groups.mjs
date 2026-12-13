@@ -1,13 +1,10 @@
-// src/core/run-groups.mjs — groups for the Runs list (runs redesign §2, §3.3): Shaper features (their slices, #770)
-// and user-created groups, each with its ad-hoc members (run_group_members, schema v65). Plain Run-after chains are not
-// here: they come from scheduler.mjs runChains. Synchronous; tx() from db.mjs (never nested).
+// src/core/run-groups.mjs — groups for the Runs list (runs redesign §2, §3.3): user-created groups with their ad-hoc
+// members (run_group_members, schema v65) and run sequences (plan 04 C10). Plain Run-after chains are not here: they come
+// from scheduler.mjs runChains. Synchronous; tx() from db.mjs (never nested).
 import { randomUUID } from 'node:crypto';
-import { getDb, tx, SLICE_FEATURE_EXPR, VERIFY_FEATURE_EXPR } from './db.mjs';
-import { getTicket } from './scheduler.mjs';
-import { featureOfPipeline, ticketHeld, shipHold, sliceWords, featureView } from './shape/features.mjs';
-import { shaperSmallRunsOn, smallRunsOfFeature } from './shape/small-runs.mjs';
-import { checkRowsOf } from './shape/verifier.mjs';
-import { nextStepOf } from '../shared/shape/next-step.mjs';
+import { getDb, tx } from './db.mjs';
+import { getTicket, runningSinceOf } from './scheduler.mjs';
+import { sequenceGroupFacts, sequenceOfPipeline } from './run-sequences.mjs';
 import { spendOfPipelines } from './stats.mjs';
 
 export class RunGroupError extends Error {
@@ -15,8 +12,6 @@ export class RunGroupError extends Error {
 }
 const iso = (ms = Date.now()) => new Date(ms).toISOString();
 const qs = (list) => list.map(() => '?').join(', ');
-/** The feature statuses whose marked row carries its next step (slice 22, D6). */
-const NEXT_STATUSES = new Set(['active', 'replanning', 'canceled', 'replanned']);
 // D3: the stored CI verdict (pr_verdict, written by artifacts.mjs persistPrState) rides on the member's PR, as
 // readPrState spreads it, so a member whose History row has no PR yet still says "Checks failing". No Watch PR read:
 // this route stays one DB pass.
@@ -24,136 +19,74 @@ const prOf = (r) => {
   if (!r || (!r.pr_url && r.pr_number == null)) return null;
   let v = null;
   try { v = r.pr_verdict ? JSON.parse(r.pr_verdict) : null; } catch { v = null; }
-  return { url: r.pr_url || null, number: r.pr_number ?? null, state: r.pr_state || null, ...(v && typeof v === 'object' ? v : {}) };
+  // `base` (pr_base): the branch the PR merges into, once read (pr-base.mjs); the group model's `landed` compares it.
+  return { url: r.pr_url || null, number: r.pr_number ?? null, state: r.pr_state || null, ...(v && typeof v === 'object' ? v : {}),
+    ...(r.pr_base ? { base: r.pr_base } : {}) };
 };
-// An after-ticket's run_at is a far-future sentinel (scheduler.mjs AFTER_RUN_AT): never a start time.
-// `held`: "Ask me before each run" keeps it from starting until the owner's Start now (features.mjs ticketHeld).
-const ticketOf = (t) => (t ? { id: t.id, status: t.status, runAt: t.after ? null : (t.runAt || null), after: !!t.after, held: ticketHeld(t) } : null);
+// An after-ticket's run_at is a far-future sentinel (scheduler.mjs AFTER_RUN_AT): never a start time. `held` is set
+// only while the ticket waits on a stopped sequence (below).
+const ticketOf = (t) => (t ? { id: t.id, status: t.status, runAt: t.after ? null : (t.runAt || null), after: !!t.after, held: false } : null);
 
 function pipelineRows(ids) {
   if (!ids.length) return new Map();
-  // Deleted rows are read too: purgePipeline keeps the row and its status, and a deleted feature slice must still
-  // count as the slice it was (3/3 done), not fall through runModel to 'stopped' and become the group's current member.
-  const rows = getDb().prepare(`SELECT id, title, status, pr_url, pr_number, pr_state, pr_verdict, project_key FROM pipelines
+  // Deleted rows are read too: purgePipeline keeps the row and its status, so a deleted member still counts as the run
+  // it was, not fall through runModel to 'stopped' and become the group's current member.
+  const rows = getDb().prepare(`SELECT id, title, status, pr_url, pr_number, pr_state, pr_verdict, pr_base, project_key, elapsed_ms, elapsed_since FROM pipelines
     WHERE id IN (${qs(ids)})`).all(...ids);
   return new Map(rows.map((r) => [r.id, r]));
 }
 
-/** Every group the Runs list folds rows into: { id, kind:'feature'|'user', title, projectKey, planning, members:[{position,
- *  title, pipelineId, ticketId, status, pr, ticket, adhoc, after}] }. Features: every one not replaced by a re-plan,
- *  finished ones included. A group with no listable member is left out. D2 (D1): a Shaper small-runs feature (flag on
- *  and its origin marked) also carries `smallRuns: true`; every other group keeps dev's keys (the key is absent). `hold`: why a
- *  small-runs feature whose runs are done is not ready to ship (features.mjs shipHold); absent when nothing holds it. Its
- *  native members carry `slice` (sliceWords; `live` is the server's runs overlay): with the flag on, every member's
- *  `slice` carries `buildsOn` (number[], its direct builds-on runs), and a not-started
- *  member's `slice` also carries `waitsFor` (number[]) and `cannotStart` {run, reason}; the one run that goes on next
- *  (a run whose stop answer is held waiting its turn, else the scheduler's next start) carries `nextTurn`. Slice 11: a
- *  marked feature with a priced Verifier round (`cost.checks`) also carries `checks`, one row per round, oldest first
- *  (verifier.mjs checkRowsOf: {round, pipelineId, at, state, gaps}); a round is never one of `members`. Small runs slice 9:
- *  each own row also carries `fixRuns`, and a round featureView's `verify` awaits before it is priced is a last pending row. */
-export function listRunGroups({ live = () => null, finishing = () => false } = {}) {
-  const db = getDb();
-  const small = shaperSmallRunsOn();
-  const feats = db.prepare("SELECT id, title, status, origin_pipeline_id FROM shape_features WHERE status != 'replanned' ORDER BY created_at").all();
-  const users = db.prepare('SELECT id, title, project_key, name_source FROM run_groups ORDER BY created_at').all();
-  const fids = feats.map((f) => f.id);
-  const slices = fids.length ? db.prepare(`SELECT s.feature_id, s.idx, s.title, s.ticket_id, COALESCE(s.pipeline_id, t.pipeline_id) AS pipeline_id
-    FROM shape_feature_slices s LEFT JOIN scheduled_runs t ON t.id = s.ticket_id
-    WHERE s.feature_id IN (${qs(fids)}) ORDER BY s.feature_id, s.idx`).all(...fids) : [];
-  const gids = [...fids, ...users.map((u) => u.id)];
-  const adhoc = gids.length ? db.prepare(`SELECT pipeline_id, group_id, position FROM run_group_members
-    WHERE group_id IN (${qs(gids)}) ORDER BY group_id, position`).all(...gids) : [];
-  const origins = feats.map((f) => f.origin_pipeline_id).filter(Boolean);
-  const rows = pipelineRows([...new Set([...slices.map((s) => s.pipeline_id), ...adhoc.map((a) => a.pipeline_id), ...origins].filter(Boolean))]);
-  const member = (position, title, pipelineId, ticketId, isAdhoc) => {
-    const p = pipelineId ? rows.get(pipelineId) : null;
-    const tk = !pipelineId && ticketId ? getTicket(ticketId) : null;
-    // A native slice reads its slice title ("1 · Store tags"): its run title repeats the feature and the position
-    // ("Run tags · 1/3: Store tags"). An ad-hoc member has only its run's title.
-    return { position, title: (isAdhoc ? p && p.title : title) || (p && p.title) || '', pipelineId: pipelineId || null, ticketId: ticketId || null,
-      status: p ? p.status : null, pr: prOf(p), ticket: ticketOf(tk), afterRef: tk && tk.after ? String(tk.after.id) : null, adhoc: isAdhoc };
-  };
-  // D29: `after` = the position of the member a waiting slice runs after, so it reads "Waiting · starts after run 2".
-  const withAfter = (list) => list.map(({ afterRef, ...m }) => ({ ...m,
-    after: afterRef ? (list.find((x) => x.ticketId === afterRef || x.pipelineId === afterRef) || {}).position || null : null }));
-  const withAdhoc = (id, base) => {
-    const extra = adhoc.filter((a) => a.group_id === id && rows.has(a.pipeline_id));
-    return [...base, ...extra.map((a, i) => member(base.length + i + 1, '', a.pipeline_id, null, true))];
-  };
-  // Spec §2.3, decision 4: a planning run counts in the group bar, listed as "Planning", never in the count. The
-  // origin run is normally slice 1 itself (createSliceFeature), already in the bar: only a separate one is named.
-  const planningOf = (f, sliceIds) => {
-    const p = f.origin_pipeline_id && !sliceIds.has(f.origin_pipeline_id) ? rows.get(f.origin_pipeline_id) : null;
-    return p ? { pipelineId: p.id, title: 'Planning', status: p.status } : null;
-  };
-  // One feature's broken view leaves out only its next step: the row keeps today's line, the list still answers.
-  // Small runs slice 9 (D5): the same one view also gives the feature's current Verifier fact, the head's own source.
-  const viewOrNull = (id, o) => { try { return featureView(id, o); } catch { return null; } };
-  const out = feats.map((f) => {
-    const own = slices.filter((s) => s.feature_id === f.id);
-    const marked = small && smallRunsOfFeature(f.id);
-    const hold = marked ? shipHold(f.id) : null;
-    const words = marked ? sliceWords(f.id, { live }) : null;
-    // Slice 11 (D2): a marked feature's one next step, as its feature page words it; slice 22 (D6): a canceled or
-    // re-planned one too, so its row says it is closed instead of its stopped run.
-    // A canceled one reads only its status (next-step.mjs pickNextStop), so it needs no view.
-    const view = !marked || !NEXT_STATUSES.has(f.status) || f.status === 'canceled' ? null : viewOrNull(f.id, { live, finishing });
-    const next = !marked || !NEXT_STATUSES.has(f.status) ? null
-      : f.status === 'canceled' ? nextStepOf({ status: 'canceled' }) : view?.next ?? null;
-    return { id: f.id, kind: 'feature', title: f.title, projectKey: null, planning: planningOf(f, new Set(own.map((s) => s.pipeline_id).filter(Boolean))),
-      members: withAfter(withAdhoc(f.id, own.map((s) => member(s.idx, s.title, s.pipeline_id, s.ticket_id, false))))
-        .map((m) => (words && !m.adhoc && words.has(m.position) ? { ...m, slice: words.get(m.position) } : m)),
-      ...(marked ? { smallRuns: true, ...(hold ? { hold } : {}) } : {}), ...(next ? { next } : {}), marked, words, verify: view?.verify ?? null };
-  });
-  for (const u of users) out.push({ id: u.id, kind: 'user', title: u.title, nameSource: u.name_source || 'user', projectKey: u.project_key || null, planning: null, members: withAfter(withAdhoc(u.id, [])) });
-  return out.filter((g) => g.members.length).map(({ marked, words, verify, ...g }) => {
-    const cost = groupCost(g, small);
-    // Slice 11 (D1–D3): a marked feature's priced Verifier rounds, as check rows after its members (never members). Slice
-    // 11 of the small runs (D10): a run is done when its slice reads done, as allRunsDone reads it.
-    const doneRun = (index) => words?.get(index)?.state === 'done';
-    // Small runs slice 9 (D5): with the view's Verifier fact, a round awaited but not priced yet is a pending row too.
-    const checks = marked ? checkRowsOf(g.id, cost.checks ?? {}, { live, doneRun, verify }) : [];
-    const noCriteria = marked && verify?.skipped === true ? { noCriteria: true } : {};
-    return marked && (cost.checks || checks.length) ? { ...g, ...noCriteria, cost, checks } : { ...g, ...noCriteria, cost };
-  });
+/** A run sequence as a group (C10): { id, kind: 'sequence', title, projectKey, planning: null, state, stop, grow, sourceBranch, pr: { open, mode, url }, createdAt, members }. A
+ *  member is today's shape: `status` and `pr` from its run's row, `ticket` only while it has no run, `after` = the number a person
+ *  reads for the run before it while it waits (null for member 1, and for a growing sequence's first build run, which starts
+ *  from the source branch; a growing sequence's build runs count from 1, so it is the position less 2), and `ticket.held` while it waits on a stopped sequence. A growing sequence (chat flow C15) carries its `grow`
+ *  (null for a plain one) and its planning run `plans: true`, as the SequenceView does. A working member carries `runningSince`
+ *  (its run clock, scheduler.mjs runningSinceOf; absent otherwise); a skipped one (its `skipped_at`, Skip or "Start the next anyway")
+ *  carries `skipped: true`, so a reader never takes its canceled ticket for a member still to come. */
+function sequenceGroup({ view, members }) {
+  const rows = pipelineRows(members.map((m) => m.run).filter(Boolean));
+  const stopped = view.state === 'stopped';
+  const first = view.grow ? 2 : 1;
+  return { id: view.id, kind: 'sequence', title: view.title, projectKey: view.projectKey, planning: null, state: view.state, stop: view.stop,
+    grow: view.grow,
+    // The group page's facts footer: where the sequence starts from, its pull request policy and when it was made.
+    sourceBranch: view.sourceBranch || null, pr: { open: view.pr.open, mode: view.pr.mode, ...(view.pr.number != null ? { number: view.pr.number } : {}), url: view.pr.url || null },
+    createdAt: view.createdAt || null,
+    members: members.map((m) => {
+      const p = m.run ? rows.get(m.run) || null : null;
+      const ticket = m.run ? null : ticketOf(m.ticket);
+      const since = p ? runningSinceOf(p) : null;
+      return { position: m.position, title: m.title, pipelineId: m.run || null, ticketId: m.ticketId, status: p ? p.status : null, pr: prOf(p),
+        ticket: ticket && stopped && m.state === 'waiting' ? { ...ticket, held: true } : ticket,
+        after: m.state === 'waiting' && m.position > first ? m.position - first : null, adhoc: false, ...(m.plans ? { plans: true } : {}), ...(since != null ? { runningSince: since } : {}),
+        ...(m.state === 'skipped' ? { skipped: true } : {}) };
+    }) };
 }
 
-/** The two ticket lookups of featurePipelineIds, on the v111 expression indexes (the text must match them token for
- *  token). `withChecks` is two indexed rowid lookups UNIONed (SQLite uses one index per OR branch only by scanning),
- *  read back in rowid order, which is the order the old full scan returned. */
-export const FEATURE_RUNS_SQL = Object.freeze({
-  slice: `SELECT pipeline_id AS id FROM scheduled_runs WHERE pipeline_id IS NOT NULL
-    AND ${SLICE_FEATURE_EXPR} = ? ORDER BY rowid`,
-  withChecks: `SELECT scheduled_runs.pipeline_id AS id, json_extract(request, '$.shape.verify.round') AS round,
-    scheduled_runs.created_at AS at, p.status AS status, ${VERIFY_FEATURE_EXPR} AS verify
-    FROM scheduled_runs LEFT JOIN pipelines p ON p.id = scheduled_runs.pipeline_id
-    WHERE scheduled_runs.pipeline_id IS NOT NULL AND scheduled_runs.rowid IN (
-      SELECT rowid FROM scheduled_runs WHERE ${SLICE_FEATURE_EXPR} = ?
-      UNION SELECT rowid FROM scheduled_runs WHERE ${VERIFY_FEATURE_EXPR} = ?)
-    ORDER BY scheduled_runs.rowid`,
-});
 
-/** Every pipeline whose cost belongs to a feature (§2.4): its origin (planning) run, its slices' runs, earlier attempts
- *  of a slice (an old ticket whose request names the feature) and, walking `replaces`, every earlier round. R-arch-2:
- *  with `checks` (an object, given only with the shaperSmallRuns flag on), its Verifier rounds too, from the same lookup
- *  (a halted round is retried as a fresh ticket under the same round, and the old ticket keeps its pipeline); each one's
- *  { round, at, status } goes into `checks`. A missing pipeline row gives no status. */
-export function featurePipelineIds(featureId, seen = new Set(), checks = null) {
-  if (!featureId || seen.has(featureId)) return [];
-  seen.add(featureId);
+/** Every group the Runs list folds rows into: { id, kind:'user'|'sequence', title, projectKey, planning, members:[{position,
+ *  title, pipelineId, ticketId, status, pr, ticket, adhoc, after}], cost }. A group with no listable member is left out.
+ *  `live` is the server's runs overlay (liveAskOf), `finishing` its finishing probe; the sequence half reads both. */
+export function listRunGroups({ live = () => null, finishing = () => false } = {}) {
   const db = getDb();
-  const f = db.prepare('SELECT origin_pipeline_id, replaces FROM shape_features WHERE id = ?').get(String(featureId));
-  if (!f) return [];
-  const slices = db.prepare(`SELECT COALESCE(s.pipeline_id, t.pipeline_id) AS id FROM shape_feature_slices s
-    LEFT JOIN scheduled_runs t ON t.id = s.ticket_id WHERE s.feature_id = ?`).all(String(featureId)).map((r) => r.id);
-  const tries = checks
-    ? db.prepare(FEATURE_RUNS_SQL.withChecks).all(String(featureId), String(featureId))
-      .map((r) => {
-        if (r.verify === String(featureId)) checks[r.id] = { round: Number(r.round), at: r.at, ...(r.status ? { status: r.status } : {}) };
-        return r.id;
-      })
-    : db.prepare(FEATURE_RUNS_SQL.slice).all(String(featureId)).map((r) => r.id);
-  return [f.origin_pipeline_id, ...slices, ...tries, ...featurePipelineIds(f.replaces, seen, checks)].filter(Boolean);
+  const users = db.prepare('SELECT id, title, project_key, name_source FROM run_groups ORDER BY created_at').all();
+  const gids = users.map((u) => u.id);
+  const adhoc = gids.length ? db.prepare(`SELECT pipeline_id, group_id, position FROM run_group_members
+    WHERE group_id IN (${qs(gids)}) ORDER BY group_id, position`).all(...gids) : [];
+  const rows = pipelineRows([...new Set(adhoc.map((a) => a.pipeline_id).filter(Boolean))]);
+  const member = (position, pipelineId) => {
+    const p = rows.get(pipelineId);
+    return { position, title: (p && p.title) || '', pipelineId, ticketId: null, status: p ? p.status : null, pr: prOf(p), ticket: null, after: null, adhoc: true };
+  };
+  const out = users.map((u) => ({ id: u.id, kind: 'user', title: u.title, nameSource: u.name_source || 'user', projectKey: u.project_key || null, planning: null,
+    members: adhoc.filter((a) => a.group_id === u.id && rows.has(a.pipeline_id)).map((a, i) => member(i + 1, a.pipeline_id)) }));
+  // Run sequences (plan 04 C10): one group per sequence, its members in run order; earlier attempts count in its cost.
+  const attempts = new Map();
+  for (const sq of sequenceGroupFacts({ live, isLive: finishing })) {
+    attempts.set(sq.view.id, sq.members.flatMap((m) => m.attempts));
+    out.push(sequenceGroup(sq));
+  }
+  return out.filter((g) => g.members.length).map((g) => ({ ...g, cost: groupCost(g, attempts.get(g.id) || []) }));
 }
 
 /** Watch PR fix runs started for any of these runs' PRs. */
@@ -163,41 +96,36 @@ function fixRunIds(ids) {
     WHERE r.pipeline_id IS NOT NULL AND w.pipeline_id IN (${qs(ids)})`).all(...ids).map((r) => r.id);
 }
 
-/** §2.4: the group's cost with Statistics' per-row rule: { usd, byPipeline }. R-arch-2 (flag on): plus `checks`
- *  { [pipelineId]: { round, at, status } } only when the feature has a priced Verifier round, so every other cost keeps
- *  dev's shape. */
-function groupCost(g, small = false) {
-  const checks = small ? {} : null;
-  const base = [...(g.kind === 'feature' ? featurePipelineIds(g.id, new Set(), checks) : []), ...g.members.map((m) => m.pipelineId).filter(Boolean)];
-  const cost = spendOfPipelines([...base, ...fixRunIds([...new Set(base)])]);
-  const kept = Object.entries(checks || {}).filter(([id]) => id in cost.byPipeline);
-  return kept.length ? { ...cost, checks: Object.fromEntries(kept) } : cost;
+/** §2.4: the group's cost with Statistics' per-row rule: { usd, byPipeline }. */
+function groupCost(g, earlier = []) {
+  const base = [...earlier, ...g.members.map((m) => m.pipelineId).filter(Boolean)];
+  return spendOfPipelines([...base, ...fixRunIds([...new Set(base)])]);
 }
 
 function groupExists(id) {
   const db = getDb();
-  return !!(db.prepare('SELECT 1 FROM run_groups WHERE id = ?').get(String(id))
-    || db.prepare("SELECT 1 FROM shape_features WHERE id = ? AND status != 'replanned'").get(String(id)));
+  return !!(db.prepare('SELECT 1 FROM run_groups WHERE id = ?').get(String(id)) || isSequence(id));
 }
+const isSequence = (id) => !!getDb().prepare('SELECT 1 FROM run_sequences WHERE id = ?').get(String(id));
 
 const NAME_SOURCES = new Set(['suggested', 'user']);
 const SKIP = {
   'not-found': ['NOT_FOUND', 'run not found', 404],
   already: ['IN_GROUP', 'the run is already in this group', 409],
-  feature: ['IN_GROUP', 'the run is part of a Shaper feature', 409],
+  sequence: ['IN_GROUP', 'the run is part of a run sequence', 409],
 };
 /** A skip as the refusal a single-run write answers (the old addToGroup / createRunGroup errors). */
 export const skipError = (s) => { const [code, msg, status] = SKIP[(s && s.reason) || 'not-found']; return new RunGroupError(code, msg, status); };
 
 /** Which runs can join `groupId` (null: a new group): { ok, skipped: [{ pipelineId, reason }] }. A run in another
- *  user group is ok (it moves); a Shaper slice or planning run never joins a group. */
+ *  user group is ok (it moves); a run of a run sequence never joins a group. */
 function sortRuns(db, ids, groupId) {
   const ok = [];
   const skipped = [];
   for (const pid of [...new Set((ids || []).map(String))]) {
     if (!db.prepare('SELECT 1 FROM pipelines WHERE id = ? AND deleted_at IS NULL').get(pid)) skipped.push({ pipelineId: pid, reason: 'not-found' });
     else if (groupId && db.prepare('SELECT 1 FROM run_group_members WHERE pipeline_id = ? AND group_id = ?').get(pid, String(groupId))) skipped.push({ pipelineId: pid, reason: 'already' });
-    else if (featureOfPipeline(pid)) skipped.push({ pipelineId: pid, reason: 'feature' });
+    else if (sequenceOfPipeline(pid)) skipped.push({ pipelineId: pid, reason: 'sequence' });
     else ok.push(pid);
   }
   return { ok, skipped };
@@ -216,7 +144,7 @@ const dropIfEmpty = (db, gid) => {
 };
 
 /** Inside a tx: the runs join `groupId` as its last members, leaving their old group (deleted when that empties it).
- *  Native feature slices take positions 1..N in listRunGroups; this position only orders the ad-hoc members. */
+ *  This position only orders the ad-hoc members. */
 function placeRuns(db, groupId, ids, by, now) {
   const left = new Set();
   let pos = db.prepare('SELECT COALESCE(MAX(position), 0) AS n FROM run_group_members WHERE group_id = ?').get(groupId).n;
@@ -232,13 +160,15 @@ function placeRuns(db, groupId, ids, by, now) {
 }
 
 const groupTitle = (db, id) => db.prepare('SELECT title FROM run_groups WHERE id = ?').get(id)?.title
-  || db.prepare('SELECT title FROM shape_features WHERE id = ?').get(id)?.title || '';
+  || db.prepare('SELECT title FROM run_sequences WHERE id = ?').get(id)?.title || '';
 
-/** §3.3 + Add to group: the runs join the group (moving out of another user group); slices and missing runs are
+/** §3.3 + Add to group: the runs join the group (moving out of another user group); sequence runs and missing runs are
  *  skipped. { groupId, group: { id, title }, added, skipped, snap }. */
 export function addRunsToGroup({ groupId, pipelineIds, by = null, now = Date.now() }) {
   const gid = String(groupId);
   if (!groupExists(gid)) throw new RunGroupError('NOT_FOUND', 'group not found', 404);
+  // Δ8: a run sequence is a stored list of run requests; no other run joins it.
+  if (isSequence(gid)) throw new RunGroupError('SEQUENCE', 'a run sequence takes no other runs', 409);
   const db = getDb();
   const { ok, skipped } = sortRuns(db, pipelineIds, gid);
   const snap = snapshotRuns(db, ok);
@@ -309,7 +239,7 @@ export function removeFromGroup({ pipelineId }) {
   const db = getDb();
   const m = db.prepare('SELECT group_id FROM run_group_members WHERE pipeline_id = ?').get(String(pipelineId));
   if (!m) {
-    if (featureOfPipeline(pipelineId)) throw new RunGroupError('NATIVE_MEMBER', 'a Shaper slice cannot leave its feature');
+    if (sequenceOfPipeline(String(pipelineId))) throw new RunGroupError('NATIVE_MEMBER', 'a run of a run sequence cannot leave it');
     throw new RunGroupError('NOT_FOUND', 'the run is not in a group', 404);
   }
   tx(() => {
@@ -320,7 +250,7 @@ export function removeFromGroup({ pipelineId }) {
   return { groupId: m.group_id };
 }
 
-/** The members a bulk action on a feature or user group expands to (src/core/run-bulk.mjs). */
+/** The members a bulk action on a user group or run sequence expands to (src/core/run-bulk.mjs). */
 export function groupMembers(groupId) {
   const g = listRunGroups().find((x) => x.id === String(groupId));
   return g ? g.members : [];

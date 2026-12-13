@@ -4,10 +4,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
-import { basename } from 'node:path';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { ASK_LIMITS } from '../src/core/ask/limits.mjs';
 import { createProposalValidator, isSyntacticRef, PROPOSAL_ERRORS, pickCardAttachments, cardEngineRefusal, cardGuardrails } from '../src/core/ask/proposal.mjs';
-import { GRAPH_SHAPE_REQ_WORKFLOW, GRAPH_SHAPE_UX_REQ_WORKFLOW } from '../src/core/graph/builtin-workflows.mjs';
+import { readRunPlan, RunPlanError } from '../src/core/run-plan.mjs';
+import { RUN_PLAN_ERRORS } from '../src/shared/plan-input.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
 const dirA = tmpDir('worca-ask-prop-a-');
@@ -30,7 +33,6 @@ const deps = {
           ? { id, name: 'Mixed', description: '', projectPaths: [dirA, '/p/notes'], projectKeys: ['alpha-00000001', 'notes-00000004'], exists: [true, true] }
           : null),
   readWorkflow: async (id) => (id === 'wf_default' ? { id, name: 'Default' } : id === 'wf_review' ? { id, name: 'Review only' }
-    : id === 'wf_shape' || id === 'wf_shape_ux' ? { id, name: 'Shaper' }
     : id === 'wf_memory_defrag' ? { id: 'wf_memory_defrag', name: 'Memory defragment', version: 2, domain: 'shared', nodes: [], wires: [] } : null),
   // The runnable gate rides the same seam: derive it from the fake reader so the
   // two can never disagree about which ids exist.
@@ -283,83 +285,31 @@ test('sameAsSource: a card carries it only when true; a non-boolean is an error'
   assert.ok(bad.errors.some((e) => /sameAsSource/.test(e)));
 });
 
-// Shape it first (spec D9): `shape` proposes wf_shape (wf_shape_ux with UX); `assess` nudges a plain card.
-test('Shape it first: shape / slices / schedule refusal, and the assess nudge with its estimates', async () => {
-  const on = (extra = {}) => createProposalValidator({ ...deps, ...extra }).validateProposal;
+// Plan 08, 08-4: the old Shaper left the chat. A model that still sends `shape` or `assess` gets a plain card.
+test('a propose_run input carrying shape and assess gives a card with no shape and no nudge key', async () => {
+  let asked = 0;
+  const v = createProposalValidator({ ...deps, estimate: async () => { asked += 1; return null; }, hasHouseBrief: async () => { asked += 1; return true; } }).validateProposal;
   const base = { projectKey: 'demo-00000001', brief: 'x' };
-  const large = { size: 'large', openDecisions: [] };
+  const large = { size: 'large', openDecisions: ['a', 'b', 'c'], perspectives: ['product', 'ux'] };
   await checkRows([
-    { name: 'shape → card shape and wf_shape; ux in perspectives → wf_shape_ux', run: async () => {
-      const card = ok(await on()({ ...base, shape: {} }));
-      assert.equal(card.workflowId, 'wf_shape');
-      assert.deepEqual(card.shape, { perspectives: ['product', 'architect', 'qa'] });
-      const ux = ok(await on()({ ...base, shape: { perspectives: ['product', 'ux'] } }));
-      assert.equal(ux.workflowId, 'wf_shape_ux');
-      assert.ok(ux.shape.perspectives.includes('ux'));
-    } },
-    { name: 'workflowId wf_shape_ux without perspectives keeps the UX variant (no shape, or shape {slices})', run: async () => {
-      for (const extra of [{}, { shape: { slices: 'off' } }]) {
-        const card = ok(await on()({ ...base, workflowId: 'wf_shape_ux', ...extra }));
-        assert.equal(card.workflowId, 'wf_shape_ux', JSON.stringify(extra));
-        assert.ok(card.shape.perspectives.includes('ux'), JSON.stringify(extra));
-      }
-    } },
-    { name: 'slices: "off" / "auto" ride the card; anything else refused', run: async () => {
-      for (const slices of ['off', 'auto']) {
-        const card = ok(await on()({ ...base, shape: { slices } }));
-        assert.equal(card.shape.slices, slices);
-        assert.equal(card.workflowId, 'wf_shape');
-      }
-      assert.deepEqual(errs(await on()({ ...base, shape: { slices: 'yes' } })), [PROPOSAL_ERRORS.shapeSlices]);
-    } },
-    { name: 'a shaped proposal carries assess.size on card.shape; without assess or on a bad size there is none', run: async () => {
-      const card = ok(await on()({ ...base, shape: {}, assess: large }));
-      assert.equal(card.shape.size, 'large');
-      assert.equal('size' in ok(await on()({ ...base, shape: {} })).shape, false);
-      assert.equal('size' in ok(await on()({ ...base, shape: {}, assess: { size: 'huge', openDecisions: [] } })).shape, false);
-      const both = ok(await on()({ ...base, shape: { slices: 'off' }, assess: { size: 'medium', openDecisions: [] } }));
-      assert.deepEqual([both.shape.slices, both.shape.size], ['off', 'medium']);
-    } },
-    { name: 'shape + when is refused: a shaped run waits for the user', run: async () => {
-      assert.deepEqual(errs(await on()({ ...base, shape: {}, when: '+90m' })), [PROPOSAL_ERRORS.shapeScheduled]);
-    } },
-    { name: 'shape + workflowId wf_default is refused', run: async () => {
-      assert.deepEqual(errs(await on()({ ...base, shape: {}, workflowId: 'wf_default' })),
-        ['a shaped run uses the Shaper workflow (wf_shape), not "wf_default"']);
-    } },
-    { name: 'assess large → card nudge with the injected estimates; a throwing estimate → nulls', run: async () => {
-      const est = { asIs: { costUsd: 1, minutes: 5, samples: 3 }, shaped: { costUsd: 2, minutes: 9, samples: 3 } };
-      const card = ok(await on({ estimate: async () => est })({ ...base, assess: large }));
-      assert.equal(card.nudge.reason, 'large');
-      assert.deepEqual(card.nudge.estimates, est);
-      assert.equal(card.nudge.asIsAuto, false);
-      assert.equal('shape' in card, false);
-      const thrown = ok(await on({ estimate: async () => { throw new Error('no history'); } })({ ...base, assess: large }));
-      assert.deepEqual(thrown.nudge.estimates, { asIs: null, shaped: null });
-    } },
-    { name: 'assess.perspectives with ux → the estimate is asked for GRAPH_SHAPE_UX_REQ_WORKFLOW; otherwise GRAPH_SHAPE_REQ_WORKFLOW', run: async () => {
-      const seen = [];
-      const v = on({ estimate: async (wfs) => { seen.push(wfs); return null; } });
-      ok(await v({ ...base, assess: { ...large, perspectives: ['product', 'ux'] } }));
-      ok(await v({ ...base, assess: large }));
-      assert.equal(seen[0].shaped, GRAPH_SHAPE_UX_REQ_WORKFLOW);
-      assert.equal(seen[1].shaped, GRAPH_SHAPE_REQ_WORKFLOW);
-      assert.equal(seen[1].asIs.id, 'wf_default');
-    } },
-    { name: 'no nudge for a scheduled card, nor for a failing one', run: async () => {
-      let n = 0;
-      const v = on({ estimate: async () => { n += 1; return null; } });
-      assert.equal('nudge' in ok(await v({ ...base, assess: large, when: '+90m' })), false);
-      errs(await v({ ...base, assess: large, guardrailsId: 'permissive' }));
-      assert.equal(n, 0);
-    } },
-    { name: 'shape: null is absent: a plain run card, no error', run: async () => {
-      const card = ok(await on()({ ...base, shape: null }));
+    { name: 'shape and assess: a plain run card on wf_default', run: async () => {
+      const card = ok(await v({ ...base, shape: { perspectives: ['product', 'ux'], slices: 'auto' }, assess: large }));
       assert.equal(card.workflowId, 'wf_default');
       assert.equal('shape' in card, false);
+      assert.equal('nudge' in card, false);
     } },
-    { name: 'the pinned key set is unchanged without shape / assess', run: async () => {
-      const card = ok(await on()(base));
+    { name: 'what the Shaper refused is a plain card now: a schedule, a bad slices, no project', run: async () => {
+      assert.equal('shape' in ok(await v({ ...base, shape: {}, when: '+90m' })), false);
+      assert.equal('shape' in ok(await v({ ...base, shape: { slices: 'yes' } })), false);
+      const none = ok(await v({ noProject: true, brief: 'x', shape: { slices: 'auto' }, assess: large }));
+      assert.deepEqual([none.target, none.workflowId, 'shape' in none, 'nudge' in none], ['none', 'wf_default', false, false]);
+    } },
+    { name: 'no estimate and no house brief is asked', run: async () => {
+      ok(await v({ ...base, assess: large }));
+      assert.equal(asked, 0);
+    } },
+    { name: 'the pinned key set is the same with shape / assess', run: async () => {
+      const card = ok(await v({ ...base, shape: {}, assess: large }));
       assert.deepEqual(Object.keys(card).sort(), ['attachments', 'brief', 'featureBranch', 'guardrailsId', 'members', 'memoryScope', 'note', 'projectDir', 'projectKey', 'projectName',
         'sourceBranch', 'sourceBranchByKey', 'target', 'title', 'workflowId', 'workflowName', 'workspaceId', 'workspaceName']);
     } },
@@ -386,13 +336,6 @@ test('P3 noProject: a card with no project keeps the pinned key set; its refusal
   }
   assert.ok(errs(await validateProposal({ noProject: true, brief: 'x', workflowId: 'wf_memory_defrag', memoryScope: 'project' })).includes('memoryScope needs a project'));
   assert.equal(ok(await validateProposal({ noProject: true, brief: 'x', workflowId: 'wf_memory_defrag', memoryScope: 'global' })).memoryScope, 'global', 'U13: Memory defragment runs on global memory with no project');
-  const plain = ok(await validateProposal({ noProject: true, brief: 'x', shape: {} }));
-  assert.deepEqual([plain.target, plain.workflowId, plain.shape.slices], ['none', 'wf_shape', 'off'], 'U13: with no project a shaped run is never sliced');
-  assert.ok(errs(await validateProposal({ noProject: true, brief: 'x', shape: { slices: 'auto' } })).includes('a run without a project cannot be planned in slices yet'));
-  const shaped = ok(await validateProposal({ noProject: true, brief: 'x', shape: { slices: 'off' } }));
-  assert.deepEqual([shaped.target, shaped.workflowId, shaped.shape.slices], ['none', 'wf_shape', 'off']);
-  assert.equal(ok(await validateProposal({ noProject: true, brief: 'x', assess: { size: 'large', openDecisions: [] } })).nudge, undefined,
-    'no Shape-it-first nudge: its shaped run would be sliced');
 });
 
 test('workspace target: a Folder member is accepted (not a git repo), named folder on the card; a source branch for it is refused', async () => {
@@ -433,9 +376,9 @@ test('smart naming off: the card carries no marker and keeps today\'s name', asy
   } finally { if (prev === undefined) delete process.env.WORCA_FLAGS; else process.env.WORCA_FLAGS = prev; }
 });
 
-test('propose_run pr: validated into errors, carried on the card, slices dropped for a workspace and no-project runs', async () => {
+test('propose_run pr: validated into errors, carried on the card; an old slices key is dropped (08-8b), and no-project runs carry none', async () => {
   const card = ok(await validateProposal({ projectKey: 'demo-00000001', brief: 'x', pr: { open: 'draft', slices: 'one' } }));
-  assert.deepEqual(card.pr, { open: 'draft', slices: 'one' });
+  assert.deepEqual(card.pr, { open: 'draft' });
   assert.equal('pr' in ok(await validateProposal({ projectKey: 'demo-00000001', brief: 'x' })), false, 'a card without it keeps its shape');
   assert.deepEqual(errs(await validateProposal({ projectKey: 'demo-00000001', brief: 'x', pr: { open: 'always' } })), ['pr.open must be one of none | draft | ready']);
   assert.deepEqual(errs(await validateProposal({ projectKey: 'demo-00000001', brief: 'x', pr: 'draft' })), ['pr must be an object like { "open": "draft" }']);
@@ -503,8 +446,7 @@ test('require: a proposal with no source branch is refused and tells the assista
       const afterRef = (id) => (id === 'abcd1234' ? { kind: 'pipeline', id, title: 'Prev', status: 'running', pipelineId: id, projectKey: 'demo-00000001', workspaceId: null, scheduleId: null } : null);
       ok(await v(['demo-00000001'], { afterRef })({ ...P, after: 'abcd1234', sourceFromPrevious: true }));
     } },
-    { name: 'a Shaper proposal and a tracker task proposal are refused too', run: async () => {
-      assert.ok(errs(await v(['demo-00000001'])({ ...P, shape: {} })).includes(PROPOSAL_ERRORS.sourceRequired('Demo')));
+    { name: 'a tracker task proposal is refused too', run: async () => {
       const SRC = [{ type: 'plugin', plugin: 'gh', sourceId: 'gh', displayName: 'GitHub', inputs: [], multiProfile: false, profiles: [] }];
       const tracker = v(['demo-00000001'], { listTaskSources: () => SRC });
       const r = await tracker({ projectKey: 'demo-00000001', source: { plugin: 'gh', sourceId: 'gh', taskId: '1' } }, { lookupTask: async () => ({ title: 'T', url: 'https://x/1' }) });
@@ -512,6 +454,167 @@ test('require: a proposal with no source branch is refused and tells the assista
     } },
     { name: 'no dep → ok (R-arch-8)', run: async () => { ok(await validateProposal(P)); } },
   ]);
+});
+
+// 05-1 (C2): what the proposal itself set, and the person's one warning sentence about its model picks.
+const NAMED_WF = { id: 'wf_review', name: 'Review only', version: 2, nodes: [
+  { id: 'n_task', kind: 'task', config: {} }, { id: 'n_impl', kind: 'agent', key: 'implementer', config: {} },
+  { id: 'n_rev', kind: 'agent', key: 'codeReviewer', config: {} }, { id: 'n_end', kind: 'end', config: {} }], wires: [] };
+const NAMED_MODELS = [
+  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', efforts: ['medium', 'high'], engine: 'claude', harnesses: ['claude'] },
+  { id: 'claude-fable-5-1', label: 'Fable 5.1', efforts: ['medium', 'high'], engine: 'claude', harnesses: ['claude'] },
+];
+const SECURE_PRESET = { id: 'rp_cccccccccccc', name: 'Careful', scope: { kind: 'global', ref: null },
+  setup: { workflowId: 'wf_review', guardrailsId: 'secure', engine: 'claude', tags: ['team:web'] } };
+function namedValidator(over = {}) {
+  return createProposalValidator({ ...deps,
+    assertRunnableWorkflow: async (id) => (id === 'wf_review' ? NAMED_WF : deps.assertRunnableWorkflow(id)),
+    listModels: async () => NAMED_MODELS, resolveEngine: () => 'claude', claudeAuth: async () => 'signed-in',
+    routed: () => false, policyFields: () => ({}), costOf: () => null,
+    readPreset: async (id) => (id === SECURE_PRESET.id ? SECURE_PRESET : null), ...over }).validateProposal;
+}
+
+test('named: in C2\'s order, after the preset\'s fill; absent when nothing is named', async () => {
+  const v = namedValidator();
+  const plain = ok(await v({ projectKey: 'demo-00000001', brief: 'x' }));
+  assert.equal('named' in plain, false, 'a card that names nothing keeps its pinned key set');
+  const all = ok(await v({ projectKey: 'demo-00000001', brief: 'x', workflowId: 'wf_review', engine: 'claude', execEnv: 'local', guardrailsId: 'secure',
+    nodes: { n_impl: { model: 'claude-opus-5-5' } }, pr: { open: 'draft' }, attachmentIds: ['att_1'], tags: ['kind:spike'] },
+  { attachments: [{ id: 'att_1', name: 'a.txt', bytes: 3, kind: 'text' }] }));
+  assert.deepEqual(all.named, ['engine', 'execEnv', 'guardrails', 'models', 'pr', 'attachments', 'tags']);
+  // The preset's fill counts: its engine, guardrails and tags are named, then the preset itself.
+  const viaPreset = ok(await v({ projectKey: 'demo-00000001', brief: 'x', presetId: SECURE_PRESET.id }));
+  assert.deepEqual(viaPreset.named, ['engine', 'guardrails', 'tags', 'preset']);
+  // A key that is given but drops off the card is not named: an unknown attachment, a pr with no open.
+  const dropped = ok(await v({ projectKey: 'demo-00000001', brief: 'x', attachmentIds: ['att_gone'], pr: { slices: 'one' } }));
+  assert.equal('named' in dropped, false, JSON.stringify(dropped.named));
+});
+
+test('guardrailsId given as normal is named; left out it is not, and the card still reads normal', async () => {
+  const given = ok(await validateProposal({ projectKey: 'demo-00000001', brief: 'x', guardrailsId: 'normal' }));
+  assert.deepEqual(given.named, ['guardrails']);
+  assert.equal(given.guardrailsId, 'normal');
+  for (const input of [{}, { guardrailsId: '' }, { guardrailsId: null }]) {
+    const card = ok(await validateProposal({ projectKey: 'demo-00000001', brief: 'x', ...input }));
+    assert.equal('named' in card, false, JSON.stringify(input));
+    assert.equal(card.guardrailsId, 'normal');
+  }
+});
+
+test('warning on a premium pick; none without picks', async () => {
+  const v = namedValidator();
+  assert.equal('warning' in ok(await v({ projectKey: 'demo-00000001', brief: 'x', workflowId: 'wf_review' })), false);
+  assert.equal('warning' in ok(await v({ projectKey: 'demo-00000001', brief: 'x', workflowId: 'wf_review', nodes: { n_impl: { model: 'claude-opus-5-5' } } })), false,
+    'a top-tier pick inside the policy says nothing');
+  const premium = ok(await v({ projectKey: 'demo-00000001', brief: 'x', workflowId: 'wf_review', nodes: { n_rev: { model: 'claude-fable-5-1' } } }));
+  assert.equal(premium.warning, 'Code reviewer uses Fable 5.1: premium.');
+  assert.equal(premium.warnings.length, 1, 'card.warnings stay as they are, for the model');
+  const policy = namedValidator({ policyFields: () => ({ 'models.allowed': { value: ['claude-fable-5-1'], kind: 'soft' } }) });
+  const off = ok(await policy({ projectKey: 'demo-00000001', brief: 'x', workflowId: 'wf_review', nodes: { n_impl: { model: 'claude-opus-5-5' } } }));
+  assert.equal(off.warning, "Implementer uses Claude Opus 5.5: outside your team's model policy.");
+  const two = ok(await policy({ projectKey: 'demo-00000001', brief: 'x', workflowId: 'wf_review', nodes: { n_impl: { model: 'claude-opus-5-5' }, n_rev: { model: 'claude-fable-5-1' } } }));
+  assert.equal(two.warning, "2 agents use models that are premium or outside your team's model policy.");
+});
+
+// 03-4 (plan 03 C9): `plan` on a proposal. The card carries `plan` only when given; a plan needs a workflow that takes
+// one (Auto, or a Task step that seeds the plan store), and is read once to check it resolves and fits.
+const PLAN_DIR = mkdtempSync(join(tmpdir(), 'worca-ask-prop-plan-'));
+mkdirSync(join(PLAN_DIR, 'plans'));
+writeFileSync(join(PLAN_DIR, 'plans', 'billing-page.md'), '# Billing page\n\nBuild the billing page. Then the invoices.\n');
+existing.add(PLAN_DIR);
+const BUILD_WF = { id: 'wf_build_plan', name: 'Build a plan', version: 2, domain: 'coding',
+  nodes: [{ id: 'n_task', kind: 'task', config: { planStoreSeed: true } }, { id: 'n_impl', kind: 'agent', key: 'implementer', config: {} }], wires: [] };
+const AUTO_WF = { id: 'wf_auto', name: 'Auto', auto: true };
+const RUN_READ = { text: '# Copy link button\n\nAdd the button.\n', name: 'p1t1-plan.md', bytes: 36, sha256: 'a'.repeat(64),
+  from: 'run', run: '3f9a1c2e', path: 'p1t1-plan.md', files: [] };
+function planValidator(over = {}) {
+  const calls = [];
+  const v = createProposalValidator({ ...deps,
+    listProjects: async () => [...await deps.listProjects(), { key: 'plan-00000005', name: 'Planned', path: PLAN_DIR, exists: true }],
+    assertRunnableWorkflow: async (id) => (id === BUILD_WF.id ? BUILD_WF : id === AUTO_WF.id ? AUTO_WF : deps.assertRunnableWorkflow(id)),
+    readPlan: async (plan, target) => {
+      calls.push({ plan, target });
+      if (plan && plan.artifact) return { ...RUN_READ, files: (plan.files || []).map((name) => ({ name, path: `/runs/x/extras/${name}` })) };
+      return readRunPlan(plan, target);
+    },
+    runTitleOf: (id) => (id === '3f9a1c2e' ? 'Plan the Copy link button' : null),
+    ...over }).validateProposal;
+  return { v, calls };
+}
+
+test('a card title the chat wrote, or cut from the brief, keeps at most five words; the branch name does not change', async () => {
+  const P = { projectKey: 'demo-00000001' };
+  const id = { cardId: 'card_3f2a9c01' };
+  const written = ok(await validateProposal({ ...P, brief: 'b', title: 'Show a Conflict Banner When Offline Sync Fails' }, id));
+  assert.equal(written.title, 'Show a Conflict Banner', 'a cut never ends on "When"');
+  assert.equal(written.featureBranch, 'worca-cc/show-a-conflict-banner-when-offline-3f2a9c01', 'the branch still reads the whole title (six words, as before)');
+  const fromBrief = ok(await validateProposal({ ...P, brief: 'Add a README badge for the test status\nsecond line' }, id));
+  assert.equal(fromBrief.title, 'Add a README badge', 'a cut never ends on "for"');
+  assert.equal(fromBrief.featureBranch, 'worca-cc/add-a-readme-badge-for-the-3f2a9c01');
+  assert.equal(ok(await validateProposal({ ...P, brief: 'b', title: 'Rename everything' }, id)).title, 'Rename everything', 'a short title passes whole');
+});
+
+test('a plan\'s own title on a card is kept whole, however long', async () => {
+  const { v } = planValidator();
+  const text = ok(await v({ projectKey: 'demo-00000001', workflowId: 'wf_build_plan', plan: { text: '# Invites by email with a weekly reminder\n\nSend invites by email.\n' } }));
+  assert.equal(text.title, 'Invites by email with a weekly reminder');
+});
+
+test('plan on a proposal: card.plan for each form, the brief may be empty, the title falls back to the plan\'s', async () => {
+  const { v, calls } = planValidator();
+  const run = ok(await v({ projectKey: 'demo-00000001', workflowId: 'wf_build_plan', brief: '', plan: { artifact: { run: '3f9a1c2e', path: 'p1t1-plan.md' } } }));
+  assert.deepEqual(run.plan, { from: 'run', name: 'p1t1-plan.md', run: '3f9a1c2e', runTitle: 'Plan the Copy link button', path: 'p1t1-plan.md', files: [] });
+  assert.equal(run.brief, '');
+  assert.equal(run.title, 'Copy link button', 'D9: with no request the title is the plan\'s');
+  assert.equal('named' in run, false, 'a plan is not one of the named settings');
+  assert.deepEqual(calls[0].target, { projectDir: '/p/demo', projectKey: 'demo-00000001', workspaceId: null });
+  const withFiles = ok(await v({ projectKey: 'demo-00000001', workflowId: 'wf_auto', brief: 'Keep the old icon',
+    plan: { artifact: { run: '3f9a1c2e', path: 'p1t1-plan.md' }, files: ['team-accounts.fig'] } }));
+  assert.deepEqual(withFiles.plan.files, ['team-accounts.fig']);
+  assert.equal(withFiles.brief, 'Keep the old icon');
+  assert.equal(withFiles.title, 'Keep the old icon', 'a request beside the plan names the run, as today');
+  const noTitle = ok(await planValidator({ runTitleOf: () => null }).v({ projectKey: 'demo-00000001', workflowId: 'wf_build_plan', title: 'Mine',
+    plan: { artifact: { run: '3f9a1c2e', path: 'p1t1-plan.md' } } }));
+  assert.equal('runTitle' in noTitle.plan, false, 'no source title, no key');
+  assert.equal(noTitle.title, 'Mine');
+  const file = ok(await v({ projectKey: 'plan-00000005', workflowId: 'wf_build_plan', plan: { file: 'plans/billing-page.md' } }));
+  assert.deepEqual(file.plan, { from: 'file', name: 'billing-page.md', path: 'plans/billing-page.md', files: [] });
+  assert.equal(file.title, 'Billing page');
+  assert.equal(file.brief, '');
+  const text = ok(await v({ projectKey: 'demo-00000001', workflowId: 'wf_build_plan', plan: { text: '  # Invites\n\nSend invites by email. Then remind.\n' } }));
+  assert.deepEqual(text.plan, { from: 'text', name: 'plan.md', files: [], first: 'Send invites by email.',
+    text: '# Invites\n\nSend invites by email. Then remind.' });
+  assert.equal(text.title, 'Invites');
+  const plain = ok(await v({ projectKey: 'demo-00000001', brief: 'x' }));
+  assert.equal('plan' in plain, false, 'a card with no plan keeps its pinned key set');
+  assert.deepEqual(errs(await v({ projectKey: 'demo-00000001', brief: '' })), [PROPOSAL_ERRORS.briefRequired], 'no plan: the brief is still required');
+});
+
+test('plan refusals on a proposal', async () => {
+  const E = RUN_PLAN_ERRORS;
+  const { v, calls } = planValidator();
+  const P = { projectKey: 'demo-00000001', workflowId: 'wf_build_plan', brief: '' };
+  assert.deepEqual(errs(await v({ ...P, workflowId: 'wf_default', plan: { text: 'x' } })), [E.workflowPlans('Default')]);
+  assert.deepEqual(errs(await v({ ...P, plan: { text: 'x'.repeat(32001) } })), [E.cardText]);
+  ok(await v({ ...P, plan: { text: 'x'.repeat(32000) } }));
+  assert.deepEqual(errs(await v({ ...P, plan: { text: 'x' }, every: 'day 03:30' })), [E.repeat]);
+  assert.deepEqual(errs(await v({ ...P, plan: { nope: 1 } })), [E.shape]);
+  assert.deepEqual(errs(await v({ ...P, plan: '' })), [E.shape], 'only null or a missing key is no plan');
+  assert.deepEqual(errs(await v({ ...P, plan: { text: 'x', files: ['a.fig'] } })), [E.filesShape]);
+  assert.deepEqual(errs(await v({ projectKey: 'plan-00000005', workflowId: 'wf_build_plan', plan: { file: 'plans/missing.md' } })),
+    [E.fileNotThere('plans/missing.md')], 'the reader\'s own text');
+  assert.deepEqual(errs(await v({ ...P, plan: { text: '   ' } })), [E.empty]);
+  assert.deepEqual(errs(await planValidator({ readPlan: async () => { throw new RunPlanError('archived', E.archived('3f9a1c2e')); } })
+    .v({ ...P, plan: { artifact: { run: '3f9a1c2e', path: 'p1t1-plan.md' } } })), [E.archived('3f9a1c2e')]);
+  // Δ2: a tracker task is its own task, so nothing is read for a proposal that will be refused.
+  const SRC = [{ type: 'plugin', plugin: 'gh', sourceId: 'gh', displayName: 'GitHub', inputs: [], multiProfile: false, profiles: [] }];
+  const tracker = planValidator({ listTaskSources: () => SRC });
+  assert.deepEqual(errs(await tracker.v({ ...P, source: { plugin: 'gh', sourceId: 'gh', taskId: '1' }, plan: { artifact: { run: '3f9a1c2e', path: 'p1t1-plan.md' } } },
+    { lookupTask: async () => ({ title: 'T', url: 'https://x/1' }) })), [E.tracker]);
+  assert.equal(tracker.calls.length, 0, 'no file is read for a proposal with a tracker task');
+  calls.length = 0;
+  await v({ ...P, workflowId: 'wf_default', plan: { artifact: { run: '3f9a1c2e', path: 'p1t1-plan.md' } } });
+  assert.equal(calls.length, 0, 'nor for one whose workflow writes its own plan');
 });
 
 // Chat runs: source branch — `fixed` refuses a branchless proposal when the stored branch is gone, through fixedSourceProblems.
@@ -546,5 +649,93 @@ test('fixed: a missing stored branch refuses the proposal; named branches, sourc
       ok(await validateProposal(P));
     } },
     { name: 'decide: a branchless proposal is accepted (no dep refuses it)', run: async () => { ok(await v(async () => [])(P)); } },
+  ]);
+});
+
+test('chat flow C3: confirm is one line of at most 120 characters, read and refused here; it never reaches the card', async () => {
+  const BAD = 'confirm is one line of at most 120 characters.';
+  assert.equal(PROPOSAL_ERRORS.confirm, BAD);
+  const base = { projectKey: 'demo-00000001', brief: 'Drop the old tables' };
+  const good = ok(await validateProposal({ ...base, confirm: 'x'.repeat(120) }, { cardId: 'card_3f2a9c01' }));
+  const plain = ok(await validateProposal(base, { cardId: 'card_3f2a9c01' }));
+  assert.deepEqual(good, plain, 'confirm is input only: the card is the same');
+  assert.ok(!Object.hasOwn(good, 'confirm'));
+  assert.deepEqual(errs(await validateProposal({ ...base, confirm: 'x'.repeat(121) })), [BAD]);
+  assert.deepEqual(errs(await validateProposal({ ...base, confirm: 'two\nlines' })), [BAD]);
+  assert.deepEqual(errs(await validateProposal({ ...base, confirm: 'cr\rhere' })), [BAD]);
+  assert.deepEqual(errs(await validateProposal({ ...base, confirm: 42 })), [BAD]);
+  assert.deepEqual(errs(await validateProposal({ ...base, confirm: '   ' })), [BAD], 'blank is no reason');
+  for (const absent of [undefined, null, '']) ok(await validateProposal({ ...base, confirm: absent }));
+  // It accumulates with the other refusals, as every check here does.
+  assert.deepEqual(errs(await validateProposal({ ...base, confirm: 'x'.repeat(121), guardrailsId: 'ghost' })), [BAD, 'unknown guardrailsId "ghost"']);
+});
+
+// Chat flow C13: the size the chat counts, and the gate that sends a large task to plans first. The `planning` dep says
+// which workflows write plans and whether plans first is possible here; without it (a validator built by a test) the
+// gate is off.
+test('chat flow C13: a proposal\'s size, checked; the large-task gate and every way past it', async () => {
+  const LARGE = { parts: 4, areas: 5, unknowns: 'some', risk: 'high' };
+  const SENTENCE = 'This counts as a large task (4 parts, 5 areas, some open decisions, high risk). Plan it first: call propose_run_sequence with plansFirst. Pass size.person "run" only if the person said to just run it.';
+  const PLANNING_WF = { id: 'wf_planning', name: 'Plans only', nodes: [] };
+  const asked = [];
+  const planning = (possible = true) => ({
+    leaves: (tpl) => { asked.push(tpl && tpl.id); return !!tpl && tpl.id === PLANNING_WF.id; },
+    possible: async () => possible,
+  });
+  const gated = (possible = true, over = {}) => planValidator({
+    planning: planning(possible),
+    listProjects: async () => [...await deps.listProjects(), { key: 'notes-00000004', name: 'Notes', path: '/p/notes', exists: true, vcs: 'none' }],
+    assertRunnableWorkflow: async (id) => (id === PLANNING_WF.id ? PLANNING_WF : id === 'wf_build_plan' ? { id, name: 'Build a plan', nodes: [{ id: 'n_task', kind: 'task', config: { planStoreSeed: true } }] } : deps.assertRunnableWorkflow(id)),
+    ...over }).v;
+  const P = { projectKey: 'demo-00000001', brief: 'Team accounts: roles, invites, billing' };
+  await checkRows([
+    { name: 'a large count is refused with its sentence', run: async () => {
+      assert.deepEqual(errs(await gated()({ ...P, size: LARGE })), [SENTENCE]);
+      assert.deepEqual(errs(await gated()({ ...P, size: { parts: 3, areas: 1, unknowns: 'none', risk: 'low' } })),
+        ['This counts as a large task (3 parts, 1 area, no open decisions, low risk). Plan it first: call propose_run_sequence with plansFirst. Pass size.person "run" only if the person said to just run it.']);
+    } },
+    { name: 'size.person run passes, and so does size.person plan on a small count', run: async () => {
+      ok(await gated()({ ...P, size: { ...LARGE, person: 'run' } }));
+      ok(await gated()({ ...P, size: { parts: 1, areas: 1, unknowns: 'none', risk: 'low', person: 'plan' } }));
+    } },
+    { name: 'a small or medium count, and no size, pass', run: async () => {
+      ok(await gated()({ ...P, size: { parts: 1, areas: 1, unknowns: 'none', risk: 'low' } }));
+      ok(await gated()({ ...P, size: { parts: 2, areas: 2, unknowns: 'some', risk: 'low' } }));
+      ok(await gated()(P));
+    } },
+    { name: 'a workflow that leaves plans passes', run: async () => {
+      asked.length = 0;
+      ok(await gated()({ ...P, workflowId: PLANNING_WF.id, size: LARGE }));
+      assert.deepEqual(asked, [PLANNING_WF.id], 'the dep is asked about the proposal\'s own workflow');
+    } },
+    { name: 'a proposal with a plan passes', run: async () => {
+      ok(await gated()({ ...P, brief: '', workflowId: 'wf_build_plan', plan: { artifact: { run: '3f9a1c2e', path: 'p1t1-plan.md' } }, size: LARGE }));
+    } },
+    { name: 'a scheduled proposal passes', run: async () => {
+      ok(await gated()({ ...P, when: '+90m', size: LARGE }, { timeZone: 'UTC' }));
+    } },
+    { name: 'a workspace and a Folder project pass', run: async () => {
+      ok(await gated()({ brief: 'x', workspaceId: 'wks-team-0000abcd', size: LARGE }));
+      ok(await gated()({ brief: 'x', projectKey: 'notes-00000004', size: LARGE }));
+    } },
+    { name: 'with no workflow that writes plans in the catalog it passes', run: async () => {
+      ok(await gated(false)({ ...P, size: LARGE }));
+    } },
+    { name: 'without the planning dep the gate is off', run: async () => {
+      ok(await planValidator().v({ ...P, size: LARGE }));
+    } },
+    { name: 'a size that cannot be read is refused with its words, whatever the dep', run: async () => {
+      const SHAPE = 'size needs parts (1 to 20), areas (1 to 12), unknowns (none, some, many) and risk (low, high).';
+      assert.deepEqual(errs(await planValidator().v({ ...P, size: { parts: 0, areas: 1, unknowns: 'none', risk: 'low' } })), [SHAPE]);
+      assert.deepEqual(errs(await planValidator().v({ ...P, size: 'large' })), [SHAPE]);
+      assert.deepEqual(errs(await gated()({ ...P, size: { ...LARGE, person: 'later' } })), ['size.person is "plan" or "run", and only when the person said so.']);
+      ok(await planValidator().v({ ...P, size: null }));
+    } },
+    { name: 'the card\'s key set is unchanged: size is input only', run: async () => {
+      const plain = ok(await gated()(P, { cardId: 'card_3f2a9c01' }));
+      const sized = ok(await gated()({ ...P, size: { ...LARGE, person: 'run' } }, { cardId: 'card_3f2a9c01' }));
+      assert.deepEqual(sized, plain);
+      assert.ok(!Object.hasOwn(sized, 'size'));
+    } },
   ]);
 });

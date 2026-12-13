@@ -19,7 +19,7 @@ const PROJECT = '/tmp/proj';
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async (n = 6) => { for (let i = 0; i < n; i++) await tick(); };
 
-async function boot({ history = [] } = {}) {
+async function boot({ history = [], runGroups = null } = {}) {
   const dom = trackDom(new JSDOM(readIndexHtml(), { url: 'http://localhost:4317/' }));
   const { window } = dom;
   window.Element.prototype.scrollIntoView = function () {};
@@ -33,6 +33,7 @@ async function boot({ history = [] } = {}) {
     const json = (body) => Promise.resolve({ ok: true, status: 200, json: async () => body });
     if (url.split('?')[0] === '/api/history') return json({ pipelines: history, ghAvailable: false });
     if (url.includes('/api/projects')) return json({ projects: [{ name: 'proj', path: PROJECT, exists: true }] });
+    if (runGroups && url.endsWith('/api/run-groups')) return json({ groups: runGroups });
     return json({ config: { steps: {}, customModels: [] }, models: [], efforts: [], pipelines: 0, projects: 0, workspaces: 0 });
   };
   for (const k of ['window', 'document', 'location', 'localStorage', 'WebSocket', 'fetch', 'navigator']) {
@@ -220,4 +221,28 @@ test('a finished run that needs you through its stopped PR watch: Activity\'s am
   click('#topnav-activity');
   await settle();
   assert.ok($('#activity-pop .activity-row[data-key="hist:proj/p1"]'), 'and the row is in Needs you');
+});
+
+test('flag off: a stopped run sequence counts once in the Activity badge and the Runs badge, and its row opens the group page', async () => {
+  // Plan 04 Δ1: app.js hands the run sequences to Needs you whatever the small-runs flag (off here: no flags set).
+  const stop = { position: 1, title: 'Invites', reason: 'failed', waiting: 2, alsoSkips: [], ticketId: 't1' };
+  const seq = { id: 'seq_0a1b2c3d', kind: 'sequence', title: 'Onboarding', projectKey: 'proj', planning: null, state: 'stopped', stop,
+    members: [{ position: 1, title: 'Invites', pipelineId: 'p1', ticketId: 't1', status: 'error' },
+      { position: 2, title: 'Billing', pipelineId: null, ticketId: 't2', status: null, after: 1 }] };
+  const { window, $, click, recv } = await boot({ runGroups: [seq] });
+  recv({ type: 'hello', runs: [live('r1')] });
+  recv({ type: 'run-groups-changed' });
+  await settle();
+  assert.equal($('#nav-needs-count').textContent, '1', 'the Runs badge counts the stop');
+  assert.deepEqual([$('#topnav-activity-n').textContent, $('#topnav-activity-n').dataset.tone], ['1', 'need']);
+  click('#topnav-activity');
+  await settle();
+  assert.equal($('#activity-tab-needs'), null, 'no tabs: one panel');
+  const rows = [...$('#activity-pop').querySelectorAll('.activity-row')];
+  assert.deepEqual(rows.map((a) => [a.getAttribute('href'), a.querySelector('.activity-row-title').textContent,
+    a.querySelector('.activity-row-project').textContent, a.querySelector('.activity-row-meta').textContent]),
+    [['#group/seq_0a1b2c3d', 'Onboarding', 'proj', '“Invites” failed']]);
+  click(rows[0]);
+  await settle();
+  assert.equal(window.location.hash, '#group/seq_0a1b2c3d');
 });

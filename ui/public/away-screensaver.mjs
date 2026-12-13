@@ -9,6 +9,7 @@ import { RUN_STATES } from '../../src/shared/run-model.mjs';
 import { CHAT_STATES } from './chats-list.mjs';
 import { renderStatusDot } from './status-dot.mjs';
 import { askCardsIn } from './alerts.mjs';
+import { cardAwaitsPerson } from '../../src/shared/chat-run-start.mjs';
 
 const INPUTS = ['pointermove', 'pointerdown', 'mousedown', 'click', 'keydown', 'wheel', 'touchstart'];
 const SPEED = 60;          // px per second, each axis
@@ -66,8 +67,9 @@ export function createChatTracker() {
       if (msg.type === 'ask-done' || msg.type === 'ask-error') replying.delete(msg.threadId);
       for (const { threadId, block } of askCardsIn(msg)) {
         const key = `${threadId}:${block.id}`;
-        if (block.state === 'proposed') proposals.add(key);
-        else if (block.state !== 'building') proposals.delete(key);
+        // A card being built, or one Worca is starting by itself (chat flow C4), waits on nobody yet.
+        if (cardAwaitsPerson(block)) proposals.add(key);
+        else if (block.state !== 'building' && block.state !== 'proposed') proposals.delete(key);
       }
     },
     counts() { return { chatsReplying: replying.size, chatProposals: proposals.size }; },

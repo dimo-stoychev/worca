@@ -5,16 +5,16 @@ import { readIndexHtml } from '../src/core/read-index-html.mjs';
 import { readStyleCss } from '../src/core/read-style-css.mjs';
 import { groupKindWord, pageModel, runCrumbs, paintCrumbs, buildFacts, syncFacts, setFactText, RUN_FACTS, GROUP_FACTS }
   from '../ui/public/run-page-head.mjs';
-// A namespace read, so a missing new export (featureShipHref) fails only its own test.
-import * as PAGE_HEAD from '../ui/public/run-page-head.mjs';
 
 const doc = () => new JSDOM('<!doctype html><body></body>').window.document;
-const home = (over = {}) => ({ row: { groupKind: 'feature', groupId: 'feat_1', title: 'Run tags' }, planning: false, position: 2, total: 3, ...over });
+const home = (over = {}) => ({ row: { groupKind: 'user', groupId: 'g_1', title: 'Run tags' }, planning: false, position: 2, total: 3, ...over });
 
 test('group chip: the kind word', () => {
-  assert.equal(groupKindWord({ groupKind: 'feature' }), 'Feature');
+  // M5: the old Shaper's feature group is gone, so its kind reads as any other group of runs.
+  assert.equal(groupKindWord({ groupKind: 'feature' }), 'Chain');
   assert.equal(groupKindWord({ groupKind: 'chain' }), 'Chain');
   assert.equal(groupKindWord({ groupKind: 'user' }), 'Group');
+  assert.equal(groupKindWord({ groupKind: 'sequence' }), 'Run sequence');
 });
 
 test('pageModel strips the one PR reference from the line, and only that', () => {
@@ -26,7 +26,7 @@ test('pageModel strips the one PR reference from the line, and only that', () =>
 });
 
 test('crumbs: Runs › group › Run 2 for a member, Runs › group for a group page, none alone', () => {
-  assert.deepEqual(runCrumbs(home()), [{ label: 'Runs', href: '#runs' }, { label: 'Run tags', href: '#feature/feat_1' }, { label: 'Run 2' }]);
+  assert.deepEqual(runCrumbs(home()), [{ label: 'Runs', href: '#runs' }, { label: 'Run tags', href: '#group/g_1' }, { label: 'Run 2' }]);
   assert.deepEqual(runCrumbs(home({ row: { groupKind: 'chain', groupId: 'p:p0', title: 'Docs chain' } })).at(1), { label: 'Docs chain', href: '#group/p%3Ap0' });
   assert.deepEqual(runCrumbs(null), []);
   const d = doc();
@@ -38,6 +38,13 @@ test('crumbs: Runs › group › Run 2 for a member, Runs › group for a group 
   assert.equal(nav.querySelectorAll('.rd-crumb-sep svg').length, 2);   // the chevron icon, never a typed "›"
   paintCrumbs(nav, []);
   assert.equal(nav.hidden, true);
+});
+
+test('runCrumbs for a sequence member: Runs › Team accounts › Run 2 of 4', () => {
+  const seq = home({ row: { groupKind: 'sequence', groupId: 'seq_0123456789ab', title: 'Team accounts' }, position: 2, total: 4 });
+  assert.deepEqual(runCrumbs(seq), [{ label: 'Runs', href: '#runs' }, { label: 'Team accounts', href: '#group/seq_0123456789ab' }, { label: 'Run 2 of 4' }]);
+  assert.equal(runCrumbs(home({ position: 2, total: 4 })).at(-1).label, 'Run 2', 'every other group reads Run {k}');
+  assert.equal(runCrumbs({ ...seq, position: null }).at(-1).label, 'Run');
 });
 
 test('facts block: one row per fact, hidden while empty', () => {
@@ -108,12 +115,6 @@ test('the run title is one line cut with "…": no clamp, same type', () => {
     assert.ok(b.includes(d), `.rd-page-title has ${d}`);
   }
   assert.doesNotMatch(b, /line-clamp|-webkit-box|overflow-wrap/);
-  // The group page's title shares the class; its flex base keeps its kind chip beside it.
-  assert.equal(ruleBody('.gpage .gpage-title'), 'flex:1 1 160px;min-width:min(100%,160px);');
-});
-
-test('s7 featureShipHref: the one route to a feature\'s Ship card, encoded as groupHrefOf', () => {
-  assert.equal(typeof PAGE_HEAD.featureShipHref, 'function', 'run-page-head exports featureShipHref');
-  assert.equal(PAGE_HEAD.featureShipHref('feat_1'), '#feature/feat_1/requirements/ship');
-  assert.equal(PAGE_HEAD.featureShipHref('a b'), '#feature/a%20b/requirements/ship');
+  // The group page's title shares the class: it sits in its own head block, so it keeps the one-line cut as it is.
+  assert.equal(ruleBody('.gpage .gpage-title'), null, 'the group title adds no rule of its own');
 });

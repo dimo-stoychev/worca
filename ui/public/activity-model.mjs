@@ -11,7 +11,10 @@
 // Inputs: `live` = the Runs list's live items { runId, pipelineId, title, status, ask, unread, … } (overviewRuns),
 // `history` = History rows { id, projectKey, title, status, … }, `active` = the same item shape for every run
 // liveRuns() holds, `designs` = the open Design builds { designId, title, status, waiting } (design/activity.mjs).
-import { needsYouItems, liveRow, histRow, cmpNeeds } from './runs-list.mjs';
+// A `group` row is a stopped run sequence (`groups`: GET /api/run-groups' groups; plan 04 Δ1: one stop, one item, the
+// Runs badge's needsYouStops).
+import { needsYouItems, needsYouStops, liveRow, histRow, cmpNeeds } from './runs-list.mjs';
+import { growStopText, isGrowStop, sequenceStopHead } from '../../src/shared/run-sequence-words.mjs';
 import { fmtUsd } from './graph/run-decor.mjs';
 import { zonedParts, formatInstant } from '../../src/shared/schedule/recurrence.mjs';
 
@@ -28,7 +31,8 @@ function splitRuns({ live = [], history = [], active = [], groups = [] } = {}) {
   // Slice 16: a run held for its turn (flag on: app.js passes `groups`) is not in Needs you; a live one lists as Running.
   const needs = needsYouItems({ live, history, groups });
   const asking = new Set(needs.live.map((it) => it.runId));
-  return { needs, running: active.filter((it) => it && !asking.has(it.runId)) };
+  // Plan 04 Δ1: a stopped run sequence is one more item (app.js passes the sequences whatever the flag).
+  return { needs, stops: needsYouStops({ groups }, needs), running: active.filter((it) => it && !asking.has(it.runId)) };
 }
 
 const DESIGN_LIVE = ['planning', 'building', 'integrating'];
@@ -53,12 +57,13 @@ function designRows(designs = []) {
 
 /** The two numbers the badge shows, from the light items app.js builds on every frame
  *  (live: { runId, pipelineId, status, ask, unread }, history: { id, status }, active: { runId }),
- *  plus the Design builds (designs: { designId, status, waiting }). */
+ *  plus the stopped run sequences (groups: GET /api/run-groups' groups) and the Design builds (designs: { designId,
+ *  status, waiting }). */
 export function activityCounts(src = {}) {
-  const { needs, running } = splitRuns(src);
+  const { needs, stops, running } = splitRuns(src);
   const design = designRows(src.designs);
   return {
-    needs: needs.live.length + needs.history.length + design.needs.length,
+    needs: needs.live.length + needs.history.length + stops.length + design.needs.length,
     running: running.length + design.running.length,
   };
 }
@@ -86,6 +91,15 @@ export function schedDayGroup(ms, now = Date.now(), tz = undefined) {
   if (diff <= 0) return 'today';
   if (diff === 1) return 'tomorrow';
   return diff <= 6 - ((n.dow + 6) % 7) ? 'week' : 'later';
+}
+
+/** Plan 04 Δ1: a stopped run sequence's row opens its group page; its meta is the stop's head, or a growing sequence's
+ *  growth stop's one sentence (chat flow C15). */
+function stopRow(g, place) {
+  return {
+    kind: 'group', key: `group:${g.id}`, href: `#group/${encodeURIComponent(g.id)}`, title: String(g.title || 'Run sequence'),
+    project: place, pill: { text: 'Stopped', tone: 'need' }, meta: isGrowStop(g.stop) ? growStopText(g) : sequenceStopHead(g.stop),
+  };
 }
 
 /** A short age: '' for a non-finite time, then now · Nm · Nh · yesterday · Nd. */
@@ -152,12 +166,15 @@ const needRow = (r) => ({
  * The panel's model: { needs: NeedRow[], recent: RecentRow[] (at most RECENT_MAX), counts: { needs, fresh } }.
  * `fresh` counts every Recent candidate newer than `seenAt` (not only the shown ones); no seenAt (null) counts none.
  */
-export function activityModel({ live = [], history = [], active = [], designs = [], groups = [], now = Date.now(), seenAt = null } = {}) {
-  const { needs } = splitRuns({ live, history, active, groups });
+export function activityModel({
+  live = [], history = [], active = [], designs = [], groups = [], now = Date.now(), seenAt = null, placeOf = (x) => x.projectKey || '',
+} = {}) {
+  const { needs, stops } = splitRuns({ live, history, active, groups });
   const design = designRows(designs);
   const liveNeeds = needs.live.map((it) => liveRow(it, now));
   const histNeeds = needs.history.map((p) => histRow(p, now));
-  const needRows = [...liveNeeds, ...histNeeds].sort(cmpNeeds).map(needRow).concat(design.needs.map((d) => ({
+  // The run needs, then the stopped run sequences ("Stopped", the runs list's word), then the Design builds.
+  const needRows = [...liveNeeds, ...histNeeds].sort(cmpNeeds).map(needRow).concat(stops.map((g) => stopRow(g, placeOf(g))), design.needs.map((d) => ({
     kind: 'design', key: d.key, href: d.href, title: d.title, project: '', pill: { text: d.sub.replace(/^Design · /, ''), tone: 'need' }, meta: '',
   })));
   const needsKeys = new Set(needRows.map((r) => r.key));

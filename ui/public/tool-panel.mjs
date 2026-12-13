@@ -355,7 +355,7 @@ export function createToolPanel({ doc, win, registry, model, getPageContext, ref
     return w;
   }
   const mq = typeof win.matchMedia === 'function' ? win.matchMedia(SHEET_QUERY) : null;
-  /** D15: the narrow sheet covers the page, so the page behind it takes no focus or clicks (like the Chat run panel). */
+  /** D15: the narrow sheet covers the page, so the page behind it takes no focus or clicks. */
   function syncSheet() {
     const sheet = !!(mq && mq.matches) && st.open;
     root.classList.toggle('is-sheet', sheet);

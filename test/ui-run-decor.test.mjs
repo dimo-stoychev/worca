@@ -189,6 +189,14 @@ test('manifestAgents builds the header registry from the manifest (History rende
   assert.deepEqual(manifestAgents(null), {});
 });
 
+test('manifestAgents copies iconImage when the cell carries one and adds no key when it does not', () => {
+  const url = 'data:image/png;base64,iVBORw0KGgo=';
+  const m = { ...MANIFEST, graph: { ...MANIFEST.graph, nodes: MANIFEST.graph.nodes.map((n) => (n.key === 'planner' ? { ...n, iconImage: url } : n)) } };
+  const out = manifestAgents(m);
+  assert.equal(out.planner.iconImage, url);
+  assert.equal('iconImage' in out.implementer, false);
+});
+
 // ── executions footer / totals / ants / badges / gate ───────────────────────
 const impl = (n, over = {}) => step({ executionId: `x:n_impl:${n}`, nodeId: 'n_impl', ordinal: n, ...over });
 

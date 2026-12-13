@@ -115,3 +115,15 @@ test('Review Focus 5: a preset\'s harness never rides under a card\'s own model'
   const body = applyPresetStart({ workflowId: 'wf_default', overlay: { nodes: { n_plan: { model: 'claude-opus-5-5', effort: '' } } } }, preset);
   assert.deepEqual(body.overlay.nodes.n_plan, { fanOut: true, model: 'claude-opus-5-5', effort: '' });
 });
+
+test('a plan is the task, never a setup key: a preset start carries it, and a schedule following the preset keeps it (03-6 Δ1)', () => {
+  const plan = { artifact: { run: 'ab12cd34', path: 'plans/a.md' }, files: ['notes.md'] };
+  assert.equal(PRESET_SETUP_KEYS.includes('plan'), false);
+  assert.deepEqual(setupFromBody({ workflowId: 'wf_auto', plan }), { workflowId: 'wf_auto' });
+  assert.deepEqual(presetRunBody(QUICK, { projectDir: '/p', plan }).plan, plan);
+  const stored = { projectDir: '/p', workflowId: 'wf_old', plan, internal: { planPath: '/s/plan/worca-plan-ab12cd34.md' } };
+  const b = bodyFollowingPreset(stored, QUICK);
+  assert.deepEqual(b.plan, plan);
+  assert.equal(b.workflowId, QUICK.setup.workflowId);
+  assert.deepEqual(b.internal, stored.internal);
+});

@@ -15,7 +15,7 @@ export {
   SEVERITIES, BLOCKING, normalizeSeverity, hasBlocking, blockingIssues,
 } from '../shared/graph/verdict.mjs';
 import { BLOCKING, normalizeSeverity } from '../shared/graph/verdict.mjs';
-import { normalizeReviewChecklist } from '../shared/shape/review-checklist.mjs';
+import { normalizeReviewChecklist } from '../shared/review/checklist.mjs';
 
 /** Coerce any value to a trimmed string (empty string for null/undefined). */
 function asString(value) {

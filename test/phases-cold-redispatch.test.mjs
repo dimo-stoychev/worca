@@ -24,7 +24,7 @@ test('a re-dispatch in subagents mode gets the cold header; shared and ungrouped
 
 test('C38 — follow-up rounds say the step asked for input, not that it was interrupted', () => {
   const base = { resumeSessionId: 'H', sessionMode: 'subagents' };
-  for (const f of [{ questionsAnswered: [{ id: 'q1' }] }, { formAnswers: [{ form: 'f' }] }, { formRepair: { form: 'f', errors: [] } }, { shapeOutlineNote: { decision: 'flat' } }]) {
+  for (const f of [{ questionsAnswered: [{ id: 'q1' }] }, { formAnswers: [{ form: 'f' }] }, { formRepair: { form: 'f', errors: [] } }]) {
     assert.equal(promptHeaderFor({ ...base, ...f }), COLD_FOLLOWUP_HEADER, Object.keys(f)[0]);
   }
   assert.doesNotMatch(COLD_FOLLOWUP_HEADER, /interrupted/);

@@ -1,0 +1,24 @@
+{
+  "key": "planWriter",
+  "metaVersion": 2,
+  "progressStage": "plan",
+  "mockRole": "generic-producer",
+  "inputs": [
+    { "id": "task", "type": "md" },
+    { "id": "brief", "type": "json", "expands": true,
+      "directive": "Write the plan for the brief below. The brief is your scope: cover all of it and nothing that belongs to another plan." }
+  ],
+  "outputs": [{ "id": "plan", "type": "md", "filename": "plan.md" }],
+  "domain": "planning",
+  "displayName": "Plan",
+  "description": "Writes one plan from one brief, one agent per brief, side by side: a design a later run builds as written. Never asks. Writes no code.",
+  "color": "violet",
+  "icon": "<path d=\"M6 4h9l3 3v13H6z\" stroke-linejoin=\"round\"/><path d=\"M9 11h6M9 15h6\" stroke-linecap=\"round\"/>",
+  "agentFile": "worca-cc-plan-writer.md",
+  "runnerType": "producer",
+  "needsRepo": true,
+  "writesProject": false,
+  "fanOut": true,
+  "asksQuestions": false,
+  "order": 84
+}

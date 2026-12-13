@@ -64,3 +64,30 @@ test('worca metrics push flushes a real outbox against a bare origin', { skip: p
   assert.match(p.stdout, /billing-api: nothing pending/);
   rmSync(root, { recursive: true, force: true });
 });
+
+test('worca metrics migrate-actors: help lists it; --name is repeatable; rewrites, then nothing to do; no names refused; names never printed', { skip: process.platform === 'win32' }, async () => {
+  const help = await runCli(['metrics', 'help']);
+  assert.match(help.stdout, /migrate-actors/);
+  const root = tmpDir('worca-cli-migrate-root-');
+  const bare = makeOrigin(root, 'migrate-api');
+  const dir = cloneAs(root, 'machineA', bare, 'migrate-api');
+  await addProject({ name: 'migrate-api', path: dir });
+  await enableTeamMetrics(dir, { mode: 'here', attribution: 'git-user' });
+  await writeOutbox('migrate-api', makeRecord({ id: 'mig0000a', actor: 'ada@example.com' }));
+  await writeOutbox('migrate-api', makeRecord({ id: 'mig0000b', actor: 'Bob Builder', startedAt: '2026-09-16T10:00:00Z' }));
+  assert.equal((await runCli(['metrics', 'push', '--project', dir])).code, 0);   // a dry run does not flush: the records must be on the branch
+  const none = await runCli(['metrics', 'migrate-actors', '--project', dir]);
+  assert.equal(none.code, 1);
+  assert.match(none.stdout, /✗ migrate-api: no-names/);
+  const dry = await runCli(['metrics', 'migrate-actors', '--project', dir, '--name', 'ada@example.com', '--name', 'Bob Builder', '--dry-run']);
+  assert.equal(dry.code, 0, dry.stderr);
+  assert.match(dry.stdout, /would rewrite 2 record\(s\)/);
+  const r = await runCli(['metrics', 'migrate-actors', '--project', dir, '--name', 'ada@example.com', '--name=Bob Builder']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /✓ migrate-api: rewrote 2 record\(s\) \(pushed\)/);
+  assert.ok(!/ada@example\.com|Bob Builder/.test(r.stdout + dry.stdout + none.stdout), 'names never printed');
+  const again = await runCli(['metrics', 'migrate-actors', '--project', dir, '--name', 'ada@example.com']);
+  assert.equal(again.code, 0);
+  assert.match(again.stdout, /nothing to rewrite/);
+  rmSync(root, { recursive: true, force: true });
+});

@@ -22,6 +22,13 @@ test('member frames are main-stream; its Agent calls are tracked as sub-agents (
   assert.equal(out.find((e) => e.type === 'usage').parentId, null, 'I1: the member usage counts for its row');
 });
 
+test('child thinking re-roots under rootParentId like text does', () => {
+  const n = createClaudeNormalizer({ rootParentId: T });
+  const out = n(env({ type: 'assistant', parent_tool_use_id: T, message: { content: [{ type: 'thinking', thinking: 'mine' }] } }))
+    .concat(n(env({ type: 'assistant', parent_tool_use_id: 'I1', message: { content: [{ type: 'thinking', thinking: 'deep' }] } })));
+  assert.deepEqual(out.map((e) => [e.type, e.parentId]), [['thinking', null], ['thinking', 'I1']]);
+});
+
 test('host frames, child results and child inits never reach a member stream', () => {
   const n = createClaudeNormalizer({ rootParentId: T });
   assert.deepEqual(n(env({ type: 'assistant', message: { content: [{ type: 'text', text: 'host' }] } })), []);

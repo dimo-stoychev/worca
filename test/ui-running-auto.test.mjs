@@ -51,8 +51,8 @@ test('a deciding Auto run paints the orb placeholder, not an empty graph; the la
   assert.equal(host.querySelector('.auto-deciding-label').textContent, 'Waiting for your decision');
   ctx.showRunning(); await settle(ctx.window);
   assert.ok(inNeeds(ctx), 'the waiting proposal puts the run in Needs you');
-  // In Needs you a single row reads its stage (runs redesign §3.1, "say each thing once"); its dot says Needs you.
-  assert.equal(rowWord(cardOf(ctx)), 'Plan', 'the row points at the stage that waits');
+  // In Needs you a single row says what is asked ("say each thing once": the head and its "?" say Needs you).
+  assert.equal(rowWord(cardOf(ctx)), 'Review the workflow', 'the row says what waits for the person');
   assert.equal(cardOf(ctx).dataset.state, 'needs-you');
 });
 

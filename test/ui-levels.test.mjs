@@ -390,26 +390,6 @@ test('choose resolves true for a saved mode and false for a refused, failed or i
   assert.equal(await ctl.choose('nonsense'), false);
 });
 
-// ── (3) the Worca level elements in the catalogue ─────────────────────────────
-
-test('catalogue lists level elements', async () => {
-  const doc = readFileSync(join(__dir, '..', 'docs', 'ui-levels.md'), 'utf8');
-  const rows = doc.split('\n').filter((l) => l.startsWith('|'));
-  const rowFor = (re) => rows.find((l) => re.test(l));
-  await checkRows([
-    ['the level avatar art in the corner', /level avatar art in the corner/i],
-    ['the account-menu level card', /account-menu level card/i],
-    ['Profile (the level section)', /Profile \(the level section\)/],
-    ['the level celebration and summary', /level celebration and summary/i],
-    ['the Getting started level line', /Getting started level line/i],
-  ].map(([name, re]) => ({ name, run: () => {
-    const row = rowFor(re);
-    assert.ok(row, `the catalogue has no row for ${name}`);
-    assert.match(row, /\|\s*all\b[^|]*\|\s*$/, `${name} is not marked all`);
-  } })));
-  assert.match(doc, /Levels are not Interface modes: no level element carries `data-min-level`/);
-});
-
 test('catalogue: the chat card\'s Source branch shows at Simple under Chat asks me, and stays once picked', () => {
   const doc = readFileSync(join(__dir, '..', 'docs', 'ui-levels.md'), 'utf8');
   const row = doc.split('\n').find((l) => l.startsWith('| Ask: proposal card\'s Source branch'));
@@ -417,4 +397,44 @@ test('catalogue: the chat card\'s Source branch shows at Simple under Chat asks 
   assert.match(row, /Chat asks me/);
   assert.match(row, /stays shown once a branch is picked/);
   assert.match(row, /\|\s*S\b[^|]*\|\s*$/);
+});
+
+test('catalogue: the run groups and the run\'s card beside a chat are Simple; its Create PR and Fix conflicts are Advanced, its Open shows at every level', () => {
+  const doc = readFileSync(join(__dir, '..', 'docs', 'ui-levels.md'), 'utf8');
+  const lines = doc.split('\n');
+  const groups = lines.find((l) => l.startsWith('| Chat: run groups beside the conversation'));
+  assert.ok(groups, 'the catalogue names the run groups');
+  for (const part of ['the title', 'fold', 'the run\'s card', 'Answer', 'Resume', 'View PR', 'Open']) {
+    assert.ok(groups.includes(part), `the groups row names ${part}`);
+  }
+  assert.match(groups, /\|\s*S\b[^|]*\|\s*$/, 'Simple');
+  const acts = lines.find((l) => l.startsWith('| Chat: the run card\'s Create PR and Fix conflicts'));
+  assert.ok(acts, 'the catalogue names the two Advanced actions');
+  assert.match(acts, /\|\s*A\b[^|]*\|\s*$/, 'Advanced');
+  const at = (l) => lines.indexOf(l);
+  const widgets = lines.find((l) => l.startsWith('| Chat: widgets'));
+  assert.equal(at(groups), at(widgets) + 1, 'right under the widgets row');
+  assert.equal(at(acts), at(groups) + 1);
+});
+
+test('catalogue: the chat widgets row names the column, the strip above the message box and the head\'s Widgets button, Simple with no flag', () => {
+  const doc = readFileSync(join(__dir, '..', 'docs', 'ui-levels.md'), 'utf8');
+  const rows = doc.split('\n').filter((l) => l.startsWith('| Chat: widgets'));
+  assert.equal(rows.length, 1, 'the catalogue has one widgets row');
+  const [row] = rows;
+  assert.match(row, /widgets beside the conversation \(cards, their rows, fold, hide, their buttons\)/);
+  assert.match(row, /the strip above the message box/, 'the chip (02-3) is in the row');
+  assert.match(row, /the chat head's Widgets button/, 'the head\'s button (02-3) is in the row');
+  assert.match(row, /\|\s*S\s*\|\s*$/, 'Simple, and no flag');
+  assert.doesNotMatch(row, /flag/);
+});
+
+test('catalogue: Start runs without asking is one Chat tab row, Simple (every level), with no flag (chat flow C1)', () => {
+  const doc = readFileSync(join(__dir, '..', 'docs', 'ui-levels.md'), 'utf8');
+  const rows = doc.split('\n').filter((l) => l.startsWith('| Chat tab: Start runs without asking'));
+  assert.equal(rows.length, 1, 'the catalogue has one row for the setting');
+  const [row] = rows;
+  assert.match(row, /on by default/);
+  assert.match(row, /\|\s*S\s*\|\s*$/, 'Simple, and no flag');
+  assert.doesNotMatch(row, /flag/);
 });

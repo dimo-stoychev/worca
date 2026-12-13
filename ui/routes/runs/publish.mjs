@@ -5,7 +5,7 @@ import { updateBranchRecords } from '../../../src/core/checkout.mjs';
 import { setPrRemotePrefs } from '../../../src/core/config.mjs';
 import { branchPushedTo, branchTips, pushBranch, tipsRelation } from '../../../src/core/git-info.mjs';
 import { actorOf, byActor } from '../../../src/core/identity.mjs';
-import { workspaceMembers as prStateMembers } from '../../../src/core/workspace-prs.mjs';
+import { liveFeature, workspaceMembers as prStateMembers } from '../../../src/core/workspace-prs.mjs';
 import { badRequest, emitChanged, forkPrRefusal, isFinishingRun, isLiveRun, pickPrRemotes, prTargetFor, resolvePrPipeline } from '../../server.mjs';
 
 export function register(app) {
@@ -23,7 +23,7 @@ export function register(app) {
 function publishMembers(state) {
   if (state.target !== 'workspace') {
     return [{ memberKey: null, name: null, repoDir: state.projectDir || null,
-      feature: state.branch?.feature || null, published: state.branch?.published || null }];
+      feature: liveFeature(state.branch), published: state.branch?.published || null }];
   }
   return prStateMembers(state).map((m) => ({ memberKey: m.memberKey, name: m.name, repoDir: m.projectDir,
     feature: m.feature, published: state.branches?.[m.memberKey]?.published || null }));

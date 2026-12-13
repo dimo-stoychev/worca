@@ -187,7 +187,7 @@ test('formatResumeHints: the resume command, plus each other engine after a usag
     'Or continue now on Claude Code: worca resume ab12cd34 --engine claude',
     'Or continue now on GitHub Copilot: worca resume ab12cd34 --engine copilot',
     'Or continue now on Cursor: worca resume ab12cd34 --engine cursor',
-    'Or continue now on Gemini CLI: worca resume ab12cd34 --engine gemini',
+    'Or continue now on Antigravity (AGY): worca resume ab12cd34 --engine gemini',
     'Or continue now on Goose: worca resume ab12cd34 --engine goose',
     'Or continue now on OpenCode: worca resume ab12cd34 --engine opencode',
     'Or continue now on Qwen Code: worca resume ab12cd34 --engine qwen',

@@ -7,17 +7,21 @@ an HTML and JavaScript video in a chat, and real agents build it in front of you
 
 ## How it works
 
-1. **The Chat home's Design tab** starts a design: a format card (Page, Presentation, Pitch deck, Video, Document)
-   arms the composer, and **Your designs** under the cards opens the list (`#chat/new/design/all`). Both end on the
-   design start (`#chat/new/design`): the Chat page asks *What should we design?* over the chat's own composer, with
-   the kind buttons under it. There is no Design row in the sidebar. Below them are your newest nine designs as
-   tiles. **Show all designs** under the tiles lists every design in place, and **Show fewer** folds them again;
-   **Search designs** finds a design by its title or its kind. `#design` opens the same page with every design
-   shown. A tile shows a picture of the page (see [Thumbnails](#thumbnails)), its title,
-   its kind, when it last changed or what it is doing (**Building**, **Paused**, **Stopped**, **Failed**,
-   **Interrupted**), and what it cost. A tile opens that design's chat.
-2. **Describe it** in the composer (*What should we design?*) and pick a kind: **Web page** (the default),
-   **Presentation**, **Pitch deck**, **Video** or **Document**.
+1. **The Chat home's Design tab** starts a design: a format card (**Page**, **Presentation**, **Pitch deck**,
+   **Video**, **Document**) arms the composer for that format. There is no Design row in the sidebar.
+   **Your designs**, in the middle of the foot under the cards, opens your designs under them on the same page: the
+   heading, the composer and the tabs stay. It shows your newest ten designs as tiles, five to a row (two on a narrow
+   page), and **More designs** under the tiles adds ten more; it is gone once every design shows. Click **Your designs**
+   again to close the list. Open or closed is remembered in this browser; the first time, the list is closed. With more than ten
+   designs, **Search designs** at the right end of the foot finds a design by its title or its kind and shows every
+   match. With no designs yet, the list reads "No designs yet. Pick a format above to start one." `#design` and
+   `#chat/new/design/all` open the Chat home on the Design tab with your designs open, and `#chat/new/design` opens
+   it on the Design tab with them closed; the address then reads `#chat`. A tile shows a picture of the page (see
+   [Thumbnails](#thumbnails)), its title, its kind, when it last changed or what it is doing (**Building**,
+   **Paused**, **Stopped**, **Failed**, **Interrupted**), and what it cost. A tile opens that design's chat.
+2. **Describe it** in the composer. The format card you picked is the design's kind: **Page** makes a web page, the
+   others a **Presentation**, a **Pitch deck**, a **Video** or a **Document**. The chip's ✕, or Backspace in an empty
+   field, takes the format away again.
 3. **Pick a project, if you like.** The lead agent reads the project's brand and code and passes the brand on to
    the agents that build the sections (not on every engine: see [Engines](#engines)). Nothing is written to the
    project. The lead also brings the project's own logo and screens into the design: see
@@ -40,8 +44,8 @@ A chat with a design is a chat like any other. The Chat home's **Design** tab is
 (see [From any chat](#from-any-chat)). Chat stays lit while a chat with a design is on screen. The chats list has a
 **Designs** filter in its **View › Show** menu (only while the design flag is on): it holds only chats with a design, the
 ones a chat's own request started included, as one flat list (Show is one choice, so Designs and Archived do not combine;
-the counts beside All, Needs you and Archived keep counting every chat), and under it the list's **New** starts a new
-design (the design start). A stored Designs view reads as All while the flag is off and comes back with it.
+the counts beside All, Needs you and Archived keep counting every chat), and under it the list's **New design** opens
+the Chat home with a new chat and the Design tab in front. A stored Designs view reads as All while the flag is off and comes back with it.
 Otherwise there is no difference once the design has
 started: the chat is in the Chat lists and their search with the Design mark before its title, `#chat/<id>` opens it, and it can do everything a chat does (runs, schedules, settings, MCP
 servers, skills, commands, its own title and suggestions, any engine). What the design adds:
@@ -50,8 +54,8 @@ servers, skills, commands, its own title and suggestions, any engine). What the 
   this** (and, once the round ended, its pictures) are cards in the chat, among its other messages. Between the
   messages and the composer, the design shows its plan, the questions its agents ask during a build and what the
   build is doing right now.
-- **The chat's head stays one row:** beside the title, the design's kind and **⋯** (**All designs**, the design start with every design shown;
-  Rename; Delete).
+- **The chat's head stays one row:** beside the title, the design's kind and **⋯** (**All designs**, which opens the Chat home's
+  Design tab with **Your designs** open; Rename; Delete).
 - **The composer gains the design's own parts:** its pinned parts above the input, **Point at the page** at the left of
   the row, and the gear (the Lead and Builders models, Build fast, Pictures, Sound) between the model and the mic. Send stays the chat's own: the message goes
   to the chat with the pins on screen, and the chat's agent works on the design with the design tools.
@@ -64,12 +68,12 @@ servers, skills, commands, its own title and suggestions, any engine). What the 
   (viewport, zoom and scroll, slide, film position, HUD) as you left it in this browser. If the design changed since (a new
   round, another canvas or slide count), it shows from the start. A view is not restored over a build that is running.
   **Point at the page** opens it.
-- **A new design starts from the Chat home's Design tab.** A format card arms the composer with a chip and shows the
-  same gear as the design start beside it (the models, Build fast and Pictures); the design start has "What should we
-  design?" over the chat's composer: the project button picks the design's project, the kind buttons pick a web page, a
-  presentation, a pitch deck, a video or a document, and the gear holds the same three. Both gears share what you picked
-  in the same page session; nothing is saved. Files you attached go into the new design with the message. Send makes
-  the design and opens its chat, where the message is the first one.
+- **A new design starts from the Chat home's Design tab.** A format card arms the composer with a chip. While the
+  format is picked, the gear (the Lead and Builders models, Build fast and Pictures) sits in the composer's bottom
+  row, after the model button and before the voice control, and its panel opens upward; it is not in the chip, and a
+  plain chat never shows it. The project button picks the design's project. What you pick in the gear lasts for this
+  page session, from one format you pick to the next; nothing is saved. Files you attached go into the new design
+  with the message. Send makes the design and opens its chat, where the message is the first one.
 - **Pictures before a build that needs them.** When you ask for something that needs a picture made (a drawing, an
   illustration, a character) and no image service is set up, or the design's Pictures switch is off, the chat asks
   first: set it up (**Providers › Image generation**, the same link as the gear's **Set up**), or draw it without
@@ -98,7 +102,7 @@ servers, skills, commands, its own title and suggestions, any engine). What the 
 Asked to draw or design something (a page, a poster, an illustration, slides, a video), a chat with no design yet
 starts one **in that chat**. A chat that has designs starts another when you ask for a separate one, or for another
 kind of design (a different kind is always new); the new design is then the one it shows and works on: its
-`start_design` tool makes the design the way the design start does, names it from the brief, attaches it to the
+`start_design` tool makes the design the way the Chat home's Design tab does, names it from the brief, attaches it to the
 chat and starts its first build on the brief. In a chat that has a design the tool states its decision (new, and why);
 a "change" of the same kind is refused and the chat uses `change_design` instead. With `fromDesignId` (a design of the
 same chat that has something built) the first build gets that design's files in `.from/`. Its own Design tab opens
@@ -106,8 +110,8 @@ beside the chat, and from the next message on the chat has the design's tools. N
 given.
 
 - The engine gate still applies. When the design's engine needs the person's OK, worca puts a card in the chat
-  (**Review…**, **Not now**): Review… opens the same dialog as the design start, with **Allow unguarded** and **Use
-  Claude**, in place. Only the person can allow it, never the chat's model, and never from a chat app.
+  (**Review…**, **Not now**): Review… opens the same dialog as a send from the Chat home's Design tab, with
+  **Allow unguarded** and **Use Claude**, in place. Only the person can allow it, never the chat's model, and never from a chat app.
 - Only with the `design` flag on, and not in the Workflows chat or a chat bound to a chat app. While a design of the
   chat is building, a new one cannot start until the build ends.
 
@@ -153,7 +157,7 @@ the models the design's engine runs (**More models** for the rest), and **Effort
 Its effort is `high` for the lead and `medium` for the builders unless the row or the role names one.
 
 A pick in a picker belongs to that design. It applies from the next round: a round that is running keeps the
-models it started with. The start composer offers the models of the engine the design will build on; if the engine
+models it started with. The Chat home's composer offers the models of the engine the design will build on; if the engine
 dialog moves the design to Claude, its picks are dropped and Default applies.
 
 ## Build fast
@@ -399,9 +403,9 @@ A video exports as HTML and JavaScript, standalone or zipped, or as an MP4. A vi
 ## Thumbnails
 
 A tile's picture is drawn with Chrome or Edge, with every script removed, so the agents' code never runs on
-worca's machine. It shows the top of the finished page. Pictures are made when the design start lists your designs, for a
-finished design that has none or whose picture is older than its last round, so a new one can appear a moment
-after the design start opens. Without Chrome or Edge, and for a design that has no picture yet, the tile shows the
+worca's machine. It shows the top of the finished page. Pictures are made when **Your designs** on the Chat home lists
+your designs, for a finished design that has none or whose picture is older than its last round, so a new one can
+appear a moment after the list opens. Without Chrome or Edge, and for a design that has no picture yet, the tile shows the
 kind's icon.
 
 `WORCA_CHROME=none` turns both thumbnails and PDF off.
@@ -417,7 +421,7 @@ database and store (see [Storage](storage.md)). No git is needed.
 | `dist/` | The finished page; exports read it |
 | `versions/` | The state after each finished round, the last 20, for **Back to before this** |
 | `made/` | A copy of each made picture by its ask, so the chat shows what each ask made; never exported, and agents cannot open it |
-| `thumb.png` | The tile's picture on the design start; never exported, and agents cannot write it |
+| `thumb.png` | The tile's picture in **Your designs** on the Chat home; never exported, and agents cannot write it |
 | `export/` | A video's last MP4 and the record of the round it shows; agents cannot write it |
 
 While a round runs, `work/.pictures/` holds the lead's asks and worca's answers; like the other dot folders it never

@@ -69,8 +69,8 @@ alongside `RECORD_VERSION`, `TEXT_MAX`, `RECORD_FIELDS`, `redactPaths` and `clea
 | `interventions` | object | `{questions,pauses,resumes}` | `rp.interventions`, carried across resume |
 | `pr` | object\|null | `{number,url,base}`, usually `null` | `readPrState(pipelineId)` |
 | `git` | object | `{branch,head,base,filesChanged,insertions,deletions}` | see "Git" below |
-| `actor` | string\|null | git user, `null` under `attribution:'none'` | `git config user.name` |
-| `actorKey` | string | optional, right after `actor`: the person key, `sha256("worca:" + lower-cased git email)` first 16 hex. Only when the actor is the checkout's git user; never under `attribution:'none'`; absent on older records | `git config user.email` → `personKey()` |
+| `actor` | string\|null | the git user, or `HASH@shared` (16 hex, `@shared`) for a person signed in through a gate; `null` under `attribution:'none'` | `git config user.name`, or the gate's sign-in name |
+| `actorKey` | string | optional, right after `actor`: the person key, `sha256("worca:" + lower-cased git email)` first 16 hex. For a git user, the key of their git email; for a `HASH@shared` actor, the same hash as in the actor. Never under `attribution:'none'`; absent on older records | `git config user.email` → `personKey()` |
 | `tags` | string[] | optional, right after `actorKey`: the run's normalised tags (`client:acme`, `spike`). Written under every attribution; absent when the run has none and on older records | `run_tags` → `readRunTags(pipelineId)` |
 | `human` | object | `{hours, byPhase}`; optional trailing key, only when hours > 0 | `state.humanHours`, `pipeline_steps.human_hours` |
 

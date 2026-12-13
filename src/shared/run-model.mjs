@@ -19,11 +19,8 @@
 // actions (Create PR) are a ready run's, but nothing a person reads or filters by calls it ready: the model carries
 // `prUnknown`, PR_UNKNOWN_LOOK's word and muted icon, and the line "PR status unknown".
 import { runProgress, groupProgress, askWhat } from './run-progress.mjs';
-import { liveRoleRows } from './shape/role-review.mjs';
+import { liveRoleRows } from './review/role-review.mjs';
 import { parseAzurePrUrl } from './azure-remote.mjs';
-import { isNeedsYouHold, isConfirmHold } from './shape/ship-ledger.mjs';
-import { checkGroupLine } from './shape/verifier.mjs';
-import { HELD_TURN_WORD } from './shape/run-status.mjs';
 import { parseBitbucketPrUrl } from './bitbucket-remote.mjs';
 
 export const RUN_STATES = Object.freeze({
@@ -61,9 +58,12 @@ const ACTIONS = Object.freeze({
   'in-review': ['open-pr'], merged: ['archive'],
 });
 
+/** What a run sequence's group row never offers: its own PR is the sequence's (plan 04 C11), its tickets are its own (D17). */
+const SEQUENCE_OWNS = new Set(['ship', 'start-now', 'cancel']);
+
 // The pause reasons (src/core/failure-policy.mjs REASON) that ui/public/runs-list.mjs PAUSE_WORDS names, lower-cased.
 // Every other reason (error, recoverable, night_guardrail) and a person's own pause read plain "paused", as the list does.
-const PAUSE_WORD = Object.freeze({
+export const PAUSE_WORD = Object.freeze({
   usage_limit: 'usage limit', cost_pipeline: 'cost limit', cost_total: 'total budget', cost_pipeline_policy: 'team cap',
   cost_total_policy: 'team total', drain: 'restart',
 });
@@ -122,7 +122,9 @@ export function prState(pr) {
   const word = id === 'closed' && parseAzurePrUrl(url) ? 'Abandoned'
     : id === 'closed' && parseBitbucketPrUrl(url) ? 'Declined' : PR_STATES[id].word;
   return { id, ...PR_STATES[id], icon: gitIcon(s, pr), word, number, url, title, needsYou: id === 'conflicts' || id === 'failing',
-    ...(pr.pending ? { pending: true } : {}) };
+    ...(pr.pending ? { pending: true } : {}),
+    // The branch the PR merges into, when the host's answer named it (`pipelines.pr_base`): groupModel's `landed` reads it.
+    ...(typeof pr.base === 'string' && pr.base ? { base: pr.base } : {}) };
 }
 
 // #784's order for a workspace run's member PRs (what needs a person first), on the chip's ids.
@@ -192,8 +194,8 @@ function singleLine(state, run, prog, pr, opts) {
       return join(where, 'paused', s === 'interrupted' ? 'interrupted' : PAUSE_WORD[run.pauseReason] || '');
     }
     case 'waiting': {
-      // A run "Ask me before each run" holds: the run before it is done, so "starts after" would be stale. The feature's
-      // controls say why it waits, once (D18).
+      // A held ticket waits on a stopped run sequence (plan 04 C10): "starts after" would be stale; the sequence's
+      // stop line says why it waits, once.
       if (run.ticket && run.ticket.held) return 'Waiting';
       const at = run.ticket && run.ticket.runAt ? clock(run.ticket.runAt, opts) : '';
       // D11: what it waits for. A slice of a group names the group and the run; a member names its run; a plain
@@ -299,9 +301,13 @@ function workModeOf(r) {
   for (const x of [r.workMode, r.branch && typeof r.branch === 'object' ? r.branch.workMode : null]) if (RUN_MODES.has(x)) return x;
   return 'git';
 }
+/** A finished run whose teardown has not settled yet (chat widgets fixes C5). */
+const FINISHING = Object.freeze({ word: 'Finishing', line: 'Finishing' });
 /** A finished run with nothing to ship (Projects, any way): a Folder run lands its changes through its Apply bar
- *  ("Applied · 14 files changed"), a run without a project leaves only its files, and a git run where git is missing
- *  (`gitChrome: false`) shows no git chrome. null for a run that ships by pull request. */
+ *  ("Applied · 14 files changed"), a run without a project leaves only its files, a git run where git is missing
+ *  (`gitChrome: false`) shows no git chrome, and a git run in one project that changed nothing has no branch left (its
+ *  branch record says `branchDeleted`: dropped at teardown as unchanged, as a run that only writes plans is), so it is
+ *  Done. null for a run that ships by pull request. */
 function finishedWords(r, mode) {
   if (mode === 'folder') {
     // An own `changes` (even null) wins over the branch record: a workspace run's branch mirrors its FIRST member only.
@@ -312,16 +318,18 @@ function finishedWords(r, mode) {
     const word = total === 0 ? 'Finished' : c && c.state === 'applied' ? 'Applied' : c && c.state === 'discarded' ? 'Discarded' : 'Finished';
     return { word, line: join(word, total == null ? '' : total === 0 ? 'no files changed' : `${plural(total, 'file')} changed`) };
   }
-  return mode === 'none' || r.gitChrome === false ? { word: 'Finished', line: 'Finished' } : null;
+  if (mode === 'none' || r.gitChrome === false) return { word: 'Finished', line: 'Finished' };
+  // A workspace run's branch record mirrors its first member only: the others may have work to ship.
+  const one = r.target !== 'workspace' && !(r.branches && typeof r.branches === 'object');
+  const br = one && r.branch && typeof r.branch === 'object' ? r.branch : null;
+  return br && br.branchDeleted ? { word: 'Done', line: 'Done' } : null;
 }
 
 /**
  * One run's model. Besides `line` (the canonical status line, with the stage), `barLine` is the working line beside
  * a stage bar: the step alone ('' when the step is the stage), or null when no bar names the stage or a round owns the line.
  * @param {object} run   see the header
- * @param {{memo?:object, now?:number, timeZone?:string, smallRunsOn?:boolean}} [opts]  `memo` is runProgress's monotonic memo
- *   (MUTATED); `smallRunsOn` (the live shaperSmallRuns flag) with a marked run (`stepper.careRun`) names the coverage role
- *   of the live role rows "Story criteria" (slice 12, D12)
+ * @param {{memo?:object, now?:number, timeZone?:string}} [opts]  `memo` is runProgress's monotonic memo (MUTATED)
  */
 export function runModel(run, opts = {}) {
   const r = run || {};
@@ -338,7 +346,9 @@ export function runModel(run, opts = {}) {
   const unmerged = String(r.status || '') === 'done' && r.pendingQuestion == null ? notMergedBackOf(r, pr) : null;
   const state = watchNeeds || unmerged ? 'needs-you' : stateOf(r, quiet && pr && pr.needsYou ? { ...pr, needsYou: false } : pr);
   const mode = workModeOf(r);
-  const fin = state === 'ready' ? finishedWords(r, mode) : null;
+  // Chat widgets fixes C5: a finished run whose teardown has not settled (the chat card's `finishing`) says so and offers
+  // nothing yet, whatever its finished words would be once it settles.
+  const fin = state === 'ready' ? (r.finishing === true ? FINISHING : finishedWords(r, mode)) : null;
   const prUnknown = state === 'ready' && !fin && !pr && r.prUnknown === true;
   const prog = r.status ? runProgress(r, opts.memo || null) : null;
   const meta = RUN_STATES[state];
@@ -349,7 +359,9 @@ export function runModel(run, opts = {}) {
   const actions = fin || unmerged ? [] : watchNeeds ? ['open-pr', 'ask-changes'] : prNeeds ? ['open-pr']
     // An interrupted run is never stopped: it archives, and resumes too unless it never can (no resume point, its project gone).
     : r.status === 'interrupted' ? (r.resumable === false ? ['archive'] : ['resume', 'archive'])
-    // D18: a held run's start is the feature's one Start now, so its member row offers none of its own.
+    // Plan 04 D17: a run sequence member's ticket is started, canceled and changed only from its sequence (a held one
+    // waits on its stopped sequence, whose answers start it).
+    : r.ticket && r.ticket.sequence ? ACTIONS[state].filter((a) => a !== 'start-now' && a !== 'cancel')
     : r.ticket && r.ticket.held ? ACTIONS[state].filter((a) => a !== 'start-now') : ACTIONS[state];
   const base = fin ? fin.line : prUnknown ? 'PR status unknown' : state === 'starting' && mode === 'folder' ? 'Copying the folder'
     : unmerged ? `Not merged back into ${unmerged}` : watchNeeds ? watch.line : prNeeds ? prReasonLine(pr) : singleLine(state, r, prog, pr, opts);
@@ -360,7 +372,7 @@ export function runModel(run, opts = {}) {
   // Review A12: the live role-review rows (or the Refine line) under the status line; null when there are none.
   // QA 6: "?" means Worca is asking. A run in Needs you through its PR (or a stopped Watch PR) is a plain amber dot.
   return { state, ...meta, ...(fin ? { word: fin.word } : {}), symbol: prNeeds ? null : meta.symbol, line, lineSaysState, barLine, actions: [...actions], pr, prNeeds,
-    round, progress: prog, roles: liveRoleRows(r, { stage: prog ? prog.stage : null, criteria: opts.smallRunsOn === true && !!(r.stepper && r.stepper.careRun) }), ...(r.ticket && r.ticket.held ? { held: true } : {}),
+    round, progress: prog, roles: liveRoleRows(r, { stage: prog ? prog.stage : null }), ...(r.ticket && r.ticket.held ? { held: true } : {}),
     ...(prUnknown ? { prUnknown: true, ...PR_UNKNOWN_LOOK } : {}), ...(unmerged ? { notMergedBack: unmerged } : {}) };
 }
 
@@ -372,41 +384,56 @@ const doneLike = (m) => FINISHED.has(m.state) || !!m.prNeeds;
 const asPart = (m) => ({ state: doneLike(m) ? 'done' : m.state === 'failed' ? 'failed'
   : LIVE.has(m.state) ? 'current' : 'waiting', progress: m.progress });
 
+/** A stack's start branch and a PR's base name one branch: the same name, or the start named by its `origin/` ref
+ *  (in-base.mjs reads a source the same way). */
+const sameBranch = (source, base) => source === base || source === `origin/${base}`;
+
 /**
- * A group's model (a Shaper feature or a Run-after chain, spec §2.1 "Status line (group)", §2.2, §2.3).
- * @param {{kind:'feature'|'chain', title?:string, planning?:object, members:object[], pr?:object, memo?:object}} group
- *   `planning`: the feature's planning run, counted in the bar, listed as "Planning", never in the count.
- *   `pr`: the group's own PR when it shipped as one.
+ * A group's model (a Run-after chain, a user group or a run sequence, spec §2.1 "Status line (group)", §2.2, §2.3).
+ * @param {{kind:'chain'|'user'|'sequence', title?:string, members:object[], pr?:object, memo?:object, grow?:object|null, source?:string|null}} group
+ *   `pr`: the group's own PR when it shipped as one. `grow` (chat flow C15): a growing run sequence's growth; its
+ *   planning run (a member with `plans: true`) is no run a person counts: "Run k of n" and the count read its build runs
+ *   only, the planning run reads "Planning", and the count says Planning until the plans became runs.
+ *   `source`: the branch the first run started from, given ONLY for a stack (every run started from the branch of the
+ *   run before it: a run sequence, a Run-after chain without a fork). The last run's branch then holds the work of every
+ *   run, so its PR merged into `source` (the PR's `base`) merged them all: the group is Merged and says so in `landed`
+ *   ({ base, number, url }), whatever PR the runs before it have or lack. A base nobody read proves nothing.
  */
 export function groupModel(group, opts = {}) {
   const g = group || {};
-  // Slice 16 (D7): a member held for its turn (groupModelOf's `heldTurn`) keeps the mark, so the line can say it waits.
-  const members = (g.members || []).map((m) => {
-    const x = runModel(m, { ...opts, memo: m.memo || null });
-    return m.heldTurn === true ? { ...x, heldTurn: true } : x;
-  });
-  const planning = g.planning ? runModel(g.planning, { ...opts, memo: g.planning.memo || null }) : null;
-  const all = planning ? [planning, ...members] : members;
-  const total = members.length;
-  const done = members.filter(doneLike).length;
+  const members = (g.members || []).map((m) => runModel(m, { ...opts, memo: m.memo || null }));
+  const builds = members.filter((_, i) => !(g.members[i] && g.members[i].plans));
+  const planning = !!(g.grow && typeof g.grow === 'object' && g.grow.state !== 'done');
+  const total = builds.length;
+  const done = builds.filter(doneLike).length;
   const pr = prState(g.pr);
-  const failed = all.find((m) => m.state === 'failed');
-  const current = failed || all.find((m) => LIVE.has(m.state)) || all.find((m) => m.state === 'waiting')
-    || (all.every(doneLike) ? null : all.find((m) => m.state === 'stopped')) || null;
+  const failed = members.find((m) => m.state === 'failed');
+  const current = failed || members.find((m) => LIVE.has(m.state)) || members.find((m) => m.state === 'waiting')
+    || (members.every(doneLike) ? null : members.find((m) => m.state === 'stopped')) || null;
+  // A stack whose last run's PR is merged into the branch the first run started from (see `source` above).
+  const lastPr = typeof g.source === 'string' && g.source && builds.length ? builds[builds.length - 1].pr : null;
+  const landing = lastPr && lastPr.id === 'merged' && lastPr.base && sameBranch(g.source, lastPr.base)
+    ? { base: lastPr.base, number: lastPr.number, url: lastPr.url } : null;
+  let landed = null;   // set only when the landing is what makes the group Merged (not its own PR, not every run's)
   let state;
   if (current) state = current.state;
+  // Every member settled while the plans are not runs yet: still growing, or a growth stop (held or failed).
+  else if (planning) state = g.grow.state === 'pending' ? 'working' : 'stopped';
   else if (pr) state = pr.id === 'merged' ? 'merged' : pr.id === 'closed' ? 'ready' : 'in-review';
   else if (members.length && members.every((m) => m.state === 'merged')) state = 'merged';
+  else if (landing) { state = 'merged'; landed = landing; }
   else {
     // One ship flow (clarify 2): In review once every run not yet merged has an open PR; one still without a PR keeps
-    // the group Ready to ship (Create PR then makes only the missing ones). A feature's draft is a legacy slice draft
-    // the Ship flow still has to mark ready or close, so it does not count.
-    const open = (m) => !!(m.pr && OPEN_PR.includes(m.pr.id) && !(g.kind === 'feature' && m.pr.id === 'draft'));
+    // the group Ready to ship (Create PR then makes only the missing ones).
+    const open = (m) => !!(m.pr && OPEN_PR.includes(m.pr.id));
     state = members.some(open) && members.every((m) => open(m) || m.state === 'merged') ? 'in-review' : 'ready';
   }
-  const idx = current ? members.indexOf(current) : -1;
-  const where = current === planning && planning ? 'Planning' : `Run ${idx + 1} of ${total}`;
+  const idx = current ? builds.indexOf(current) : -1;
+  const atPlanning = current ? idx < 0 : planning;
+  const where = atPlanning ? 'Planning' : `Run ${idx + 1} of ${total}`;
   const tail = () => {
+    // Still growing after the planning run finished: no run moves yet (a growth stop reads below, at its planning run).
+    if (!current && state === 'working') return where;
     switch (state) {
       case 'starting': return `${where} · starting`;
       case 'working': {
@@ -414,44 +441,35 @@ export function groupModel(group, opts = {}) {
         const what = rd && (rd.by === 'watch' || rd.by === 'resolve') && rd.request ? rd.request : (current.progress && current.progress.label) || 'working';
         return rd ? `${where} · round ${rd.n} · ${what}` : `${where} · ${what}`;
       }
-      case 'needs-you': return current.heldTurn ? `${where} · ${HELD_TURN_WORD}` : `${where} · needs you`;
-      case 'paused': return current.heldTurn ? `${where} · ${HELD_TURN_WORD}` : `${where} · paused`;
+      case 'needs-you': return `${where} · needs you`;
+      case 'paused': return `${where} · paused`;
       case 'failed': return `${where} · failed`;
-      // D18: a held run's predecessor is done, so "waiting for run N" would be stale; the feature's row says why.
+      // A held run waits on its stopped run sequence, so "waiting for run N" would be stale; the stop line says why.
       case 'waiting': return current.held ? `${where} · waiting` : idx > 0 ?`${where} · waiting for run ${idx}` : join(where, current.line.replace(/^Waiting · /, '').replace(/^Waiting$/, 'waiting'));
-      case 'stopped': return `Stopped at ${where === 'Planning' ? 'planning' : `run ${idx + 1} of ${total}`}`;
-      case 'ready': return hold || `Ready to ship · ${done} of ${total} done`;
+      case 'stopped': return atPlanning ? 'Stopped at its planning run' : `Stopped at run ${idx + 1} of ${total}`;
+      case 'ready': return `Ready to ship · ${done} of ${total} done`;
       case 'in-review': {
         // Distinct PRs: a chain shipped as One records the same PR on every run.
         const urls = new Set(members.filter((m) => m.pr && m.pr.id !== 'merged' && m.pr.id !== 'closed').map((m) => m.pr.url || `#${m.pr.number}`));
-        return hold || `In review · ${plural(pr ? 1 : urls.size, 'PR')}`;
+        return `In review · ${plural(pr ? 1 : urls.size, 'PR')}`;
       }
       default: return 'Merged';
     }
   };
-  // Slice 11 (D7): the newest Verifier round holds a group whose members alone read ready; a passed or answered one does not.
-  // Slice 18 (D10): a feature already In review is taken only by a failed newest round, or held by an open confirmation.
-  const reviewing = state === 'in-review' && g.kind === 'feature';
-  const newest = (state === 'ready' || reviewing) && Array.isArray(g.checks) && g.checks.length ? checkGroupLine(g.checks.at(-1)) : null;
-  const verifier = newest && (state === 'ready' || newest.state === 'failed') ? newest : null;
-  if (verifier) state = verifier.state;
-  const hold = g.hold && (state === 'ready' || (reviewing && state === 'in-review' && isConfirmHold(g.hold))) ? String(g.hold) : null;
-  // Slice 7 (D3): a confirmation that is still open needs you (slice 9: so do the Verifier's notes) (amber, no "?": no run asks); any other hold waits.
-  const meta = isNeedsYouHold(hold) ? { ...RUN_STATES['needs-you'], symbol: null } : RUN_STATES[hold ? 'waiting' : state];
-  // A finished group with a run whose PR was never read is not Ready to ship, a passed Verifier check or not (a hold
-  // says its own words).
-  const prUnknown = state === 'ready' && !hold && members.some((m) => m.prUnknown);
-  const line = prUnknown ? `PR status unknown · ${done} of ${total} done` : verifier ? verifier.line : tail();
-  const progress = groupProgress(members.map(asPart), { planning: planning ? asPart(planning) : null, memo: g.memo || null });
+  const meta = RUN_STATES[state];
+  // A finished group with a run whose PR was never read is not Ready to ship.
+  const prUnknown = state === 'ready' && members.some((m) => m.prUnknown);
+  const line = prUnknown ? `PR status unknown · ${done} of ${total} done` : tail();
+  const progress = groupProgress(members.map(asPart), { memo: g.memo || null });
   // A group whose current member needs you only through its PR has no question to answer and nothing running there,
   // so it offers that PR, not Answer / Stop; `prNeeds` marks a group whose every member is finished. A PR- or
   // watch-driven current member offers its own actions (['open-pr'] or ['open-pr', 'ask-changes']).
   const prNeedsCurrent = !!(current && current.prNeeds);
-  // QA 6: the group's "?" only while a member (or the planning run) waits on an answer.
-  const asks = all.some((x) => x.state === 'needs-you' && !x.prNeeds);
+  // QA 6: the group's "?" only while a member waits on an answer.
+  const asks = members.some((x) => x.state === 'needs-you' && !x.prNeeds);
   const symbol = state === 'needs-you' && !asks ? null : meta.symbol;
-  // QA 7: how many distinct PRs the group has: its own, plus its members' that are not closed (a feature shipped as one
-  // PR closes its slice drafts, and its chain-root member can carry the group PR itself). The one url when exactly one.
+  // QA 7: how many distinct PRs the group has: its own, plus its members' that are not closed (a chain-root member can
+  // carry the group PR itself). The one url when exactly one.
   const prList = [pr, ...members.map((m) => m.pr).filter((p) => p && p.id !== 'closed' && !p.inBase)].filter(Boolean);
   const seen = new Set();
   let prCount = 0;
@@ -461,13 +479,11 @@ export function groupModel(group, opts = {}) {
     if (!seen.has(k)) { seen.add(k); prCount += 1; }
   }
   const prUrl = prCount === 1 ? prList[0].url || null : null;
-  return { kind: g.kind || 'chain', title: g.title || '', state, ...meta, symbol, line, actions: verifier ? []
-      : prNeedsCurrent ? [...current.actions]
-      // D18: a held current run's start is the feature's one Start now: the group row offers none either.
-      : current && current.held ? ACTIONS[state].filter((a) => a !== 'start-now') : hold && state !== 'in-review' ? [] : [...ACTIONS[state]],
-    prNeeds: prNeedsCurrent && all.every(doneLike), pr, prCount, prUrl, count: { done, total, text: `${done}/${total}` }, progress, current, members, planning,
-    ...(hold ? { hold } : {}),
+  return { kind: g.kind || 'chain', title: g.title || '', state, ...meta, symbol, line, actions: prNeedsCurrent ? [...current.actions]
+      // Plan 04: a run sequence opens its own PR (C11) and moves its tickets only from its own page (D17).
+      : g.kind === 'sequence' ? ACTIONS[state].filter((a) => !SEQUENCE_OWNS.has(a))
+      : current && current.held ? ACTIONS[state].filter((a) => a !== 'start-now') : [...ACTIONS[state]],
+    prNeeds: prNeedsCurrent && members.every(doneLike), pr, prCount, prUrl, count: { done, total, text: planning ? 'Planning' : `${done}/${total}` }, progress, current, members, builds,
     ...(prUnknown ? { prUnknown: true, ...PR_UNKNOWN_LOOK } : {}),
-    // Small runs slice 9 (D6): the newest round's fix runs ride along when its row says them.
-    ...(verifier ? { check: (({ round, state: st, gaps, fixRuns }) => ({ round, state: st, gaps, ...(fixRuns != null ? { fixRuns } : {}) }))(g.checks.at(-1)) } : {}) };
+    ...(landed ? { landed } : {}) };
 }

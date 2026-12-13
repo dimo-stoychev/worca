@@ -1,7 +1,7 @@
 // ui/public/tool-mirror.mjs — mirrors the tool panel's chat and project tabs to the server (issue 1064 slice 3), so the
 // chat's tab tools see them with no page open, and takes in the tabs the assistant opened (open_tab). One PUT
 // /api/tools/tabs per scope whose list changed (debounced, and once at boot); a GET when a chat or project comes into
-// view or an ask-tool-tabs frame names the chat on screen. Run tabs are never mirrored: no chat tool reaches them. Only
+// view or an ask-tool-tabs frame names the chat on screen. Only
 // what the tools need goes up: id, kind, a Browser tab's address, a Files tab's file;
 // never a chat copy. Titles are page text and stay in the browser.
 import { scopeKey, scopeQuery, targetOfState } from './tool-tabs.mjs';

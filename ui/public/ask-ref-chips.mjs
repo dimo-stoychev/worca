@@ -4,7 +4,7 @@
 // stay as they are. It reads the SANITIZED fragment (links, and text outside code/pre) and builds every chip with DOM
 // APIs and textContent, never from markup. One controller per panel: a cache keyed by ref, one batched
 // POST /api/ask/refs/resolve per render pass (none while the answer streams), and run chips that follow the run store
-// like the run cards (chat/run-card.mjs: store events, plus a REST re-read of an unfinished run every 30 s).
+// like the run lines (chat/run-source.mjs: store events, plus a REST re-read of an unfinished run every 30 s).
 import { refFromHref, refsInText, REFS_MAX } from '../../src/shared/chip-refs.mjs';
 import { runPill, TERMINAL_RUN_STATUS } from './ask-run-card.mjs';
 

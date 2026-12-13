@@ -1,7 +1,7 @@
 // test/ask-panel-composer-ext.test.mjs — the chat composer's extension (ask-panel setComposerExt, docs/design.md "In the
-// chat"): a new design and a chat's design use the chat's own composer. Their pills open the composer's own menu, their
-// buttons and lead join its row and lead row; a new design's send takes the message, a chat's design only adds its
-// payload to the chat's own message.
+// chat"): a chat's design uses the chat's own composer. A view's pills open the composer's own menu, its buttons and lead
+// join its row and lead row; a view's own send takes the message, a chat's design that sends none only adds its payload
+// to the chat's own message.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { makePanel, openChat } from './helpers/ask-panel-harness.mjs';
@@ -11,6 +11,7 @@ afterEach(() => { for (const c of opened.splice(0)) { try { c.panel.destroy(); }
 
 const THREAD = { id: 'ask_0000000a', title: 'A tea shop', designId: 'd_00000000000a', context: { pinned: false }, engine: 'claude' };
 const snapshot = { thread: THREAD, messages: [], attachments: [], runLinks: [], inFlight: null };
+const PROJECTS = { projects: [{ key: 'demo-00000001', name: 'Demo', path: '/Users/me/demo', displayPath: '~/demo', exists: true, vcs: 'git' }] };
 
 /** A panel whose designChat lends `ext` (made per mount from the slot it gets) to the composer; `deps`: more panel deps.
  *  `hold(url)` may answer a promise that fetch waits on. */
@@ -19,17 +20,12 @@ function rig(makeExt, deps = {}, hold = () => undefined) {
   const handles = [];
   const designChat = {
     enabled: () => true,
-    mountStart(slot, { setComposer }) {
-      const composerSlot = slot.ownerDocument.createElement('div');
-      slot.replaceChildren(composerSlot);
-      handles.push(setComposer(makeExt({ doc: slot.ownerDocument, composerSlot, sent })));
-    },
     mount(slot, { setComposer }) { handles.push(setComposer(makeExt({ doc: slot.ownerDocument, sent }))); },
     unmount() {},
   };
   const answer = (url, opts) => (url === '/api/ask/threads/ask_0000000a/messages' && opts.method === 'POST'
     ? { ok: true, status: 202, json: async () => ({ userMessageId: 'msg_1', assistantMessageId: 'msg_2' }) }
-    : { ok: true, status: 200, json: async () => (url.startsWith('/api/ask/threads/ask_0000000a') ? snapshot : {}) });
+    : { ok: true, status: 200, json: async () => (url.startsWith('/api/ask/threads/ask_0000000a') ? snapshot : url === '/api/projects' ? PROJECTS : {}) });
   const ctx = makePanel({ deps: { designChat, ...deps }, fetchHandler: async (url, opts) => { await hold(url); return answer(url, opts); } });
   opened.push(ctx);
   ctx.panel.open();
@@ -41,20 +37,22 @@ const type = (ctx, text) => {
   input.dispatchEvent(new ctx.window.Event('input', { bubbles: true }));
 };
 
-test('a new design: the composer goes under its heading with its pill, buttons and placeholder; a pick repaints the pill; the send is the view\'s', async () => {
+// The fields only a view's own send uses (setComposerExt's generic API: `send`, pills, `sets: false`, `placeholder`,
+// `onScope`), lent by a design chat's mount: the chat's composer stays in its dock.
+test('a view\'s own controls: its pill, buttons and placeholder join the composer; a pick repaints the pill; a scope pick is heard; the send is the view\'s', async () => {
   let kind = 'web';
-  const ctx = rig(({ doc, composerSlot, sent }) => ({
-    composerSlot, sets: false, placeholder: 'A landing page',
+  const scopes = [];
+  const ctx = rig(({ doc, sent }) => ({
+    sets: false, placeholder: 'A landing page', onScope: (k) => { scopes.push(k); },
     pills: [{ key: 'kind', caption: 'Kind', label: () => (kind === 'web' ? 'Web page' : 'Video'),
       items: () => [{ text: 'Web page', checked: kind === 'web', pick: () => { kind = 'web'; } }, { text: 'Video', checked: kind === 'video', pick: () => { kind = 'video'; } }] }],
     nodes: [Object.assign(doc.createElement('span'), { className: 'gear' })],
     send: async (m) => { sent.push(m); return sent.length === 1 ? { ok: false, error: 'Could not create the design.' } : { ok: true }; },
   }));
-  assert.equal(ctx.panel.startDesign(), true);
-  await ctx.tick();
+  await openChat(ctx, THREAD.id);
   const { doc } = ctx;
   const composer = doc.querySelector('.ask-composer');
-  assert.ok(composer.parentElement.matches('[data-chat-design] div'), 'the composer sits in the view\'s slot');
+  assert.ok(composer.closest('.chat-dock'), 'the composer stays in the chat\'s dock');
   const row = composer.querySelector('.ask-composer-row');
   const pill = row.querySelector('[data-ask-composer-ext] [data-ask-ext-pill="kind"]');
   assert.deepEqual([pill.textContent, pill.getAttribute('aria-label'), !!row.querySelector('[data-ask-composer-ext] .gear')], ['Web page', 'Kind: Web page', true]);
@@ -76,6 +74,12 @@ test('a new design: the composer goes under its heading with its pill, buttons a
   await ctx.tick();
   assert.equal(doc.querySelector('.ask-input').value, '', 'a sent message clears the composer');
   assert.equal(ctx.fetchCalls.some((c) => c.url === '/api/ask/threads' || /\/messages$/.test(c.url)), false, 'no Ask turn');
+  scopes.length = 0;
+  doc.querySelector('[data-ask-scope-btn]').click();
+  for (let i = 0; i < 4; i += 1) await ctx.tick();
+  [...doc.querySelectorAll('.ask-scope-item')].find((i) => i.querySelector('.ask-model-name')?.textContent === 'Demo').click();
+  await ctx.tick();
+  assert.deepEqual(scopes, ['demo-00000001'], 'the view hears the scope pick (onScope)');
 });
 
 test('a chat with a design is a chat: its transcript stays, its pins ride the chat\'s own message (payload), and another chat gives everything back', async () => {
@@ -123,7 +127,7 @@ test('the end slot: the gear sits after the model; lent titles become tips and c
   const end = row.querySelector('[data-ask-composer-ext-end]');
   assert.deepEqual([end.hidden, end.contains(gear), row.querySelector('[data-ask-composer-ext]').contains(point)], [false, true, true]);
   assert.equal(end.previousElementSibling, row.querySelector('[data-ask-model-btn]'));
-  assert.ok(end.nextElementSibling.matches('.ask-voice, [data-ask-send]'));
+  assert.ok(end.nextElementSibling.matches('[data-chat-composer-end]'), 'then the add-ons\' end slot (ctx.endEl), before the voice control');
   assert.deepEqual([gearBtn.dataset.tip, gearBtn.hasAttribute('title'), point.dataset.tip], ['Models and Build fast', false, 'Point at the page']);
   ctx.panel.open({ threadId: null }); await ctx.tick(); ctx.flush();
   assert.deepEqual([end.hidden, end.childElementCount, gearBtn.title, point.title, 'tip' in point.dataset], [true, 0, 'Models and Build fast', 'Point at the page', false]);
@@ -143,7 +147,6 @@ function switchRig({ patch = null, enabled = true, other = null } = {}) {
   const designChat = {
     enabled: () => enabled,
     syncTabs(tid, list, o) { tabSyncs.push([tid, list, o]); },
-    mountStart() {},
     mount(slot, opts) { mounts.push(opts); },
     unmount() { unmounts += 1; },
     setDesigns(list) { lists.push(list); },
@@ -525,58 +528,10 @@ test('the chat\'s last design going closes its Design tabs (syncTabs cleared); w
   assert.deepEqual([off.mounts.length, off.tabSyncs], [0, []]);
 });
 
-// ---- a new design's start keeps no draft ------------------------------------------------------------------------
+// ---- drafts around a design chat's own send ---------------------------------------------------------------------
 const shown = (ctx) => ctx.doc.querySelector('.ask-input').value;
 const savedTexts = (ctx) => Object.fromEntries(Object.entries(JSON.parse(ctx.storage.getItem('worca-cc.ask.drafts') || '{}')).map(([k, v]) => [k, v.text]));
 const idle = async (ctx) => { for (let i = 0; i < 6; i += 1) await ctx.tick(); ctx.flush(); };
-const startExt = (send) => ({ composerSlot }) => ({ composerSlot, send });
-
-test('a design start shows no chat draft and saves none; New chat\'s draft is intact afterwards', async () => {
-  const ctx = rig(startExt(async () => ({ ok: true })));
-  type(ctx, 'a New chat idea');
-  ctx.panel.startDesign();
-  assert.equal(shown(ctx), '');
-  type(ctx, 'A tea shop page');
-  ctx.window.dispatchEvent(new ctx.window.Event('pagehide'));
-  assert.deepEqual(savedTexts(ctx), { new: 'a New chat idea' });
-  ctx.panel.open({ threadId: null });
-  await idle(ctx);
-  assert.equal(shown(ctx), 'a New chat idea');
-});
-
-test('a design send that navigates away leaves its brief in no draft', async () => {
-  let ctx = null;
-  ctx = rig(startExt(async () => { ctx.panel.open({ threadId: THREAD.id }); await idle(ctx); return { ok: true }; }));
-  type(ctx, 'a New chat idea');
-  ctx.panel.startDesign();
-  type(ctx, 'A tea shop page');
-  ctx.doc.querySelector('[data-ask-send]').click();
-  await idle(ctx);
-  await idle(ctx);
-  assert.equal(shown(ctx), '', 'the new design\'s chat has no draft');
-  assert.deepEqual(savedTexts(ctx), { new: 'a New chat idea' });
-});
-
-test('a design send answered while the next chat loads leaves that chat\'s draft alone', async () => {
-  let answer, load;
-  const answered = new Promise((r) => { answer = r; });
-  const loaded = new Promise((r) => { load = r; });
-  let holding = false;
-  const ctx = rig(startExt(async () => { await answered; return { ok: true }; }), {}, (url) => (holding && url === `/api/ask/threads/${THREAD.id}` ? loaded : undefined));
-  await openChat(ctx, THREAD.id);
-  type(ctx, 'for the design chat');
-  ctx.panel.startDesign();
-  type(ctx, 'A tea shop page');
-  ctx.doc.querySelector('[data-ask-send]').click();
-  holding = true;
-  await openChat(ctx, THREAD.id);
-  answer();
-  await idle(ctx);
-  assert.equal(shown(ctx), 'for the design chat');
-  load();
-  await idle(ctx);
-  assert.deepEqual([shown(ctx), savedTexts(ctx)], ['for the design chat', { [THREAD.id]: 'for the design chat' }]);
-});
 
 // Where the person is when the design chat's own send answers → the composer then, and every saved draft.
 const OTHER = 'ask_0000000b';
@@ -607,12 +562,3 @@ for (const c of LATE_SENDS) {
     assert.deepEqual([shown(ctx), savedTexts(ctx)], [c.shows, c.saved]);
   });
 }
-
-test('a switch from a design start that fails comes back to a start with no chat draft', async () => {
-  const ctx = rig(startExt(async () => ({ ok: true })), {}, (url) => (url === '/api/ask/threads/ask_0000000b' ? Promise.reject(new TypeError('Failed to fetch')) : undefined));
-  type(ctx, 'a New chat idea');
-  ctx.panel.startDesign();
-  await openChat(ctx, 'ask_0000000b');
-  assert.equal(shown(ctx), '');
-  assert.deepEqual(savedTexts(ctx), { new: 'a New chat idea' });
-});

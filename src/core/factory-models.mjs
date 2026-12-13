@@ -21,7 +21,6 @@ export const WORKSPACE_SCAN_DEFAULT_MODELS = deepFreeze({
 export const FACTORY_MODELS = deepFreeze({
   steps: {
     planReviewer: { model: 'claude-sonnet-5-5', effort: 'medium' },
-    requirementsReviewer: { model: 'claude-sonnet-5-5', effort: 'medium' },
   },
   helpers: {
     secondOpinion: { model: 'claude-opus-5-5', effort: 'medium' },
@@ -31,7 +30,7 @@ export const FACTORY_MODELS = deepFreeze({
 
 /** The setting names the fallback warnings and the sign-in refusals use. */
 export const FACTORY_SETTING_LABELS = Object.freeze({
-  'steps.planReviewer': 'Plan Review', 'steps.requirementsReviewer': 'Requirements Review',
+  'steps.planReviewer': 'Plan Review',
   secondOpinion: 'Second-opinion reviewer', memoryDefrag: 'Memory defragment', workspaceScan: 'Workspace scan', care: 'Care',
 });
 

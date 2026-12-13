@@ -10,12 +10,12 @@
 // an ordinary execution, `x:<nodeId>:<ordinal>:<taskId>` for a composite slice.
 // state.steps[] IS the execution ledger: one row per execution, key ===
 // executionId. There is no separate executions[] array.
-import { join, isAbsolute, extname, dirname, basename, sep } from 'node:path';
+import { join, isAbsolute, extname, basename } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { worktreeTree, treeChanges, idsAt, workLost, earlierContents } from './slice-worktree.mjs';
 import { runScratchDir } from './run-manifest.mjs';
-import { rm, readFile, readdir, access, stat, writeFile, mkdir, realpath } from 'node:fs/promises';
+import { rm, readFile, readdir, access, stat, writeFile, realpath } from 'node:fs/promises';
 import { readDirections, pendingDirections } from './directions.mjs';
 import { runsOn } from '../shared/connections.mjs';
 
@@ -26,8 +26,7 @@ import {
 import { resolveGraph, loadAgentFile, GRAPH_DEFAULT_WORKFLOW, writeGraphWorkflow, readWorkflow, readRunnableWorkflow, isReservedWorkflowId } from './workflows.mjs';
 import { loadScriptRegistry } from './script-registry.mjs';
 import { loadAgentRegistry } from './agent-registry.mjs';
-import { AUTO_WORKFLOW_ID, AUTO_WORKFLOW_NAME, SHAPE_WORKFLOW_ID, SHAPE_UX_WORKFLOW_ID, SHAPE_SLICE_REQ_WORKFLOW_IDS, withoutRequirementsInput } from './graph/builtin-workflows.mjs';
-import { careRunGraph } from './shape/care-run.mjs';
+import { AUTO_WORKFLOW_ID, AUTO_WORKFLOW_NAME } from './graph/builtin-workflows.mjs';
 import { classifyLoops } from '../shared/graph/loops.mjs';
 import { buildGraphManifest, manifestTemplate, manifestPortsFn, manifestWithoutEngines } from '../shared/graph/manifest.mjs';
 import { DEFAULT_MAX_CYCLES, KEYED_KINDS } from '../shared/graph/constants.mjs';
@@ -40,59 +39,19 @@ import { mockEnabled, runClaude } from './claude-runner.mjs';
 import { createSessionHosts } from './session-host.mjs';
 import { registryPortsFn } from './graph/registry-ports.mjs';
 import { applyAgreement, pendingAgreement, validateAgreement } from './requirements/attached-gate.mjs';
-import { checkPlan } from './shape/check.mjs';
-import { clarifyCounts, shapeScoreOf } from './shape/stats.mjs';
-import { readStory, storyLogLine } from './shape/story-read.mjs';
-import { fillStory, storyFillLogLine, sizeStory, storySizeLogLine } from './shape/story-fill.mjs';
-import { changeStoryPart, fillStoryParts, removeStoryPart, setStorySize, storyOpenIds } from '../shared/shape/story-edit.mjs';
-import { careSizeOf, normalizeStory, storyReadOutcome, storyRevisionCurrent } from '../shared/shape/story.mjs';
-import { GUIDE_SIZES, guideRegister } from '../shared/prompt-check/assessment.mjs';
-import { PLAN_ASK_KIND, validatePlanAnswer, validateOutlineAnswer, renderPlanFeedback, SHAPING_FEEDBACK_PREVIEW } from './shape/run.mjs';
-import { createSliceFeature, newFeatureId, retireFeaturesOf, earlierSliceChanges, featureClarify, featureNotes, featureView, carriedRequirements } from './shape/features.mjs';
-import { changeCaseOf } from '../shared/shape/req-change.mjs';
-import { planRequirementChange } from './shape/changes.mjs';
-import { fileSha, planOutputOf } from './shape/outline-file.mjs';
-import { splitRules, smallRunsOfFeature, careOfFeature, prototypeOfFeature, originPipelineOfFeature, shaperSmallRunsOn } from './shape/small-runs.mjs';
-import { runPrototypeStep, validatePrototypeAnswer, PROTOTYPE_ASK_KIND } from './shape/prototype-step.mjs';
-import { createPrototypeDesign, startPrototypeBuild, awaitBuild as awaitPrototypeBuild, freezePrototype, stagePrototypeForRun,
-  registryOf, prototypeBrief } from './shape/prototype-design.mjs';
-import { normalizePrototype, normalizeReview, prototypeRemarkBlock, prototypeReviewBlock, remarkTarget, rewriteRequirement,
-  screenRequirements, validRemarkProposal, piecesOf } from '../shared/shape/prototype.mjs';
-import { flagEnabled } from './flags.mjs';
-import { distDir as designDistDir, designWorkDir } from './design/paths.mjs';
-import { splitChallengePlan, normalizeChallenge, challengeBlock, runSplitChallenge, skipsPlanAfterSplit, splitRevisable, splitApproveError, keptObjections, splitAskFields, planReviewNode, CHALLENGER_LABEL, CHALLENGE_FILE_MAX_BYTES } from './shape/split-step.mjs';
-import { careStartAsk, careAnswerValidator, careStartResized, careFrameBefore } from './shape/care-start.mjs';
-import { careAuditLine } from '../shared/shape/feature-log.mjs';
-import { pickFacts, fitPickFacts } from '../shared/shape/pick-facts.mjs';
-import { careFactsOf, careModelRoles, careRunPlan, confirmedKindsOf, CARE_LABELS, careLabel } from '../shared/shape/feature-record.mjs';
-import { readRunPrAuto } from './pr-auto.mjs';
-import { checkSlices, applyOutlineEdits, normalizeOutline, keepConfirmed, settleLeftOut, sliceRequirementIds, OUTLINE_FILE, OUTLINE_CHANGE_FILE } from '../shared/shape/slices.mjs';
-import { onlyCriteria } from '../shared/review/requirements-coverage.mjs';
-import { DEFAULT_PERSPECTIVES, perspectiveByKey, roleLabelOf } from '../shared/shape/perspectives.mjs';
-import { criterionPerspective, runRolesOf, shapeRequirementsEligible } from '../shared/shape/requirements.mjs';
-import { normalizePlanConcern, planConcernFileName, concernFeedbackSection, requirementConcernOf, requirementConcernFeedbackSection } from '../shared/review/plan-concern.mjs';
+import { PLAN_ASK_KIND } from '../shared/ask-kinds.mjs';
 import { ensureHouseBrief } from './house-brief.mjs';
-import { extractChecklist } from '../shared/shape/checklist.mjs';
-import { applyChecklist, checklistFindingsMarkdown, mergeReportedChecklists, normalizeReviewChecklist } from '../shared/shape/review-checklist.mjs';
 import { REFINER_SINK, roleReviewOf, roleChecklistOf, runningRoles, rolesForRound, roleTaskId, roleRecord, findingsMarkdown, refinerVerdict, roleTargetOf, roleRoutingVerdict } from '../shared/graph/role-review-step.mjs';
-import { DISPOSITIONS_MAX_BYTES, applyDispositions, withCounts, normalizeConflicts, dispositionsPathFor, conflictClarifications, withClarifications } from '../shared/review/findings.mjs';
-import { currentPass } from '../shared/shape/role-review.mjs';
-import { gateStop, planStop, concernStop, stopDoneText, stopOptionOf, settledLine, SETTLED_CONCERN_FEEDBACK } from '../shared/shape/run-stops.mjs';
-import { requirementIds } from '../shared/shape/stop-description.mjs';
-import { verifyResult, verifyRoundPlan, verifyStop, verifyGateAnswer, gapAnswerSummary, awayGapSplit, mergeGapDecision,
-  answeredByOf, ANSWERED_BY_WORDS } from '../shared/shape/verifier.mjs';
-import { VERIFY_RESULT_FILE } from './shape/verifier.mjs';
-import { criteriaCheck, criteriaList, criterionIds, coverageOf, criteriaExamples } from '../shared/review/coverage.mjs';
-import { normalizeDecisions, conflictDecisions, validateDecisionPicks, decisionClarifications } from '../shared/review/decisions.mjs';
+import { DISPOSITIONS_MAX_BYTES, applyDispositions, withCounts, normalizeConflicts, dispositionsPathFor } from '../shared/review/findings.mjs';
+import { criterionIds } from '../shared/review/coverage.mjs';
 import { createScheduler, sliceExecutionId, QUIESCENCE_WARNING } from './graph/scheduler.mjs';
-import { stageFeatureFiles, removeFeatureFiles } from './run-inherit.mjs';
 import { sigkillGraceMs } from './engines/spawn.mjs';
-import { runExecution, allocateOutputs, allocateVerdict, readDecomposition, decompositionProblems, CHECKLIST_REVIEWER_KEY, SLICE_PLANNER_KEY, SLICE_SCOPE_AGENT_KEYS, STORY_HANDOVER_KEYS, TEST_WRITER_AGENT_KEY, _testing as executorTesting } from './graph/executor.mjs';
+import { runExecution, allocateOutputs, allocateVerdict, readDecomposition, decompositionProblems, _testing as executorTesting } from './graph/executor.mjs';
 import { serialQueue, measureCodeCursor, collectStepEvidence, withoutMembers } from './graph/human-evidence.mjs';
 import { estimateStepHours, resolveConstants, sumStepHours } from '../shared/human-estimate.mjs';
 import { diffNumstat } from './git-info.mjs';
-import { claimStoryIntro, humanEstimateOverrides, guidePrefsFor, pinsPersonKey } from './settings.mjs';
-import { renderPromptArtifact, mockMarkers } from './phases.mjs';
+import { humanEstimateOverrides } from './settings.mjs';
+import { renderPromptArtifact } from './phases.mjs';
 import { listModels, modelHasBaseUrlRouting, resolveRunConfig, stepSlotDefaults, slotSourceLines, modelCostConfig, bridgedModelInfo } from './config.mjs';
 import { isPremiumModel } from './model-tiers.mjs';
 import { noModelLines } from './role-defaults.mjs';
@@ -105,7 +64,9 @@ import { assembleShape, normalizeShape, ShapeError } from '../shared/graph/assem
 import { blockingIssues } from '../shared/graph/verdict.mjs';
 import { RECIPE_SHAPES } from './auto/recipes.mjs';
 import { fingerprintProject, fingerprintWorkspace } from './auto/fingerprint.mjs';
-import { classifyTask, ClassifierError } from './auto/classify.mjs';
+import { classifyTask, ClassifierError, TASK_TEXT_CAP } from './auto/classify.mjs';
+import { readPlanCopy } from './run-plan.mjs';
+import { PLAN_ONLY_REQUEST, planCopyName } from '../shared/plan-input.mjs';
 import { autoCandidates, findEquivalentWorkflow } from './auto/match.mjs';
 import { buildProposal, sanitizeProposalAnswer, remapTunables, mintAutoWorkflowId } from './auto/proposal.mjs';
 import { resolveAutoModel } from './auto/model.mjs';
@@ -116,7 +77,7 @@ import { helperEngineFor } from './model-env.mjs';
 import {
   appendAudit, writeReview, reviewKindOf, writeDecomposition, updateTaskStatus,
   updatePhaseStatus, writeStepQuestions, readStepQuestions, forgetMissingArtifacts,
-  indexedNamesUnder, forgetOtherKinds, metaFits,
+  indexedNamesUnder, forgetOtherKinds,
 } from './artifacts.mjs';
 import { readAskFile } from './protocol.mjs';
 import { prepareFormAsk, formAnswerValidator, downgradeQuestion, redactSecrets } from './ask-forms.mjs';
@@ -132,9 +93,6 @@ const MAX_QUESTION_ROUNDS = 3;
 
 /** A gate answer: exactly `{decision: 'another' | 'continue'}`, else null (the question stays open). */
 export const gateAnswer = (raw) => (raw && (raw.decision === 'another' || raw.decision === 'continue') ? { decision: raw.decision } : null);
-
-/** #990 s5: the plan concern ask of one implementer execution. */
-const planConcernAskId = (ctx) => `plan-concern-${ctx.nodeId}-c${ctx.ordinal}`;
 
 function abortError(msg = 'aborted') {
   const e = new Error(msg);
@@ -166,22 +124,6 @@ export class GraphOrchestrator extends RunHarness {
     this._resumeSessions = null; // Map executionId -> sessionId (one-shot)
     this._graphError = null;     // first genuine execution error (identity preserved)
     this._planVersion = 0;       // {vsuffix} ticks, carried across a resume
-    this._planRevise = null;     // {id, path}: a revise answered just before a pause (F19), carried across a resume
-    this._protoAnswer = null;    // C1 (D16): {key, payload} of the last Prototype answer, until the step persisted it
-    this._protoSeq = 0;          // C1: prototype asks raised by this orchestrator
-    this._protoAskId = null;     // C1: the open (or last) prototype ask's id, for who answered a stop
-    this._protoCtx = undefined;  // C1 (D14): this run's staged prototype context, once read
-    this._protoShown = null;     // C1: the last announced moment|round|build of the Prototype step
-    this._planConcernAnswer = null; // {id, payload}: a plan concern answered just before a pause (#990 s5), carried across a resume
-    this._planAwayApproved = null;  // {id}: a plan ask Away mode approved just before a pause, carried across a resume
-    this._planConcernSeen = {};     // {[id]: 'raised' | 'decided'}: audited once per concern across resumes (#990 s5)
-    this._smallRunsMarked = null;   // Small runs C3 (D7): fixed before the scheduler starts, carried on the resume point
-    this._stopAnswer = null;        // C3 (D14): {id, payload} of a stop answered just before a pause, replayed once
-    this._stopSettled = new Set();  // C3 (D3): gate ids the agents settled (the gate's audit line names them)
-    this._planConcernHeld = null;   // {id, concern}: the parsed concern, carried across a resume (the agent need not rewrite it)
-    this._slicingDone = false;   // L2: the Planner's slicing offer is over (no outline, or one decided); carried across a resume
-    this._outlineRevise = null;  // the feedback of an outline revise answered before a pause, carried across a resume
-    this._sliceScopeCache = null;
     this._secretEnv = {};        // typed `secret` form fields, MEMORY ONLY: never persisted, so a resume after a restart falls back to the environment
     this._humanCursor = null;          // cumulative worktree numstat at the last agent/script terminal (money-saved §3.1)
     this._humanCursorReady = false;    // baseline measured at the first agent/script start, or restored from the resume point
@@ -249,26 +191,8 @@ export class GraphOrchestrator extends RunHarness {
     // proposal uses the same form (auto/proposal.mjs).
     // Loop budgets ride the same overlay (`wires: { wireId: { maxCycles } }`, a run preset's loops).
     const overlay = this._runOverlay();
-    // Shaper small runs B2 (D13): a later run of a marked feature fills its Default agents' models from the feature's Care.
-    const featureId = this.runShape?.slice?.feature || null;
-    const care = featureId && smallRunsOfFeature(featureId) ? careOfFeature(featureId) : null;
-    // Small runs C2 (D7): a slice run of a marked feature with owned requirement ids also takes its Care plan's graph
-    // (Test writer, fix cycles, second opinion), fixed here at start in `manifest.careRun`.
-    const ownedIds = this.runShape?.slice ? sliceRequirementIds(this.runShape.slice) : [];
-    const careRun = care?.position && SHAPE_SLICE_REQ_WORKFLOW_IDS.includes(this.workflowId) && ownedIds.length
-      ? careRunPlan(care.position, { runRoles: runRolesOf(ownedIds), lead: this.runShape?.lead || null }) : null;
-    const resolved = await resolveGraph(this.projectDir, this.workflowId, registry, this.agentsDir, {
-      ...this._graphResolveOptions({ overlay, defrag, scan }),
-      ...(care ? { roleFill: { source: 'care', roles: careModelRoles(care.position) } } : {}),
-      ...(careRun ? { transform: (t) => this._careRunGraph(t, careRun) } : {}),
-    });
+    const resolved = await resolveGraph(this.projectDir, this.workflowId, registry, this.agentsDir, this._graphResolveOptions({ overlay, defrag, scan }));
     this._adoptResolvedGraph(resolved);
-    if (care) this._logCareFill(care.position, resolved);
-    if (careRun) {
-      const line = this._careRunLine(careRun, overlay);
-      this._log('orchestrator', 'info', line);
-      this._pendingAudits.push(`${line}.`);
-    }
     // A model a person set that needs the Claude Code sign-in while it is signed out: the engine gate refuses the start
     // (RunHarness#_engineGate). Fresh starts only: resume never resolves, so this stays null there.
     this._signInBlocked = resolved.signInBlocked
@@ -329,7 +253,6 @@ export class GraphOrchestrator extends RunHarness {
     // The person's OK to run an engine that cannot enforce the guardrails: a run started from this one keeps it on the
     // same engine and guardrail set (run-inherit.mjs), as a resume does.
     if (this._allowUnguardedEngine) manifest.allowUnguardedEngine = true;
-    if (careRun) manifest.careRun = structuredClone(careRun);
     // D8: the named version this run used (plans/workflow-tests-plan.md); absent = the workflow's row.
     if (Number.isInteger(resolved.versionNo)) manifest.workflowVersion = { no: resolved.versionNo };
     return {
@@ -339,46 +262,8 @@ export class GraphOrchestrator extends RunHarness {
     };
   }
 
-  /** Small runs C2 (D6): the Care graph of a slice run (a seam the tests stub with a refused transform). */
-  _careRunGraph(template, plan) {
-    return careRunGraph(template, plan);
-  }
-
-  /** Small runs C2 (run 1): the origin planning run builds slice 1 itself. Its Care graph (Test writer, fix cycles, second
-   *  opinion) was applied at the Start step (`_careOriginGraph`); once its Split is approved and slice 1's ids are known,
-   *  it stamps slice 1's Care plan on the live manifest, so the plan review runs Care's reviewers (`_careRoles`).
-   *  Idempotent; a run without Care, owned ids or a manifest is left as dev's. */
-  async _careOriginRun() {
-    const rec = this._shapeRec;
-    const manifest = this.state.stepper;
-    const sl = this.runShape?.slice;
-    if (!rec?.smallRuns || !rec.care?.position || !manifest?.graph || manifest.careRun || sl?.index !== 1) return;
-    const ownedIds = sliceRequirementIds(sl);
-    if (!ownedIds.length) return;
-    const plan = careRunPlan(rec.care.position, { runRoles: runRolesOf(ownedIds), lead: this.runShape?.lead || null });
-    // What the run actually builds with: a graph the Care transform could not shape keeps the Implementer writing tests.
-    plan.testWriter = plan.testWriter && manifest.graph.nodes.some((n) => n.key === TEST_WRITER_AGENT_KEY);
-    manifest.careRun = structuredClone(plan);
-    const line = this._careRunLine(plan, manifest.runOverlay || null);
-    this._log('orchestrator', 'info', line);
-    if (this.pipeline) await appendAudit(this.pipeline.dir, `${line}.`).catch(() => {});
-    await this._persist();
-  }
-
-  /** Small runs C2: the run's one Care line, its fix-cycle limit read from the resolved code review loop (a project or
-   *  run budget wins over Care's, and the line says so). */
-  _careRunLine(plan, overlay) {
-    const limit = this.resolved?.wires?.w9?.maxCycles ?? plan.fixCycles;
-    const by = overlay?.wires?.w9 ? 'this run' : 'the project';
-    const cycles = limit === plan.fixCycles ? `fix cycles ${limit}` : `fix cycles ${limit}, set by ${by}`;
-    const tests = plan.testWriter ? 'tests first, by a separate Test writer' : 'tests first, by the Implementer';
-    const reviewers = plan.planReviewers.length === 1 ? `${roleLabelOf(plan.planReviewers[0])} only, the run owns no other role`
-      : plan.planReviewers.map(roleLabelOf).join(', ');
-    return `${careLabel(shaperSmallRunsOn())} ${CARE_LABELS[plan.position]}: ${tests}, ${cycles}, plan reviewers ${reviewers}`;
-  }
-
   /** The options every resolveGraph of this run shares: its engine, run model, workspace, scripts and sign-in probe, plus
-   *  the run overlay and the pinned pairs `_resolveTopology` computed (B2: the Care probe and adopt reuse them). */
+   *  the run overlay and the pinned pairs `_resolveTopology` computed. */
   /** The run's per-run overlay (`this.opts.overlay`), normalized: agent node entries only, a model always naming its
    *  effort ('' = the model's default), loop budgets that are whole numbers from 1. Null when it names nothing.
    *  _resolveTopology and the early start check (_earlyHarnesses) read the same one. */
@@ -404,14 +289,6 @@ export class GraphOrchestrator extends RunHarness {
       engine: this.claude.engine || 'claude', runModel: this.claude.model || null, isWorkspace: this.isWorkspace, scripts: this.scriptRegistry, ...(overlay ? { overlay } : {}), ...(defrag && defrag.pair ? { agentPair: defrag.pair } : {}),
       ...(scan ? { agentPair: scan.agentPair, subagentPin: scan.subagentPin } : {}), claudeAuth: this._resolveClaudeAuth(),
     };
-  }
-
-  /** B2: one run-log line per node Care filled (beside the step-slot lines). */
-  _logCareFill(position, resolved) {
-    for (const id of resolved?.fillNotes?.filled || []) {
-      const nc = resolved.nodes?.[id];
-      this._log('orchestrator', 'info', `${careLabel(shaperSmallRunsOn())} ${CARE_LABELS[position] || position}: ${nc?.meta?.displayName || nc?.key || id} runs on ${nc?.model || 'the default model'}`);
-    }
   }
 
   /**
@@ -564,7 +441,9 @@ export class GraphOrchestrator extends RunHarness {
       : await fingerprintProject(this.projectDir);
     this._log('orchestrator', 'info', `auto: fingerprint ${Buffer.byteLength(fingerprint, 'utf8')} B`);
     const extras = await this._autoExtras();
-    const taskText = this.pipeline?.promptText || this.opts.prompt || '';
+    // Plan 03 (03-1b Δ3): a plan-only run has no request; the plan, capped like any task text, is what Auto classifies.
+    const taskText = this.pipeline?.promptText || this.opts.prompt
+      || ((await readPlanCopy(this.pipeline, await this._collectExtras()))?.text || '').slice(0, TASK_TEXT_CAP);
     const classify = this._classify || ((input) => classifyTask(input));
     for (;;) {
       this._checkAbort();
@@ -661,6 +540,8 @@ export class GraphOrchestrator extends RunHarness {
       engine: helper,                                  // the classifier's own spawn: Claude on a Cursor run
       domain: 'coding',                                // the domain the assembler stamps: coding + shared + general agents are offered
       humanInLoop: this.humanInLoop, feedback: [...this._auto.feedback], priorShape: this._auto.prior,
+      // Plan 03 C6: a run given a plan answers Auto's own recipe in its first round; after Revise the classifier decides.
+      givenPlan: !!this.pipeline?.planRef && this._auto.feedback.length === 0,
       // D6 amendment (2026-09-07): the classifier may Grep/Glob/Read the RUN'S OWN checkout to
       // size the change — this.runCwd is set by _setupRunRoot before the run() hook
       // and rehydrated by _reattachCheckouts before the resume() hook. It is never the
@@ -921,7 +802,10 @@ export class GraphOrchestrator extends RunHarness {
   /** Attached files as the classifier sees them: names, plus the first 2 KB of text files. */
   async _autoExtras() {
     const out = [];
+    // Plan 03 (03-1b Δ4): the plan's copy is the task, not an attached file: Auto never sees the plan twice.
+    const planCopy = this.pipeline?.planRef ? planCopyName(this.pipeline.planRef.sha256) : null;
     for (const f of await this._collectExtras()) {
+      if (f.name === planCopy) continue;
       const ext = extname(f.name).toLowerCase();
       let text;
       if (['.md', '.txt', '.json', '.yaml', '.yml', '.csv', '.toml'].includes(ext)) {
@@ -993,7 +877,7 @@ export class GraphOrchestrator extends RunHarness {
    *  the pick-drop warnings, so the resume point carries them and a resume never logs them again. */
   async _noteFactoryFallbacks(notes) {
     if (!notes?.length) return;
-    const lines = factoryFallbackLines(notes, await this._modelLabels(), { effort: shaperSmallRunsOn() });
+    const lines = factoryFallbackLines(notes, await this._modelLabels(), { effort: false });
     this._pickWarnings = [...(this._pickWarnings || []), ...lines];
     this.state.warnings = [...new Set([...lines, ...(this.state.warnings || [])])];
     for (const line of lines) {
@@ -1153,17 +1037,19 @@ export class GraphOrchestrator extends RunHarness {
     // Session groups (C19): a resumed run resolves its sessions here, once its graph is back (the resume site's engine
     // gate runs before the restore); a fresh run did it beside the engine gate. Either way, once.
     if (resuming) for (const line of await this._sessionGate()) await appendAudit(this.pipeline.dir, line);
-    // Shaper small runs B2 (D5, D9): the Start step, before any node runs (a fresh run, or a resume at S0).
-    if (!resume || !this._resumeSnapshot) await this._careStart({ fresh: !resuming });
     const { ports, loops } = this.resolved;
-    this.extrasFiles = await this._collectExtras();
+    // Plan 03 C5: a run given a plan reads its copy on every _engineRun (a resumed run renders the same bytes); the
+    // copy is the document's ## Plan, so it is left out of the attached files. A missing copy stops the run.
+    const allExtras = await this._collectExtras();
+    const plan = await readPlanCopy(this.pipeline, allExtras);
+    this.extrasFiles = plan ? allExtras.filter((e) => e.path !== plan.path) : allExtras;
     // The task document is pre-rendered ONCE: the Task card publishes it and
     // every entry agent binds that same file. Byte-identical to v1's seeded task
     // file (the same renderer), so the Task card's document matches what v1
     // handed its entry node.
     // A Memory defragment run appends the scope's health (run-harness.mjs _defragBrief — '' on
     // every other run, so their document stays byte-identical).
-    this._taskArtifact = { text: renderPromptArtifact(this.pipeline.promptText, this.extrasFiles) + await this._defragBrief() };
+    this._taskArtifact = { text: renderPromptArtifact(this.pipeline.promptText, this.extrasFiles, plan) + await this._defragBrief() };
     // Requirements features attached at start: nothing runs until the person agrees to every one that is not Ready.
     await this._attachedAgreementGate();
     // Session groups (Task 45): one SessionHost per session the gate resolved; the kill switch builds nothing (C36).
@@ -1172,7 +1058,6 @@ export class GraphOrchestrator extends RunHarness {
         plainRun: (o) => (executorTesting.runClaude || runClaude)(o), restore: this._sessionRestore ?? null })
       : null;
 
-    if (this._smallRunsMarked == null) this._smallRunsMarked = this._smallRunsMarkedNow();
     const sched = createScheduler({
       template: this._schedulerTemplate(),
       portsFn: ports,
@@ -1215,9 +1100,6 @@ export class GraphOrchestrator extends RunHarness {
         void appendAudit(this.pipeline.dir, line).catch(() => {});
       },
       sliceWorkKept: (row) => this._sliceWorkKept(row),
-      // Shape it first (spec D2/D12): node approval stops are armed only for a run that carries `shape`.
-      // Small runs C5 (D15): the Verifier's run has no plan to approve.
-      approvalStops: Boolean(this.runShape) && !this.runShape.verify,
       // 4.1: a failure or stop waits for siblings to take their SIGTERM→SIGKILL before teardown.
       settleGraceMs: sigkillGraceMs() + 2000,
     });
@@ -1388,17 +1270,7 @@ export class GraphOrchestrator extends RunHarness {
         completed: s.status === 'done',
       })),
       planVersion: this._planVersion,
-      ...(this._planRevise ? { planRevise: { ...this._planRevise } } : {}),
-      ...(this._smallRunsMarked ? { smallRunsMarked: true } : {}),
-      ...(this._stopAnswer ? { stopAnswer: jsonClone(this._stopAnswer) } : {}),
-      ...(this._protoAnswer ? { protoAnswer: jsonClone(this._protoAnswer) } : {}),
-      ...(this._planConcernAnswer ? { planConcernAnswer: { ...this._planConcernAnswer } } : {}),
-      ...(this._planAwayApproved ? { planAwayApproved: { ...this._planAwayApproved } } : {}),
-      ...(Object.keys(this._planConcernSeen).length ? { planConcernSeen: { ...this._planConcernSeen } } : {}),
-      ...(this._planConcernHeld ? { planConcernHeld: jsonClone(this._planConcernHeld) } : {}),
       ...(this.state.roleReviews ? { roleReviews: jsonClone(this.state.roleReviews) } : {}),
-      ...(this._slicingDone ? { slicingDone: true } : {}),
-      ...(this._outlineRevise ? { outlineRevise: this._outlineRevise } : {}),
       ...(this._pickWarnings?.length ? { pickWarnings: [...this._pickWarnings] } : {}),
       // money-saved §3.1: the cursor at the last completed terminal (paused executions never
       // advance it), so a resume credits the paused execution's pre-pause work at its terminal.
@@ -1435,9 +1307,7 @@ export class GraphOrchestrator extends RunHarness {
       ...(this.mcpOptOut?.length ? { mcpOptOut: [...this.mcpOptOut] } : {}),   // MCP registry §6.2: resume re-resolves minus it
       memoryScope: this.memoryScope || null,   // agent memory §7.3: a paused defrag resumes with ONE scope (B10)
       ...(this.memoryOff ? { noMemory: true } : {}),   // #943: a run started without memory resumes without it
-      ...(this.runShape ? { shape: this.runShape } : {}),
       ...(this.attachedRequirements.length ? { attachedRequirements: this.attachedRequirements.map((f) => ({ ...f })) } : {}),
-      ...(this.state.shaping ? { shaping: jsonClone(this.state.shaping) } : {}),
       checkpointRef: this.checkpointRef || null,
       checkpointRefs: { ...this.checkpointRefs },
       workspace: this.isWorkspace ? { projects: this._workspaceProjects() } : null,
@@ -1495,7 +1365,6 @@ export class GraphOrchestrator extends RunHarness {
 
   /** Who answered a gate, for its audit line (6.3): Away mode, a named person, the --yes run, or the user. */
   _gateChooser(askId) {
-    if (askId && this._stopSettled.has(askId)) return 'the agents';
     const by = askId ? this.answeredBy(askId) : null;
     if (by === NIGHT_ACTOR) return 'Away mode';
     if (by) return actorLabel(by) || 'the user';
@@ -1546,7 +1415,7 @@ export class GraphOrchestrator extends RunHarness {
         const n = (payload.issues || []).length;
         appendAudit(
           this.pipeline.dir,
-          `Loop on wire ${payload.wireId} (${payload.nodeId}) spent after its last round: sent to approval with ${n} open issue(s).`,
+          `Loop on wire ${payload.wireId} (${payload.nodeId}) spent after its last round: passed on with ${n} open issue(s).`,
         ).catch(() => {});
       } else if (payload.status !== 'held' && this.pipeline) {
         appendAudit(
@@ -1605,9 +1474,6 @@ export class GraphOrchestrator extends RunHarness {
    * and reattach() re-asks it on resume. On stop the scheduler is aborted.
    */
   _schedulerAsk(q) {
-    if (q.kind === PLAN_ASK_KIND) return this._planAsk(q);
-    // Small runs C3 (D3): a marked run's exhausted review loop is settled by the agents or becomes an objection stop.
-    if (q.kind === 'gate' && this._smallRunsMarked && !this.auto) return this._gateStopAsk(q);
     // A gate takes exactly "another" or "continue" (2.1): anything else leaves the question open
     // (answer() refuses it), so a typo or a wrapper object can never continue past open issues.
     const ask = q.kind === 'gate' ? { ...q, validate: gateAnswer } : q;
@@ -1629,685 +1495,6 @@ export class GraphOrchestrator extends RunHarness {
     );
   }
 
-  /** Small runs C3 (D7): whether this run belongs to a marked feature. Run 1 reads its own record, runs 2..N the
-   *  feature's origin (never the live flag). Read once, before the scheduler starts. */
-  _smallRunsMarkedNow() {
-    if (!this.runShape) return false;
-    const fid = this.runShape.slice?.feature;
-    try { return fid ? !!smallRunsOfFeature(fid) : this._shapeRec?.smallRuns === true; } catch { return false; }
-  }
-
-  /** The run's number in its feature (run 1 = the origin run). */
-  _stopRun() {
-    return Number.isInteger(this.runShape?.slice?.index) ? this.runShape.slice.index : 1;
-  }
-
-  /** C3 (D3): a marked run's exhausted review loop. Minor issues only: the agents accept it (dev's `continue`) and say
-   *  so; a critical, major or severity-less issue is an objection stop on dev's gate ask. */
-  _gateStopAsk(q) {
-    if (this._stopAnswer?.id === q.id) return Promise.resolve(gateAnswer(this._stopAnswer.payload)?.decision ?? null);
-    this._stopAnswer = null;
-    const stop = gateStop({ run: this._stopRun(), issues: q.issues, roleReviews: currentPass(this.state.roleReviews, { node: q.nodeId }),
-      fixCycles: q.deliveryNo, nodeId: q.nodeId, criteria: this._recordMarked() && shaperSmallRunsOn() });
-    if (!stop) {
-      this._stopSettled.add(q.id);
-      const line = settledLine('gate', (q.issues || []).length);
-      this._log('orchestrator', 'info', `gate ${q.id}: ${line}`);
-      const meta = this._logMeta({ kind: 'decision', source: 'settled', by: 'worca', facts: { settled: 'gate' } });
-      return (this.pipeline ? appendAudit(this.pipeline.dir, line, { meta }).catch(() => {}) : Promise.resolve()).then(() => 'continue');
-    }
-    return this._enqueueAsk(() => this._ask({ ...q, stop, validate: gateAnswer })).then(
-      async (payload) => {
-        await this._afterStopAnswer(q.id, stop, payload, { ask: 'gate' });
-        return gateAnswer(payload)?.decision ?? null;
-      },
-      (err) => {
-        if (isPause(err) || this.pauseRequested) this._scheduler?.pause();
-        else this._scheduler?.abort();
-        return new Promise(() => {});
-      },
-    );
-  }
-
-  /** C3 (D10, D14): a person answered a stop. Stash it before any await (the pause window), write the one answered
-   *  line, then, unless the run stops (Change) or the answer already took in the finished work (slice 3), take
-   *  in the feature's latest finished work before it goes on. */
-  async _afterStopAnswer(id, stop, payload, { ask = null } = {}) {
-    if (this.answeredBy(id) === NIGHT_ACTOR) return;
-    this._stopAnswer = { id, payload };
-    if (this.pipeline) {
-      // D7: the record's small facts (the option, its words, which ask, what it did to the plan, why it stopped).
-      const o = stopOptionOf(stop, payload);
-      const d = payload && typeof payload === 'object' ? payload.decision : null;
-      const facts = { option: o ? o.value : null, short: o ? o.short : 'answered', ask,
-        plan: (ask === 'plan' || ask === 'concern') && (d === 'revise' || d === 'approve') ? d : null,
-        reason: typeof stop?.reason === 'string' ? stop.reason : null, ...this._stopRequirementFacts(stop) };
-      const meta = this._logMeta({ kind: 'decision', source: 'stop', actor: this.answeredBy(id), run: stop?.run, qid: id, facts });
-      await appendAudit(this.pipeline.dir, stopDoneText(stop, payload), { actor: this.answeredBy(id), meta }).catch(() => {});
-    }
-    if (stopOptionOf(stop, payload)?.value === 'change' || this._takesInBeforeAnswerNow()) return;
-    await this._takeInLatestFinished({ smallRuns: this._smallRunsMarked, onAnswer: true });
-  }
-
-  /** Slice 4 (D4): the stop's requirement ids and, for exactly one id the run agreed, its text as it reads at the answer
-   *  (cut to 160 characters), so the Decisions row never reads a later edit. Synchronous: read before any await. */
-  _stopRequirementFacts(stop) {
-    const ids = stop && typeof stop === 'object' ? requirementIds(stop) : [];
-    const agreed = this.runShape?.slice?.outline?.agreed;
-    const hit = ids.length === 1 && Array.isArray(agreed) ? agreed.find((a) => a && a.id === ids[0]) : null;
-    const text = hit && typeof hit.text === 'string' ? hit.text.trim() : '';
-    return { ids, ...(text ? { text: text.length > 160 ? `${text.slice(0, 159).trimEnd()}…` : text } : {}) };
-  }
-
-  /**
-   * Small runs C5 (D9, D14): after n_verify, read the Verifier's file (bounded), judge it against the owned ids, and
-   * (slice 8) on any round with an open gap ask the gap stop (reason `check`, `form: 'gaps'`) on this run. Writes verify-result.json {result, headSha, decision} into the
-   * run dir for the settle hook (src/core/shape/verifier.mjs). An unparseable, mis-shaped or oversized file fails the run
-   * (an absent one never gets here: the executor's missing-output path pauses it first).
-   */
-  async _afterVerify(ctx) {
-    const v = this.runShape.verify;
-    const out = ctx.outputs?.verify?.path || null;
-    let raw = null;
-    try { if (out && (await stat(out)).size <= CHALLENGE_FILE_MAX_BYTES) raw = JSON.parse(await readFile(out, 'utf8')); } catch { raw = null; }
-    let result;
-    try { result = verifyResult(raw, { owned: v.owned }); }
-    catch (err) {
-      if (err?.code !== 'VERIFY_RESULT_MISSING') throw err;
-      throw markTerminal(Object.assign(new Error('The Verifier wrote no result'), { code: 'VERIFY_RESULT_MISSING', errorClass: null }));
-    }
-    const ref = await this._git(['rev-parse', 'HEAD'], { cwd: ctx.projectDir });
-    const headSha = ref.ok ? ref.stdout.trim() : null;
-    // Slice 8 (D5): any round with an open gap asks, from round 1 on. A gap shipped earlier in the series is carried as
-    // answered and never asked again; with none open the decision is written without asking.
-    const shippedIds = new Set((Array.isArray(v.shipped) ? v.shipped : []).map((g) => g && g.id).filter(Boolean));
-    const open = result.gaps.filter((g) => !shippedIds.has(g.id));
-    let decision = null;
-    if (verifyRoundPlan({ round: v.round, fixCycles: v.fixCycles, extra: v.extra, gaps: open }) === 'clean') {
-      if (result.gaps.length) decision = { decision: 'answer', answers: [] };
-    } else {
-      const id = `verify-${v.round}-${ctx.executionId}`;
-      const full = verifyStop({ gaps: open, round: v.round, fixCycles: v.fixCycles, texts: v.texts, criteria: this._recordMarked() && shaperSmallRunsOn() });
-      const fullChecked = (raw) => { const r = verifyGateAnswer(full, raw); return r.ok ? r.answer : null; };
-      // A replay after a pause passes the full stop's validator, keeping who answered each gap: a stash from before the
-      // gate (another / continue) is asked again.
-      const stash = this._stopAnswer?.id === id ? this._stopAnswer : null;
-      const replayed = stash?.payload ? fullChecked(stash.payload) : null;
-      if (replayed) {
-        const by = answeredByOf(stash.payload, open);
-        decision = { ...replayed, ...(Object.keys(by).length ? { answeredBy: by } : {}) };
-      } else {
-        // Slice 10 (D4, D10): with Away mode active when the gate opens, each plain gap is answered fix at once (no grace
-        // timer); the rest are held for the person. A resumed gate reuses its stashed Away answers.
-        let away = Array.isArray(stash?.away) ? stash.away : null;
-        if (!away) {
-          this._stopAnswer = null;
-          away = this.nightMayDecideNow({ id, kind: 'gate', stop: full }) ? awayGapSplit(open).away : [];
-          if (away.length) {
-            this._stopAnswer = { id, away };   // before any await: the pause window
-            this._nightRecord({ id, kind: 'gate' }, { choice: `fix ${away.map((a) => a.id).join(', ')}`, strategy: 'rule',
-              flagged: false, rationale: 'plain gaps: one more run closes each', reversible: false });
-            if (this.pipeline) {
-              for (const a of away) {
-                await appendAudit(this.pipeline.dir, `Verifier: Gap ${a.id} → fix · ${ANSWERED_BY_WORDS.away}`, { actor: NIGHT_ACTOR,
-                  meta: this._logMeta({ kind: 'decision', source: 'verifier', by: 'away', qid: id, facts: { gap: a.id, round: v.round } }) }).catch(() => {});
-              }
-            }
-          }
-        }
-        const awayIds = new Set(away.map((a) => a.id));
-        const held = open.filter((g) => !awayIds.has(g.id));
-        if (!held.length) decision = mergeGapDecision(open, away, []);
-        else {
-          const stop = verifyStop({ gaps: held, round: v.round, fixCycles: v.fixCycles, texts: v.texts, decided: away, criteria: this._recordMarked() && shaperSmallRunsOn() });
-          const checked = (raw) => { const r = verifyGateAnswer(stop, raw); return r.ok ? r.answer : null; };
-          const payload = await this._enqueueAsk(() => this._ask({ id, kind: 'gate', nodeId: ctx.nodeId, executionId: ctx.executionId,
-            issues: [], stop, validate: checked }));
-          // Checked again: the --yes path returns {decision:'continue'} without calling validate. A refusal writes null.
-          const mine = checked(payload);
-          if (mine) {
-            decision = mergeGapDecision(open, away, mine.answers);
-            this._stopAnswer = { id, payload: decision };
-            if (this.pipeline) await appendAudit(this.pipeline.dir, `Verifier: ${gapAnswerSummary(mine.answers, { criteria: this._recordMarked() && shaperSmallRunsOn() })} · decided by you`, { actor: this.answeredBy(id),
-              meta: this._logMeta({ kind: 'decision', source: 'verifier', actor: this.answeredBy(id), qid: id, facts: { round: v.round } }) }).catch(() => {});
-          }
-        }
-      }
-    }
-    await writeFile(join(this.pipeline.dir, VERIFY_RESULT_FILE), `${JSON.stringify({ result, headSha, decision }, null, 2)}\n`, 'utf8');
-  }
-
-  _planAsk(q) {
-    // A revise answered just before a pause (F19): its snapshot was frozen out, so the resume re-raises the same ask.
-    // Replay the saved answer before any shape check or ask. Any other id means the stash is stale.
-    if (this._planRevise && this._planRevise.id === q.id) {
-      const { path } = this._planRevise;
-      this._planRevise = null;
-      // The point can be persisted before the feedback write lands (a parallel sibling lets run() finish 'paused'
-      // first, F19). If that write then failed, the file is missing: ask again instead of binding a dead path.
-      return access(path).then(
-        () => {
-          this._log('orchestrator', 'info', `plan approval ${q.id}: revise replayed after a pause (${path})`);
-          return { decision: 'revise', path };
-        },
-        () => this._planAsk(q),
-      );
-    }
-    this._planRevise = null;
-    // Away's approve, answered just before a pause, the same way: deciding again would store a second record, spend a
-    // second answer, and could hit the limit and lose it. Kept until another id: a replay can be paused too.
-    if (this._planAwayApproved?.id === q.id) {
-      this._answeredBy.set(q.id, NIGHT_ACTOR);
-      this._log('orchestrator', 'info', `plan approval ${q.id}: Away mode's approve replayed after a pause`);
-      return Promise.resolve({ decision: 'approve' });
-    }
-    this._planAwayApproved = null;
-    // C3 (D14): a stop answered just before a pause is replayed once, with no second answered line.
-    const replay = this._stopAnswer?.id === q.id ? this._stopAnswer.payload : null;
-    if (!replay) this._stopAnswer = null;
-    let stop = null;
-    const spec = this._approveSpec(q.nodeId);
-    if (spec?.check === 'criteria') return this._criteriaAsk(q, spec);
-    let check = null;
-    // #990 slice 3: the last round's conflicts; the person's picks for them ride any decision, and are never required.
-    const conflicts = currentPass(this.state.roleReviews)?.rounds.at(-1)?.conflicts || [];
-    // Shaper requirements s3 (D4): findings naming an agreed requirement ride this ask as one concern, never a loop.
-    // Derived from the saved role reviews, so a resume re-raises the same concern.
-    const concern = this._changeFrom(requirementConcernOf(currentPass(this.state.roleReviews)?.rounds, { criteria: this._recordMarked() && shaperSmallRunsOn() }));
-    const asked = (async () => {
-      check = await this._planCheck(q.plan?.file);
-      const coverage = spec?.coverage ? await this._planCoverage(q, spec.coverage) : null;
-      this._shapingRound(q, check, coverage);
-      const sl = this.runShape?.slice;
-      const outlineChange = await this._outlineChangeText();
-      // Shaper s5 (D12): notes from the chat force the stop, like outlineChange.
-      const notes = (await this._shapeSliceScope())?.notes || [];
-      // B4 (D1): a marked run's slice 1 follows the slice-k rule once its Split was approved.
-      if (sl && (sl.index > 1 || skipsPlanAfterSplit({ smallRuns: this._shapeRec?.smallRuns === true, slice: sl,
-        outlineDecided: this.state.shaping?.outline?.decided }))) {
-        // Small runs C3 (D5): a marked run stops only for a requirement or a failing check; chat notes alone are settled.
-        stop = this._smallRunsMarked ? planStop({ run: this._stopRun(), check, concern, outlineChange, node: q.nodeId, criteria: this._recordMarked() && shaperSmallRunsOn() }) : null;
-        if (this._smallRunsMarked && !stop) {
-          await appendAudit(this.pipeline.dir, 'Plan approval **approve** (the plan passed its checks).',
-            { meta: this._logMeta({ kind: 'decision', source: 'plan', by: 'worca', facts: { decision: 'approve' } }) }).catch(() => {});
-          if (notes.length) await appendAudit(this.pipeline.dir, settledLine('notes'),
-            { meta: this._logMeta({ kind: 'decision', source: 'settled', by: 'worca', facts: { settled: 'notes' } }) }).catch(() => {});
-          return { decision: 'approve' };
-        }
-        if (replay) return replay;
-        // D19: plan once, confirm later: the plan stops only when its check fails or the planner says the slice
-        // cannot be built as outlined. A missing check (null: it errored) stops too.
-        if (check?.ok === true && !outlineChange && !notes.length && !concern) {
-          this._log('orchestrator', 'info', `plan approval ${q.id}: approved (the plan passed its checks)`);
-          await appendAudit(this.pipeline.dir, 'Plan approval **approve** (the plan passed its checks).').catch(() => {});
-          return { decision: 'approve' };
-        }
-        const why = outlineChange ? 'the planner says this slice cannot be built as outlined'
-          : notes.length ? 'the chat added notes to this run'
-          : concern ? (this._recordMarked() && shaperSmallRunsOn() ? 'a reviewer raised a concern about a criterion' : 'a reviewer raised a requirement concern') : 'the shape check did not pass';
-        await appendAudit(this.pipeline.dir, `Plan approval held: ${why}.`).catch(() => {});
-      }
-      const perspectives = this._shapePerspectives();
-      return this._enqueueAsk(() => this._ask({
-        id: q.id, kind: PLAN_ASK_KIND, nodeId: q.nodeId, executionId: q.executionId, ...(concern ? { concern } : {}), ...(stop ? { stop } : {}),
-        // coverage: null = it could not be read, which is not "no coverage configured"; Away sends it back (planRule).
-        plan: { ...q.plan, nodeId: q.nodeId, check, perspectives, ...(spec?.coverage ? { coverage } : {}), ...(outlineChange ? { outlineChange } : {}), ...(notes.length ? { notes } : {}),
-          ...(conflicts.length ? { openConflicts: conflicts.length } : {}), ...(this._shapeRec?.smallRuns === true ? { smallRuns: true } : {}) },
-        validate: (raw) => validatePlanAnswer(raw, { revisable: q.plan?.revisable === true, perspectives, conflicts, smallRuns: this._shapeRec?.smallRuns === true }),
-      }));
-    })();
-    return asked.then(
-      async (payload) => {
-        if (payload?.decision === 'approve' && this.answeredBy(q.id) === NIGHT_ACTOR) this._planAwayApproved = { id: q.id };   // before any await: the pause window
-        if (stop && !replay) await this._afterStopAnswer(q.id, stop, payload, { ask: 'plan' });
-        this._shapingDecision(q, payload);
-        if (payload?.decision === 'stop') {
-          this._log('orchestrator', 'info', `plan approval ${q.id}: stop`);
-          this.stop(this.answeredBy(q.id));
-          this._scheduler?.abort();
-          return new Promise(() => {});
-        }
-        if (payload?.decision === 'revise') {
-          if (Array.isArray(payload.perspectives)) this._setShapePerspectives(payload.perspectives);
-          // Small runs C4 (D11): Change it with a proposal; the server wrote the new text before the answer came in.
-          if (payload.source === 'requirement' && stop?.change) this._takeRequirementChange(stop.change);
-          const path = join(this.pipeline.dir, `plan-feedback-${q.plan.round}.md`);
-          // Stash BEFORE the write (F19): a pause-time resume point built while the write is pending must carry it.
-          // Persisted with the resume point; replayed only if a pause re-raises this same ask.
-          this._planRevise = { id: q.id, path };
-          // Keep the real cause: the run rethrows _graphError, else a generic 'a graph execution failed'.
-          const picked = conflictClarifications(conflicts, payload.conflicts);
-          const answered = picked.length ? `${payload.feedback}\n\nDecisions made so far:\n\n${picked.join('\n')}` : payload.feedback;
-          const feedback = concern ? answered + requirementConcernFeedbackSection(concern) : answered;
-          try { await writeFile(path, renderPlanFeedback(feedback, q.plan.file), 'utf8'); }
-          catch (err) { this._planRevise = null; this._graphError ||= err; throw err; }
-          this._shapeRec?.revises.push({ round: q.plan.round, by: payload.source === 'check' ? 'check' : 'person' });
-          this._log('orchestrator', 'info', `plan approval ${q.id}: revise (${path})`);
-          return { decision: 'revise', path };
-        }
-        // D28: the approved round's shape score
-        if (payload?.decision === 'approve' && this._shapeRec) this._shapeRec.shapeScore = shapeScoreOf(check);
-        if (payload?.decision === 'approve') await this._recordConflictPicks(q, conflicts, payload.conflicts);
-        if (payload?.decision === 'approve' && concern) {
-          await appendAudit(this.pipeline.dir, `${this._recordMarked() && shaperSmallRunsOn() ? 'Concern about a criterion' : 'Requirement concern'} overridden: ${concern.requirements.join(', ')} kept as agreed.`).catch(() => {});
-        }
-        return payload;                              // { decision:'approve' } | { decision:'withdrawn' }
-      },
-      (err) => {
-        if (isPause(err) || this.pauseRequested) this._scheduler?.pause();
-        else this._scheduler?.abort();
-        return new Promise(() => {});
-      },
-    );
-  }
-
-  /** The node's `config.approve`, or null. */
-  _approveSpec(nodeId) {
-    const node = (this.resolved?.template?.nodes || []).find((n) => n.id === nodeId);
-    return (this._unslicedReplan() ? withoutRequirementsInput(node) : node)?.config?.approve || null;
-  }
-
-  /** The file bound to an input of a held node: its execution's binding, else the token latched on the input. */
-  _heldInputPath(q, port) {
-    const snap = this._graphSnapshot;
-    const exec = (snap?.execs || []).find((e) => e.executionId === q.executionId);
-    return exec?.bindings?.[port]?.path || snap?.tokens?.[`${q.nodeId}.${port}`]?.path || null;
-  }
-
-  /** Which criteria of the held node's `port` input the held plan covers (coverage.mjs); null when either is unreadable. */
-  async _planCoverage(q, port) {
-    const path = this._heldInputPath(q, port);
-    if (!path || !q.plan?.file) return null;
-    try {
-      const list = criteriaList(this._sliceCriteria(await readFile(path, 'utf8')));
-      return coverageOf(list.map((c) => c.id), await readFile(q.plan.file, 'utf8'), { texts: Object.fromEntries(list.map((c) => [c.id, c.text])) });
-    } catch { return null; }
-  }
-
-  /** Small runs C4 (D9): a requirement concern's proposals carry the agreed text they change (`from`, read from the
-   *  run's own outline), so the change path can compare it; a proposal for an id the outline lacks is dropped. */
-  _changeFrom(concern) {
-    if (!concern || !Array.isArray(concern.proposals)) return concern;
-    const sl = this.runShape?.slice;
-    const agreed = sl?.outline?.agreed || [];
-    // The fold's mark: where the run that owns the requirement is (this run: it re-plans, `waiting`).
-    let slices = [];
-    try { slices = (sl?.feature && featureView(sl.feature)?.slices) || []; } catch { slices = []; }
-    const landsAs = (id) => {
-      const owner = slices.find((s) => (s.requirements?.ids || []).includes(id));
-      return !owner ? 'none' : owner.index === sl.index ? 'waiting' : changeCaseOf(owner.state);
-    };
-    // Slice 8 (D4): the run that takes it, by the change path's own pure planner (writes nothing): this run, the owner,
-    // or the run a finished owner's change appends.
-    const landsRun = (p) => {
-      try {
-        const e = planRequirementChange(slices, [{ id: p.id, from: p.from, to: p.text }], { asker: sl.index }).plan.entries[0];
-        const n = e.self ? sl.index : (e.added ?? e.run ?? sl.index);
-        return Number.isInteger(n) ? { landsRun: n } : {};
-      } catch { return {}; }
-    };
-    const proposals = concern.proposals.map((p) => ({ ...p, from: agreed.find((a) => a.id === p.id)?.text, landsAs: landsAs(p.id) }))
-      .filter((p) => typeof p.from === 'string').map((p) => ({ ...p, ...landsRun(p) }));
-    const rest = { ...concern };
-    delete rest.proposals;
-    return proposals.length ? { ...rest, proposals } : rest;
-  }
-
-  /** Small runs C4 (D11): after Change it, this run plans from the changed text: its slice outline's agreed texts are
-   *  replaced and the cached slice scope is read again. */
-  _takeRequirementChange(change) {
-    const sl = this.runShape?.slice;
-    if (!sl?.outline || !Array.isArray(change)) return;
-    const to = new Map(change.map((c) => [c.id, c.to]));
-    const agreed = (sl.outline.agreed || []).map((a) => (to.has(a.id) ? { ...a, text: to.get(a.id) } : a));
-    this.runShape = { ...this.runShape, slice: { ...sl, outline: { ...sl.outline, agreed } } };
-    this._sliceScopeCache = null;
-  }
-
-  /** Shaper: a sliced feature's run checks only its own slice's agreed criteria. The planning run (slice 1) is bound
-   *  to the file of every agreed id, so the text is narrowed to the slice's ids; identity without agreed requirements. */
-  _sliceCriteria(text) {
-    const sl = this.runShape?.slice;
-    // s3 (D13): a requirements-first Changes run reworks every agreed requirement, so its text is not narrowed.
-    // Small runs C2 (D11): a run with a Care plan keeps the requirements' Example lines for its reviewers.
-    const examples = !!this.state.stepper?.careRun;
-    return sl?.outline?.agreed?.length && this.runShape.requirementsFirst !== true
-      ? onlyCriteria(text, sliceRequirementIds(sl), examples ? { examples: true } : undefined) : text;
-  }
-
-  /** Small runs C2 (run 1): rebind the Test writer's `requirements` input to a copy narrowed to the slice's own ids, with
-   *  their Example lines (`_sliceCriteria`). The execution's own bindings stay as the scheduler gave them. */
-  async _sliceTestRequirements(ctx) {
-    const token = ctx.bindings.requirements;
-    try {
-      const text = await readFile(token.path, 'utf8');
-      const narrowed = this._sliceCriteria(text);
-      if (narrowed === text) return;
-      const path = join(this.pipeline.dir, `slice-requirements-${String(ctx.executionId).replace(/[^\w.-]+/g, '_')}.md`);
-      await writeFile(path, narrowed, 'utf8');
-      ctx.bindings = { ...ctx.bindings, requirements: { ...token, path } };
-    } catch (err) {
-      this._log('orchestrator', 'warn', `Test writer: cannot narrow the requirements to this slice: ${err?.message || err}`);
-    }
-  }
-
-  /** The held criteria document and its decisions: the criteria check (agreed ids must survive), the sink's decisions
-   *  plus the feeding role pass's conflicts (the lead's side recommended). `{ error }` when a file cannot be read. */
-  async _criteriaLoad(q, spec, conflicts, lead) {
-    try {
-      const held = await readFile(q.plan.file, 'utf8');
-      const agreedPath = spec.agreed ? this._heldInputPath(q, spec.agreed) : null;
-      const agreed = agreedPath ? criterionIds(await readFile(agreedPath, 'utf8')) : [];
-      let decisions = [];
-      if (spec.decisions) {
-        const path = this._graphSnapshot?.outputs?.[`${q.nodeId}.${spec.decisions}`]?.path;
-        if (!path) throw new Error('the decisions file was not written');
-        const text = await readFile(path, 'utf8');
-        let raw;
-        try { raw = text.trim() ? JSON.parse(text) : { decisions: [] }; } catch { throw new Error('the decisions file is not valid JSON'); }
-        const norm = normalizeDecisions(raw);
-        if (!norm.decisions.length && norm.errors.length) throw new Error(norm.errors[0]);   // every entry rejected
-        decisions = norm.decisions;
-      }
-      // Small runs B3 (D12, D14): every requirement needs an example; one disagreement between two roles is one question.
-      const smallRuns = this._shapeRec?.smallRuns === true;
-      decisions = [...decisions, ...conflictDecisions(conflicts, { lead, after: decisions.length, onePerPair: smallRuns })];
-      return { criteria: criteriaCheck(held, { agreed, requireExamples: smallRuns }), decisions, agreed };
-    } catch (err) {
-      return { error: { message: String(err?.code === 'ENOENT' ? 'a file is missing' : err?.message || err) } };
-    }
-  }
-
-  /** An approval hold with `approve.check: 'criteria'`: the held document's criteria and decisions instead of the
-   *  plan's shape check. Approve writes the picks into its Clarifications first; revise carries them in the feedback;
-   *  `retry` (on an error ask only) reads the files again under a new ask id. Approve checks the document again (it
-   *  may have been edited during the hold) and asks again if that fails; a failed write asks again with an error, so
-   *  the picks are never lost silently. No shaping round is recorded. */
-  _criteriaAsk(q, spec) {
-    const roleNode = this._roleFindingsWire(q.nodeId)?.node;
-    const conflicts = (roleNode ? currentPass(this.state.roleReviews, { node: roleNode }) : null)?.rounds.at(-1)?.conflicts || [];
-    const lead = this.runShape?.lead || null;
-    const perspectives = this._shapePerspectives();
-    const smallRuns = this._shapeRec?.smallRuns === true;
-    // C1: a resumed marked run whose requirements were agreed (the Prototype step has a record) goes on with the step.
-    if (smallRuns && this._shapeRec?.prototype) return this._afterRequirements(q);
-    const ask = async (attempt, failed = null) => {
-      const got = failed ? { error: failed } : await this._criteriaLoad(q, spec, conflicts, lead);
-      const id = attempt ? `${q.id}-retry${attempt}` : q.id;
-      // Small runs B3 (D15): the card reads the requirements review node's pass (attachRoleReviews, `plan.roleNode`).
-      const plan = { ...q.plan, nodeId: q.nodeId, ...(got.error ? { error: got.error } : { criteria: got.criteria, decisions: got.decisions }),
-        ...(lead ? { lead } : {}), ...(smallRuns ? { smallRuns: true, ...(roleNode ? { roleNode } : {}) } : {}) };
-      const payload = await this._enqueueAsk(() => this._ask({
-        id, kind: PLAN_ASK_KIND, nodeId: q.nodeId, executionId: q.executionId, plan,
-        validate: (raw) => validatePlanAnswer(raw, { revisable: q.plan?.revisable === true, perspectives, smallRuns,
-          ...(got.error ? { error: true } : { decisions: got.decisions, criteria: got.criteria }) }),
-      }));
-      if (payload?.decision === 'retry') return ask(attempt + 1);
-      const decisions = got.decisions || [];
-      const picks = payload?.decisions || validateDecisionPicks(undefined, decisions).picks;
-      if (payload?.decision === 'approve') {
-        // Before the approval resolves: the next node never reads the document without the picks.
-        let stale = false;
-        try {
-          const text = await readFile(q.plan.file, 'utf8');
-          stale = !criteriaCheck(text, { agreed: got.agreed, requireExamples: smallRuns }).ok;
-          if (!stale && decisions.length) await writeFile(q.plan.file, withClarifications(text, decisionClarifications(decisions, picks)), 'utf8');
-        } catch (err) {
-          await appendAudit(this.pipeline.dir, `Approval ${id}: the decisions could not be written (${err.message}); nothing approved.`).catch(() => {});
-          return ask(attempt + 1, { message: 'Could not save your picks. Nothing changed.' });
-        }
-        if (stale) {
-          await appendAudit(this.pipeline.dir, `Approval ${id}: the ${this._recordMarked() && shaperSmallRunsOn() ? 'criteria' : 'requirements'} changed during the hold and their check fails; asking again.`).catch(() => {});
-          return ask(attempt + 1);
-        }
-        if (decisions.length) {
-          // Slice 13 (R-po-3): the words the Decisions tab's rows read; slice 16: shortened until the record fits the cap.
-          const full = pickFacts(decisions, picks);
-          const record = { kind: 'decision', source: 'requirement-picks', actor: this.answeredBy(id) };
-          const base = this._logMeta(record);
-          const meta = base && this._logMeta({ ...record, facts: fitPickFacts(full, (f) => metaFits({ ...base, facts: f })) });
-          await appendAudit(this.pipeline.dir, `Approval ${id}: ${decisions.length} decision(s) recorded.`,
-            { actor: this.answeredBy(id), meta }).catch(() => {});
-        }
-      }
-      return { payload, decisions, picks, id };
-    };
-    return ask(0).then(
-      async ({ payload, decisions, picks, id }) => {
-        if (payload?.decision === 'stop') {
-          this._log('orchestrator', 'info', `approval ${q.id}: stop`);
-          this.stop(this.answeredBy(id));
-          this._scheduler?.abort();
-          return new Promise(() => {});
-        }
-        if (payload?.decision === 'revise') {
-          if (Array.isArray(payload.perspectives)) this._setShapePerspectives(payload.perspectives);
-          const path = join(this.pipeline.dir, `${q.nodeId}-feedback-${q.plan.round}.md`);
-          this._planRevise = { id: q.id, path };
-          const made = decisionClarifications(decisions, picks);
-          const feedback = made.length ? `${payload.feedback}\n\nDecisions made so far:\n\n${made.join('\n')}` : payload.feedback;
-          try { await writeFile(path, renderPlanFeedback(feedback, q.plan.file), 'utf8'); }
-          catch (err) { this._planRevise = null; this._graphError ||= err; throw err; }
-          this._log('orchestrator', 'info', `approval ${q.id}: revise (${path})`);
-          return { decision: 'revise', path };
-        }
-        // C1 (D1): a marked run's approval resolves only once the Prototype step ended, so the Split fires after it.
-        if (payload?.decision === 'approve' && smallRuns) return this._afterRequirements(q);
-        return payload?.decision === 'approve' ? { decision: 'approve' } : payload;
-      },
-      (err) => {
-        if (isPause(err) || this.pauseRequested) this._scheduler?.pause();
-        else this._scheduler?.abort();
-        return new Promise(() => {});
-      },
-    );
-  }
-
-  /** C1 (D1): the Prototype step after agreed requirements; resolves the approval, or stops or pauses like the ask. */
-  async _afterRequirements(q) {
-    let r;
-    try {
-      r = await this._prototypeStep(q);
-    } catch (err) {
-      if (isPause(err) || this.pauseRequested) this._scheduler?.pause();
-      else {
-        // A stop ends the round Design is building too (a pause leaves it: the resume awaits it).
-        const p = this._shapeRec?.prototype;
-        if (this.abort.signal.aborted && p?.state === 'building' && p.buildId) {
-          await Promise.resolve(registryOf({ designBuilds: this.opts.designBuilds || null })?.stopBuild(p.buildId)).catch(() => {});
-        }
-        this._graphError ||= err;
-        this._scheduler?.abort();
-      }
-      return new Promise(() => {});
-    }
-    if (r.state === 'stopped') {
-      this._log('orchestrator', 'info', `prototype ${q.id}: stop`);
-      this.stop(this.answeredBy(this._protoAskId));
-      this._scheduler?.abort();
-      return new Promise(() => {});
-    }
-    return { decision: 'approve' };
-  }
-
-  /** C1: the Prototype step's effects (src/core/shape/prototype-step.mjs). Design through the injected registry or the
-   *  server's (D7); the review and the remark match through the plan review node's agent (D8). */
-  async _prototypeStep(q) {
-    const rec = this._shapeRec;
-    const readReqs = async () => { try { return await readFile(q.plan.file, 'utf8'); } catch { return ''; } };
-    const agreed = criteriaList(await readReqs());
-    const deps = { designBuilds: this.opts.designBuilds || null };
-    const by = this._runStarter();
-    const node = planReviewNode(this.resolved?.template);
-    // Each effect first checks for a pause or a stop, so a paused or stopped run never drives the step on.
-    const live = (fn) => async (...a) => { this._protoCheck(); return fn(...a); };
-    return runPrototypeStep({
-      rec, position: rec.care?.position, agreed, designOn: flagEnabled('design') === true, registry: !!registryOf(deps), criteria: this._recordMarked() && shaperSmallRunsOn(),
-      ask: (moment, view) => this._prototypeAsk(q, moment, view),
-      build: live(async ({ keep }) => {
-        // The design is saved (keep) before the round starts, so a replayed Build never makes a second one.
-        let designId = rec.prototype?.designId;
-        if (!designId) {
-          designId = createPrototypeDesign({ projectKey: this.state.projectKey || null, title: this.state.title || 'Feature', by,
-            models: this.claude?.model ? { model: this.claude.model, effort: this.claude.effort } : null });
-          await keep(designId);
-        }
-        const text = await readReqs();
-        const brief = prototypeBrief({ title: this.state.title, requirements: screenRequirements(criteriaList(text)), examples: criteriaExamples(text),
-          fail: this.claude?.mock === true && process.env.WORCA_MOCK_PROTO_FAIL === '1' });
-        const s = await startPrototypeBuild({ designId, brief, by, deps });
-        return s.refused ? s : { ...s, designId };
-      }),
-      change: live((a) => startPrototypeBuild({ designId: rec.prototype?.designId, instruction: a.instruction, sections: a.sections, needsLead: a.needsLead, by, deps })),
-      // The wait gives way to a pause or a stop at once: the build itself goes on in Design, and a resume awaits it.
-      awaitBuild: live((id) => this._untilPauseOrStop(awaitPrototypeBuild(id, deps))),
-      review: live((r, prior) => this._prototypeReview(node, q, r, prior)),
-      matchRemark: live((said) => this._prototypeRemark(node, q, said)),
-      rewrite: live(async (id, p) => {
-        const out = rewriteRequirement(await readReqs(), id, p);
-        if (!out) return false;
-        await writeFile(q.plan.file, out, 'utf8');
-        return true;
-      }),
-      freeze: live(async (a) => freezePrototype({ designId: rec.prototype?.designId, shownVersion: a.shownVersion, screens: a.screens, pipelineDir: this.pipeline.dir })),
-      // D16: the stashed answer is spent once the step saved what it did with it. A new moment (or review round) is
-      // announced, so the one card re-reads the saved state and draws the working moments live (R-ux-2).
-      persist: async () => {
-        this._protoAnswer = null;
-        const out = await this._persist();
-        const p = rec.prototype || {};
-        const key = `${p.state}|${p.reviewRounds}|${p.buildId || ''}`;
-        if (key !== this._protoShown) { this._protoShown = key; this._emit('shape-prototype', { pipelineId: this.state.id, state: p.state }); }
-        return out;
-      },
-      // D7: a line that follows an answer is recorded as the answerer's (Away mode too); the step's own lines as Worca's.
-      audit: (text, { kind = 'event', answered = false } = {}) => appendAudit(this.pipeline.dir, text, { meta: this._logMeta({ kind, source: 'prototype',
-        ...(answered ? { actor: this.answeredBy(this._protoAskId) } : { by: 'worca' }) }) }).catch(() => {}),
-    });
-  }
-
-  /** C1: throws the stop or the pause that landed, so the Prototype step goes no further. */
-  _protoCheck() {
-    if (this.abort.signal.aborted) throw abortError('stopped');
-    if (this.pauseRequested) throw pauseErr();
-  }
-
-  /** C1: `work`, or the stop or the pause, whichever lands first. */
-  _untilPauseOrStop(work) {
-    const sigs = [this.abort.signal, this.pauseAbort.signal];
-    let off = () => {};
-    const halted = new Promise((_, reject) => {
-      const on = () => { try { this._protoCheck(); } catch (err) { reject(err); } };
-      for (const sg of sigs) sg.addEventListener('abort', on, { once: true });
-      off = () => { for (const sg of sigs) sg.removeEventListener('abort', on); };
-    });
-    return Promise.race([work, halted]).finally(off);
-  }
-
-  /** C1 (D15, D16): one `prototype` ask. An answer is stashed before the first await, keyed by the moment, the saved
-   *  record's time and the version shown, so a pause right after it replays it instead of losing it. */
-  async _prototypeAsk(q, moment, view) {
-    const key = `${moment}|${this._shapeRec?.prototype?.at || ''}|${view.version ?? ''}`;
-    if (this._protoAnswer?.key === key) return this._protoAnswer.payload;
-    this._protoAnswer = null;
-    this._protoSeq += 1;
-    // The round and the saved record's time keep the id unique across a resume, which counts from 1 again.
-    const at = String(this._shapeRec?.prototype?.at || '').replace(/\D/g, '');
-    const id = `proto-${q.nodeId}-${this._shapeRec?.prototype?.round ?? 0}-${at}-${this._protoSeq}`;
-    this._protoAskId = id;
-    // D17: each screen's pieces, read here as plain words, so the card never needs the agent's HTML.
-    const screens = await Promise.all((view.screens || []).map(async (sc) => {
-      let html = '';
-      if (view.designId && /^[a-z][a-z0-9-]{0,31}$/.test(sc.section)) { try { html = await readFile(join(designWorkDir(view.designId), 'sections', sc.section, 'index.html'), 'utf8'); } catch { html = ''; } }
-      return { ...sc, pieces: piecesOf(html) };
-    }));
-    const payload = await this._enqueueAsk(() => this._ask({ id, kind: PROTOTYPE_ASK_KIND, nodeId: q.nodeId, executionId: q.executionId,
-      prototype: { moment, ...view, screens }, validate: (raw) => validatePrototypeAnswer(raw, moment) }));
-    this._protoAnswer = { key, payload };
-    return payload;
-  }
-
-  /** The next free ordinal of a slice spawn kind under the run (its execution ids stay unique across a resume). */
-  _nextSliceOrdinal(prefix) {
-    return this.state.steps.filter((s) => typeof s.key === 'string' && s.key.includes(`:${prefix}-`)).length + 1;
-  }
-
-  /** C1 (D8, D9): one Thorough review round of the built prototype by Design and Product. */
-  async _prototypeReview(node, q, r, prior) {
-    if (!node) {
-      await appendAudit(this.pipeline.dir, 'Prototype not reviewed: this workflow has no plan review step.').catch(() => {});
-      return [];
-    }
-    const n = this._nextSliceOrdinal('prototype-review');
-    const out = join(this.pipeline.dir, `prototype-review-${n}.json`);
-    const p = this._shapeRec.prototype || {};
-    const brief = prototypeReviewBlock({ dir: designDistDir(p.designId), requirements: q.plan.file, screens: p.screens || [], out, round: r, prior })
-      + mockMarkers({ MOCK_PROTO_REVIEW: out, MOCK_PROTO_ROUND: r }) + '\n\n';
-    const raw = await this._spawnSliceAgent({ roleNode: node, parentExecutionId: q.executionId, ordinal: n, taskId: `prototype-review-${n}`,
-      brief, out, auditLine: (model) => `Prototype review round ${r}: Design and Product on ${model}.` });
-    return normalizeReview(raw);
-  }
-
-  /** C1 (D10): the one requirement a remark changes, with its proposed text and example, or null. */
-  async _prototypeRemark(node, q, said) {
-    let list = [];
-    try { list = criteriaList(await readFile(q.plan.file, 'utf8')); } catch { list = []; }
-    const ids = list.map((c) => c.id);
-    const target = remarkTarget(said, ids);
-    if (!node || !ids.length) return null;
-    const n = this._nextSliceOrdinal('prototype-remark');
-    const out = join(this.pipeline.dir, `prototype-remark-${n}.json`);
-    const screenIds = this._shapeRec.prototype?.screenIds || [];
-    const brief = prototypeRemarkBlock({ remark: said, requirements: q.plan.file, ids, target, out })
-      + mockMarkers({ MOCK_PROTO_REMARK: out, MOCK_PROTO_IDS: target || [...screenIds, ...ids].join(',') }) + '\n\n';
-    const raw = await this._spawnSliceAgent({ roleNode: node, parentExecutionId: q.executionId, ordinal: n, taskId: `prototype-remark-${n}`,
-      brief, out, auditLine: (model) => `Prototype remark matched on ${model}.` });
-    const p = validRemarkProposal(raw, target ? [target] : ids);
-    return p ? { ...p, was: list.find((c) => c.id === p.id)?.text || '' } : null;
-  }
-
-  /** C1 (D14): the confirmed prototype of a run whose slice owns a screen requirement, staged once into its own folder. */
-  async _shapePrototypeCtx() {
-    if (this._protoCtx !== undefined) return this._protoCtx;
-    const sl = this.runShape?.slice;
-    let out = null;
-    const own = sl?.index === 1 && !!this._shapeRec?.prototype;
-    const rec = own ? normalizePrototype(this._shapeRec.prototype) : prototypeOfFeature(sl?.feature);
-    if (rec?.state === 'confirmed' && rec.ref) {
-      const ids = sliceRequirementIds(sl).filter((id) => rec.screenIds.includes(id));
-      if (ids.length) {
-        // security: the frozen folder must be unchanged since the confirm (its digest) and, for a feature's record, sit in
-        // the feature's origin run.
-        const origin = own ? null : originPipelineOfFeature(sl?.feature);
-        const dir = stagePrototypeForRun({ ref: rec.ref, pipelineDir: this.pipeline.dir, originPipelineId: origin });
-        if (dir) out = { dir, ids };
-        else await appendAudit(this.pipeline.dir, 'The confirmed prototype is gone: this run goes on without it.').catch(() => {});
-      }
-    }
-    this._protoCtx = out;
-    return out;
-  }
-
-  /** #990 slice 3 (D9): the approved plan keeps the person's conflict picks in its Clarifications (idempotent across a
-   *  re-asked approval), one audit line per conflict. A failed write is audited and never blocks the approval. */
-  async _recordConflictPicks(q, conflicts, picks = []) {
-    if (!conflicts.length) return;
-    const lines = conflictClarifications(conflicts, picks);
-    if (lines.length && q.plan?.file) {
-      try { await writeFile(q.plan.file, withClarifications(await readFile(q.plan.file, 'utf8'), lines), 'utf8'); } catch (err) {
-        await appendAudit(this.pipeline.dir, `Plan approval: the decisions could not be written to the plan (${err.message}).`).catch(() => {});
-      }
-    }
-    for (const c of conflicts) {
-      const p = (picks || []).find((x) => x.id === c.id);
-      await appendAudit(this.pipeline.dir, p ? `Plan approval: ${c.id} decided: ${p.choice}.` : `${c.id} left undecided at approval`).catch(() => {});
-    }
-  }
-
-  _shapePerspectives() {
-    return Array.isArray(this.runShape?.perspectives) ? [...this.runShape.perspectives] : [...DEFAULT_PERSPECTIVES];
-  }
-
   /** Slice 3: the primary project's house brief for the Project fit reviewer, rebuilt only when a source hash changed.
    *  '' when there is none or the build fails: a broken source never stops a review. */
   async _fitHouseBrief() {
@@ -2316,662 +1503,13 @@ export class GraphOrchestrator extends RunHarness {
     try { return (await ensureHouseBrief({ projectKey: m.projectKey, projectDir: m.projectDir })).brief || ''; } catch { return ''; }
   }
 
-  /** Update plan (S5): the next Planner/Refine prompt and shape check use the new list; the resume point keeps it. */
-  _setShapePerspectives(perspectives) {
-    this.runShape = { ...(this.runShape || {}), perspectives: [...perspectives] };
-    if (this.state.shaping) this.state.shaping.perspectives = [...perspectives];
-  }
-
-  /** One version row per plan ask; a resume re-raises the same round, which replaces its row. */
-  _shapingRound(q, check, coverage = null) {
-    const s = this.state.shaping;
-    if (!s) return;
-    const row = { round: q.plan?.round ?? 0, file: q.plan?.file ?? null,
-      passed: Number.isFinite(check?.passed) ? check.passed : null, total: Number.isFinite(check?.total) ? check.total : null,
-      decision: null, ...(coverage ? { coverage: { ok: coverage.ok, passed: coverage.passed, total: coverage.total } } : {}) };
-    const i = s.rounds.findIndex((r) => r.round === row.round);
-    if (i >= 0) s.rounds[i] = row; else s.rounds.push(row);
-    // A person's approve answered just before a pause is not replayed: the resume re-asks the same round. Drop the stale
-    // `approved`, or the run card would show "while shaping" over an open plan ask.
-    if (s.approved && s.approved.round === row.round) s.approved = null;
-    this._emit('state', this.getState());
-  }
-
-  _shapingDecision(q, payload) {
-    const s = this.state.shaping;
-    const d = payload?.decision;
-    if (!s || (d !== 'approve' && d !== 'revise' && d !== 'stop')) return;   // 'withdrawn' (End) records nothing
-    const row = s.rounds.find((r) => r.round === q.plan?.round);
-    if (row) {
-      row.decision = d;
-      if (d === 'revise') row.feedback = String(payload.feedback || '').slice(0, SHAPING_FEEDBACK_PREVIEW);
-    }
-    if (d === 'approve') s.approved = { round: q.plan?.round ?? null, file: q.plan?.file ?? null };
-    this._emit('state', this.getState());
-  }
-
-  /** L2: the Planner may write an outline only on its first execution in a shaped, single-project, unsliced run. */
-  _slicingOffered() {
-    const s = this.runShape;
-    return Boolean(s) && s.slices !== 'off' && !s.slice && !this.isWorkspace && !this._slicingDone
-      && !this.state.shaping?.outline?.decided;
-  }
-
-  /** Small runs: a re-plan that carried requirements but ended unsliced (Don't slice, or a one-slice, unreadable or flat
-   *  outline). There is no feature to carry them into, so from here on no node has the list: the run is the plain Shaper's. */
-  _unslicedReplan() {
-    const s = this.runShape;
-    return Boolean(s?.replaces) && !s.slice && SHAPE_SLICE_REQ_WORKFLOW_IDS.includes(this.workflowId) && !this._slicingOffered();
-  }
-
-  async _shapeSliceCtx(nc, ctx) {
-    const out = {};
-    const scope = await this._shapeSliceScope();
-    if (scope) out.shapeSliceScope = scope;
-    // D19: a stale outline-change.md from an earlier spawn is not this Planner's. state.shaping.rounds are the PLAN
-    // rounds: once a person was shown a plan in this run, the file is kept, so a revised plan still stops and says why.
-    if (nc.key === SLICE_PLANNER_KEY && this.runShape?.slice?.index > 1 && !ctx.resumeSessionId
-      && !(this.state.shaping?.rounds?.length)) {
-      await rm(join(this.pipeline.dir, OUTLINE_CHANGE_FILE), { force: true });
-    }
-    if (nc.key !== SLICE_PLANNER_KEY) return out;
-    // F25: ctx is rebuilt after a pause, so the Don't slice note comes from the saved shaping state, not from ctx.
-    if (this.state.shaping?.outline?.decided === 'flat') out.shapeOutlineNote = { decision: 'flat' };
-    if (this._slicingOffered()) {
-      const file = join(this.pipeline.dir, OUTLINE_FILE);
-      const rounds = this.state.shaping?.outline?.rounds || [];
-      // _execCtx already took this execution's paused session (ctx.resumeSessionId, orchestrator.mjs:1600): the
-      // outline it wrote before the pause, if any, is this Planner's own and must be kept.
-      const resuming = Boolean(ctx.resumeSessionId);
-      // A file left from an earlier spawn must not be read as this Planner's outline. Keep it once a round was
-      // asked (the loop re-asks that outline after a pause, F25) or when the paused session resumes.
-      // B4: an outline the Split's challenge already looked at is kept too.
-      const challenged = Boolean(this.state.shaping?.outline?.challenge?.rounds?.length);
-      if (!rounds.length && !resuming && !challenged) await rm(file, { force: true });
-      out.shapeSlicing = { file, size: this.runShape?.size || null, ...(ctx.bindings?.requirements?.path ? { requirements: true } : {}),
-        ...splitRules(this._shapeRec) };
-      // B4 (D9): a pause during an internal refine: this spawn is that refine, with the objections as its revise note.
-      const refining = this.state.shaping?.outline?.challenge?.refining;
-      if (refining && !rounds.length) {
-        out.shapeOutlineNote = { decision: 'revise', feedback: refining };
-        out.splitRefineRestored = true;
-      }
-      // A pause during a revise spawn: put the person's feedback back, and the asked round's baseline (D11).
-      const last = rounds[rounds.length - 1];
-      if (last?.decision === 'revise') out.shapeSlicing.baseline = this._outlineBaseline();
-      if (last?.decision === 'revise' && this._outlineRevise) out.shapeOutlineNote = { decision: 'revise', feedback: this._outlineRevise };
-    }
-    return out;
-  }
-
-  /** D19: the feature's Clarify answers for a later slice; empty when they cannot be read (Clarify is skipped anyway). */
-  _featureClarify(featureId = this.runShape.slice.feature) {
-    try { return featureClarify(featureId) || { questions: null, answers: null }; }
-    catch (err) { this._log('orchestrator', 'warn', `slice clarify: cannot read the feature's answers: ${err?.message || err}`); return { questions: null, answers: null }; }
-  }
-
-  /** L6: slice k's scope: the outline and what the earlier slices changed, read once per run (D14). */
-  async _shapeSliceScope() {
-    const sl = this.runShape?.slice;
-    if (!sl?.outline) return null;
-    if (this._sliceScopeCache) return this._sliceScopeCache;
-    let earlier = [];
-    if (sl.index > 1) {
-      try { earlier = await earlierSliceChanges(sl.feature, sl.index); }
-      catch (err) { this._log('orchestrator', 'warn', `slice scope: cannot read the earlier slices: ${err?.message || err}`); }
-    }
-    let notes = [];
-    if (sl.index > 1) {
-      try { notes = featureNotes(sl.feature, sl.index); }
-      catch (err) { this._log('orchestrator', 'warn', `slice scope: cannot read the feature's notes: ${err?.message || err}`); }
-    }
-    this._sliceScopeCache = { index: sl.index, total: sl.total, outline: sl.outline, earlier, notes,
-      ...(sl.index > 1 ? { outlineChangeFile: join(this.pipeline.dir, OUTLINE_CHANGE_FILE) } : {}) };
-    return this._sliceScopeCache;
-  }
-
-  /** D19: the Planner's note that this slice cannot be built as outlined, or null. */
-  async _outlineChangeText() {
-    if (!(this.runShape?.slice?.index > 1)) return null;
-    try { const t = (await readFile(join(this.pipeline.dir, OUTLINE_CHANGE_FILE), 'utf8')).trim(); return t ? t.slice(0, 4000) : null; }
-    catch { return null; }
-  }
-
-  /**
-   * Spec §3.8, L1: in slicing mode the Planner either writes its plan (no outline: it chose not to slice) or writes
-   * slices.json and stops. Ask a person, then resume the SAME session (as _questionsLoop does): slice 1's plan, the
-   * whole task (flat), or a rewritten outline (revise, at most OUTLINE_ROUNDS_MAX rounds). --yes never answers it (F3);
-   * Away mode answers it (planRule).
-   */
-  async _outlineLoop(nc, ctx, firstResult) {
-    let result = firstResult;
-    if (!ctx.shapeSlicing) return result;
-    const file = ctx.shapeSlicing.file;
-    const label = nc.meta?.displayName || nc.key || ctx.nodeId;
-    let error = null;
-    let carried = null;                                     // the edits of an approval whose feature creation failed
-    let carriedEach = null;                                 // and its Ask me before each run choice
-    let retry = 0;
-    const agreed = await this._outlineAgreed(ctx);
-    // A3: the split rules the Planner's prompt named (read once per spawn, into ctx.shapeSlicing), so they never disagree.
-    const rules = ctx.shapeSlicing.smallRuns ? { smallRuns: true, care: ctx.shapeSlicing.care } : {};
-    const keptRoles = this._keptConfirmed(agreed);
-    let classified = null;                                  // the spawn result whose outlineState was acted on
-    // B4 (D9): this execution's first spawn re-ran an internal refine a pause cut short: that refine is done.
-    if (ctx.splitRefineRestored && this.state.shaping?.outline?.challenge) {
-      this.state.shaping.outline.challenge.refining = null;
-      ctx.splitRefineRestored = false;
-      await this._persist();
-    }
-    for (;;) {
-      this._checkAbort();
-      // D10: the executor classified the outline file after the spawn (outline-file.mjs); a feature-creation retry
-      // re-asks without a spawn, so a result is acted on once.
-      const state = result !== classified ? result?.outlineState : null;
-      classified = result;
-      if (state === 'flat') {                               // the Planner wrote its plan instead (also after a revise)
-        this._slicingDone = true;
-        this._retireOrphanFeature();
-        if (this.state.shaping?.outline?.rounds?.length) this._shapingOutlineDecision(null, { decision: 'flat' });
-        return result;
-      }
-      if (state === 'unchanged') await appendAudit(this.pipeline.dir, `${label}: The planner left the outline unchanged.`).catch(() => {});
-      let raw = null;
-      try { raw = JSON.parse(await readFile(file, 'utf8')); } catch (err) {
-        if (err?.code === 'ENOENT') {                       // defensive: the executor's outlineState says flat first
-          this._slicingDone = true;
-          this._retireOrphanFeature();
-          if (this.state.shaping?.outline?.rounds?.length) this._shapingOutlineDecision(null, { decision: 'flat' });
-          return result;
-        }
-        raw = { error: err?.message || String(err) };
-      }
-      const read = normalizeOutline(keepConfirmed(raw, keptRoles), { agreed, ...rules });
-      if (!read.ok || read.outline.slices.length < 2) {
-        await appendAudit(this.pipeline.dir, `${label}: ${read.ok ? 'a one-slice outline' : `an unreadable outline (${read.error})`}; planning the whole task.`).catch(() => {});
-        this._retireOrphanFeature();
-        this._shapingOutlineDecision(null, { decision: 'flat' });
-        return this._resumeOutline(nc, ctx, { decision: 'flat' });
-      }
-      const outline = read.outline;
-      // An undecided last round is re-asked under its own number: after a pause (F25), or after a failed
-      // feature creation (then with the -e<retry> suffix). Only a decided round moves the count on.
-      const rounds = this.state.shaping?.outline?.rounds || [];
-      // B4 (D10): the roles challenge the split once per run, before the first Split ask. A refine may change the
-      // outline or plan it as one: the loop classifies its result again.
-      if (rules.smallRuns && !rounds.length && this.state.shaping && !this.state.shaping.outline?.challenge?.done) {
-        const ch = await this._splitChallenge(nc, ctx, file);
-        if (ch.result) result = ch.result;
-        continue;
-      }
-      const last = rounds[rounds.length - 1];
-      const reasked = Boolean(last && last.decision == null);
-      const round = reasked ? last.round : rounds.length + 1;
-      const check = checkSlices(outline, rules);
-      const revisable = splitRevisable(round, outline, rules);       // B4 (D19): a refused split stays revisable longer
-      const split = rules.smallRuns ? await this._splitAskFields(ctx) : null;
-      const id = `plan-outline-${ctx.nodeId}-${round}${retry ? `-e${retry}` : ''}`;
-      // D9: what was asked, so a revise spawn can tell an edited outline from an untouched one and a fresh plan from a stale one.
-      this._shapingOutlineRound({ round, outline, check, sha: await fileSha(file), planSha: await fileSha(planOutputOf(ctx.outputs)) });
-      if (!reasked) await appendAudit(this.pipeline.dir, `${label} proposed ${outline.slices.length} slices (outline round ${round}).`).catch(() => {});
-      const payload = await this._enqueueAsk(() => this._ask({
-        id, kind: PLAN_ASK_KIND, nodeId: ctx.nodeId, executionId: ctx.executionId,
-        plan: { nodeId: ctx.nodeId, port: 'outline', file, round, revisable, check,
-          perspectives: this._shapePerspectives(), outline, ...(error ? { error } : {}), ...(carried ? { edits: carried } : {}),
-          ...(carriedEach === true ? { approveEach: true } : {}),          // the card's switch as it was (D19: off by default)
-          ...(split || {}) },
-        validate: (r) => validateOutlineAnswer(r, { outline, revisable, rules, open: split?.challenge.open || 0 }),
-      }));
-      this._checkAbort();
-      const by = this.answeredBy(id);
-      const d = payload?.decision;
-      if (d === 'withdrawn' || !d) return result;          // End arrived (_dismissPendingAsk): never respawn the Planner
-      // The decision's audit line is _auditDecision's (answer(), F32): no second line here.
-      if (d === 'stop') { this._retireOrphanFeature(); this._shapingOutlineDecision(round, payload); this.stop(by); this._checkAbort(); return result; }
-      if (d === 'revise') {
-        this._shapingOutlineDecision(round, payload);
-        this._outlineRevise = payload.feedback;             // rides the resume point: a pause mid-revise keeps it
-        error = null; carried = null; carriedEach = null; retry = 0;
-        result = await this._resumeOutline(nc, ctx, payload);
-        continue;
-      }
-      if (d !== 'approve') {
-        this._retireOrphanFeature();
-        this._shapingOutlineDecision(round, { decision: 'flat' });
-        return this._resumeOutline(nc, ctx, { decision: 'flat' });
-      }
-      const applied = applyOutlineEdits(outline, payload.edits || []);      // validated already: ok
-      applied.outline = settleLeftOut(applied.outline);                     // an id no slice placed is left out
-      if (applied.outline.slices.length < 2) {
-        this._retireOrphanFeature();
-        this._shapingOutlineDecision(round, { decision: 'flat' });
-        return this._resumeOutline(nc, ctx, { decision: 'flat' });
-      }
-      // B4 (D12): defence in depth: the validator already refused a split that fails a non-waivable rule.
-      const refusal = splitApproveError(outline, payload.edits, rules);
-      if (refusal) { error = refusal; carried = payload.edits?.length ? payload.edits : null; retry += 1; continue; }
-      let feature;
-      const featureId = newFeatureId();
-      const base = await this._sliceRequestBase(featureId);
-      try {
-        feature = createSliceFeature({
-          id: featureId, pipelineId: this.pipeline.id, projectDir: this.projectDir, title: this.state.title || 'Feature',
-          outline: applied.outline, proposed: outline.slices.length, merges: applied.merges, removals: applied.removals,
-          approveEach: payload.approveEach === true, perspectives: this._shapePerspectives(),
-          workflowId: this._shapePerspectives().includes('ux') ? SHAPE_UX_WORKFLOW_ID : SHAPE_WORKFLOW_ID,
-          base, replaces: this.runShape?.replaces || null, startedBy: this._runStarter(), pr: this._featurePr(),
-          // B2 (D10, d-3): the marker, not the live flag, decides whether the feature records its Care.
-          care: this._shapeRec?.care || null, smallRuns: this._shapeRec?.smallRuns === true,
-          // From the outline with the person's edits (a `confirm` edit changes the role). Always an object for a marked run:
-          // null would keep the replaced feature's roles.
-          requirementKinds: this._shapeRec?.smallRuns === true ? confirmedKindsOf(applied.outline) : null,
-        });
-      } catch (err) {
-        removeFeatureFiles(featureId);   // the copies staged for a feature that does not exist
-        this._log('orchestrator', 'warn', `slices: cannot create the feature: ${err?.message || err}`);
-        error = `Could not set up the later slices: ${err?.message || err}. Try again, or choose Don't slice.`;
-        carried = payload.edits?.length ? payload.edits : null;   // the card starts from them again (plan.edits)
-        carriedEach = payload.approveEach === true;               // and from the switch as it was (plan.approveEach)
-        retry += 1;
-        continue;
-      }
-      this._outlineRevise = null;
-      // The file becomes the approved outline only once the feature exists: a failed creation re-asks the outline
-      // the person saw, and plan.edits puts their merges and removals back on the card.
-      await writeFile(file, JSON.stringify(applied.outline, null, 2) + '\n', 'utf8')
-        .catch((err) => this._log('orchestrator', 'warn', `slices: cannot write the approved outline: ${err?.message || err}`));
-      this._shapingOutlineDecision(round, payload);
-      const kept = keptObjections(payload, split);                    // B4 (D20): the decision round's kept count
-      if (kept) { const row = this.state.shaping?.outline?.rounds?.find((r) => r.round === round); if (row) row.openObjections = kept; }
-      this.runShape = { ...this.runShape, slice: { feature: feature.id, index: 1, total: feature.total, outline: applied.outline } };
-      if (this.state.shaping) this.state.shaping.feature = { id: feature.id, index: 1, total: feature.total };
-      this._sliceScopeCache = null;
-      await this._careOriginRun();
-      this._emit('state', this.getState());
-      this._emit('shape-feature', { id: feature.id });
-      // F47: hosts still pointed at the re-planned feature now follow replaced_by to this one: repaint them too.
-      if (this.runShape?.replaces) this._emit('shape-feature', { id: this.runShape.replaces });
-      return this._resumeOutline(nc, ctx, payload);
-    }
-  }
-
-  /** Small runs: the requirements a person confirms that a marked re-plan carried over, with the replaced feature's role:
-   *  the outline keeps them whatever the Planner wrote (a person's `confirm` edit still wins). [] for any other run. */
-  _keptConfirmed(agreed) {
-    const replaces = this.runShape?.replaces;
-    if (!replaces || this._shapeRec?.smallRuns !== true || !SHAPE_SLICE_REQ_WORKFLOW_IDS.includes(this.workflowId)) return [];
-    const ids = new Set(agreed.map((a) => a.id));
-    try { return carriedRequirements(replaces).confirmed.filter((c) => ids.has(c.id)); }
-    catch (err) { this._log('orchestrator', 'warn', `slices: cannot read the replaced feature's requirements: ${err?.message || err}`); return []; }
-  }
-
-  /** D14: every agreed requirement id of the feature, for the planner's and refiner's numbering and `Covers:` lines: a slice
-   *  run's outline (all slices', not only its own), else the bound requirements file. [] when there are none. */
-  async _shapeAgreedIds(ctx) {
-    const agreed = this.runShape?.slice?.outline?.agreed;
-    if (Array.isArray(agreed) && agreed.length) return agreed.map((a) => a.id).filter(Boolean);
-    return (await this._outlineAgreed(ctx)).map((c) => c.id);
-  }
-
-  /** The agreed criteria the Planner's `requirements` input holds, for the outline; [] without one or when unreadable. */
-  async _outlineAgreed(ctx) {
-    const path = ctx.bindings?.requirements?.path;
-    if (!path) return [];
-    try {
-      const text = await readFile(path, 'utf8');
-      const list = criteriaList(text);
-      // Small runs C2 (D11): a marked run's outline keeps each requirement's example, so its slice briefs carry it.
-      if (!this._shapeRec?.smallRuns) return list;
-      const examples = criteriaExamples(text);
-      return list.map((c) => (examples.get(c.id) ? { ...c, example: examples.get(c.id) } : c));
-    } catch (err) {
-      this._log('orchestrator', 'warn', `slices: cannot read the agreed requirements: ${err?.message || err}`);
-      return [];
-    }
-  }
-
-  /** #990 s5 (D1): an implementer below a plan approval stop — a code side-effect node whose `plan` input is wired from a
-   *  node with an `approve` plan config, in a run whose approval stops are armed. Slices, role slices and fix-mode
-   *  executions never raise one. */
-  _planConcernCtx(nc, ctx) {
-    if (!this.runShape || nc.meta?.sideEffect !== 'code' || ctx.slice || ctx.role || ctx.bindings?.fix) return null;
-    const tpl = this.resolved?.template || {};
-    const wire = (tpl.wires || []).find((w) => w.to?.node === ctx.nodeId && w.to?.port === 'plan');
-    const src = wire && (tpl.nodes || []).find((n) => n.id === wire.from.node);
-    if (src?.config?.approve?.kind !== PLAN_ASK_KIND) return null;
-    return { file: join(this.pipeline.dir, planConcernFileName(ctx.nodeId, ctx.ordinal)), approvalNodeId: src.id };
-  }
-
-  /** True when concern `id` was already decided as Approve (by a person, Away mode or --yes): its execution is the override re-run. */
-  _planConcernOverridden(id) {
-    return this._planConcernSeen[id] === 'decided' && this._planConcernHeld?.id === id
-      && (this.auto || (this._planConcernAnswer?.id === id && this._planConcernAnswer.payload?.decision === 'approve'));
-  }
-
-  /** D8: { none, stale? } | { concern } | { error }. Containment first (a symlink is resolved before anything is
-   *  trusted), then freshness of the REAL file, then the contract. */
-  async _readPlanConcern(file, sinceMs) {
-    const real = await realpath(file).catch(() => null);
-    if (!real) return { none: true };                           // not written (or a dangling link)
-    const root = await realpath(this.pipeline.dir).catch(() => null);
-    if (!root || !real.startsWith(root + sep)) return { error: 'outside the pipeline dir' };
-    const st = await stat(real).catch(() => null);
-    if (!st || (Number.isFinite(sinceMs) && st.mtimeMs < sinceMs)) return { none: true, stale: Boolean(st) };
-    let raw;
-    try { raw = JSON.parse(await readFile(real, 'utf8')); } catch (err) { return { error: `unreadable: ${err?.message || err}` }; }
-    const n = normalizePlanConcern(raw);
-    return n.ok ? { concern: n.concern } : { error: n.error };
-  }
-
-  /** #990 s5: the implementer said the plan's design is wrong. Re-raise the plan approval (kind 'plan', a `concern`
-   *  field): Ask for changes (revise) rewinds to the Planner (D4); Approve builds as written (D5). A concern always
-   *  stops (D7); --yes overrides it without an ask (D6), and Away mode approves the ask and flags it (planRule). */
-  async _planConcernLoop(nc, ctx, result) {
-    const pc = ctx.planConcern;
-    if (!pc || result?.paused || result?.error) return result;
-    const label = nc.meta?.displayName || nc.key || ctx.nodeId;
-    const id = planConcernAskId(ctx);
-    const read = await this._readPlanConcern(pc.file, ctx.startedMs);
-    // A resumed execution gets a new startedMs and its resumed session need not write the file again: the concern
-    // read before the pause is carried in the resume point (D9).
-    const held = read.none && this._planConcernHeld?.id === id ? this._planConcernHeld.concern : null;
-    if (read.none && !held) {
-      if (read.stale) this._log('orchestrator', 'info', `${label}: ${pc.file} predates this execution; not read`);
-      return result;
-    }
-    if (!held && !read.concern) {
-      await appendAudit(this.pipeline.dir, `${label}: plan-concern.json ignored (${read.error}).`).catch(() => {});
-      return result;
-    }
-    const concern = held || read.concern;
-    this._planConcernHeld = { id, concern };         // before any await: the pause window (graph-ask-kind-traps)
-    const planFile = ctx.bindings?.plan?.path ?? null;
-    const round = this._graphSnapshot?.approvalRounds?.[pc.approvalNodeId] || 1;
-    if (!this._planConcernSeen[id]) {                // a resumed execution raises the same id again: audit it once
-      this._planConcernSeen[id] = 'raised';
-      await appendAudit(this.pipeline.dir, `${label} raised a plan concern: "${concern.title}".`).catch(() => {});
-    }
-    const decided = this._planConcernSeen[id] === 'decided';
-    // Small runs C3 (D4): a marked run settles a first plain concern (the Planner re-plans with it); a second one from
-    // this node after an earlier was decided, or a requirement concern, is a stop.
-    const marked = this._smallRunsMarked && !this.auto;
-    const prefix = `plan-concern-${ctx.nodeId}-`;
-    const decidedBefore = Object.entries(this._planConcernSeen).some(([k, v]) => k !== id && k.startsWith(prefix) && v === 'decided');
-    const stop = marked ? concernStop({ run: this._stopRun(), concern, nodeId: ctx.nodeId, decidedBefore, criteria: this._recordMarked() && shaperSmallRunsOn() }) : null;
-    let payload;
-    if (this.auto) {
-      payload = { decision: 'approve' };
-      if (!decided) await appendAudit(this.pipeline.dir,
-        `Plan concern overridden automatically (--yes): "${concern.title}". ${label} builds the plan as written.`).catch(() => {});
-    } else if (this._planConcernAnswer?.id === id) {
-      payload = this._planConcernAnswer.payload;     // answered just before a pause (D9): replay, never re-ask
-      this._log('orchestrator', 'info', `plan concern ${id}: ${payload?.decision} replayed after a pause`);
-    } else if (marked && !stop) {
-      payload = { decision: 'revise', feedback: SETTLED_CONCERN_FEEDBACK };
-      this._planConcernAnswer = { id, payload };     // before any await: a resume replays it without a second line
-      await appendAudit(this.pipeline.dir, settledLine('concern'),
-        { meta: this._logMeta({ kind: 'decision', source: 'settled', by: 'worca', facts: { settled: 'concern' } }) }).catch(() => {});
-    } else {
-      this._planConcernAnswer = null;               // a different id: the stash is stale
-      const perspectives = this._shapePerspectives();
-      payload = await this._enqueueAsk(() => this._ask({
-        id, kind: PLAN_ASK_KIND, nodeId: ctx.nodeId, executionId: ctx.executionId, concern, ...(stop ? { stop } : {}),
-        plan: { nodeId: pc.approvalNodeId, port: 'plan', file: planFile, round, revisable: true, perspectives },
-        validate: (raw) => validatePlanAnswer(raw, { revisable: true, perspectives, smallRuns: this._shapeRec?.smallRuns === true }),
-      }));
-      this._planConcernAnswer = { id, payload };     // before any await: the pause window (graph-ask-kind-traps)
-      if (stop) await this._afterStopAnswer(id, stop, payload, { ask: 'concern' });
-    }
-    this._checkAbort();
-    const d = payload?.decision;
-    if (d === 'withdrawn' || !d) return result;
-    if (d === 'stop') { this.stop(this.answeredBy(id)); this._checkAbort(); return result; }
-    this._planConcernSeen[id] = 'decided';
-    if (d === 'revise' && payload.source === 'requirement' && stop?.change) this._takeRequirementChange(stop.change);
-    if (d === 'revise') {
-      const path = join(this.pipeline.dir, `plan-concern-feedback-c${ctx.ordinal}.md`);
-      // A stop's Re-plan already carries the concern's section (run-stops.mjs): it is written once.
-      const section = concernFeedbackSection(concern);
-      await writeFile(path, renderPlanFeedback(payload.feedback, planFile) + (payload.feedback.includes(section.trim()) ? '' : section), 'utf8');
-      return { ...result, reviseApproval: { path } };
-    }
-    ctx.planConcern = null;                          // the re-run cannot raise a second concern (D5)
-    ctx.planConcernOverride = concern;
-    const step = this.state.steps.find((s) => s.key === ctx.executionId);
-    if (step?.sessionId) ctx.resumeSessionId = step.sessionId;
-    return this._runNodeAttempts(nc, ctx);
-  }
-
-  /** L5: a feature created before a crash, for an outline that was then offered again and not approved. */
-  _retireOrphanFeature() {
-    try {
-      if (retireFeaturesOf(this.pipeline.id, { by: this._runStarter() }) > 0) this._emit('state', this.getState());
-    } catch (err) { this._log('orchestrator', 'warn', `slices: cannot retire an earlier feature: ${err?.message || err}`); }
-  }
-
-  /** The run's saved PR-when-done decision as the feature keeps it. Read from the row, so a resume and the carried-edits retry see it too. */
-  _featurePr() {
-    const pa = readRunPrAuto(this.pipeline.id);
-    return pa ? { open: pa.open, slices: pa.slices ?? 'each', source: pa.source } : null;
-  }
-
-  /** F37: who started this run. A resumed orchestrator has no opts.startedBy (ui/server.mjs:4333-4340); the harness
-   *  reads the pipelines row first, the same way it does at run-harness.mjs:1711, 2169. */
-  _runStarter() {
-    return this.resumeOpts?.row?.started_by ?? this.opts.startedBy ?? null;
-  }
-
-  /** Resume the Planner's session with the decision (F2: the prompt is rebuilt from ctx on every spawn). */
-  async _resumeOutline(nc, ctx, payload, { baseline } = {}) {
-    const d = payload?.decision;
-    // D9: the outline file stays for the Planner to edit; the asked round's shas tell an edit from an untouched file.
-    // B4: an internal refine (no person round yet) passes the shas it was asked about.
-    if (d === 'revise') ctx.shapeSlicing.baseline = baseline !== undefined ? baseline : this._outlineBaseline();
-    else { ctx.shapeSlicing = null; this._slicingDone = true; this._outlineRevise = null; }
-    if (this._unslicedReplan()) {                           // this execution was bound before the decision
-      const { requirements, ...bindings } = ctx.bindings || {};
-      Object.assign(ctx, { bindings, shapeAgreedIds: [] });
-    }
-    ctx.shapeOutlineNote = d === 'flat' ? { decision: 'flat' } : d === 'revise' ? { decision: 'revise', feedback: payload.feedback } : null;
-    if (d === 'approve') ctx.shapeSliceScope = await this._shapeSliceScope();
-    const step = this.state.steps.find((s) => s.key === ctx.executionId);
-    if (step?.sessionId) ctx.resumeSessionId = step.sessionId;
-    return this._runNodeAttempts(nc, ctx);
-  }
-
-  /** B4 (D10): the Split's challenge loop, its state in `state.shaping.outline.challenge`, persisted after each step.
-   *  No plan role-review node in the workflow: the loop is skipped and audited. Returns the last refine's result. */
-  async _splitChallenge(nc, ctx, file) {
-    const o = this.state.shaping.outline || (this.state.shaping.outline = { rounds: [], decided: null });
-    const challenge = o.challenge || (o.challenge = { rounds: [], refining: null, done: false });
-    const node = planReviewNode(this.resolved?.template);
-    if (!node) {
-      challenge.done = true;
-      await appendAudit(this.pipeline.dir, 'Split not challenged: this workflow has no plan review step.').catch(() => {});
-      await this._persist();
-      return { flat: false, result: null };
-    }
-    const plan = splitChallengePlan(this._shapeRec?.care?.position, { picked: this._runPickedRoles() || [], lead: this.runShape?.lead || null });
-    return runSplitChallenge({
-      plan, challenge,
-      spawn: (r, prior) => this._challengeSplit(node, ctx, r, plan, prior),
-      resume: async (feedback) => {
-        const baseline = { sha: await fileSha(file), planSha: await fileSha(planOutputOf(ctx.outputs)) };
-        const result = await this._resumeOutline(nc, ctx, { decision: 'revise', feedback }, { baseline });
-        return { flat: result?.outlineState === 'flat', result };
-      },
-      persist: () => this._persist(),
-      audit: (text) => appendAudit(this.pipeline.dir, text).catch(() => {}),
-    });
-  }
-
-  /** B4 (D8): one challenge round: ONE spawn of the plan role-review node's agent and model, as a non-task slice under
-   *  the Planner's execution. Its config loses `roleReview` (no verdict brief) and gains the challenge block as
-   *  promptHints; `nc.meta` is never written. The one output is split-challenge-r.json in the pipeline dir. */
-  async _challengeSplit(roleNode, ctx, r, plan, prior) {
-    const out = join(this.pipeline.dir, `split-challenge-${r}.json`);
-    const brief = challengeBlock({ file: ctx.shapeSlicing?.file || join(this.pipeline.dir, OUTLINE_FILE), out,
-      requirements: ctx.bindings?.requirements?.path || null, round: r, roles: plan.roles, challenger: plan.challenger, prior });
-    const labels = [...plan.roles.map((k) => perspectiveByKey(k)?.label || k), ...(plan.challenger ? [CHALLENGER_LABEL] : [])];
-    const raw = await this._spawnSliceAgent({ roleNode, parentExecutionId: ctx.executionId, ordinal: r, taskId: `split-challenge-${r}`,
-      brief, out, auditLine: (model) => `Split challenge round ${r}: ${labels.join(', ')} on ${model}.` });
-    return normalizeChallenge(raw, { roles: plan.roles, challenger: plan.challenger });
-  }
-
-  /** B4 (D8), C1 (D8): ONE spawn of `roleNode`'s agent and model as a non-task slice `taskId` under the execution
-   *  `parentExecutionId`, with `brief` as its promptHints and no verdict (its config loses `roleReview`; `nc.meta` is
-   *  never written), so it routes no wire. Its one output is the JSON file `out`, read back (null when missing, too
-   *  big or not JSON). */
-  async _spawnSliceAgent({ roleNode, parentExecutionId, ordinal, taskId, brief, out, auditLine }) {
-    const nc = (this.resolved.nodeCtx || {})[roleNode.id] || { nodeId: roleNode.id, kind: roleNode.kind, key: roleNode.key };
-    await rm(out, { force: true });
-    const { roleReview: _drop, ...rest } = roleNode.config || {};
-    const node = { ...roleNode, config: { ...rest, promptHints: brief } };
-    const c = this._execCtx(node, nc, { executionId: sliceExecutionId(parentExecutionId, taskId), ordinal,
-      slice: { id: taskId }, parentExecutionId, bindings: {} });
-    c.ports = { ...(c.ports || {}), inputs: [], outputs: [] };
-    c.outputs = {};
-    c.verdict = null;
-    await appendAudit(this.pipeline.dir, auditLine(c.claudeOpts?.model || 'the default model')).catch(() => {});
-    const result = await this._runNodeAttempts(nc, c);
-    await this._afterExecution(nc, c, result);
-    let raw = null;
-    try { if ((await stat(out)).size <= CHALLENGE_FILE_MAX_BYTES) raw = JSON.parse(await readFile(out, 'utf8')); } catch { raw = null; }
-    return raw;
-  }
-
-  /** B4: what the Split ask adds under the marker (split-step.mjs splitAskFields); the agreed list is the requirements
-   *  input's. */
-  async _splitAskFields(ctx) {
-    const path = ctx.bindings?.requirements?.path;
-    const text = path ? await readFile(path, 'utf8').catch(() => '') : '';
-    return splitAskFields({ position: this._shapeRec?.care?.position, picked: this._runPickedRoles() || [], lead: this.runShape?.lead || null,
-      agreed: criteriaList(text), examples: criteriaExamples(text), challenge: this.state.shaping?.outline?.challenge,
-      roleOf: (id) => perspectiveByKey(criterionPerspective(id, { smallRuns: true }))?.label || null });
-  }
-
-  /** L6: what a slice ticket's request copies from this run (F11). `sliceRequest` moves `model` into
-   *  `request.internal`, where a fired ticket's model is read (F24). Effort has no /api/run field. */
-  async _sliceRequestBase(featureId) {
-    const extrasPaths = this.extrasFiles?.length ? await stageFeatureFiles(this.pipeline.dir, this.extrasFiles.map((f) => f.name), featureId) : [];
-    const engine = this.claude.engine;
-    const overlay = this._runOverlay();
-    return {
-      ...(this.guardrailsId ? { guardrailsId: this.guardrailsId } : {}),
-      ...(this.claude.model ? { model: this.claude.model } : {}),
-      ...(engine && engine !== 'claude' ? { engine } : {}),
-      // The person's OK to run an engine that cannot enforce the guardrails goes with that engine and guardrail set.
-      ...(this._allowUnguardedEngine ? { allowUnguardedEngine: true } : {}),
-      ...(this.claude.mock ? { mock: true } : {}),
-      ...(this._night.optIn ? { nightMode: true } : {}),      // the run's mark; "Never on this run" stays on its one run
-      // What the person gave this run that every later run of the feature needs too (a mockup attached to run 1 is
-      // the brief of runs 2..N): the attached files (copies staged now for this feature, which outlive Archive), the
-      // MCP servers they turned off, a remote run they picked (a saved default resolves again), and the per-agent
-      // picks, which name this workflow's nodes and so apply only to a slice on the same workflow (requestOptions).
-      ...(extrasPaths.length ? { extrasPaths } : {}),
-      ...(this.mcpOptOut?.length ? { mcpOptOut: [...this.mcpOptOut] } : {}),
-      ...(this.execEnvKind && this.execEnvKind !== 'local' && !this.opts?.execEnvDefault ? { execEnv: this.execEnvKind } : {}),
-      ...(overlay ? { overlay, overlayWorkflowId: this.workflowId } : {}),
-    };
-  }
-
-  _shapingOutlineRound({ round, outline, check, sha = null, planSha = null }) {
-    const s = this.state.shaping;
-    if (!s) return;
-    const o = s.outline || (s.outline = { rounds: [], decided: null });
-    const row = { round, count: outline.slices.length, passed: check.passed, total: check.total, decision: null, sha, planSha };
-    const i = o.rounds.findIndex((r) => r.round === round);
-    if (i >= 0) o.rounds[i] = row; else o.rounds.push(row);
-    this._emit('state', this.getState());
-  }
-
-  /** D9: the last asked round's outline and plan shas (the revise baseline), or null before any round. */
-  _outlineBaseline() {
-    const last = this.state.shaping?.outline?.rounds?.at(-1);
-    return last ? { sha: last.sha ?? null, planSha: last.planSha ?? null } : null;
-  }
-
-  _shapingOutlineDecision(round, payload) {
-    const s = this.state.shaping;
-    if (!s) return;
-    const o = s.outline || (s.outline = { rounds: [], decided: null });
-    const row = round == null ? null : o.rounds.find((r) => r.round === round);
-    const d = payload?.decision;
-    if (row) {
-      row.decision = d;
-      if (d === 'revise') row.feedback = String(payload.feedback || '').slice(0, SHAPING_FEEDBACK_PREVIEW);
-    }
-    if (d === 'approve' || d === 'flat') o.decided = d;
-    this._emit('state', this.getState());
-  }
-
-  /** Spec D7: the approved plan's checklist items for a shaped run's reviewer. Cached per plan file; a resume
-   *  reads it again. A read failure is logged and gives [] (nothing to check), and is not cached. */
-  async _reviewChecklistItems(ctx) {
-    const file = this.state.shaping?.approved?.file || ctx.bindings?.plan?.path || null;
-    if (!file) return [];
-    if (this._checklistCache?.file === file) return this._checklistCache.items;
-    try {
-      const items = extractChecklist(await readFile(file, 'utf8'));
-      this._checklistCache = { file, items };
-      return items;
-    } catch (err) {
-      this._log('orchestrator', 'warn', `checklist: cannot read the approved plan ${file}: ${err?.message || err}`);
-      return [];
-    }
-  }
-
-  /** Spec D7: merge the plan's items into the verdict before it is routed, gated and stored. Without items, a
-   *  reviewer-sent `checklist` is dropped, so runs without one store exactly what they did. */
-  async _applyReviewChecklist(ctx, result) {
+  /** A reviewer-sent `checklist` is dropped from the verdict before it is routed, gated and stored, so a run stores
+   *  exactly what it did (the mock reviewer always sends one). */
+  _applyReviewChecklist(result) {
     const v = result?.verdict;
-    if (!v) return result;
-    const items = Array.isArray(ctx.checklistItems) ? ctx.checklistItems : [];
-    if (!items.length) {
-      if (!Object.hasOwn(v, 'checklist')) return result;
-      const { checklist, ...rest } = v;   // eslint-disable-line no-unused-vars
-      return { ...result, verdict: rest };
-    }
-    // A verifier that wrote no verdict omitted the checklist too: one major, and the row is stored.
-    const base = v.missing ? { issues: [], summary: v.summary || '' } : v;
-    const verdict = applyChecklist(base, items);
-    const added = verdict.issues.slice(base.issues.length);
-    if (added.length) await this._writeChecklistFindings(ctx, added);
-    return { ...result, verdict };
-  }
-
-  /** The Implementer reads the review Markdown, not the JSON: append the checklist findings, or write a fresh
-   *  file when the reviewer wrote none this execution (it judged the diff clean). */
-  async _writeChecklistFindings(ctx, issues) {
-    const path = ctx.outputs?.review?.path;
-    if (!path) return;
-    let prev = '';
-    try {
-      const st = await stat(path);
-      if (st.mtimeMs >= (ctx.startedMs || 0)) prev = await readFile(path, 'utf8');
-    } catch { /* not written: start a fresh file */ }
-    const head = prev ? prev.trimEnd() + '\n\n'
-      : `# Implementation Review (cycle ${ctx.ordinal})\n\nThe review found no blocking issue in the diff itself.\n\n`;
-    try {
-      await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, head + checklistFindingsMarkdown(issues), 'utf8');
-    } catch (err) {
-      this._log('orchestrator', 'warn', `checklist: cannot write the findings to ${path}: ${err?.message || err}`);
-    }
-  }
-
-  /** checkPlan for this run: grounded in the run's checkout; a workspace run skips grounding (paths are per member). */
-  async _planCheck(file) {
-    try {
-      return await checkPlan(file, {
-        projectDir: this.isWorkspace ? null : (this.runCwd || this.projectDir),
-        // checkShape alone defaults to ['product'], which fails every R-arch/R-qa item.
-        perspectives: this.runShape?.perspectives || [...DEFAULT_PERSPECTIVES],
-      });
-    } catch (err) {
-      this._log('orchestrator', 'warn', `shape check failed for ${file}: ${err?.message || err}`);
-      return null;
-    }
+    if (!v || !Object.hasOwn(v, 'checklist')) return result;
+    const { checklist, ...rest } = v;   // eslint-disable-line no-unused-vars
+    return { ...result, verdict: rest };
   }
 
   /** Resolve the queued question, if any, without an answer. Used on End arrival:
@@ -2995,10 +1533,6 @@ export class GraphOrchestrator extends RunHarness {
    * machinery, all of it keyed by executionId.
    */
   async _execute(args) {
-    if (this._unslicedReplan() && args.node) {
-      const { requirements, ...bindings } = args.bindings || {};
-      args = { ...args, node: withoutRequirementsInput(args.node), bindings };
-    }
     const node = args.node;
     const nc = (this.resolved.nodeCtx || {})[node.id] || { nodeId: node.id, kind: node.kind, key: null };
     // The composite protocol: these three modes are the process side of a
@@ -3029,8 +1563,6 @@ export class GraphOrchestrator extends RunHarness {
     }
     // E10: the CLI version the execution manifest records (Claude's probe, already run at start; null elsewhere).
     if (nc.kind === 'agent' && this._capsProbe) ctx.cliVersion = (await Promise.resolve(this._capsProbe).catch(() => null))?.version ?? null;
-    // Small runs C2 (run 1): the Test writer is bound to every agreed requirement; it writes tests for this slice's only.
-    if (nc.key === TEST_WRITER_AGENT_KEY && this.runShape && ctx.bindings?.requirements?.path) await this._sliceTestRequirements(ctx);
     // A role slice's brief lists the plan's own items for its role: read the plan this round reviews.
     if (ctx.role) {
       ctx.roleSpec = roleReviewOf(node.config);
@@ -3038,10 +1570,6 @@ export class GraphOrchestrator extends RunHarness {
       ctx.rolePlanText = plan?.path ? await readFile(plan.path, 'utf8').catch(() => '') : '';
       const req = args.bindings?.requirements;
       ctx.roleRequirementsText = req?.path ? await readFile(req.path, 'utf8').catch(() => '') : '';
-      if (this.runShape) ctx.roleRequirementsText = this._sliceCriteria(ctx.roleRequirementsText);
-      ctx.roleShape = this.runShape || null;
-      // Small runs C4 (D9): a marked slice run's reviewers may propose a requirement's new text.
-      if (this._smallRunsMarked === true && this.runShape?.slice) ctx.roleProposals = true;
       if (roleChecklistOf(ctx.roleSpec)?.wantsHouseBrief(ctx.role)) ctx.houseBrief = await this._fitHouseBrief();
     }
     await this._humanCursorInit(ctx);
@@ -3071,44 +1599,17 @@ export class GraphOrchestrator extends RunHarness {
         // errorClass:null (D9), so _recover lands on the '*' row — pause as
         // REASON.ERROR, resumable, never a "network" retry. No questions, no session.
         let result = await this._runNodeAttempts(nc, ctx);
-        result = await this._applyReviewChecklist(ctx, result);   // spec D7: drops a script verdict's `checklist`
+        result = this._applyReviewChecklist(result);   // drops a script verdict's `checklist`
         await this._afterExecution(nc, ctx, result);
         return result;
       }
       this._primeQuestions(nc, ctx);
       await this._primeDirections(ctx);
-      if (this.runShape && nc.key === CHECKLIST_REVIEWER_KEY) ctx.checklistItems = await this._reviewChecklistItems(ctx);
-      if (this.runShape && SLICE_SCOPE_AGENT_KEYS.has(nc.key)) Object.assign(ctx, await this._shapeSliceCtx(nc, ctx));
-      if (this.runShape && SLICE_SCOPE_AGENT_KEYS.has(nc.key)) ctx.shapeAgreedIds = await this._shapeAgreedIds(ctx);
-      // C1 (D14): every agent node of a run whose slice owns a screen requirement reads the confirmed prototype.
-      if (this.runShape?.slice?.outline) { const sp = await this._shapePrototypeCtx(); if (sp) ctx.shapePrototype = sp; }
-      // E6: the agents that write the requirements read the story as Start saved it.
-      if (this.runShape && STORY_HANDOVER_KEYS[shapeRequirementsEligible(this.runShape) ? 'requirements' : 'small'].includes(nc.key)) {
-        const story = this._handoverStory(); if (story) ctx.shapeStory = story;
-      }
-      ctx.planConcern = this._planConcernCtx(nc, ctx);
-      if (ctx.planConcern && this._planConcernOverridden(planConcernAskId(ctx))) {
-        ctx.planConcernOverride = this._planConcernHeld.concern;   // paused during the override re-run (D9): resume as it
-        ctx.planConcern = null;
-      }
-      if (this.runShape?.slice?.index > 1 && nc.runnerType === 'clarifier') {
-        // D19: slices 2…N plan once: Clarify publishes the feature's answers instead of asking again.
-        ctx.carriedClarify = this._featureClarify();
-      } else if (this.runShape?.replaces && !this.runShape.slice && nc.runnerType === 'clarifier') {
-        // Re-plan the rest: the person answered Clarify for this feature already; the replaced feature's answers are
-        // published again instead of asked twice. None readable: Clarify asks as for any run.
-        const carried = this._featureClarify(this.runShape.replaces);
-        if (carried.questions || carried.answers) ctx.carriedClarify = { ...carried, replan: true };   // its log line names a run, not a slice
-      }
       let result = await this._runNodeAttempts(nc, ctx);
       result = await this._questionsLoop(nc, ctx, result);
-      result = await this._outlineLoop(nc, ctx, result);
-      // A role slice reports the plan's items too, but they are judged once, on the merged verdict (_finishRoleReview).
-      if (!ctx.role) result = await this._applyReviewChecklist(ctx, result);
+      // A role slice's verdict is merged and stored once, by _finishRoleReview.
+      if (!ctx.role) result = this._applyReviewChecklist(result);
       result = await this._applyRoleReviewVerdict(ctx, result);
-      result = await this._planConcernLoop(nc, ctx, result);
-      // Small runs C5 (D9, D14): the Verifier's result, its bound stop and verify-result.json, before the node settles.
-      if (this.runShape?.verify && nc.nodeId === 'n_verify') await this._afterVerify(ctx);
       // C5: the verdict the routing reads, as counts, on the execution's latest host dispatch (none when it ran plain).
       this._sessions?.noteVerdict(ctx.executionId, verdictSummary(result?.verdict));
       await this._afterExecution(nc, ctx, result);
@@ -3289,6 +1790,8 @@ export class GraphOrchestrator extends RunHarness {
         ...(this._testConnectors() === 'pretend' ? { pluginsOff: true } : {}) } : {}),
       // Workflow tests 3a (D56): nothing leaves a try: its spawns carry the hook and the guard env, its script steps the env.
       ...(this._tryGuard() ? { tryGuard: this._tryGuard() } : {}),
+      // The run log's Thinking rows (_recordCapabilities): set only on a Claude Code that takes --thinking-display.
+      ...(this._thinkingDisplay ? { thinkingDisplay: this._thinkingDisplay } : {}),
       // Skills registry (design §4.3): one --plugin-dir per set plugin of the run; undefined without
       // set skills, [] once the layer is blocked — runOpts emits nothing for either.
       skillPluginDirs: this.skillLayer?.pluginDirs,
@@ -3296,9 +1799,9 @@ export class GraphOrchestrator extends RunHarness {
       repos: this._reposCtx(),
       pipelineDir: this.pipeline.dir,
       pipelineId: this.pipeline.id,
-      taskPrompt: this.pipeline.promptText,
+      // Plan 03 C5: with a plan and no request, an agent's own request reads PLAN_ONLY_REQUEST.
+      taskPrompt: this.pipeline.promptText || (this.pipeline.planRef ? PLAN_ONLY_REQUEST : ''),
       toolInstruction: this.toolInstruction,
-      shape: this.runShape,
       claudeSettingSources: this._claudeSettingSources(),   // #943 C3: ['project'], or null = every source (opt-in / sign-in)
       // #943: the memory this step loads, for the per-execution manifest: 'frozen' | 'off' | null (a defragment run, a
       // failed mount), and the frozen set ({ set, files }: memory-sync.mjs frozenManifest; role notes carry `roles`).
@@ -3368,19 +1871,10 @@ export class GraphOrchestrator extends RunHarness {
       resumeSessionId,
       ...(coldRedispatch ? { coldRedispatch: true } : {}),
       ...this._sessionCtx(node.id, slice),
-      ask: (q) => this._enqueueAsk(() => this._ask(q)).then((payload) => {
-        // D28: the legacy Clarify questions ask (the one maxQuestions caps); a form ask has no question list
-        if (this._shapeRec && q?.kind === 'clarify') {
-          const c = clarifyCounts(q.questions, payload);
-          this._shapeRec.questions.asked += c.asked;
-          this._shapeRec.questions.skipped += c.skipped;
-        }
-        return payload;
-      }),
+      ask: (q) => this._enqueueAsk(() => this._ask(q)),
       // Who answered question `id` (identity.mjs actor; answer() records it) — the clarifier
       // stores it with the answer and audits it.
       answeredBy: (id) => this.answeredBy(id),
-      logMeta: (fields) => this._logMeta(fields),   // Shaper D7: the record of an audit row, null on a run that is not marked
       // The night mode decision behind question `id`, or null — stored beside the answer.
       nightDecision: (id) => this.nightDecision(id),
       onEvent: (e) => this._onAgentEvent(nc.key || node.kind, e, attr),
@@ -3627,6 +2121,9 @@ export class GraphOrchestrator extends RunHarness {
       }
       // Its stream has ended: drop the normalizer its legacy envelopes went through.
       this._legacyNormalizers.delete(key);
+      // ...and the `→` texts of its calls that never got a result (a stop mid-call), so the map does not grow for the run.
+      const prefix = `${key ?? ''}\u0000`;
+      for (const k of this._toolCallText.keys()) if (k.startsWith(prefix)) this._toolCallText.delete(k);
     }
     this._emit('state', this.getState());
     this._persist().catch(() => {});
@@ -4213,8 +2710,7 @@ export class GraphOrchestrator extends RunHarness {
           agentKey: nc.key, nodeId: ctx.nodeId,
           answers: { kind: 'form', form: formAsk.form, version: formAsk.version, values, ...(formBy ? { answeredBy: formBy } : {}), ...(formNight ? { night: formNight } : {}) },
         });
-        await appendAudit(this.pipeline.dir, `${agentLabel}: form "${formAsk.form}" answered${byActor(formBy)} (round ${round}).`, { actor: formBy,
-          meta: this._logMeta({ kind: 'decision', source: 'clarify', actor: formBy, facts: { answers: Object.keys(values).length } }) }).catch(() => {});
+        await appendAudit(this.pipeline.dir, `${agentLabel}: form "${formAsk.form}" answered${byActor(formBy)} (round ${round}).`, { actor: formBy }).catch(() => {});
         await rm(qPath, { force: true }).catch(() => {});
         const step = this.state.steps.find((s) => s.key === stepKey);
         if (step?.sessionId) ctx.resumeSessionId = step.sessionId;
@@ -4248,8 +2744,7 @@ export class GraphOrchestrator extends RunHarness {
       await writeStepQuestions(this.pipeline.id, stepKey, round, {
         agentKey: nc.key, nodeId: ctx.nodeId, answers: { answers: enriched, ...(answerBy ? { answeredBy: answerBy } : {}), ...(answerNight ? { night: answerNight } : {}) },
       });
-      await appendAudit(this.pipeline.dir, `${agentLabel}: ${enriched.length} answer(s) received${byActor(answerBy)} (round ${round}).`, { actor: answerBy,
-        meta: this._logMeta({ kind: 'decision', source: 'clarify', actor: answerBy, facts: { answers: enriched.length } }) }).catch(() => {});
+      await appendAudit(this.pipeline.dir, `${agentLabel}: ${enriched.length} answer(s) received${byActor(answerBy)} (round ${round}).`, { actor: answerBy }).catch(() => {});
       // Consume the processed round file: the DB row is authoritative, and a
       // surviving file would re-gate the user on a crash/pause-resumed re-run.
       await rm(qPath, { force: true }).catch(() => {});
@@ -4285,8 +2780,8 @@ export class GraphOrchestrator extends RunHarness {
     // Ids collide, escape the pipeline dir or fan out without bound: refuse, never run it half-right.
     const problems = decompositionProblems(doc.raw, this.pipeline.dir);
     if (problems.length) {
-      throw Object.assign(new Error(`${node.id}: the decomposition on "${args.expandsPort}" cannot be fanned out; ${problems.join('; ')}`),
-        { code: 'BAD_DECOMPOSITION', errorClass: null });
+      throw markTerminal(Object.assign(new Error(`${node.id}: the decomposition on "${args.expandsPort}" cannot be fanned out; ${problems.join('; ')}`),
+        { code: 'BAD_DECOMPOSITION', errorClass: null }));
     }
     if (!phases.length) {
       this._log(node.id, 'warn',
@@ -4348,9 +2843,10 @@ export class GraphOrchestrator extends RunHarness {
     return (viaRevise && args.bindings?.revise) || args.bindings?.[roleTargetOf(spec).reviewedPort] || null;
   }
 
-  /** The run's picked role list (a `picked` role review's source): Shaper's perspectives are today's only producer. */
+  /** The run's picked role list (a `picked` role review's source): no run picks its roles, so a picked review runs its
+   *  default roles (normalizePicked(null)). */
   _runPickedRoles() {
-    return Array.isArray(this.runShape?.perspectives) ? [...this.runShape.perspectives] : null;
+    return null;
   }
 
   /** The roles a role-review node runs this run, from its spec. A picked list that names none of a provider-less
@@ -4362,66 +2858,7 @@ export class GraphOrchestrator extends RunHarness {
     if (spec.source === 'picked' && !roleChecklistOf(spec) && !spec.roles.some((r) => (picked || []).includes(r.key))) {
       await appendAudit(this.pipeline.dir, `${node.id}: no picked role matches its roles; reviewing as ${roles[0]?.label}.`).catch(() => {});
     }
-    return this._careRoles(spec, roles);
-  }
-
-  /** Small runs B3 (D10): the requirements review of a marked run runs only the roles its Care plan names (Lean: the
-   *  lead and Product). Every other node, and every unmarked run, keeps `roles`. */
-  _careRoles(spec, roles) {
-    // Small runs C2 (D8): a slice run's plan review runs the Care plan's reviewers, read from the roles the node declares
-    // (so the Challenger joins under Thorough even when nobody picked it). The code review keeps its declared roles.
-    const careRun = this.state.stepper?.careRun;
-    if (careRun && Array.isArray(careRun.planReviewers) && spec?.target && roleTargetOf(spec).reviewsPlan) {
-      // A planned role the node does not declare (Compliance) joins as the provider names it, as runningRoles does.
-      const declared = Array.isArray(spec.roles) ? spec.roles : [];
-      const keep = declared.filter((r) => careRun.planReviewers.includes(r.key));
-      const missing = [];
-      for (const k of careRun.planReviewers) {
-        if (declared.some((r) => r.key === k)) continue;
-        const role = roleChecklistOf(spec)?.pickedRole?.(k);
-        if (role) keep.push(role); else missing.push(k);
-      }
-      if (missing.length && !this._careRolesMissingNoted && this.pipeline) {
-        this._careRolesMissingNoted = true;
-        appendAudit(this.pipeline.dir, `${careLabel(shaperSmallRunsOn())} ${CARE_LABELS[careRun.position] || careRun.position}: the plan review has no ${missing.map(roleLabelOf).join(', ')} role; reviewing without it.`).catch(() => {});
-      }
-      return keep.length ? keep : roles;
-    }
-    const plan = this._requirementRoundPlan(spec);
-    if (!plan) return roles;
-    const keep = roles.filter((r) => plan.roles.includes(r.key));
-    return keep.length ? keep : roles.slice(0, 1);
-  }
-
-  /** Small runs B3 (D8): the round plan of a role review whose checklist provider takes a Care plan (`roundPlan`), in a
-   *  marked planning run with Care; else null. */
-  _requirementRoundPlan(spec) {
-    const roundPlan = roleChecklistOf(spec)?.roundPlan;
-    const rec = this._shapeRec;
-    if (!roundPlan || !rec?.smallRuns || !rec.care?.position || this.runShape?.slice) return null;
-    return roundPlan(rec.care.position, { picked: this._runPickedRoles() || [], lead: this.runShape?.lead || null });
-  }
-
-  /** Small runs B3 (D9): Care bounds the requirement review loop through the engine's own per-run wire budget, the
-   *  `maxCycles` of the loop wire that feeds the requirements review node, written to the live wires and the frozen
-   *  manifest (a resume rebuilds the live wires from it). A budget the run overlay or the project's per-workflow layer
-   *  names wins. Idempotent; persists only when it changed the manifest. */
-  async _careRequirementBudget() {
-    const manifest = this.state.stepper;
-    if (!manifest?.graph) return;
-    const node = (this.resolved?.template?.nodes || []).find((n) => roleChecklistOf(roleReviewOf(n.config))?.roundPlan);
-    const plan = node ? this._requirementRoundPlan(roleReviewOf(node.config)) : null;
-    const wire = plan ? (manifest.graph.wires || []).find((w) => w.loop && w.to?.node === node.id) : null;
-    if (!wire) return;
-    if (manifest.runOverlay?.wires?.[wire.id]) return;
-    try {
-      if ((await resolveRunConfig(this.projectDir, this.workflowId)).wires?.[wire.id]?.maxCycles !== undefined) return;
-    } catch { /* unreadable project layer: Care decides */ }
-    if (this.resolved?.wires) this.resolved.wires[wire.id] = { maxCycles: plan.rounds };
-    if (wire.maxCycles === plan.rounds) return;
-    wire.maxCycles = plan.rounds;
-    if (this.pipeline) await appendAudit(this.pipeline.dir, `${careLabel(shaperSmallRunsOn())} ${CARE_LABELS[this._shapeRec.care.position]}: ${this._recordMarked() && shaperSmallRunsOn() ? 'criteria' : 'requirements'} reviewed in at most ${plan.rounds} round${plan.rounds === 1 ? '' : 's'}.`).catch(() => {});
-    await this._persist();
+    return roles;
   }
 
   /** One phase, one task per running role; round 2+ drops the clean roles (no agent call). */
@@ -4452,41 +2889,23 @@ export class GraphOrchestrator extends RunHarness {
     const planPath = this._rolePlanBinding(args, spec)?.path || '';
     const planText = planPath ? await readFile(planPath, 'utf8').catch(() => '') : '';
     const reqPath = args.bindings?.requirements?.path;
-    const boundText = reqPath ? await readFile(reqPath, 'utf8').catch(() => '') : '';
-    const requirementsText = this.runShape ? this._sliceCriteria(boundText) : boundText;
+    const requirementsText = reqPath ? await readFile(reqPath, 'utf8').catch(() => '') : '';
     const { findingsPort, reviewedPort, requirementConcerns } = roleTargetOf(spec);
     // Shaper requirements s3 (D1): only a plan review raises requirement concerns; a diff or requirements review blocks.
     const requirementIds = requirementConcerns ? criterionIds(requirementsText) : [];
     const provider = roleChecklistOf(spec);
     const outs = ports.outputs || [];
     const routes = outs.some((p) => p.when === 'blocking' || p.when === 'clean');
-    // Spec D7: the plan's items belong to the Review step as a whole, as they did for one reviewer.
-    const items = routes && this.runShape && nc.key === CHECKLIST_REVIEWER_KEY ? await this._reviewChecklistItems({ bindings: args.bindings }) : [];
-    const reported = [];
-    const running = this._careRoles(spec, runningRoles(spec, this._runPickedRoles()));
-    // Only a step with a role kept out of the merge records each role's own plan report: a round that re-runs only
-    // that role then still has the others' reports. Other steps skip and merge as before.
-    const ownReports = items.length > 0 && running.some((r) => provider?.feedsPlanChecklist?.(r.key) === false);
+    const running = runningRoles(spec, this._runPickedRoles());
     const roles = await Promise.all(rolesForRound(running, round, last).map(async (r) => {
-      if (r.skip) {
-        // A role skipped as clean still reported the plan's items last round; its report stands in the merge.
-        const prev = last.roles.find((x) => x.key === r.key);
-        if (prev?.planChecklist) reported.push(prev.planChecklist);
-        return { ...prev, skipped: true };
-      }
+      if (r.skip) return { ...last.roles.find((x) => x.key === r.key), skipped: true };
       const v = allocateVerdict({ node, ports, ordinal, runCtx: this._runCtx(nc, roleTaskId(r.key)) });
       let raw = null;
       try { raw = v?.path ? JSON.parse(await readFile(v.path, 'utf8')) : null; } catch (err) {
         await appendAudit(this.pipeline.dir, `${node.id}: ${r.key} review unreadable (${err.message}); counted as empty.`).catch(() => {});
       }
-      // A provider's role whose ids are not the plan's (D12) keeps its verdicts out of the plan-checklist merge.
-      const feeds = provider?.feedsPlanChecklist?.(r.key) !== false;
-      if (feeds) reported.push(raw?.checklist);
-      // The role's own report on the plan's items, each one it left out unmet, so only a full clean report earns a skip.
-      const own = feeds && ownReports ? normalizeReviewChecklist(raw?.checklist) || [] : null;
-      const planChecklist = own && items.map((it) => own.find((c) => c.id === it.id) || { id: it.id, status: 'unmet', evidence: 'no verdict given' });
       return { ...roleRecord(r, round, raw, provider ? provider.items(r.key, planText, requirementsText) : [], { requirementIds }),
-        ...(planChecklist ? { planChecklist } : {}), ...this._roleRecordPair(nc, r.key) };
+        ...this._roleRecordPair(nc, r.key) };
     }));
     const out = allocateOutputs({ node, ports, executionId: args.executionId, ordinal, runCtx: this._runCtx(nc) });
     const findings = out[findingsPort];
@@ -4494,15 +2913,8 @@ export class GraphOrchestrator extends RunHarness {
     const dispositions = dispositionsPathFor(findings.path);
     this.state.roleReviews ||= { rounds: [] };
     this.state.roleReviews.rounds.push(withCounts({ pass, round, node: node.id, target: spec.target, plan: planPath, roles, dispositions }));
-    let verdict = routes ? roleRoutingVerdict(roles) : null;
-    let checklistMd = '';
-    if (verdict && items.length) {
-      const merged = applyChecklist({ ...verdict, checklist: mergeReportedChecklists(reported) }, items);
-      const added = merged.issues.slice(verdict.issues.length);
-      if (added.length) checklistMd = '\n' + checklistFindingsMarkdown(added);
-      verdict = merged;
-    }
-    await writeFile(findings.path, findingsMarkdown(round, planPath, roles, { dispositionsPath: dispositions, target: spec.target }) + checklistMd);
+    const verdict = routes ? roleRoutingVerdict(roles) : null;
+    await writeFile(findings.path, findingsMarkdown(round, planPath, roles, { dispositionsPath: dispositions, target: spec.target }));
     const reviewed = roles.filter((r) => !r.skipped).length;
     if (verdict && this.pipeline) await this._recordReview(nc, node, ordinal, verdict);
     return {
@@ -4645,7 +3057,7 @@ export class GraphOrchestrator extends RunHarness {
   }
 
   /** U before the run exists (run-harness.mjs#engineStartRefusal): resolveGraph with this run's options and its overlay
-   *  (no defragment pair, scan pins, Care or transform), the Claude sign-in probe only off a Claude default harness. Auto,
+   *  (no defragment pair or scan pins), the Claude sign-in probe only off a Claude default harness. Auto,
    *  a memory defragment and a workspace scan answer the default harness alone, and so does a resolve that throws.
    *  Sets `this._gateNodes` to the resolved agent nodes. Calls only resolveGraph: it logs nothing and pushes no audit. */
   async _earlyHarnesses() {
@@ -4684,428 +3096,6 @@ export class GraphOrchestrator extends RunHarness {
       });
     }
     return nodes;
-  }
-
-  /**
-   * Shaper small runs B2: the Start step of a marked planning run (not a slice, not a re-plan) — the Care ask, asked once
-   * (d-2). A re-plan copies the replaced feature's Care and asks nothing. Care saved but its models not yet adopted (a
-   * stop between the answer and the manifest patch) re-adopts once. A fresh chat-card start first reads the story
-   * (_storyRead). Every other run: nothing.
-   */
-  async _careStart({ fresh = false } = {}) {
-    const rec = this._shapeRec;
-    if (!rec?.smallRuns || this.runShape?.slice) return;
-    if (fresh && !rec.care && !rec.story && this.runShape?.refine) await this._storyRead();
-    const careFill = this.state.stepper?.careFill;
-    if (!rec.care && this.runShape?.replaces) {
-      const kept = careOfFeature(this.runShape.replaces);
-      if (kept) {
-        rec.care = { ...kept, reason: '', facts: careFactsOf({ prompt: this.pipeline?.promptText, size: this.runShape.size }), at: new Date().toISOString() };
-        if (this.pipeline) await appendAudit(this.pipeline.dir, `${careAuditLine(rec.care, { effort: shaperSmallRunsOn() })}.`,
-          { meta: this._logMeta({ kind: 'event', source: 'care-copy', by: 'worca' }) }).catch(() => {});
-      }
-    }
-    if (!rec.care) await this._careAsk();
-    else if (!careFill?.position) {
-      if (!careFill) await this._careProbe();
-      await this._adoptCareFill(rec.care.position);
-      await this._persist();
-    }
-    await this._careOriginGraph(rec.care.position);
-    await this._careRequirementBudget();
-  }
-
-  /** Small runs C2 (run 1): the origin run builds slice 1, so it takes Care's run graph like runs 2..N (careRunGraph: the
-   *  Test writer under Balanced and Thorough, the fix-cycle budgets, the second opinion). Applied here, before the
-   *  scheduler is created, so the scheduler builds its wire budgets from it. Re-resolves with the run overlay (a run or
-   *  project budget still wins) and replaces the frozen manifest's topology; every node the start graph had keeps the
-   *  model and effort it started with (Care's fill included). Once per run (`careGraph`); a failing resolve keeps the
-   *  start graph. */
-  async _careOriginGraph(position) {
-    const manifest = this.state.stepper;
-    if (!manifest?.graph || manifest.careGraph || !this.resolved) return;
-    const plan = careRunPlan(position);
-    try {
-      const fresh = await resolveGraph(this.projectDir, this.workflowId, this.registry, this.agentsDir, {
-        ...this._graphResolveOptions({ overlay: manifest.runOverlay || null }), roleFill: { source: 'care', roles: careModelRoles(position) },
-        transform: (t) => this._careRunGraph(t, plan),
-      });
-      const nodes = { ...fresh.nodes };
-      for (const [id, old] of Object.entries(this.resolved.nodeCtx || {})) {
-        if (!nodes[id] || old.kind !== 'agent') continue;
-        // A kept model keeps its harness (and its pin mark), so a one-harness run's cells stay byte-equal.
-        nodes[id] = { ...nodes[id], model: old.model, effort: old.effort, modelSource: old.modelSource, engine: old.engine || this.claude.engine || 'claude' };
-        if (old.pinned) nodes[id].pinned = true;
-        else delete nodes[id].pinned;
-      }
-      const next = buildGraphManifest(fresh.template, fresh.agentsByKey, {
-        overlays: { nodes, wires: fresh.wires }, scripts: fresh.scriptsByKey, engine: this.claude.engine || 'claude',
-      });
-      Object.assign(manifest, next);
-      this._adoptResolvedGraph({ ...fresh, nodes });
-    } catch (err) {
-      this._log('orchestrator', 'warn', `${careLabel(shaperSmallRunsOn())}: cannot shape the run's graph, it keeps its start graph: ${err?.message || err}`);
-    }
-    manifest.careGraph = plan.position;
-    await this._persist();
-    this._emit('state', this.getState());
-  }
-
-  /** B2 (D13): the Care probe — a resolve with the run's own options plus a Lean fill — stamps on the frozen manifest
-   *  which nodes Care may fill and which keep a person's model, so a pause at S0 carries it. Returns the fill notes. */
-  async _careProbe() {
-    const manifest = this.state.stepper;
-    let notes = null;
-    try {
-      const probe = await resolveGraph(this.projectDir, this.workflowId, this.registry, this.agentsDir, {
-        ...this._graphResolveOptions({ overlay: manifest?.runOverlay || null }), roleFill: { source: 'care', roles: careModelRoles('lean') },
-      });
-      notes = probe.fillNotes || null;
-    } catch (err) {
-      const word = careLabel(shaperSmallRunsOn());
-      this._log('orchestrator', 'warn', `${word}: cannot read the models ${word} may fill: ${err?.message || err}`);
-    }
-    if (manifest) manifest.careFill = { fillable: [...(notes?.filled || [])], kept: { run: [...(notes?.kept.run || [])], project: [...(notes?.kept.project || [])], slot: [...(notes?.kept.slot || [])] } };
-    return notes;
-  }
-
-  /** Refiner reads after Send (C1): the one read of the sent message (`runShape.refine`) on a fresh planning run, before
-   *  the Care ask. A story is kept in the shape record; the log line holds counts and a reason code only. Stop and Pause
-   *  end the read. While Refiner reads: the reader's switch is checked first (off: no call); the read is marked live on
-   *  `state.shaping.storyReading` and races a Skip (skipStoryRead), and once the race settles nothing the read returns is
-   *  written. A skip or a read that ended without a story is stored as `storyRead`. */
-  async _storyRead() {
-    const refine = this.runShape.refine;
-    const rec = this._shapeRec;
-    let result = null;
-    let skipped = null;
-    let interrupted = false;
-    let base = 0;
-    if (!guidePrefsFor(refine.reader).on) skipped = 'switch';
-    else {
-      const read = { reader: pinsPersonKey(refine.reader), skip: new AbortController(), skipped: null };
-      base = rec.story?.revision ?? 0;
-      this._storyReading = read;
-      if (this.state.shaping) this.state.shaping.storyReading = true;
-      this._emit('state', this.getState());
-      try {
-        result = await Promise.race([
-          readStory({
-            storyKey: this.pipeline.id, text: refine.text, register: guideRegister(refine.role || this.runShape.lead),
-            viewer: this._runStarter(),
-          }, { mock: !!this.claude.mock, signal: AbortSignal.any([this.abort.signal, this.pauseAbort.signal, read.skip.signal]) }),
-          new Promise((resolve) => read.skip.signal.addEventListener('abort', () => resolve(null), { once: true })),
-        ]);
-      } finally {
-        // Synchronously, before any await: from here a Skip is a no-op and a late result has no writer.
-        skipped = read.skipped;
-        interrupted = this.abort.signal.aborted || this.pauseAbort.signal.aborted;
-        this._storyReading = null;
-        if (this.state.shaping) delete this.state.shaping.storyReading;
-      }
-    }
-    const { refine: _read, ...kept } = this.runShape;   // the message is read once: never persisted, never read on a resume
-    this.runShape = kept;
-    const outcome = storyReadOutcome(result, { skipped, interrupted });
-    if (outcome.state === 'skipped') this._log('orchestrator', 'info', `Refiner: no story (${skipped === 'switch' ? 'switched off' : 'skipped'})`);
-    else if (outcome.state !== 'interrupted') this._log('orchestrator', 'info', storyLogLine(result));
-    if (outcome.state === 'story' && storyRevisionCurrent(base, rec.story)) {
-      // A person's first story carries the once-only sentence, decided here and stored with the run.
-      const intro = await claimStoryIntro(this._runStarter());
-      rec.story = intro ? { ...result.story, intro: true } : result.story;
-    } else if (outcome.state === 'skipped' || outcome.state === 'not-ready') {
-      rec.storyRead = { state: outcome.state, reason: outcome.reason };
-    }
-    await this._persist();
-    this._emit('state', this.getState());
-    this._checkAbort();
-    this._checkPause();
-  }
-
-  /** While Refiner reads: end the read in flight now (Skip, or the reader's switch turned off). `reader` given: only that
-   *  person's read is ended. Returns false when no read is in flight or it is another reader's. Changes no pref. */
-  skipStoryRead({ reader, by = 'skip' } = {}) {
-    const read = this._storyReading;
-    if (!read || read.skip.signal.aborted) return false;
-    if (reader !== undefined && pinsPersonKey(reader) !== read.reader) return false;
-    read.skipped = by === 'switch' ? 'switch' : 'skip';
-    read.skip.abort();
-    return true;
-  }
-
-  /** Story edits on the open first step: true while `care-1` is the open ask, Care is unanswered and a story exists. */
-  _storyEditOpen() {
-    const rec = this._shapeRec;
-    return this.pendingQuestion?.id === 'care-1' && !!rec && !rec.care && !!rec.story && !!this._careStartAsk;
-  }
-
-  /** Change, remove or fill on the open first step's story (`base` = the revision the edit was made on). The check and
-   *  the write happen on one tick, before any await, so two edits on one base give one ok and one STORY_STALE. An
-   *  applied edit is stored, then care-1 is re-emitted with the new story, marked `storyEdit` (a repaint, not a new
-   *  ask). A refusal writes nothing and emits nothing. A failed save does not refuse the edit: like every other
-   *  write, _persist warns once in the run log and the next save carries the story. A change or removal with the sent
-   *  `text` sizes the feature again: in the write's tick it ends the call in flight and takes the call slot, its frame
-   *  reads `sizing`, and the size call (_storySize) runs after it. With no `text` no call is made. A fill's edit may
-   *  carry Refiner's `size`; a fill that filled nothing but brought a size stores the size at the same revision, sends
-   *  one frame and still answers STORY_NOTHING_FILLED. A change or removal whose own frame went out, on a card that
-   *  had `seen` the latest size frame, answers `startVersion` (that frame's version): the version a Start pressed
-   *  right after the save answers with. A fill never answers it. */
-  async applyStoryEdit({ base, edit, text, seen } = {}) {
-    if (!this._storyEditOpen()) return { ok: false, code: 'STORY_NOT_OPEN' };
-    const rec = this._shapeRec;
-    if (base !== rec.story.revision) return { ok: false, code: 'STORY_STALE' };
-    const kind = edit?.kind;
-    const out = kind === 'change' ? changeStoryPart(rec.story, { id: edit.id, text: edit.text })
-      : kind === 'remove' ? removeStoryPart(rec.story, { id: edit.id })
-        : kind === 'fill' ? fillStoryParts(rec.story, edit.proposals)
-          : { ok: false, code: 'unknown-edit' };
-    if (!out.ok) return { ok: false, code: 'BAD_STORY_EDIT' };
-    let call = null;
-    let resized = false;
-    if (kind === 'fill') {
-      const sized = setStorySize(out.story, edit.size);
-      if (out.filled === 0) {
-        if (!sized.ok) return { ok: false, code: 'STORY_NOTHING_FILLED' };
-        rec.story = sized.story;
-        await this._persist();
-        if (this._storyEditOpen()) this._careResizedFrame();
-        return { ok: false, code: 'STORY_NOTHING_FILLED' };
-      }
-      rec.story = sized.ok ? sized.story : out.story;
-      resized = sized.ok;
-    } else {
-      rec.story = out.story;
-      if (typeof text === 'string') call = this._storySlot('size', rec.story.revision);
-      else this._storySlot(null);
-    }
-    const version = rec.story.revision;
-    this._careStoryAt = version;   // set before the save: a Start answered during it must have seen this edit's story
-    await this._persist();
-    // The new size reaches the start ask and the frame in one tick, after the save: a Start answered during the save
-    // is checked against the size its card showed. When a later edit's frame went out during the save, that frame
-    // carries the story and this one is not sent; a new size then gets a frame of its own.
-    let startVersion;
-    if (rec.story.revision !== version) {
-      if (resized && this._storyEditOpen()) this._careResizedFrame();
-    } else {
-      if (resized && this._storyEditOpen()) { this._careResized(); this._careSizedAt = version; }
-      this._emit('question', { id: 'care-1', kind: 'care', care: this._careOf(this._careStartAsk), version, storyEdit: true });
-      if (kind !== 'fill' && !careFrameBefore(seen, this._careSizedAt ?? null)) startVersion = version;
-    }
-    if (call) this._storySize(call, text);
-    return { ok: true, story: rec.story, ...(startVersion !== undefined ? { startVersion } : {}), ...(kind === 'fill' ? { filled: out.filled } : {}) };
-  }
-
-  /** Fill in again: one Refiner call for the story's open parts, with the sent `text` and the kept parts quoted, which
-   *  also sizes the feature again. It never checks the Refiner switch (the person asked for it); the run's Stop and
-   *  Pause, Start and a later edit end the call. It takes the call slot and sends a sizing frame, then calls once the
-   *  slot's previous call settled. The run log gets one counts-only line. The proposals commit through applyStoryEdit
-   *  on the same `base`. A fill that was superseded, or ended by Start, Stop or Pause, writes, logs and sends nothing
-   *  more; a refused or empty one sends one frame without `sizing`. */
-  async fillStoryEdit({ base, text } = {}) {
-    if (!this._storyEditOpen()) return { ok: false, code: 'STORY_NOT_OPEN' };
-    if (base !== this._shapeRec.story.revision) return { ok: false, code: 'STORY_STALE' };
-    const call = this._storySlot('fill', base);
-    this._storyFrame();
-    try {
-      await call.prev?.done;
-      call.prev = null;   // a settled call is not kept alive by the next one
-      if (this._storyCall !== call) return { ok: false, code: 'STORY_STALE' };
-      const story = this._shapeRec.story;
-      const ids = storyOpenIds(story);
-      const result = await fillStory({
-        storyKey: this.pipeline.id, text, kept: story.parts, register: story.register, viewer: this._runStarter(), ids,
-      }, { mock: !!this.claude.mock, signal: AbortSignal.any([this.abort.signal, this.pauseAbort.signal, call.abort.signal]) });
-      if (this._storyCall !== call) return { ok: false, code: 'STORY_STALE' };
-      this._storyCall = null;
-      if (this.abort.signal.aborted || this.pauseAbort.signal.aborted || !this._storyEditOpen()) return { ok: false, code: 'STORY_NOT_OPEN' };
-      const filled = result.ok ? (fillStoryParts(story, result.proposals).filled || 0) : 0;
-      this._log('orchestrator', 'info', storyFillLogLine(result, { asked: ids.length, filled }));
-      if (!result.ok) {
-        this._storyFrame();
-        return { ok: false, code: 'STORY_FILL_REFUSED', reason: result.reason };
-      }
-      if (filled === 0 && !result.size) {
-        this._storyFrame();
-        return { ok: false, code: 'STORY_NOTHING_FILLED' };
-      }
-      return await this.applyStoryEdit({ base, edit: { kind: 'fill', proposals: result.proposals, size: result.size } });
-    } finally {
-      call.settle();
-    }
-  }
-
-  /** The one call slot per open Story: ends the call in flight and, with a `kind`, makes the next call the slot holds
-   *  (`{ kind, revision, abort, done }`), else leaves it empty. The next call starts only once the previous one's
-   *  `done` settled (`prev`), so the busy gate never refuses it. A call whose slot was taken is superseded. */
-  _storySlot(kind, revision) {
-    this._storyCall?.abort.abort();
-    this._storyCall = null;
-    if (!kind) return null;
-    let settle;
-    const done = new Promise((resolve) => { settle = resolve; });
-    const call = { kind, revision, abort: new AbortController(), done, settle, prev: this._storyLastCall || null };
-    this._storyCall = call;
-    this._storyLastCall = call;
-    return call;
-  }
-
-  /** A story frame after the edit's own: care-1 re-emitted with a version no earlier frame had (`"{revision}.{n}"`, n
-   *  counted per revision), so every client rebuilds the step. Returns that version. */
-  _storyFrame() {
-    const revision = this._shapeRec.story.revision;
-    if (this._storyFrames?.revision !== revision) this._storyFrames = { revision, n: 0 };
-    this._storyFrames.n += 1;
-    const version = `${revision}.${this._storyFrames.n}`;
-    this._emit('question', { id: 'care-1', kind: 'care', care: this._careOf(this._careStartAsk), version, storyEdit: true });
-    return version;
-  }
-
-  /** The stored story's new size on the start ask and in a frame, in one tick: the frame's version is the one a Start
-   *  answer must have seen (careAnswerValidator's `sizedAt`). */
-  _careResizedFrame() {
-    this._careResized();
-    this._careSizedAt = this._storyFrame();
-  }
-
-  /** The first step's size-derived fields worked out again from the stored story's size (careSizeOf), in place on the
-   *  one start object, which the Start validator closes over. The run's own size is not moved. */
-  _careResized() {
-    const size = careSizeOf({ runSize: this.runShape?.size, requirementsRun: shapeRequirementsEligible(this.runShape), story: this._shapeRec.story });
-    Object.assign(this._careStartAsk, careStartResized(this._careStartAsk, {
-      prompt: this.pipeline?.promptText, size, deps: { warn: (m) => this._log('orchestrator', 'warn', m) },
-    }));
-  }
-
-  /** The feature sized again after a change or removal: one Refiner call (sizeStory) once the previous call settled.
-   *  Only the slot's own call writes, at the revision it started on, while the first step is open; a superseded call,
-   *  or one ended by Start, Stop or Pause, writes, logs and sends nothing. A failure keeps the last size. Either way
-   *  one frame without `sizing` follows. Never throws. */
-  async _storySize(call, text) {
-    try {
-      await call.prev?.done;
-      call.prev = null;   // a settled call is not kept alive by the next one
-      if (call.abort.signal.aborted) return;
-      const rec = this._shapeRec;
-      const story = rec.story;
-      const result = await sizeStory({
-        storyKey: this.pipeline.id, text, kept: story.parts, open: storyOpenIds(story), register: story.register,
-        viewer: this._runStarter(),
-      }, { mock: !!this.claude.mock, signal: AbortSignal.any([this.abort.signal, this.pauseAbort.signal, call.abort.signal]) });
-      if (this._storyCall !== call) return;
-      this._storyCall = null;
-      if (this.abort.signal.aborted || this.pauseAbort.signal.aborted || !this._storyEditOpen()) return;
-      this._log('orchestrator', 'info', storySizeLogLine(result));
-      let resized = false;
-      // A size the stored story already has is no new size: the card showed it, so the size guard does not move.
-      if (result.ok && storyRevisionCurrent(call.revision, rec.story) && result.size !== rec.story.size) {
-        const sized = setStorySize(rec.story, result.size);
-        if (sized.ok) {
-          rec.story = sized.story;
-          await this._persist();
-          resized = true;
-        }
-      }
-      // The start ask takes the new size only after the save, in the frame's own tick (a Start answered during the
-      // save is checked against the size its card showed).
-      if (!this._storyEditOpen()) return;
-      if (resized) this._careResizedFrame();
-      else this._storyFrame();
-    } catch {
-      this._log('orchestrator', 'warn', 'Refiner: no new size (model call failed)');
-      if (this._storyCall === call) this._storyCall = null;
-      if (this._storyEditOpen()) this._storyFrame();
-    } finally {
-      call.settle();
-    }
-  }
-
-  /** The Care ask's payload: with the story (marked `sizing` while the call slot holds a call; never stored), or marked
-   *  storyNotReady when the read ended without one (While Refiner reads), else the start as is. */
-  _careOf(start) {
-    const rec = this._shapeRec;
-    if (rec.story) return { ...start, story: rec.story, ...(this._storyCall ? { sizing: true } : {}) };
-    if (rec.storyRead?.state === 'not-ready') return { ...start, storyNotReady: true };
-    return start;
-  }
-
-  /** B2 (D5, D7, D9, D19): raise the Care ask and save the answer. Only `position` is read from any answer; the rest of
-   *  the record is the ask's. Care is set on the line after the ask resolves, before any await, so a pause right after
-   *  the answer persists it. */
-  async _careAsk() {
-    const fillNotes = await this._careProbe();
-    const size = shaperSmallRunsOn() && this._shapeRec.story
-      ? careSizeOf({ runSize: this.runShape?.size, requirementsRun: shapeRequirementsEligible(this.runShape), story: this._shapeRec.story })
-      : this.runShape?.size;
-    const start = await careStartAsk({
-      prompt: this.pipeline?.promptText, size, projectDir: this.projectDir, engine: this.claude.engine || 'claude',
-      fillNotes, effort: shaperSmallRunsOn(), criteria: this._recordMarked() && shaperSmallRunsOn(), deps: { warn: (m) => this._log('orchestrator', 'warn', m) },
-    });
-    const validate = careAnswerValidator(start, { effort: shaperSmallRunsOn(), sizedAt: () => this._careSizedAt ?? null, storyAt: () => this._careStoryAt ?? null });
-    this._careStartAsk = start;   // a story edit re-emits care-1 from this start with the new story
-    const raw = await this._enqueueAsk(() => this._ask({ id: 'care-1', kind: 'care', care: this._careOf(start), validate }));
-    this._storySlot(null);   // Start ends a re-size or a fill in flight: nothing it answers is written
-    // answer() hands back the validated record; --yes hands back the raw payload, which passes the validator here.
-    const answered = raw && typeof raw === 'object' && typeof raw.position === 'string';
-    const out = answered ? { ok: true, payload: raw } : validate(raw);
-    if (!out.ok) throw Object.assign(new Error(`invalid ${careLabel(shaperSmallRunsOn())} answer`), { code: 'INVALID_ANSWER', errors: out.errors });
-    this._shapeRec.care = out.payload;
-    this._adoptCareSize(out.payload);
-    if (!answered && this.pipeline) await appendAudit(this.pipeline.dir, `${careAuditLine(out.payload, { effort: shaperSmallRunsOn() })}.`,
-      { meta: this._logMeta({ kind: 'decision', source: 'care', by: 'worca' }) }).catch(() => {});
-    await this._adoptCareFill(out.payload.position);
-    await this._persist();
-    // Slice 13 (R-po-6): the Care is on disk, so an open tab's feature card re-reads it (and the story's counts).
-    if (this._shapeRec?.smallRuns === true && shaperSmallRunsOn()) this._emit('shape-care-saved', { pipelineId: this.state.id });
-    this._checkAbort();
-    this._checkPause();
-  }
-
-  /** E6 (D4): the story handed to the roles: the stored story of a marked planning run (not a slice) once Start saved
-   *  Care, with the flag on; else null. Edits are refused once Care is set, so this is the story as Start saw it. */
-  _handoverStory() {
-    const rec = this._shapeRec;
-    if (rec?.smallRuns !== true || !shaperSmallRunsOn() || !rec.care || this.runShape?.slice) return null;
-    return normalizeStory(rec.story);
-  }
-
-  /** E5 (D11): at Start the run's size becomes the size the first step showed (careSizeOf kept it inside the started
-   *  variant), so the slicing step does what the card promised. Only with a story, under _handoverStory's condition. */
-  _adoptCareSize(payload) {
-    const size = payload?.facts?.size;
-    if (!this._handoverStory() || !GUIDE_SIZES.includes(size) || size === this.runShape?.size) return;
-    this.runShape = { ...this.runShape, size };
-  }
-
-  /** B2 (D13): fill the planning run's Default agents for the chosen Care. Re-resolves with the run overlay and patches
-   *  into the frozen manifest (and the live graph) only the model and effort of the nodes the probe stamped fillable;
-   *  every other cell stays as it started. No node has run, so nothing re-runs. A failing resolve keeps the start graph. */
-  async _adoptCareFill(position) {
-    const manifest = this.state.stepper;
-    if (!manifest) return;
-    const careFill = manifest.careFill || { fillable: [], kept: { run: [], project: [], slot: [] } };
-    try {
-      const fresh = await resolveGraph(this.projectDir, this.workflowId, this.registry, this.agentsDir, {
-        ...this._graphResolveOptions({ overlay: manifest.runOverlay || null }), roleFill: { source: 'care', roles: careModelRoles(position) },
-      });
-      const cells = new Map((manifest.graph?.nodes || []).map((c) => [c.id, c]));
-      for (const id of careFill.fillable) {
-        const nc = fresh.nodes?.[id];
-        const cell = cells.get(id);
-        if (!nc || nc.kind !== 'agent' || !cell) continue;
-        cell.model = nc.model ?? '';
-        cell.effort = nc.effort ?? '';
-        // Who chose the model travels with it: a stale start source would misread the fill at the guard and the spawn backstop.
-        if (nc.modelSource !== undefined) cell.modelSource = nc.modelSource;
-        const live = this.resolved?.nodeCtx?.[id];
-        if (live) { live.model = nc.model; live.effort = nc.effort; live.modelSource = nc.modelSource; }
-      }
-      this._logCareFill(position, { ...fresh, fillNotes: { filled: careFill.fillable.filter((id) => fresh.fillNotes?.filled.includes(id)) } });
-    } catch (err) {
-      this._log('orchestrator', 'warn', `${careLabel(shaperSmallRunsOn())}: cannot fill the models, the run keeps its start models: ${err?.message || err}`);
-    }
-    manifest.careFill = { ...careFill, position };
-    this._emit('state', this.getState());
   }
 
   /** E4 node limits (#1646): a limit pause says the limit is "set on this node in the workflow editor, where it can be
@@ -5149,27 +3139,7 @@ export class GraphOrchestrator extends RunHarness {
     // Before any preflight: a re-preflight that pauses again builds its point from these fields (_engineLastPoint).
     this._sessionRestore = rp.sessionHosts && typeof rp.sessionHosts === 'object' ? rp.sessionHosts : null;
     this._planVersion = Number.isFinite(rp.planVersion) ? rp.planVersion : 0;
-    const pr = rp.planRevise;
-    this._planRevise = pr && typeof pr.id === 'string' && typeof pr.path === 'string' ? { id: pr.id, path: pr.path } : null;
-    this._smallRunsMarked = rp.smallRunsMarked === true;
-    const sa = rp.stopAnswer;
-    this._stopAnswer = sa && typeof sa.id === 'string' && sa.payload && typeof sa.payload === 'object' ? { id: sa.id, payload: { ...sa.payload } }
-      : sa && typeof sa.id === 'string' && Array.isArray(sa.away) ? { id: sa.id, away: sa.away.map((a) => ({ ...a })) } : null;   // slice 10 (D10)
-    const pa = rp.protoAnswer;
-    this._protoAnswer = pa && typeof pa.key === 'string' && pa.payload && typeof pa.payload === 'object' ? { key: pa.key, payload: { ...pa.payload } } : null;
-    const pca = rp.planConcernAnswer;
-    this._planConcernAnswer = pca && typeof pca.id === 'string' && pca.payload && typeof pca.payload === 'object'
-      ? { id: pca.id, payload: { ...pca.payload } } : null;
-    this._planAwayApproved = typeof rp.planAwayApproved?.id === 'string' ? { id: rp.planAwayApproved.id } : null;
-    const seen = rp.planConcernSeen;
-    this._planConcernSeen = Object.fromEntries(Object.entries(seen && typeof seen === 'object' ? seen : {})
-      .filter(([, v]) => v === 'raised' || v === 'decided'));
-    const held = rp.planConcernHeld;
-    const heldConcern = held && typeof held.id === 'string' ? normalizePlanConcern(held.concern) : null;
-    this._planConcernHeld = heldConcern?.ok ? { id: held.id, concern: heldConcern.concern } : null;
     this.state.roleReviews = rp.roleReviews && Array.isArray(rp.roleReviews.rounds) ? rp.roleReviews : undefined;
-    this._slicingDone = rp.slicingDone === true;
-    this._outlineRevise = typeof rp.outlineRevise === 'string' ? rp.outlineRevise : null;
     if (rp.humanCursor && typeof rp.humanCursor === 'object') { this._humanCursor = rp.humanCursor; this._humanCursorReady = true; }
     // The saved point's reason is spent; a pause THIS resume already took (a SIGTERM or a drain while it set up) keeps its own.
     if (!this.pauseRequested) this._clearPauseReason();

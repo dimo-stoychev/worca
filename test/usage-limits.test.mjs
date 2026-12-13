@@ -63,6 +63,43 @@ test('a reading replaces only the kinds it names', () => {
     { kind: 'session', pct: 20, resetsAt: T0 + H }, { kind: 'week', pct: 30, resetsAt: T0 + 100 * H }] }] });
 });
 
+// Review of PR 1933, finding 2: thread A's 100% at 10:00:00 is not replaced by thread B's 97% from 09:58, whichever
+// is recorded last (the poller, or B's own settle after A's).
+test('an older reading never replaces a newer one: no change, no write, no push', () => {
+  const calls = [];
+  const off = onUsageLimitsChanged((v) => calls.push(v));
+  try {
+    const at10 = T0 + 120_000;
+    assert.equal(recordUsageReading('codex', { observedAt: at10, windows: [{ kind: 'session', pct: 100, resetsAt: T0 + H }] }, { now: at10 }), true);
+    const mtime = fs.statSync(storeFile()).mtimeMs;
+    assert.equal(recordUsageReading('codex', { observedAt: T0, windows: [{ kind: 'session', pct: 97, resetsAt: T0 + H }] }, { now: at10 + 5000 }), false);
+    assert.deepEqual(usageLimits({ now: at10 }), { harnesses: [{ engine: 'codex', observedAt: at10, windows: [{ kind: 'session', pct: 100, resetsAt: T0 + H }] }] });
+    assert.equal(fs.statSync(storeFile()).mtimeMs, mtime);
+    assert.equal(calls.length, 1);
+  } finally { off(); }
+});
+
+test('a reading after a reset brings the ring down', () => {
+  recordUsageReading('codex', { observedAt: T0, windows: [{ kind: 'session', pct: 100, resetsAt: T0 + H }] }, { now: T0 });
+  assert.equal(recordUsageReading('codex', { observedAt: T0 + H + 1, windows: [{ kind: 'session', pct: 2, resetsAt: T0 + 6 * H }] }, { now: T0 + H + 1 }), true);
+  assert.deepEqual(usageLimits({ now: T0 + H + 1 }).harnesses[0].windows, [{ kind: 'session', pct: 2, resetsAt: T0 + 6 * H }]);
+});
+
+test('an equal observedAt merges as before; a reading with no observedAt is never held back', () => {
+  recordUsageReading('codex', { observedAt: T0, windows: [{ kind: 'session', pct: 41, resetsAt: T0 + H }] }, { now: T0 });
+  assert.equal(recordUsageReading('codex', { observedAt: T0, windows: [{ kind: 'session', pct: 42, resetsAt: T0 + H }] }, { now: T0 }), true);
+  assert.equal(usageLimits({ now: T0 }).harnesses[0].windows[0].pct, 42);
+  recordUsageReading('claude', { observedAt: T0 + H, windows: [{ kind: 'session', pct: 10, resetsAt: T0 + 5 * H }] }, { now: T0 + H });
+  assert.equal(recordUsageReading('claude', { windows: [{ kind: 'session', pct: 11, resetsAt: T0 + 5 * H }] }, { now: T0 }), true);
+  assert.equal(usageLimits({ now: T0 }).harnesses.find((h) => h.engine === 'claude').windows[0].pct, 11);
+});
+
+test('a kept observedAt in the future (a clock set back) does not hold newer readings back', () => {
+  recordUsageReading('codex', { observedAt: T0 + 10 * H, windows: [{ kind: 'session', pct: 50, resetsAt: T0 + 11 * H }] }, { now: T0 + 10 * H });
+  assert.equal(recordUsageReading('codex', { observedAt: T0 + 1, windows: [{ kind: 'session', pct: 60, resetsAt: T0 + 11 * H }] }, { now: T0 + 2 }), true);
+  assert.deepEqual(usageLimits({ now: T0 + 2 }).harnesses[0], { engine: 'codex', observedAt: T0 + 10 * H, windows: [{ kind: 'session', pct: 60, resetsAt: T0 + 11 * H }] });
+});
+
 test('invalid windows and unknown engines are skipped', () => {
   assert.equal(recordUsageReading('copilot', { observedAt: T0, windows: [{ kind: 'session', pct: 1, resetsAt: T0 + H }] }), false);
   assert.equal(recordUsageReading('codex', { observedAt: T0, windows: [
@@ -223,11 +260,21 @@ test("each engine's pause fills the window it has", () => {
   assert.deepEqual(usageLimitsAnswer({ now: T0, pauses: [{ engine: 'codex', resetsAt: T0 + H, pausedAt: T0 }] }).harnesses[0].windows,
     [{ kind: 'session', pct: 100, resetsAt: T0 + H }]);
   assert.deepEqual(usageLimitsAnswer({ now: T0, pauses: [{ engine: 'gemini', resetsAt: T0 + H, pausedAt: T0 }] }),
-    { harnesses: [{ engine: 'gemini', observedAt: T0, windows: [{ kind: 'day', pct: 100, resetsAt: T0 + H }] }] });
-  recordUsageReading('gemini', { observedAt: T0, windows: [{ kind: 'day', pct: 52, resetsAt: T0 + 5 * H }] }, { now: T0 });
+    { harnesses: [{ engine: 'gemini', observedAt: T0, windows: [{ kind: 'session', pct: 100, resetsAt: T0 + H }] }] });
+  recordUsageReading('gemini', { observedAt: T0, windows: [{ kind: 'session', pct: 52, resetsAt: T0 + 5 * H }] }, { now: T0 });
   const pauses = [{ engine: 'gemini', resetsAt: T0 + H, pausedAt: T0 }];
-  assert.deepEqual(usageLimitsAnswer({ now: T0, pauses }).harnesses[0].windows, [{ kind: 'day', pct: 100, resetsAt: T0 + H }]);
-  assert.deepEqual(usageLimitsAnswer({ now: T0 + H, pauses }).harnesses[0].windows, [{ kind: 'day', pct: 52, resetsAt: T0 + 5 * H }]);
+  assert.deepEqual(usageLimitsAnswer({ now: T0, pauses }).harnesses[0].windows, [{ kind: 'session', pct: 100, resetsAt: T0 + H }]);
+  assert.deepEqual(usageLimitsAnswer({ now: T0 + H, pauses }).harnesses[0].windows, [{ kind: 'session', pct: 52, resetsAt: T0 + 5 * H }]);
+});
+
+test('a gemini pause fills the week ring when the plan reports only a weekly limit', () => {
+  recordUsageReading('gemini', { observedAt: T0, windows: [{ kind: 'week', pct: 40, resetsAt: T0 + 100 * H }] }, { now: T0 });
+  const pauses = [{ engine: 'gemini', resetsAt: T0 + 2 * H, pausedAt: T0 }];
+  assert.deepEqual(usageLimitsAnswer({ now: T0, pauses }).harnesses[0].windows, [{ kind: 'week', pct: 100, resetsAt: T0 + 2 * H }]);
+  // Claude keeps its session window whatever its reading holds.
+  recordUsageReading('claude', { observedAt: T0, windows: [{ kind: 'week', pct: 12, resetsAt: T0 + 100 * H }] }, { now: T0 });
+  const claude = usageLimitsAnswer({ now: T0, pauses: [{ engine: 'claude', resetsAt: T0 + H, pausedAt: T0 }] }).harnesses.find((h) => h.engine === 'claude');
+  assert.ok(claude.windows.some((w) => w.kind === 'session' && w.pct === 100));
 });
 
 test('a pause without a reset adds nothing', () => {

@@ -12,7 +12,7 @@ const set = (v) => typeof v === 'string' && v.trim() !== '';
 export const CONTAINER_TEXT = 'Not available in a container: a container has no OS key store. '
   + 'Use the credential broker to keep keys out of the box (docs/credential-broker.md).';
 
-/** The `worca doctor` line in a container (flag on). */
+/** The `worca doctor` line in a container. */
 export const DOCTOR_CONTAINER_LINE = 'secrets: not available in a container (the credential broker keeps keys out of the box)';
 
 /**

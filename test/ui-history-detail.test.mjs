@@ -346,6 +346,21 @@ test('Archive is disabled with a tooltip when the list row reports retained work
   assert.doesNotMatch(doc.querySelector('#hist-detail .hd-glance .rd-sheet-main').textContent, /worktree/i, 'the card says nothing of a worktree (the Overview side column has its own WORKTREE row)');
 });
 
+// 07-3 C18.11: a run whose steps do not change the project keeps its files uncommitted (`not_written`); the head's
+// kept line says so, and only when EVERY member is not_written (one commit_failed member reads the commit line).
+test('a not_written saved run reads the left-uncommitted line; a mixed run reads the commit line', async () => {
+  const base = retainedRow().retainedWork.members[0];
+  const nw = { ...base, code: 'not_written', step: 'not-written', message: "This run's steps do not change the project. 1 changed file was left uncommitted: src/x.js" };
+  await checkRows([
+    { name: 'not_written', members: [nw], line: 'Needs you · the changes were left uncommitted: this run\'s steps do not change the project' },
+    { name: 'mixed', members: [nw, { ...base, projectKey: 'other-00000002', code: 'commit_failed' }], line: KEPT_LINE },
+  ].map(({ name, members, line }) => ({ name, run: async () => {
+    const ctx = await bootDetail({ rows: [retainedRow({ retainedWork: { reason: 'not_written', members } })], detail: PATCH_DETAIL });
+    await openDetail(ctx);
+    assert.equal(statusLine(ctx.window.document), line, name);
+  } })));
+});
+
 test('kept work on a stopped or a failed saved run: the head offers Discard and Apply to branch, the route its patch', async () => {
   await checkRows(['stopped', 'error'].map((status) => ({ name: status, run: async () => {
     const ctx = await bootDetail({ rows: [retainedRow({ status })], detail: { ...PATCH_DETAIL, state: { ...DETAIL.state, status } } });

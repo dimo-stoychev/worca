@@ -252,7 +252,7 @@ test("ticket updates: purge removes the file with the plugin's data", async () =
   assert.equal(readTicketUpdates(P, 'acme', 'jira'), null);
 });
 
-// ── secretVault on: secrets are vault references bound to NAME/PROFILE/KEY, resolved on read ─────────────────────
+// ── vault on: secrets are vault references bound to NAME/PROFILE/KEY, resolved on read ─────────────────────
 const { mkdtempSync: vTmp, rmSync: vRm } = await import('node:fs');
 const { tmpdir: vTmpdir } = await import('node:os');
 const { fakeVault } = await import('./helpers/vault-on.mjs');
@@ -265,7 +265,7 @@ const secretsText = (name) => readFileSync(join(pluginDataDir(name), 'secrets.js
 const bucket = (name, profile = DEFAULT_PROFILE) => JSON.parse(secretsText(name)).profiles[profile];
 const pluginEntries = async (prefix) => (await vaultOf().list()).filter((e) => e.store === 'plugin' && !e.droppedAt && e.field.startsWith(prefix));
 
-test('flag on: a secret is a vault reference, read back by readPluginConfig, masked by redactedConfig, kept by the echo', () => vaultOn(async () => {
+test('vault on: a secret is a vault reference, read back by readPluginConfig, masked by redactedConfig, kept by the echo', () => vaultOn(async () => {
   await writePluginConfig(VP, SCHEMA, { token: 'ghp-vault-0001', repo: 'acme/api' });
   assert.ok(!secretsText(VP).includes('ghp-vault-0001'));
   const ref = bucket(VP).token;
@@ -283,7 +283,7 @@ test('flag on: a secret is a vault reference, read back by readPluginConfig, mas
   assert.deepEqual((await pluginEntries(`${VP}/`)).map((e) => e.ref), [next], 'the replaced entry was released');
 }));
 
-test('flag on: a {$env} secret is stored verbatim with no entry and reads process.env', () => vaultOn(async () => {
+test('vault on: a {$env} secret is stored verbatim with no entry and reads process.env', () => vaultOn(async () => {
   process.env.WORCA_TEST_VAULT_ENV_TOK = 'from-env-0003';
   try {
     await writePluginConfig('env-vault-plugin', SCHEMA, { token: { $env: 'WORCA_TEST_VAULT_ENV_TOK' } });
@@ -293,7 +293,7 @@ test('flag on: a {$env} secret is stored verbatim with no entry and reads proces
   } finally { delete process.env.WORCA_TEST_VAULT_ENV_TOK; }
 }));
 
-test('flag on: a pasted foreign reference is refused VAULT_REF_REFUSED and secrets.json is unchanged', () => vaultOn(async () => {
+test('vault on: a pasted foreign reference is refused VAULT_REF_REFUSED and secrets.json is unchanged', () => vaultOn(async () => {
   await writePluginConfig('ref-plugin', SCHEMA, { token: 'tok-ref-0004' });
   const bytes = secretsText('ref-plugin');
   await assert.rejects(writePluginConfig('ref-plugin', SCHEMA, { token: ` ${newVaultRef()}` }),
@@ -301,7 +301,7 @@ test('flag on: a pasted foreign reference is refused VAULT_REF_REFUSED and secre
   assert.equal(secretsText('ref-plugin'), bytes);
 }));
 
-test('flag on: deleteProfile releases that profile\'s entries and keeps the other profile\'s', () => vaultOn(async () => {
+test('vault on: deleteProfile releases that profile\'s entries and keeps the other profile\'s', () => vaultOn(async () => {
   const P2 = 'profiles-vault';
   createProfile(P2, 'work', 'Work');
   createProfile(P2, 'client', 'Client');

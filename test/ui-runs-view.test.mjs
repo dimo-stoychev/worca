@@ -35,8 +35,8 @@ const ARCH = { id: 'cccc0009', projectKey: KEY, projectName: 'proj', projectDir:
   title: 'Archived thing', status: 'done', startedAt: '2026-09-01T09:00:00Z', mtime: Date.parse('2026-09-01T10:00:00Z'),
   archived: true, archivedAt: '2026-09-01T10:00:00Z' };
 
-// A Shaper feature as GET /api/run-groups lists it: slice 1 runs (p-live), slices 2 and 3 wait on the one before.
-const FEATURE_GROUP = { id: 'feat_000000000001', kind: 'feature', title: 'Run tags', projectKey: null,
+// A run group as GET /api/run-groups lists it: run 1 runs (p-live), runs 2 and 3 wait on the one before.
+const RUN_GROUP = { id: 'g_000000000001', kind: 'user', title: 'Run tags', projectKey: null,
   cost: { usd: 4.56, byPipeline: { 'p-live': 4.56 } }, members: [
     { position: 1, title: 'Store tags', pipelineId: 'p-live', ticketId: null, status: 'running', pr: null, ticket: null, adhoc: false, after: null },
     { position: 2, title: 'Run tags', pipelineId: null, ticketId: 't2', status: null, pr: null, ticket: { id: 't2', status: 'scheduled', runAt: null, after: true }, adhoc: false, after: 1 },
@@ -120,7 +120,6 @@ async function boot({ url = 'http://localhost:4317/', storage = {}, projects = [
   }
   globalThis.window = window;
   globalThis.document = window.document;
-  window.__shapeFeatureBurstMs = 0;   // gathered frame refreshes fire on the next tick
   window.localStorage.clear();
   for (const [k, v] of Object.entries(storage)) window.localStorage.setItem(k, v);
   await import(pathToFileURL(appPath).href + `?b=${Date.now()}_${Math.random()}`);
@@ -165,15 +164,15 @@ test('a live run groups with its registered project even before History loads (G
   assert.equal(rowEl(doc, '[data-run-id="r1"]').closest('.runs-sec').dataset.section, `project:${KEY}`);
 });
 
-test('a feature row whose run is not in History names its project; a live run first seen without run-created takes its project from its state frame', async () => {
+test('a group row whose run is not in History names its project; a live run first seen without run-created takes its project from its state frame', async () => {
   const { window, doc, recv } = await boot({
     projects: [{ name: 'proj', path: PROJECT, exists: true, key: KEY }], history: [], storage: VIEW({ groupBy: 'project' }),
-    runGroups: [FEATURE_GROUP],
+    runGroups: [RUN_GROUP],
   });
   recv({ type: 'hello', runs: [live('r-live', { pipelineId: 'p-live' })] });
   go(window, 'runs'); await settle(window);
-  const g = groupItem(doc, `chain:${FEATURE_GROUP.id}`);
-  assert.ok(g, 'the feature row is listed');
+  const g = groupItem(doc, `chain:${RUN_GROUP.id}`);
+  assert.ok(g, 'the group row is listed');
   assert.equal(g.closest('.runs-sec').dataset.section, `project:${KEY}`);
   assert.doesNotMatch(doc.getElementById('runs-list').textContent, /unknown project/);
   // A live run known only from a `log` frame has no project: its state frame names it, and a later one never moves it.
@@ -186,11 +185,11 @@ test('a feature row whose run is not in History names its project; a live run fi
   assert.equal(row.closest('.runs-sec').dataset.section, `project:${KEY}`);
 });
 
-const TICKET_FIRST = (extra = {}) => ({ ...FEATURE_GROUP, members: FEATURE_GROUP.members.map((m, i) => (i === 0
+const TICKET_FIRST = (extra = {}) => ({ ...RUN_GROUP, members: RUN_GROUP.members.map((m, i) => (i === 0
   ? { ...m, pipelineId: null, ticketId: 't1', status: null, ticket: { id: 't1', status: 'scheduled', runAt: null, after: false } }
   : i === 1 ? { ...m, pipelineId: 'p-live', ticketId: null, status: 'running', ticket: null, ...extra } : m)) });
 
-test('a feature row whose first member is neither in History nor live takes its project from that member’s ticket', async () => {
+test('a group row whose first member is neither in History nor live takes its project from that member’s ticket', async () => {
   const { window, doc, recv } = await boot({
     projects: [{ name: 'proj', path: PROJECT, exists: true, key: KEY }], history: [], storage: VIEW({ groupBy: 'project' }),
     // The first member is a ticket not started yet; the second one runs in this tab, elsewhere: position order wins.
@@ -199,20 +198,20 @@ test('a feature row whose first member is neither in History nor live takes its 
   });
   recv({ type: 'hello', runs: [live('r-live', { pipelineId: 'p-live', projectDir: '/tmp/elsewhere' })] });
   go(window, 'runs'); await settle(window);
-  const g = groupItem(doc, `chain:${FEATURE_GROUP.id}`);
-  assert.ok(g, 'the feature row is listed');
+  const g = groupItem(doc, `chain:${RUN_GROUP.id}`);
+  assert.ok(g, 'the group row is listed');
   assert.equal(g.closest('.runs-sec').dataset.section, `project:${KEY}`);
 });
 
-test('a feature row whose first member is unknown is named by a later live member', async () => {
+test('a group row whose first member is unknown is named by a later live member', async () => {
   const { window, doc, recv } = await boot({
     projects: [{ name: 'proj', path: PROJECT, exists: true, key: KEY }], history: [], storage: VIEW({ groupBy: 'project' }),
     runGroups: [TICKET_FIRST()],
   });
   recv({ type: 'hello', runs: [live('r-live', { pipelineId: 'p-live', projectDir: PROJECT })] });
   go(window, 'runs'); await settle(window);
-  const g = groupItem(doc, `chain:${FEATURE_GROUP.id}`);
-  assert.ok(g, 'the feature row is listed');
+  const g = groupItem(doc, `chain:${RUN_GROUP.id}`);
+  assert.ok(g, 'the group row is listed');
   assert.equal(g.closest('.runs-sec').dataset.section, `project:${KEY}`);
 });
 
@@ -224,10 +223,11 @@ test('a finished run still listed live ends its row with its History row’s PR 
   const chip = (id) => doc.querySelector(`#runs-list a.runs-row[data-run-id="${id}"] .runs-pr`);
   assert.ok(doc.querySelector('#runs-list .runs-row[data-run-id="r1"]'), 'the finished run is listed live');
   assert.ok(chip('r1'), 'the live row stands for its History row (MERGED), so it shows the PR');
-  assert.equal(chip('r1').className, 'runs-pr is-merged');
+  assert.equal(chip('r1').className, 'runs-pr is-merged is-word', 'the word alone: the row\'s ring is the merge glyph');
   assert.equal(chip('r1').querySelector('.runs-pr-word').textContent, 'Merged');
+  assert.equal(itemOf(doc, '[data-run-id="r1"]').querySelector(':scope > .runs-pick > .status-ring').dataset.form, 'merged');
   assert.equal(chip('r2'), null, 'a running run has no PR yet');
-  click(window, chip('r1').querySelector('svg'));
+  click(window, chip('r1').querySelector('.runs-pr-word'));
   // Read before the route settles: a finished run then moves on to its saved page.
   assert.equal(window.location.hash, '#running/r1', 'the chip is not a control: a click on it is the row’s');
 });
@@ -558,7 +558,7 @@ const CHAIN2 = () => [{ id: 'p:pchain01', title: 'Chain root', members: [
 ] }];
 const groupItem = (doc, key) => doc.querySelector(`#runs-list .runs-item[data-row-key="${key}"]`);
 
-test('a "Run after" chain is one group row with its bar; ⌄ closes and opens its members and keeps focus', async () => {
+test('a "Run after" chain is one group row with its ring; ⌄ closes and opens its members and keeps focus', async () => {
   const { window, doc, recv } = await boot({ chains: CHAIN2(), history: [] });
   recv({ type: 'hello', runs: [live('r1', { pipelineId: 'pchain01' })] });
   go(window, 'runs'); await settle(window);
@@ -566,8 +566,10 @@ test('a "Run after" chain is one group row with its bar; ⌄ closes and opens it
   assert.equal(host.querySelectorAll('.runs-item[data-level="top"][data-row-key^="chain:"]').length, 1, 'the live member is folded into ONE group row');
   assert.equal(host.querySelectorAll('.runs-item[data-level="top"] > a.runs-row[data-run-id="r1"]').length, 1, 'the group row links its current run');
   const g = () => groupItem(doc, 'chain:p:pchain01');
-  assert.ok(g().querySelector(':scope > a.runs-row > .runs-row-prog'), 'the continuous group bar');
-  assert.equal(g().querySelector(':scope > a.runs-row .runs-count').textContent, '0/2');
+  assert.ok(g().querySelector(':scope > .runs-pick > .status-ring'), 'the group\'s ring');
+  assert.equal(g().querySelector(':scope > a.runs-row .runs-row-runs'), null, 'no line of runs');
+  assert.equal(g().querySelector(':scope > a.runs-row .runs-count'), null, 'no count');
+  assert.equal(g().querySelector(':scope > a.runs-row .runs-row-sub'), null, 'its runs show under it: the title alone');
   const tog = () => g().querySelector(':scope > .runs-row-tail .runs-expand');
   assert.equal(tog().getAttribute('aria-expanded'), 'true', 'open while the group is not finished (D29)');
   tog().focus();
@@ -575,6 +577,7 @@ test('a "Run after" chain is one group row with its bar; ⌄ closes and opens it
   await settle(window);
   assert.equal(tog().getAttribute('aria-expanded'), 'false');
   assert.equal(g().querySelectorAll('.runs-members .runs-item').length, 0);
+  assert.equal(g().querySelector(':scope > a.runs-row .runs-row-lead').textContent, 'Run 1 of 2', 'folded, the line says where the group is');
   assert.equal(doc.activeElement, tog(), 'focus returns to the rebuilt toggle');
   click(window, tog());
   await settle(window);
@@ -596,8 +599,9 @@ test('a plain Run-after chain lists all 3 members, open (D29)', async () => {
   assert.equal(g.querySelector(':scope > .runs-row-tail .runs-expand').getAttribute('aria-expanded'), 'true');
   const members = g.querySelectorAll(':scope > .runs-members > .runs-item');
   assert.equal(members.length, 3, '3 member rows');
-  assert.equal(members[1].querySelector('.runs-row-sub').textContent, 'Waiting · starts after run 1');
-  assert.equal(members[2].querySelector('.runs-row-sub').textContent, 'Waiting · starts after run 2');
+  assert.deepEqual([...members].map((m) => m.querySelector('.runs-row-title').textContent), ['1 · Step one', '2 · Step two', '3 · Step three']);
+  assert.deepEqual([...members].map((m) => m.querySelector(':scope > .runs-pick > .status-ring').dataset.form).slice(1), ['waiting', 'waiting']);
+  assert.ok(g.querySelector(':scope > .runs-members.runs-members-tree'), 'on one connector');
   window.close();
 });
 
@@ -618,18 +622,16 @@ test('#1096: a chain rooted at a timing-only Run after is named by its own runs;
   assert.equal(g.querySelector(':scope > a.runs-row .runs-row-title').textContent, 'Slice 1', 'named by the runs that build on each other');
   const members = g.querySelectorAll(':scope > .runs-members > .runs-item');
   assert.deepEqual([...members].map((m) => m.querySelector('.runs-row-title').textContent), ['1 · Slice 1', '2 · Slice 2']);
-  assert.equal(members[0].querySelector('.runs-row-sub').textContent, 'Waiting · starts after Freeform chat');
-  assert.equal(members[1].querySelector('.runs-row-sub').textContent, 'Waiting · starts after run 1');
   const own = [...doc.querySelectorAll('#runs-list .runs-item')].filter((r) => !r.closest('.runs-members')
     && /Freeform chat/.test((r.querySelector(':scope > a.runs-row .runs-row-title') || {}).textContent || ''));
   assert.equal(own.length, 1, 'the waited-for run is its own top-level row, outside the group');
   window.close();
 });
 
-test('a deep-linked feature page repaints when History answers late: its member reads its project and PR (QA)', async () => {
-  const group = { id: 'feat_000000000002', kind: 'feature', title: 'Done feature', projectKey: null, cost: { usd: 1, byPipeline: {} },
+test('a deep-linked group page repaints when History answers late: its member reads its project and PR (QA)', async () => {
+  const group = { id: 'g_000000000003', kind: 'user', title: 'Done group', projectKey: null, cost: { usd: 1, byPipeline: {} },
     members: [{ position: 1, title: 'Merged thing', pipelineId: 'aaaa0001', ticketId: null, status: 'done', pr: null, ticket: null, adhoc: false, after: null }] };
-  const { window, doc, recv } = await boot({ url: `http://localhost:4317/#feature/${group.id}`, runGroups: [group],
+  const { window, doc, recv } = await boot({ url: `http://localhost:4317/#group/${group.id}`, runGroups: [group],
     history: () => new Promise((r) => setTimeout(() => r(HIST), 30)) });
   recv({ type: 'hello', runs: [] });   // the boot's History load: it answers after the page painted
   await new Promise((r) => setTimeout(r, 60));
@@ -640,14 +642,14 @@ test('a deep-linked feature page repaints when History answers late: its member 
   assert.match(page.textContent, /Merged/, 'the member reads its merged PR from History');
 });
 
-test('a Shaper feature (from /api/run-groups) is one group row that opens the feature page; ⌄ holds; a question raises it', async () => {
-  const { window, doc, recv } = await boot({ runGroups: [FEATURE_GROUP], history: [] });
+test('a run group (from /api/run-groups) is one group row that opens the group page; ⌄ holds; a question raises it', async () => {
+  const { window, doc, recv } = await boot({ runGroups: [RUN_GROUP], history: [] });
   recv({ type: 'hello', runs: [live('r-live', { pipelineId: 'p-live' })] });
   go(window, 'runs'); await settle(window);
-  const g = () => groupItem(doc, `chain:${FEATURE_GROUP.id}`);
-  assert.equal(g().querySelector(':scope > a.runs-row').getAttribute('href'), `#feature/${FEATURE_GROUP.id}`);
+  const g = () => groupItem(doc, `chain:${RUN_GROUP.id}`);
+  assert.equal(g().querySelector(':scope > a.runs-row').getAttribute('href'), `#group/${RUN_GROUP.id}`);
   assert.deepEqual([...g().querySelectorAll('.runs-members .runs-row-title')].map((t) => t.textContent),
-    ['1 · Store tags', '2 · Run tags', '3 · Cost report']);
+    ['Store tags', 'Run tags', 'Cost report']);
   const tog = () => g().querySelector(':scope > .runs-row-tail .runs-expand');
   click(window, tog()); await settle(window);
   assert.equal(tog().getAttribute('aria-expanded'), 'false', 'a person\'s toggle wins');
@@ -656,7 +658,7 @@ test('a Shaper feature (from /api/run-groups) is one group row that opens the fe
   assert.equal(tog().getAttribute('aria-expanded'), 'false', 'and holds across repaints');
   recv({ type: 'question', runId: 'r-live', question: { id: 'q1', kind: 'clarify', questions: [] } });
   await settle(window);
-  assert.equal(g().closest('.runs-sec').dataset.section, 'needs', 'a slice waiting for a person raises its feature');
+  assert.equal(g().closest('.runs-sec').dataset.section, 'needs', 'a member waiting for a person raises its group');
   const dot = g().querySelector(':scope > .runs-pick .status-dot');
   assert.equal(dot.dataset.state, 'needs-you');
   assert.ok(dot.querySelector('svg.status-sym'));
@@ -664,19 +666,20 @@ test('a Shaper feature (from /api/run-groups) is one group row that opens the fe
   assert.equal(sec.textContent, '1');
 });
 
-test('a state frame and a schedules-changed frame keep the group toggle focused, and a repaint without a text change keeps the bar element', async () => {
+test('a state frame and a schedules-changed frame keep the group toggle focused, and a repaint without a text change keeps the ring element', async () => {
   const { window, doc, recv } = await boot({ chains: CHAIN2(), history: [] });
   recv({ type: 'hello', runs: [live('r1', { pipelineId: 'pchain01' })] });
   go(window, 'runs'); await settle(window);
   const g = () => groupItem(doc, 'chain:p:pchain01');
   const tog = () => g().querySelector(':scope > .runs-row-tail .runs-expand');
-  const fill = () => g().querySelector(':scope > a.runs-row > .runs-row-prog > i');
+  const fill = () => g().querySelector(':scope > .runs-pick > .status-ring');
   const before = fill();
+  assert.ok(before, 'the group row wears a ring');
   tog().focus();
   recv({ type: 'state', runId: 'r1', id: 'pchain01', status: 'running', steps: [], subAgents: [] });
   await settle(window);
   assert.equal(doc.activeElement, tog(), 'focus survives a state frame');
-  assert.strictEqual(fill(), before, 'the bar element is reused when the row text did not change');
+  assert.strictEqual(fill(), before, 'the ring element is reused when the row text did not change');
   recv({ type: 'schedules-changed' });
   await settle(window);
   assert.equal(doc.activeElement, tog(), 'focus survives schedules-changed');
@@ -691,15 +694,16 @@ const STAGED_STEPS = () => [
   { key: 'x:n_impl:1', executionId: 'x:n_impl:1', nodeId: 'n_impl', ordinal: 1, kind: 'cycle', cycle: 1, status: 'start' },
 ];
 
-test('a plain live run with a staged manifest draws its four-section stage block and its stage in the Running section', async () => {
+test('a plain live run draws its ring and names its real step; no four-section stage block', async () => {
   const { window, doc, recv } = await boot({ history: [] });
   recv({ type: 'hello', runs: [live('r1', { pipelineId: 'p1' })] });
   recv({ type: 'state', runId: 'r1', id: 'p1', status: 'running', stepper: STAGED(), steps: STAGED_STEPS(),
     active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:1' }], subAgents: [], totalCostUsd: 0 });
   go(window, 'runs'); await settle(window);
   const row = rowEl(doc, '[data-run-id="r1"]');
-  assert.equal(row.querySelector('.runs-stage'), null, 'no four-section stage block');
-  assert.equal(row.querySelector('.runs-row-sub').textContent, 'Build', 'the Running section already says the state');
+  assert.equal(row.querySelector('.runs-stage, .run-prog-track'), null, 'no four-section stage block');
+  assert.equal(itemOf(doc, '[data-run-id="r1"]').querySelector(':scope > .runs-pick > .status-ring').dataset.form, 'working');
+  assert.equal(row.querySelector('.runs-row-sub').textContent, STAGED().graph.nodes.find((n) => n.id === 'n_impl').label, 'the real step, not the stage word');
 });
 
 test('chain freshness: no chains at first, then a schedules-changed frame folds the member into a group row', async () => {
@@ -843,12 +847,12 @@ test('⌘A / Ctrl+A after a click on the pane\'s blank area: focus stays in the 
   assert.equal(doc.querySelectorAll('#runs-list .runs-item[data-level="top"].is-checked').length, top.length);
 });
 
-test('group Stop: one confirm that says it cannot be undone; the body names the feature group', async () => {
-  const { window, doc, recv, posts, confirmWith } = await boot({ runGroups: [FEATURE_GROUP],
+test('group Stop: one confirm that says it cannot be undone; the body names the group', async () => {
+  const { window, doc, recv, posts, confirmWith } = await boot({ runGroups: [RUN_GROUP],
     bulk: () => ({ ok: true, action: 'stop', done: [{ id: 'p-live', title: 'S1' }], cancelled: [{ id: 't2' }, { id: 't3' }], skipped: [] }) });
   recv({ type: 'hello', runs: [live('r-live', { pipelineId: 'p-live' })] });
   go(window, 'runs'); await settle(window);
-  const box = groupItem(doc, `chain:${FEATURE_GROUP.id}`).querySelector(':scope > .runs-pick .runs-check');
+  const box = groupItem(doc, `chain:${RUN_GROUP.id}`).querySelector(':scope > .runs-pick .runs-check');
   tick(window, box);
   await settle(window);
   assert.equal(doc.querySelector('#runs-bulk [data-bulk="stop"] .runs-bulk-c').textContent, '3', 'the running slice and its 2 waiting slices');
@@ -859,7 +863,7 @@ test('group Stop: one confirm that says it cannot be undone; the body names the 
   assert.match(modal.textContent, /2 waiting runs are cancelled: Run tags, Cost report\./);
   assert.match(modal.textContent, /cannot be undone/);
   await confirmWith(true);
-  assert.deepEqual(posts.at(-1), { action: 'stop', targets: [], groups: [{ id: FEATURE_GROUP.id, kind: 'feature', title: FEATURE_GROUP.title }] });
+  assert.deepEqual(posts.at(-1), { action: 'stop', targets: [], groups: [{ id: RUN_GROUP.id, kind: 'user', title: RUN_GROUP.title }] });
   assert.equal(doc.getElementById('runs-bulk').hidden, true, 'the selection clears after the action');
 });
 
@@ -965,6 +969,257 @@ test('Delete (Advanced): one confirm naming what goes and what stays', async () 
   assert.equal(posts.length, 0, 'cancel posts nothing');
 });
 
+// #1566: the Runs page must not reopen a run that a bulk Archive / Delete (or another tab, or the CLI) removed.
+const LAST = 'worca-cc.runs.last';
+const lastRun = (window) => JSON.parse(window.localStorage.getItem(LAST) || 'null');
+// The bulk answer: every pipeline target is done, and History stops listing it.
+const removing = (box) => (body) => {
+  const ids = body.targets.map((t) => t.pipelineId).filter(Boolean);
+  box.rows = box.rows.filter((r) => !ids.includes(r.id));
+  return { ok: true, action: body.action, done: ids.map((id) => ({ id, title: id })), cancelled: [], skipped: [] };
+};
+const rowMenu = (window, doc, id) => {
+  click(window, itemOf(doc, `[data-pipeline-id="${id}"]`).querySelector(':scope > .runs-row-tail .runs-more'));
+  return Object.fromEntries([...doc.querySelectorAll('.wfv-menu [role^="menuitem"]')].map((n) => [n.querySelector('.wfv-menu-l').textContent, n]));
+};
+
+test('deleting every run while one is open: the pane leaves it and #runs shows the empty list', async () => {
+  const box = { rows: [...HIST] };
+  const { window, doc, posts, confirmWith } = await boot({ history: () => box.rows, bulk: removing(box) });
+  go(window, `history/${KEY}/aaaa0001`); await settle(window);
+  assert.ok(doc.getElementById('hist-shell').classList.contains('detail-open'));
+  assert.equal(lastRun(window).pipelineId, 'aaaa0001', 'the pane remembers the open run');
+  for (const id of ['aaaa0001', 'aaaa0002']) {
+    tick(window, itemOf(doc, `[data-pipeline-id="${id}"]`).querySelector('.runs-check'));
+    await settle(window);
+  }
+  click(window, doc.querySelector('#runs-bulk [data-bulk="delete"]'));
+  await settle(window);
+  await confirmWith(true);
+  assert.equal(posts.at(-1).action, 'delete');
+  assert.equal(lastRun(window), null, 'the deleted run is forgotten');
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(doc.getElementById('hist-shell').classList.contains('detail-open'), false, 'the pane left the deleted run');
+  go(window, 'new'); await settle(window);
+  click(window, doc.querySelector('.nav button[data-nav="runs"]')); await settle(window);
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(doc.getElementById('hist-shell').classList.contains('detail-open'), false);
+  assert.equal(doc.getElementById('runs-empty').hidden, false, 'the empty list');
+});
+
+test('a bulk Archive of the remembered run (not open) forgets it; archiving another run keeps it', async () => {
+  const box = { rows: [...HIST] };
+  const { window, doc, posts } = await boot({ history: () => box.rows, bulk: removing(box) });
+  go(window, 'runs'); await settle(window);
+  window.localStorage.setItem(LAST, JSON.stringify({ runId: '', pipelineId: 'aaaa0002', projectKey: KEY }));
+  click(window, rowMenu(window, doc, 'aaaa0001').Archive);
+  await settle(window, 8);
+  assert.equal(posts.at(-1).action, 'archive');
+  assert.equal(lastRun(window).pipelineId, 'aaaa0002', 'a run the action did not remove stays remembered');
+  click(window, rowMenu(window, doc, 'aaaa0002').Archive);
+  await settle(window, 8);
+  assert.equal(lastRun(window), null, 'the archived remembered run is forgotten');
+  go(window, 'new'); await settle(window);
+  go(window, 'runs'); await settle(window);
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(doc.getElementById('hist-shell').classList.contains('detail-open'), false);
+});
+
+test('a reload onto #runs whose remembered saved run History no longer lists lands on the list', async () => {
+  const storage = { [LAST]: JSON.stringify({ runId: '', pipelineId: 'gone0001', projectKey: KEY }) };
+  const { window, doc } = await boot({ url: 'http://localhost:4317/#runs', storage, history: [] });
+  const depth = window.history.length;
+  await settle(window, 8);
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(window.history.length, depth, 'the bounce REPLACED the restored route');
+  assert.equal(doc.getElementById('hist-shell').classList.contains('detail-open'), false);
+  assert.equal(lastRun(window), null, 'the gone run is forgotten');
+});
+
+test('a remembered saved run that History still lists still reopens', async () => {
+  const storage = { [LAST]: JSON.stringify({ runId: '', pipelineId: 'aaaa0001', projectKey: KEY }) };
+  const { window, doc } = await boot({ storage });
+  go(window, 'runs'); await settle(window, 8);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+  assert.ok(doc.getElementById('hist-shell').classList.contains('detail-open'));
+  assert.equal(lastRun(window).pipelineId, 'aaaa0001');
+});
+
+test('an errored History answer never forgets the remembered run (only a fresh successful answer decides)', async () => {
+  const storage = { [LAST]: JSON.stringify({ runId: '', pipelineId: 'aaaa0001', projectKey: KEY }) };
+  const { window } = await boot({ storage, history: () => Promise.reject(new Error('down')) });
+  go(window, 'runs'); await settle(window, 8);
+  go(window, 'new'); await settle(window);
+  go(window, 'runs'); await settle(window, 8);
+  assert.equal(lastRun(window)?.pipelineId, 'aaaa0001', 'the memory survives a transient History error');
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+});
+
+test('a remembered archived run reopens under Show = Archived', async () => {
+  const storage = { ...VIEW({ show: 'archived' }), [LAST]: JSON.stringify({ runId: '', pipelineId: 'cccc0009', projectKey: KEY }) };
+  const { window } = await boot({ storage });
+  go(window, 'runs'); await settle(window, 8);
+  assert.equal(window.location.hash, `#history/${KEY}/cccc0009`);
+  assert.equal(lastRun(window).pipelineId, 'cccc0009', 'the memory is kept');
+});
+
+// PR 1918 review: a run is gone only when both lists, each fresh, do not hold it; only the page the restore opened is
+// left, and only when its own run is gone.
+const paneOpen = (doc) => doc.getElementById('hist-shell').classList.contains('detail-open');
+const savedRun = (id) => ({ [LAST]: JSON.stringify({ runId: '', pipelineId: id, projectKey: KEY }) });
+const failing = (window, re, status = 500) => {
+  const inner = window.fetch;
+  const wrapped = (u, init) => (re.test(String(u))
+    ? Promise.resolve({ ok: false, status, json: async () => ({ error: 'boom' }) }) : inner(u, init));
+  window.fetch = wrapped; globalThis.fetch = wrapped;
+};
+
+test('a restored page stays when the memory is emptied elsewhere and History still lists its run', async () => {
+  const { window, doc, recv } = await boot({ url: 'http://localhost:4317/#runs', storage: savedRun('aaaa0001') });
+  await settle(window, 8);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`, 'the restore opened it');
+  window.localStorage.removeItem(LAST);                  // another tab's Back: the memory is shared
+  recv({ type: 'pipelines-changed' }); await settle(window, 12);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+  assert.ok(paneOpen(doc));
+});
+
+test('a restored page whose details fail to load stays while History still lists its run', async () => {
+  const { window, doc, recv } = await boot({ storage: savedRun('aaaa0001') });
+  failing(window, /\/api\/history\/[^/?]+\/aaaa0001$/);
+  go(window, 'runs'); await settle(window, 8);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+  assert.equal(lastRun(window), null, 'a run that does not load is not reopened next time (as before)');
+  recv({ type: 'pipelines-changed' }); await settle(window, 12);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`, 'the page keeps its error; the run is still listed');
+  assert.equal(doc.querySelector('#hist-detail .hd-error').hidden, false);
+});
+
+test('a restored group page that is gone keeps its own message', async () => {
+  const storage = { [LAST]: JSON.stringify({ group: 'group/g-gone' }) };
+  const { window, doc, recv } = await boot({ url: 'http://localhost:4317/#runs', storage });
+  await settle(window, 12);
+  assert.equal(window.location.hash, '#group/g-gone');
+  recv({ type: 'pipelines-changed' }); await settle(window, 12);
+  assert.equal(window.location.hash, '#group/g-gone', 'History does not decide a group page');
+  assert.ok(doc.querySelector('.feature-page-gone'), 'its own "no longer exists" message with the way to Runs');
+});
+
+test('a remembered archived run reopens under Show = All on a cold Archived feed', async () => {
+  const { window, doc } = await boot({ url: 'http://localhost:4317/#runs', storage: savedRun('cccc0009') });
+  await settle(window, 12);
+  assert.equal(window.location.hash, `#history/${KEY}/cccc0009`);
+  assert.ok(paneOpen(doc));
+  assert.equal(lastRun(window)?.pipelineId, 'cccc0009', 'an archived run is not a gone run');
+});
+
+test('a failed Archived feed load never forgets a remembered archived run', async () => {
+  const { window, recv } = await boot({ storage: { ...VIEW({ show: 'archived' }), ...savedRun('cccc0009') } });
+  failing(window, /\/api\/history\?archived=1/);
+  recv({ type: 'pipelines-changed' });                   // not on Runs: a feed loaded at boot is dropped
+  go(window, 'runs'); await settle(window, 12);
+  recv({ type: 'pipelines-changed' }); await settle(window, 12);
+  assert.equal(lastRun(window)?.pipelineId, 'cccc0009', 'a feed that failed decides nothing');
+  assert.equal(window.location.hash, `#history/${KEY}/cccc0009`);
+});
+
+test('a run restored from the archive elsewhere is kept, whichever feed answers first', async () => {
+  const archived = [ARCH];
+  const box = { rows: [...HIST], hold: null };
+  const { window, recv } = await boot({ storage: { ...VIEW({ show: 'archived' }), ...savedRun('cccc0009') }, archived,
+    history: () => (box.hold ? box.hold.then(() => box.rows) : box.rows) });
+  go(window, 'runs'); await settle(window, 12);
+  assert.equal(window.location.hash, `#history/${KEY}/cccc0009`);
+  // Restored in another tab: the Archived feed drops the run at once, History lists it late.
+  archived.length = 0;
+  box.rows = [...HIST, { ...ARCH, archived: false, archivedAt: null }];
+  let release;
+  box.hold = new Promise((r) => { release = r; });
+  recv({ type: 'pipelines-changed' }); await settle(window, 8);
+  assert.equal(lastRun(window)?.pipelineId, 'cccc0009', 'History has not answered: nothing is decided');
+  assert.equal(window.location.hash, `#history/${KEY}/cccc0009`);
+  release(); await settle(window, 12);
+  assert.equal(lastRun(window)?.pipelineId, 'cccc0009');
+  assert.equal(window.location.hash, `#history/${KEY}/cccc0009`);
+});
+
+test('a 200 History answer that carries no run list decides nothing', async () => {
+  const box = { rows: HIST };
+  const { window, recv } = await boot({ url: 'http://localhost:4317/#runs', storage: savedRun('aaaa0001'), history: () => box.rows });
+  await settle(window, 8);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+  box.rows = undefined;                                  // a proxy's page: 200, no `pipelines` array
+  recv({ type: 'pipelines-changed' }); await settle(window, 12);
+  assert.equal(lastRun(window)?.pipelineId, 'aaaa0001');
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+});
+
+test('a 200 Archived answer that carries no run list decides nothing, and is not asked for in a loop', async () => {
+  const { window } = await boot({ storage: savedRun('cccc0009') });
+  const inner = window.fetch;
+  let asked = 0;
+  const wrapped = (u, init) => {
+    if (!String(u).includes('/api/history?archived=1')) return inner(u, init);
+    asked += 1;
+    return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+  };
+  window.fetch = wrapped; globalThis.fetch = wrapped;
+  go(window, 'runs'); await settle(window, 12);
+  assert.equal(lastRun(window)?.pipelineId, 'cccc0009');
+  assert.equal(window.location.hash, `#history/${KEY}/cccc0009`);
+  assert.ok(asked >= 1, 'History did not list the run, so the Archived feed was asked');
+  const before = asked;
+  await settle(window, 12);
+  assert.equal(asked, before, 'an answer that decides nothing is not asked for again until something changes');
+});
+
+test('a run the person opened from the list is never bounced, though the restore opened it before', async () => {
+  const box = { rows: [...HIST] };
+  const { window, doc, recv } = await boot({ url: 'http://localhost:4317/#runs', storage: savedRun('aaaa0001'), history: () => box.rows });
+  await settle(window, 8);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`, 'the restore opened it');
+  click(window, doc.querySelector('#hist-detail .hd-back')); await settle(window);
+  assert.equal(window.location.hash, '#runs');
+  click(window, rowEl(doc, '[data-pipeline-id="aaaa0001"]')); await settle(window);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`, 'the person opened it');
+  box.rows = HIST.filter((r) => r.id !== 'aaaa0001');    // deleted in another tab
+  recv({ type: 'pipelines-changed' }); await settle(window, 12);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`, 'a clicked route is never bounced');
+  assert.equal(lastRun(window), null, 'the gone run is still forgotten');
+});
+
+test('a change that arrived outside the Runs page never decides from the list it made stale', async () => {
+  const box = { rows: [HIST[1]] };
+  const { window, recv } = await boot({ history: () => box.rows });
+  recv({ type: 'hello', runs: [] }); await settle(window, 8);   // the first connect loads History: only aaaa0002
+  box.rows = [...HIST];                                  // aaaa0001 finished elsewhere
+  recv({ type: 'pipelines-changed' }); await settle(window);   // not on Runs: History is not reloaded
+  window.localStorage.setItem(LAST, savedRun('aaaa0001')[LAST]);   // opened in another tab
+  go(window, 'runs'); await settle(window, 12);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+  assert.equal(lastRun(window)?.pipelineId, 'aaaa0001');
+});
+
+test('a restored live run that ended and was deleted lands on the list, not on a page that cannot load', async () => {
+  const storage = { [LAST]: JSON.stringify({ runId: 'r-dead', pipelineId: 'gone0001', projectKey: KEY }) };
+  const { window, doc, recv } = await boot({ url: 'http://localhost:4317/#runs', storage });
+  await settle(window, 4);
+  recv({ type: 'hello', runs: [] }); await settle(window, 16);
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(paneOpen(doc), false);
+  assert.equal(lastRun(window), null);
+});
+
+test('the existing bounce still happens: a restored page whose run is in neither list is left (replaced)', async () => {
+  const { window, doc } = await boot({ url: 'http://localhost:4317/#runs', storage: savedRun('gone0001') });
+  const depth = window.history.length;
+  await settle(window, 16);
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(window.history.length, depth);
+  assert.equal(paneOpen(doc), false);
+  assert.equal(lastRun(window), null);
+});
+
 test('a plain Run-after chain lists its failed member with "!" and its merged member as Merged (runChains member shape)', async () => {
   // runChains members carry state done|current|waiting|failed and prUrl, never status / pr (memberRun maps them).
   const chains = [{ id: 'p:aaaa0001', title: 'Chain', members: [
@@ -979,10 +1234,11 @@ test('a plain Run-after chain lists its failed member with "!" and its merged me
   const member = (pid) => doc.querySelector(`#runs-list .runs-members .runs-row[data-pipeline-id="${pid}"]`).closest('.runs-item');
   assert.equal(member('bbbb0002').querySelector('.status-dot').dataset.state, 'failed');
   assert.ok(member('bbbb0002').querySelector('.status-dot svg.status-sym'));
-  assert.equal(member('aaaa0001').querySelector('.runs-pr-word').textContent, 'Merged', 'the History row\'s PR state, not "Ready"');
+  assert.equal(member('aaaa0001').querySelector(':scope > .runs-pick > .status-ring').dataset.form, 'merged', 'a merged run wears the merge glyph');
+  assert.equal(member('aaaa0001').querySelector('.runs-pr'), null, 'a run inside a group carries no PR chip');
 });
 
-test('Add to group / Remove from group repaint the group with its new count and bar; the picker draws the symbol', async () => {
+test('Add to group / Remove from group repaint the group with its runs; the picker draws the symbol', async () => {
   // A user group of 2: aaaa0001 (HIST, done) and the live run r1 (working) reads "1/2".
   const mb = (position, pipelineId, status) => ({ position, title: pipelineId, pipelineId, ticketId: null, status, pr: null, ticket: null, adhoc: true });
   const runGroups = [{ id: 'grp_000000000001', kind: 'user', title: 'Billing', projectKey: null,
@@ -996,9 +1252,8 @@ test('Add to group / Remove from group repaint the group with its new count and 
     live('r3', { pipelineId: 'pw000003', pendingQuestion: { id: 'q', kind: 'plan' } })] });
   go(window, 'runs'); await settle(window);
   const groupRowEl = () => groupItem(doc, 'chain:grp_000000000001');
-  const width = () => groupRowEl().querySelector(':scope > a.runs-row > .runs-row-prog > i').style.width;
-  assert.equal(groupRowEl().querySelector('.runs-count').textContent, '1/2');
-  const before = width();
+  const runsOf = () => groupRowEl().querySelectorAll(':scope > .runs-members > .runs-item').length;
+  assert.equal(runsOf(), 2);
   // ⋯ on r2 → Add to group… → the picker lists Billing with its dot; pick it.
   click(window, itemOf(doc, '[data-run-id="r2"]').querySelector(':scope > .runs-row-tail .runs-more'));
   click(window, [...doc.querySelectorAll('.wfv-menu [role^="menuitem"]')].find((n) => n.textContent.includes('Add to group')));
@@ -1008,19 +1263,18 @@ test('Add to group / Remove from group repaint the group with its new count and 
   click(window, picker.querySelector('.gp-row[data-group-id="grp_000000000001"]'));
   await settle(window, 8);
   assert.deepEqual(groupPosts.at(-1), { method: 'POST', url: '/api/run-groups/grp_000000000001/members', body: { pipelineIds: ['pw000002'] } });
-  assert.equal(groupRowEl().querySelector('.runs-count').textContent, '1/3');
-  assert.notEqual(width(), before, 'the group bar fraction changed');
+  assert.equal(runsOf(), 3, 'the group gained a run');
   // ⋯ on the expanded ad-hoc member → Remove from group (an unfinished group is open by default, D29).
   const exp = groupRowEl().querySelector(':scope > .runs-row-tail .runs-expand');
   if (exp.getAttribute('aria-expanded') !== 'true') { click(window, exp); await settle(window); }
   const member = groupRowEl().querySelector('.runs-members .runs-row[data-pipeline-id="pw000002"]').closest('.runs-item');
   assert.equal(member.querySelector('.runs-indep'), null, '#955: a one-line member drops Independent');
-  assert.doesNotMatch(member.querySelector('.runs-row-title').textContent, /^\d+ · /, 'an ad hoc member has no position');
+  assert.equal(member.querySelector('.runs-row-title').textContent, 'pw000002', 'an ad hoc member has no number');
   click(window, member.querySelector(':scope > .runs-row-tail .runs-more'));
   click(window, [...doc.querySelectorAll('.wfv-menu [role^="menuitem"]')].find((n) => n.textContent.includes('Remove from group')));
   await settle(window, 8);
   assert.equal(groupPosts.at(-1).method, 'DELETE');
-  assert.equal(groupRowEl().querySelector('.runs-count').textContent, '1/2');
+  assert.equal(runsOf(), 2);
 });
 
 test('a waiting row\'s ⋯ offers Start now and Cancel, and each calls the schedule route', async () => {
@@ -1074,8 +1328,8 @@ test('Esc with a run open clears the selection only: the detail stays and the ha
 // treat any paused live run as needing you, although run-model.mjs gives it state 'paused' (grey dot), not 'needs-you'.
 // Never count the badge by runModel().state === 'needs-you': that would read 1 here.
 // A9 (UI/UX review 2026-10-19): the view jumped to another group page ~1.5 s after a run finished. Played back: the
-// finish sequence on an open run page never routes to #feature/… on its own.
-test('A9: a run that finishes and then joins a feature group never moves the open page to #feature/…', async () => {
+// finish sequence on an open run page never routes to #group/… on its own.
+test('A9: a run that finishes and then joins a run group never moves the open page to #group/…', async () => {
   const groups = [];
   let hist = [];
   const { window, recv } = await boot({ runGroups: groups, history: () => hist });
@@ -1092,21 +1346,21 @@ test('A9: a run that finishes and then joins a feature group never moves the ope
   recv({ type: 'done', runId: 'r1', status: 'done' });
   recv({ type: 'pipelines-changed' });
   await settle(window, 8);
-  groups.push({ ...FEATURE_GROUP, members: [{ ...FEATURE_GROUP.members[0], pipelineId: 'p-a9', status: 'done' }, ...FEATURE_GROUP.members.slice(1)] });
+  groups.push({ ...RUN_GROUP, members: [{ ...RUN_GROUP.members[0], pipelineId: 'p-a9', status: 'done' }, ...RUN_GROUP.members.slice(1)] });
   recv({ type: 'pipelines-changed' });
   await new Promise((res) => setTimeout(res, 2000));
   await settle(window, 8);
-  assert.deepEqual(hashes.filter((h) => /#feature\//.test(h)), [], 'no #feature/ hash on its own');
+  assert.deepEqual(hashes.filter((h) => /#group\//.test(h)), [], 'no #group/ hash on its own');
   assert.match(window.location.hash, /^#history\//, 'the finished run lands on its saved page');
 });
 
-test('A9: a question alert for a feature group member opens the group page (recorded behaviour, review A9)', async () => {
+test('A9: a question alert for a run group member opens the group page (recorded behaviour, review A9)', async () => {
   class N {
     constructor(title, opts = {}) { this.title = title; this.tag = opts.tag; N.shown.push(this); }
     close() {}
   }
   N.shown = []; N.permission = 'granted'; N.requestPermission = () => Promise.resolve('granted');
-  const { window, recv } = await boot({ runGroups: [FEATURE_GROUP], history: [], storage: { 'worca-cc.alerts.notify': '1' },
+  const { window, recv } = await boot({ runGroups: [RUN_GROUP], history: [], storage: { 'worca-cc.alerts.notify': '1' },
     setup: (w) => { w.Notification = N; } });
   recv({ type: 'hello', runs: [live('r-live', { pipelineId: 'p-live' })] });
   go(window, 'runs'); await settle(window);
@@ -1115,7 +1369,7 @@ test('A9: a question alert for a feature group member opens the group page (reco
   assert.equal(N.shown.length, 1, 'one alert');
   N.shown[0].onclick({ preventDefault() {} });
   await settle(window);
-  assert.equal(window.location.hash, `#feature/${FEATURE_GROUP.id}`, 'its target is the group row\'s');
+  assert.equal(window.location.hash, `#group/${RUN_GROUP.id}`, 'its target is the group row\'s');
 });
 
 test('badge: 2 runs need you → sidebar "2" alone (QA 6: no "?") and title "(2) Worca"; none → "Worca"', async () => {
@@ -1172,13 +1426,13 @@ test('D31: a PR with failing checks lists in Needs you with "Checks failing" unt
 });
 
 test('§2.4: a row shows its cost on hover, a group its total; an engine without costs reads "Cost unknown"', async () => {
-  const { window, doc, recv } = await boot({ runGroups: [FEATURE_GROUP],
+  const { window, doc, recv } = await boot({ runGroups: [RUN_GROUP],
     history: [{ ...HIST[0], totalCostUsd: 1.23 }, { ...HIST[1], runEngine: 'copilot', totalCostUsd: 0 }] });
   recv({ type: 'hello', runs: [live('r-live', { pipelineId: 'p-live' })] });
   go(window, 'runs'); await settle(window);
   assert.equal(rowEl(doc, '[data-pipeline-id="aaaa0001"]').title, 'Cost $1.23');
   assert.equal(rowEl(doc, '[data-pipeline-id="aaaa0002"]').title, 'Cost unknown');
-  assert.equal(groupItem(doc, `chain:${FEATURE_GROUP.id}`).querySelector(':scope > a.runs-row').title, 'Group total $4.56');
+  assert.equal(groupItem(doc, `chain:${RUN_GROUP.id}`).querySelector(':scope > a.runs-row').title, 'Group total $4.56');
 });
 
 // ── Run labels (slice 1) ───────────────────────
@@ -1276,7 +1530,7 @@ test('openRunsSelected (Statistics › Cost "Tag N runs"): routes to #runs with 
 // Honest status (run 2 of 4): a finished member still in the live map, its stored PR and cost, the pending chip.
 const FAILING = { url: 'https://github.com/acme/web/pull/821', number: 821, state: 'OPEN', mergeable: 'MERGEABLE',
   checks: { state: 'failing', total: 12, failed: 3, pending: 0 } };
-const ROLLOUT = { id: 'feat_000000000002', kind: 'feature', title: 'Complete Design Language Rollout', projectKey: null,
+const ROLLOUT = { id: 'g_000000000002', kind: 'user', title: 'Complete Design Language Rollout', projectKey: null,
   cost: { usd: 313.7, byPipeline: { 'p-roll1': 135.95, 'p-roll2': 141.19, 'p-roll3': 36.56 } }, members: [
     { position: 1, title: 'Tokens', pipelineId: 'p-roll1', ticketId: null, status: 'done', pr: FAILING, ticket: null, adhoc: false, after: null },
     { position: 2, title: 'Buttons', pipelineId: 'p-roll2', ticketId: null, status: 'done', pr: null, ticket: null, adhoc: false, after: 1 },
@@ -1295,15 +1549,15 @@ test('D1/D2: a finished member still live, with no History PR yet, shows its gro
   const g = groupItem(doc, `chain:${ROLLOUT.id}`);
   assert.equal(g.closest('.runs-sec').dataset.section, 'needs');
   assert.equal(g.querySelector(':scope > a.runs-row .runs-row-sub').textContent, 'Run 1 needs you · Checks failing');
+  assert.equal(g.querySelector(':scope > a.runs-row .runs-row-lead').textContent, 'Run 1 needs you');
   assert.equal(doc.querySelector('#runs-list .runs-sec-needs .runs-count').textContent, '1');
   const m1 = g.querySelector('.runs-members a.runs-row[data-pipeline-id="p-roll1"]');
   assert.equal(m1.dataset.state, 'needs-you');
-  assert.equal(m1.querySelector('.runs-pr-word').textContent, 'Checks failing');
+  assert.equal(m1.querySelector('.runs-pr'), null, 'a rail row carries no PR chip');
   assert.equal(m1.dataset.line, 'Checks failing · PR #821', 'the run page\'s line (rdModel) is the same');
-  assert.equal(m1.querySelector('.runs-row-sub').textContent, 'In review', 'a PR-raised member: the chip says what is wrong, the line says In review (D31, listLine)');
-  go(window, `feature/${ROLLOUT.id}`); await settle(window, 8);
-  const mm = doc.querySelector('.run-member[data-key="p-roll1"]');
-  assert.equal(mm.dataset.state, 'needs-you');
+  go(window, `group/${ROLLOUT.id}`); await settle(window, 8);
+  const mm = doc.querySelector('.gruns-row[data-key="p-roll1"]');
+  assert.ok(mm.dataset.mark, 'the member row has its mark');
   assert.equal(mm.querySelector('.runs-pr-word').textContent, 'Checks failing');
   go(window, `history/${KEY}/p-roll1`); await settle(window, 8);
   // Run 3 (D10): the run page's PR bar carries "PR #821", so its status line drops the second mention.
@@ -1311,7 +1565,7 @@ test('D1/D2: a finished member still live, with no History PR yet, shows its gro
     'the run page reads what the list reads, without a second PR mention');
 });
 
-test('D5: a finished member still in the live map at $0 shows its stored cost in the list and on the feature page', async () => {
+test('D5: a finished member still in the live map at $0 shows its stored cost in the list and on the group page', async () => {
   const { window, doc, recv } = await boot({ runGroups: [ROLLOUT],
     history: [rollHist('p-roll1', { totalCostUsd: 135.95 }), rollHist('p-roll2', { totalCostUsd: 141.19 })] });
   recv({ type: 'hello', runs: [live('r-roll1', { pipelineId: 'p-roll1', status: 'done' }), live('r-roll2', { pipelineId: 'p-roll2', status: 'done' })] });
@@ -1319,42 +1573,37 @@ test('D5: a finished member still in the live map at $0 shows its stored cost in
   const g = groupItem(doc, `chain:${ROLLOUT.id}`);
   assert.equal(g.querySelector('.runs-members a.runs-row[data-pipeline-id="p-roll1"]').title, 'Cost $135.95');
   assert.equal(g.querySelector(':scope > a.runs-row').title, 'Group total $313.70');
-  go(window, `feature/${ROLLOUT.id}`); await settle(window, 8);
-  const cost = (pid) => doc.querySelector(`.run-member[data-key="${pid}"] .run-member-cost`).textContent;
+  go(window, `group/${ROLLOUT.id}`); await settle(window, 8);
+  const cost = (pid) => doc.querySelector(`.gruns-row[data-key="${pid}"] .gruns-cost`).textContent;
   assert.deepEqual([cost('p-roll1'), cost('p-roll2')], ['$135.95', '$141.19']);
 });
 
-test('D5: a single finished run still live at $0 and a feature\'s planning run show their stored cost', async () => {
-  const grp = { ...ROLLOUT, planning: { pipelineId: 'p-plan', title: 'Planning', status: 'done' },
-    cost: { usd: 9, byPipeline: { 'p-plan': 4.5, 'p-roll1': 2, 'p-roll2': 2.5 } }, members: ROLLOUT.members.slice(0, 2).map((m) => ({ ...m, pr: null })) };
-  const { window, doc, recv } = await boot({ runGroups: [grp],
-    history: [rollHist('p-solo', { totalCostUsd: 12.34 }), rollHist('p-plan', { totalCostUsd: 4.5 }), rollHist('p-roll1'), rollHist('p-roll2')] });
-  recv({ type: 'hello', runs: [live('r-solo', { pipelineId: 'p-solo' }), live('r-plan', { pipelineId: 'p-plan', status: 'done' })] });
+test('D5: a single finished run still live at $0 shows its stored cost', async () => {
+  const { window, doc, recv } = await boot({ history: [rollHist('p-solo', { totalCostUsd: 12.34 })] });
+  recv({ type: 'hello', runs: [live('r-solo', { pipelineId: 'p-solo' })] });
   recv({ type: 'done', runId: 'r-solo', status: 'done' });   // a run that ends live lingers until opened, at cost 0
   go(window, 'runs'); await settle(window);
   assert.equal(rowEl(doc, '[data-run-id="r-solo"]').title, 'Cost $12.34');
-  go(window, `feature/${grp.id}`); await settle(window, 8);
-  assert.equal(doc.querySelector('.run-member[data-key="planning"] .run-member-cost').textContent, '$4.50');
 });
 
-test('D4: a deep-linked feature page draws no PR chip until the PR state is known', async () => {
+test('D4: a deep-linked group page draws no PR chip until the PR state is known', async () => {
   const open = { url: 'https://github.com/acme/web/pull/822', number: 822, state: 'OPEN' };   // stored, no verdict
   const grp = { ...ROLLOUT, members: [{ ...ROLLOUT.members[0], pr: open }, ROLLOUT.members[1]] };
   const { window, doc, recv, prToken } = await boot({ runGroups: [grp], history: [rollHist('p-roll1')] });   // History has no `pr` yet
   recv({ type: 'hello', runs: [] });                          // the boot's History load (phase 1; phase 2 not answered)
-  go(window, `feature/${grp.id}`); await settle(window, 8);
-  const row = doc.querySelector('.run-member[data-key="p-roll1"]');
+  go(window, `group/${grp.id}`); await settle(window, 8);
+  const row = doc.querySelector('.gruns-row[data-key="p-roll1"]');
   assert.equal(row.querySelector('.runs-pr'), null, 'no green "Ready" before the state arrives');
-  assert.equal(row.dataset.state, 'in-review');
+  assert.ok(row.dataset.mark, 'the member row has its mark');
   recv({ type: 'history-pr', token: prToken(), done: true, items: [{ projectKey: KEY, id: 'p-roll1',
     pr: { ...open, checks: { state: 'passing', total: 12, failed: 0, pending: 0 }, mergeable: 'MERGEABLE' } }] });
   await settle(window, 8);
-  const after = doc.querySelector('.run-member[data-key="p-roll1"]');
+  const after = doc.querySelector('.gruns-row[data-key="p-roll1"]');
   assert.equal(after.querySelectorAll('.runs-pr').length, 1, 'exactly one chip once the verdict lands');
   assert.equal(after.querySelector('.runs-pr-word').textContent, 'Ready');
 });
 
-test('D10/D11: a ticket queued after a feature slice sits in Waiting and names the group and the run', async () => {
+test('D10/D11: a ticket queued after a group member sits in Waiting and names the group and the run', async () => {
   const tickets = [{ id: 't-docs', title: 'Nightly docs refresh', status: 'scheduled', runAt: '9999-12-31T00:00:00.000Z',
     createdAt: '2026-10-20T10:00:00Z', projectDir: PROJECT, after: { kind: 'pipeline', id: 'p-roll3', title: 'Forms', pipelineId: 'p-roll3' } }];
   const { window, doc, recv } = await boot({ runGroups: [ROLLOUT], tickets,
@@ -1368,13 +1617,13 @@ test('D10/D11: a ticket queued after a feature slice sits in Waiting and names t
 });
 
 // ── Run 3: the Runs navigation — every row opens its own page in the pane (D1-D5) ──
-test('run 3: a feature row opens the feature page in the pane; the list stays; a member opens beside it', async () => {
-  const { window, doc, recv } = await boot({ runGroups: [FEATURE_GROUP], history: [] });
+test('run 3: a group row opens the group page in the pane; the list stays; a member opens beside it', async () => {
+  const { window, doc, recv } = await boot({ runGroups: [RUN_GROUP], history: [] });
   recv({ type: 'hello', runs: [live('r-live', { pipelineId: 'p-live' })] });   // member 1 (p-live) is the running one
   go(window, 'runs'); await settle(window);
-  const row = () => groupItem(doc, `chain:${FEATURE_GROUP.id}`).querySelector(':scope > a.runs-row');
+  const row = () => groupItem(doc, `chain:${RUN_GROUP.id}`).querySelector(':scope > a.runs-row');
   click(window, row()); await settle(window);
-  assert.equal(window.location.hash, `#feature/${FEATURE_GROUP.id}`);
+  assert.equal(window.location.hash, `#group/${RUN_GROUP.id}`);
   assert.equal(doc.querySelector('[data-view="runs"]').classList.contains('hidden'), false, 'the list stays');
   const pane = doc.querySelector('#runs-pane');
   assert.equal(pane.dataset.kind, 'group');
@@ -1383,14 +1632,14 @@ test('run 3: a feature row opens the feature page in the pane; the list stays; a
   assert.equal(row().getAttribute('aria-current'), 'true');
   assert.equal(doc.querySelectorAll('#runs-list .runs-row.selected').length, 1);
   // member 1 is live: its title in the runs table links #running/r-live; opening it turns the group row member-open
-  const member = pane.querySelector('#group-detail .run-member-title');
+  const member = pane.querySelector('#group-detail .gruns-title');
   assert.ok(member.getAttribute('href'), 'the live member row links its run');
   go(window, member.getAttribute('href').slice(1)); await settle(window);
   assert.equal(pane.dataset.kind, 'live');
   assert.equal(row().classList.contains('selected'), false);
   assert.ok(row().classList.contains('member-open'));
   assert.equal(row().getAttribute('aria-current'), 'location');
-  const memberRow = doc.querySelector(`#runs-list [data-row-key="chain:${FEATURE_GROUP.id}"] .runs-members a.runs-row[data-run-id="r-live"]`);
+  const memberRow = doc.querySelector(`#runs-list [data-row-key="chain:${RUN_GROUP.id}"] .runs-members a.runs-row[data-run-id="r-live"]`);
   assert.ok(memberRow && memberRow.classList.contains('selected'), 'the member row is .selected');
 });
 
@@ -1406,30 +1655,40 @@ test('run 3: ⌄ only toggles; a chain row links its #group page', async () => {
 });
 
 test('run 3: #runs reopens the group page the pane showed last', async () => {
-  const { window, doc } = await boot({ runGroups: [FEATURE_GROUP], history: [] });
-  go(window, `feature/${FEATURE_GROUP.id}`); await settle(window);
-  assert.match(String(window.localStorage.getItem('worca-cc.runs.last')), /feature\//);
+  const { window, doc } = await boot({ runGroups: [RUN_GROUP], history: [] });
+  go(window, `group/${RUN_GROUP.id}`); await settle(window);
+  assert.match(String(window.localStorage.getItem('worca-cc.runs.last')), /group\//);
   go(window, 'schedules'); await settle(window);
   go(window, 'runs'); await settle(window);
-  assert.equal(window.location.hash, `#feature/${FEATURE_GROUP.id}`);
+  assert.equal(window.location.hash, `#group/${RUN_GROUP.id}`);
   assert.ok(doc.querySelector('#group-detail .gpage'));
 });
 
 test('run 3: a gone group clears the memory and #runs reopens nothing stale', async () => {
-  const { window, doc } = await boot({ runGroups: [], history: [], storage: { 'worca-cc.runs.last': JSON.stringify({ group: 'feature/feat_gone' }) } });
-  go(window, 'feature/feat_gone'); await settle(window);
+  const { window, doc } = await boot({ runGroups: [], history: [], storage: { 'worca-cc.runs.last': JSON.stringify({ group: 'group/g_gone' }) } });
+  go(window, 'group/g_gone'); await settle(window);
   assert.match(doc.querySelector('#group-detail').textContent, /no longer exists/);
-  assert.ok(!String(window.localStorage.getItem('worca-cc.runs.last') || '').includes('feat_gone'));
+  assert.ok(!String(window.localStorage.getItem('worca-cc.runs.last') || '').includes('g_gone'));
   go(window, 'schedules'); await settle(window);
   go(window, 'runs'); await settle(window);
-  assert.ok(!window.location.hash.includes('feat_gone'));
+  assert.ok(!window.location.hash.includes('g_gone'));
+});
+
+test('08-7a: a remembered feature page (stored before the feature page left) reopens nothing and is forgotten', async () => {
+  const { window } = await boot({ runGroups: [], history: [], storage: { 'worca-cc.runs.last': JSON.stringify({ group: 'feature/feat_old' }) } });
+  const seen = [];
+  window.addEventListener('hashchange', () => seen.push(window.location.hash));
+  go(window, 'runs'); await settle(window);
+  assert.deepEqual(seen.filter((h) => h.includes('feat_old')), [], 'no hop to the old feature page');
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(window.localStorage.getItem('worca-cc.runs.last'), null);
 });
 
 test('run 3: all four deep links render inside #runs-pane with Runs visible', async () => {
-  // each hash needs its data seeded: the feature, a chain, a History row and a live run
-  const cases = [[`feature/${FEATURE_GROUP.id}`, 'group'], ['group/p%3Apchain01', 'group'], [`history/${KEY}/aaaa0001`, 'hist'], ['running/r1', 'live']];
+  // each hash needs its data seeded: the group, a chain, a History row and a live run
+  const cases = [[`group/${RUN_GROUP.id}`, 'group'], ['group/p%3Apchain01', 'group'], [`history/${KEY}/aaaa0001`, 'hist'], ['running/r1', 'live']];
   for (const [hash, kind] of cases) {
-    const { window, doc, recv } = await boot({ runGroups: [FEATURE_GROUP], chains: CHAIN2(), history: HIST });
+    const { window, doc, recv } = await boot({ runGroups: [RUN_GROUP], chains: CHAIN2(), history: HIST });
     recv({ type: 'hello', runs: [live('r1', { pipelineId: 'pchain01' })] });
     go(window, hash); await settle(window, 8);
     assert.equal(doc.querySelector('[data-view="runs"]').classList.contains('hidden'), false, hash);
@@ -1447,12 +1706,12 @@ test('run 3: on a phone (slide layout) the group pane is full screen with Back, 
     window.fetch = globalThis.fetch = (u, init) => (String(u).endsWith('/api/run-groups')
       ? Promise.resolve({ ok: false, status: 500, json: async () => ({}) }) : f(u, init));
   };
-  for (const [id, prep, text] of [[FEATURE_GROUP.id, null, null], ['feat_unlisted', null, /no longer exists/], [FEATURE_GROUP.id, fail, /Could not load/]]) {
-    const { window, doc, recv } = await boot({ runGroups: [FEATURE_GROUP], history: [] });
+  for (const [id, prep, text] of [[RUN_GROUP.id, null, null], ['g_unlisted', null, /no longer exists/], [RUN_GROUP.id, fail, /Could not load/]]) {
+    const { window, doc, recv } = await boot({ runGroups: [RUN_GROUP], history: [] });
     if (prep) { prep(window); recv({ type: 'run-groups-changed' }); await settle(window); }
     go(window, 'runs'); await settle(window);
     doc.getElementById('runs-shell').dataset.layout = 'slide';
-    go(window, `feature/${id}`); await settle(window, 6);
+    go(window, `group/${id}`); await settle(window, 6);
     assert.equal(doc.getElementById('runs-list-pane').hasAttribute('inert'), true, `${id}: the list is inert`);
     const back = doc.querySelector('#group-detail .gpage-back');
     assert.ok(back, `${id}: the group pane carries Back`);
@@ -1464,10 +1723,10 @@ test('run 3: on a phone (slide layout) the group pane is full screen with Back, 
   }
 });
 test('slice 2: side by side (split) the group Back shows the list, with the group pane closed', async () => {
-  const { window, doc } = await boot({ runGroups: [FEATURE_GROUP], history: [] });
+  const { window, doc } = await boot({ runGroups: [RUN_GROUP], history: [] });
   go(window, 'runs'); await settle(window);
   doc.getElementById('runs-shell').dataset.layout = 'split';
-  go(window, `feature/${FEATURE_GROUP.id}`); await settle(window, 6);
+  go(window, `group/${RUN_GROUP.id}`); await settle(window, 6);
   const shell = doc.getElementById('group-shell');
   assert.ok(shell.classList.contains('detail-open'));
   doc.querySelector('#group-detail .gpage-back').click(); await settle(window, 6);
@@ -1573,11 +1832,11 @@ const MORE = { id: 'aaaa0003', projectKey: KEY, projectName: 'proj', projectDir:
   startedAt: '2026-09-29T07:00:00Z', mtime: 1 };
 
 test('list keys: one Tab stop on every paint (boot, unfold, Show, ⇧↓, a live row), and it follows the focus', async () => {
-  const { window, doc, recv } = await boot({ runGroups: [FEATURE_GROUP] });
+  const { window, doc, recv } = await boot({ runGroups: [RUN_GROUP] });
   recv({ type: 'hello', runs: [live('r-live', { pipelineId: 'p-live' })] });
   go(window, 'runs'); await settle(window);
   oneStop(doc, 'after boot');
-  const g = () => groupItem(doc, `chain:${FEATURE_GROUP.id}`).querySelector(':scope > a.runs-row');
+  const g = () => groupItem(doc, `chain:${RUN_GROUP.id}`).querySelector(':scope > a.runs-row');
   g().focus();
   press(window, g(), 'ArrowLeft'); await settle(window);
   press(window, g(), 'ArrowRight'); await settle(window);
@@ -1754,10 +2013,10 @@ test('list keys: E on the second of 3 finished rows leaves the focus on the row 
 });
 
 test('list keys: → / ← fold a group row; j skips a folded group\'s members and enters an open one', async () => {
-  const { window, doc, recv } = await boot({ runGroups: [FEATURE_GROUP] });
+  const { window, doc, recv } = await boot({ runGroups: [RUN_GROUP] });
   recv({ type: 'hello', runs: [live('r-live', { pipelineId: 'p-live' })] });
   go(window, 'runs'); await settle(window);
-  const gi = () => groupItem(doc, `chain:${FEATURE_GROUP.id}`);
+  const gi = () => groupItem(doc, `chain:${RUN_GROUP.id}`);
   const g = () => gi().querySelector(':scope > a.runs-row');
   const tog = () => gi().querySelector(':scope > .runs-row-tail .runs-expand');
   g().focus();
@@ -1887,12 +2146,6 @@ test('Add to group: Undo on the toast posts the token and puts the selection bac
   assert.equal(doc.getElementById('runs-bulk').hidden, false);
 });
 
-test('Add to group: a Shaper slice in the selection is skipped and named in the toast', async () => {
-  const { doc } = await groupTwoFromBar({ answer: (b) => ({ group: { id: 'grp_h', title: b.title }, added: ['pw000001'],
-    skipped: [{ pipelineId: 'pw000002', reason: 'feature' }], undo: 'undo_h' }) });
-  assert.equal(doc.querySelector('#toasts .toast .td').textContent, 'r1 · Skipped 1: part of a Shaper feature');
-});
-
 test('⋯ › Add to group… on a selected row adds the whole selection', async () => {
   const { window, doc, recv, groupPosts } = await boot();
   recv({ type: 'hello', runs: [live('r1', { pipelineId: 'pw000001' }), live('r2', { pipelineId: 'pw000002' }), live('r3', { pipelineId: 'pw000003' })] });
@@ -1943,140 +2196,17 @@ test('G with a selection opens the picker for the whole selection, not only the 
   assert.deepEqual([...groupPosts.at(-1).body.pipelineIds].sort(), ['pw000001', 'pw000002']);
 });
 
-// --- Shaper small runs s5 (R-arch-1, D6): the member rows read the shared run status, and repaint when only it changes --
-test('s5 sidebar boot: run 7\'s member row reads the shared word and repaints on a slice-only change', async () => {
-  const member = (position, status, slice) => ({ position, title: `Slice ${position}`, pipelineId: `ps50000${position}`, ticketId: null, status, pr: null,
-    ticket: null, adhoc: false, after: null, slice: { kind: null, waitsFor: [], buildsOn: [], ...slice } });
-  const seven = (slice) => ({ position: 7, title: 'Slice 7', pipelineId: null, ticketId: 't7', status: null, pr: null,
-    ticket: { id: 't7', status: 'scheduled', runAt: null, after: true }, adhoc: false, after: 6,
-    slice: { kind: null, state: 'planned', waitsFor: [2, 6], buildsOn: [1, 2, 6], ...slice } });
-  const group = (two, last) => ({ id: 'feat_0000000000s5', kind: 'feature', title: 'Merge gate', smallRuns: true, projectKey: null, planning: null,
-    cost: { usd: 0, byPipeline: {} },
-    members: [member(1, 'done', { state: 'done' }), member(2, 'running', two), member(6, 'running', { state: 'running', buildsOn: [3, 5] }), seven(last)] });
-  const asking = { state: 'questions', buildsOn: [1] };
-  const runGroups = [group(asking, {})];
-  // The group folds its members' History rows: without one the list has no row to group.
-  const history = [[1, 'done'], [2, 'running'], [6, 'running']].map(([n, status]) => ({ id: `ps50000${n}`, projectKey: KEY, projectName: 'proj',
-    projectDir: PROJECT, title: `Slice ${n}`, status, startedAt: '2026-09-29T09:00:00Z', mtime: n }));
-  const { window, doc, recv } = await boot({ runGroups, history });
-  recv({ type: 'hello', flags: { shaperSmallRuns: true }, runs: [] });
-  go(window, 'runs'); await settle(window);
-  recv({ type: 'run-groups-changed' }); await settle(window, 8);
-  const row = () => [...doc.querySelectorAll('#runs-list .runs-item[data-row-key="chain:feat_0000000000s5"] .runs-members > .runs-item[data-level="member"]')]
-    .find((it) => it.querySelector('.runs-row-title').textContent.startsWith('7 · '));
-  const sub = () => row().querySelector(':scope > a.runs-row > .runs-row-sub').textContent;
-  assert.ok(row(), 'the unfinished group lists its members');
-  assert.equal(sub(), 'waits for run 2 (needs you), 6');
-  assert.equal(row().dataset.mark, 'faint');
-  // Only run 2's slice changes: run 7's own payload and every one of dev's row facts stay, so only the shared word moved.
-  runGroups[0] = group({ state: 'error', buildsOn: [1] }, {});
-  recv({ type: 'run-groups-changed' }); await settle(window, 8);
-  assert.equal(sub(), 'waits for run 2 (failed), 6');
-  // Only run 7's slice changes.
-  runGroups[0] = group({ state: 'error', buildsOn: [1] }, { waitsFor: [6] });
-  recv({ type: 'run-groups-changed' }); await settle(window, 8);
-  assert.equal(sub(), 'waits for run 6');
-});
-
 // ── Slice 11 (R-ux-4): the Verifier's check row in the booted list: its links, and that it is never selected ─────────
-const CHECK_GROUP_KEY = 'chain:feat_000000000s11';
-const checkWorld = () => {
-  const member = (position) => ({ position, title: `Slice ${position}`, pipelineId: `pv00000${position}`, ticketId: null, status: 'done', pr: null,
-    ticket: null, adhoc: false, after: null });
-  const group = { id: 'feat_000000000s11', kind: 'feature', title: 'Sign-up', smallRuns: true, projectKey: null, planning: null,
-    cost: { usd: 5, byPipeline: { pv000001: 2, pv000002: 2, pv000009: 1 },
-      checks: { pv000009: { round: 2, at: '2026-09-29T09:30:00Z', status: 'error' } } },
-    members: [member(1), member(2)],
-    checks: [{ round: 2, pipelineId: 'pv000009', at: '2026-09-29T09:30:00Z', state: 'failed', gaps: 1 }] };
-  const history = [...[[1, 'done'], [2, 'done'], [9, 'error']].map(([n, status]) => ({ id: `pv00000${n}`, projectKey: KEY, projectName: 'proj',
-    projectDir: PROJECT, title: n === 9 ? 'Verifier · Sign-up · round 2' : `Slice ${n}`, status, startedAt: '2026-09-29T09:00:00Z', mtime: 10 + n })),
-    ...HIST];
-  return { group, history };
-};
-async function checkBoot({ flag = true, runs = [], state = 'failed' } = {}) {
-  const { group, history } = checkWorld();
-  group.checks[0].state = state;
-  const ctx = await boot({ runGroups: [group], history });
-  ctx.recv({ type: 'hello', flags: { shaperSmallRuns: flag }, runs });
-  go(ctx.window, 'runs'); await settle(ctx.window);
-  ctx.recv({ type: 'run-groups-changed' }); await settle(ctx.window, 8);
-  const item = () => groupItem(ctx.doc, CHECK_GROUP_KEY);
-  assert.ok(item(), 'the group row');
-  const expand = item().querySelector(':scope > .runs-row-tail .runs-expand');
-  if (expand.getAttribute('aria-expanded') !== 'true') { click(ctx.window, expand); await settle(ctx.window); }
-  const check = () => item().querySelector(':scope > .runs-members > .runs-item[data-level="check"] > a.runs-row');
-  const checked = () => ctx.doc.querySelectorAll('#runs-list .runs-item.is-checked').length;
-  return { ...ctx, item, check, checked, bulkBar: () => ctx.doc.getElementById('runs-bulk') };
-}
 
-test('s11 booted list: the check row follows the runs and links the round\'s page, and the round has no row of its own', async () => {
-  const w = await checkBoot();
-  assert.ok(w.check(), 'the check row');
-  assert.equal(w.check().dataset.line, 'Verifier · round 2 · 1 gap');
-  assert.equal(w.check().getAttribute('href'), `#history/${KEY}/pv000009`);
-  assert.equal(w.check().getAttribute('title'), 'Cost $1.00');
-  assert.equal(w.item().querySelector(':scope > a.runs-row').dataset.line, 'Verifier round 2 failed · 1 gap');
-  assert.equal(w.doc.querySelectorAll('#runs-list .runs-item[data-level="top"] > a.runs-row[data-pipeline-id="pv000009"]').length, 0);
-  assert.doesNotMatch(w.item().textContent, /Ready to ship/);
-});
 
-test('s11 booted list: a live asking round links its run page, and a click opens it', async () => {
-  const w = await checkBoot({ state: 'asking', runs: [live('rv', { pipelineId: 'pv000009', title: 'Verifier · Sign-up · round 2' })] });
-  assert.ok(w.check(), 'the check row');
-  assert.equal(w.check().getAttribute('href'), '#running/rv');
-  assert.equal(w.check().dataset.runId, 'rv');
-  assert.equal(w.check().dataset.state, 'needs-you');
-  assert.equal(w.doc.querySelectorAll('#runs-list .runs-item[data-level="top"] > a.runs-row[data-run-id="rv"]').length, 0);
-  click(w.window, w.check()); await settle(w.window, 8);
-  assert.match(w.window.location.hash, /^#running\/rv/);
-});
-
-test('s11 booted list: with the flag off there is no check row, and the round keeps its own row', async () => {
-  const w = await checkBoot({ flag: false });
-  assert.equal(w.doc.querySelector('#runs-list .runs-item[data-level="check"]'), null);
-  assert.ok(w.doc.querySelector('#runs-list .runs-item[data-level="top"] > a.runs-row[data-pipeline-id="pv000009"]'));
-});
-
-test('s11 keys: Space and E on a check row select and archive nothing, the arrows move, Left returns to the group row', async () => {
-  const w = await checkBoot();
-  const focus = () => { assert.ok(w.check(), 'the check row'); w.check().focus(); return w.check(); };
-  for (const key of [' ', 'e']) {
-    press(w.window, focus(), key); await settle(w.window, 8);
-    assert.equal(w.checked(), 0, `key "${key}"`);
-    assert.equal(w.bulkBar().hidden, true, `key "${key}"`);
-  }
-  assert.equal(w.posts.length, 0, 'nothing was archived');
-  const from = focus();
-  press(w.window, from, 'ArrowDown'); await settle(w.window);
-  assert.notEqual(w.doc.activeElement, w.check(), 'the focus moved on');
-  assert.notEqual(w.doc.activeElement, w.doc.body);
-  press(w.window, focus(), 'ArrowUp'); await settle(w.window);
-  assert.equal(w.doc.activeElement.closest('.runs-item').dataset.level, 'member', 'up to run 2');
-  press(w.window, focus(), 'ArrowLeft'); await settle(w.window);
-  assert.equal(w.doc.activeElement, w.item().querySelector(':scope > a.runs-row'));
-  // Shift+arrow extends over the top-level rows, as from a member: never the check row.
-  press(w.window, focus(), 'ArrowDown', { shiftKey: true }); await settle(w.window, 8);
-  const keys = [...w.doc.querySelectorAll('#runs-list .runs-item.is-checked')].map((i) => i.dataset.rowKey);
-  assert.ok(keys.includes(CHECK_GROUP_KEY), keys.join(' '));
-  assert.ok(!keys.some((k) => k.startsWith('check:')), keys.join(' '));
-});
-
-test('s11 pointer: a Cmd-click, a Shift-click and a long press on a check row select nothing', async () => {
-  const w = await checkBoot();
-  assert.ok(w.check(), 'the check row');
-  for (const mod of [{ metaKey: true }, { shiftKey: true }]) {
-    w.check().dispatchEvent(new w.window.MouseEvent('click', { bubbles: true, cancelable: true, ...mod }));
-    await settle(w.window, 8);
-    assert.equal(w.checked(), 0, JSON.stringify(mod));
-    assert.equal(w.bulkBar().hidden, true, JSON.stringify(mod));
-  }
-  const down = new w.window.Event('pointerdown', { bubbles: true });
-  Object.defineProperty(down, 'pointerType', { value: 'touch' });
-  w.check().dispatchEvent(down);
-  await new Promise((r) => setTimeout(r, 600));   // list-dom.mjs's long press is 500 ms
-  await settle(w.window, 8);
-  assert.equal(w.checked(), 0, 'long press');
-  assert.equal(w.bulkBar().hidden, true, 'long press');
+test('app.js wiring: a group row rebuilds on its words, and every ring is repainted in place', async () => {
+  // Source pins (a jsdom state that changes only the group word is not reachable without also changing another signature
+  // field): the signature carries the group line and the ring's form, and the in-place repaint moves the rings.
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../ui/public/app.js', import.meta.url), 'utf8');
+  assert.match(src, /r\.kind === 'chain' \? groupLineSig\(r\)/);
+  assert.match(src, /r\.ring \? r\.ring\.form : ''/);
+  assert.match(src, /function paintRunsProgress\(host, model\) \{\n  paintRings\(host, model\);\n\}/);
 });
 
 test('View › Tags opens the grouped filter; ticking a key narrows the rows; the chip × removes it; no per-row request', async () => {

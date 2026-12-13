@@ -337,8 +337,9 @@ test('lookCostUsd follows the feature model', async () => {
 
 test('the brief: a choice on a harness that cannot read the repo is 400; the page says what it was made with and what the default is', async () => {
   setContext('project', projKey, { lookAtCode: true });
-  const r = await call('POST', `${P}/brief/project/${projKey}`, { choice: { engine: 'gemini', model: 'x', effort: null } });
-  assert.deepEqual([r.status, r.json.error], [400, "Gemini CLI can't read the repo, so it can't make a Product brief."]);
+  const r = await call('POST', `${P}/brief/project/${projKey}`, { choice: { engine: 'qwen', model: 'x', effort: null } });
+  assert.deepEqual([r.status, r.json.error], [400, "Qwen Code can't read the repo, so it can't make a Product brief."]);
+  assert.equal((await call('POST', `${P}/brief/project/${projKey}`, { choice: { engine: 'gemini', model: 'x', effort: null } })).status, 400);
   assert.equal((await call('POST', `${P}/brief/project/${projKey}`, { choice: { engine: 'cursor', model: 'x', effort: null } })).status, 400);
   const g = (await call('GET', `${P}/brief/project/${projKey}`)).json;
   assert.deepEqual(g.briefDefault, { choice: { engine: 'claude', model: 'claude-opus-x', effort: 'medium' }, fallbackReason: null });

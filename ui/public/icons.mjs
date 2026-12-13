@@ -112,6 +112,13 @@ export const ICONS = Object.freeze({
   // The composer's role picker (chat/role-picker.mjs): Compliance, and No role / none saved.
   scale: '<path d="M12 4v16M8 20h8M5 7h14"></path><path d="M5 7l-2.5 6a2.6 2.6 0 0 0 5 0zM19 7l-2.5 6a2.6 2.6 0 0 0 5 0z"></path>',
   person: '<circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"></path>',
+  // The run proposal card (chat/run-proposal-card.mjs): Advanced, the files and tags chips, a tracker task's chip.
+  sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"></path><circle cx="15" cy="7" r="2"></circle><circle cx="9" cy="17" r="2"></circle>',
+  attach: '<path d="M19.5 11.5l-7.3 7.3a4.5 4.5 0 0 1-6.4-6.4l7.6-7.6a3 3 0 0 1 4.2 4.2l-7.6 7.6a1.5 1.5 0 0 1-2.1-2.1l6.9-6.9"></path>',
+  issue: '<circle cx="12" cy="12" r="8.5"></circle><circle cx="12" cy="12" r="1.5"></circle>',
+  // The chat head's Widgets button (chat/widgets-column.mjs): four rounded squares, two by two. They are outlines while
+  // the widgets are hidden; chat-widgets.css fills them while the widgets show.
+  widgets: '<rect x="3" y="3" width="7" height="7" rx="1.6"></rect><rect x="14" y="3" width="7" height="7" rx="1.6"></rect><rect x="3" y="14" width="7" height="7" rx="1.6"></rect><rect x="14" y="14" width="7" height="7" rx="1.6"></rect>',
   // The run status line's round chip (run-line.mjs): a counter-clockwise arrow, unlike `refresh`.
   'rotate-ccw': '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path>',
   // The run page's row that needs you and its Result verdict (run-overview.mjs): the canvas's triangle, unlike `alert`.

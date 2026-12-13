@@ -60,3 +60,16 @@ test('actorLabel / byActor: the name an audit line shows, nothing for local or j
     assert.equal(byActor(none), '');
   }
 });
+
+test('startOrigin: a request, an in-process start, a fired ticket and Run now each name their own starter and source', () => {
+  const r = req({ user: { email: 'ada@example.com' } });
+  const none = { startedBy: null, startedBySource: null };
+  assert.deepEqual(identity.startOrigin(r, {}, {}), { startedBy: 'ada@example.com', startedBySource: 'access' });
+  assert.deepEqual(identity.startOrigin({ headers: {}, _startedBy: 'bob@example.com', _startedBySource: 'header' }, {}, {}), { startedBy: 'bob@example.com', startedBySource: 'header' });
+  assert.deepEqual(identity.startOrigin({ headers: {}, _startedBy: 'pr-watch' }, {}, {}), { startedBy: 'pr-watch', startedBySource: null });
+  const stored = { startedBy: 'cy@example.com', startedBySource: 'header' };
+  assert.deepEqual(identity.startOrigin(r, { internal: {}, stored }, {}), stored, 'a timer firing credits the scheduler');
+  assert.deepEqual(identity.startOrigin(r, { internal: { runNowBy: 'di@example.com' }, stored }, {}), { startedBy: 'di@example.com', startedBySource: null }, 'never the other person\'s source');
+  assert.deepEqual(identity.startOrigin(r, { internal: {}, stored: {} }, {}), none);
+  assert.deepEqual(identity.startOrigin(r, { internal: {}, stored: { ...stored, startedBySource: 'bogus' } }, {}), { startedBy: 'cy@example.com', startedBySource: null });
+});

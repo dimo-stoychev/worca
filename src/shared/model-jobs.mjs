@@ -32,7 +32,6 @@ export const MODEL_JOBS = Object.freeze([
   row({ id: 'naming', label: 'Run naming', role: 'quick', slot: 'naming', settingsKey: 'namingModel', engines: 'claude', effort: 'low', kind: 'job' }),
   row({ id: 'automationTriage', label: 'Automation triage', role: 'quick', slot: 'naming', borrowed: true, engines: 'claude', effort: 'low', kind: 'job' }),
   row({ id: 'commandSummary', label: 'Command summaries', role: 'quick', slot: 'commandSummary', settingsKey: 'commandSummaryModel', engines: 'claude', effort: 'low', kind: 'job' }),
-  row({ id: 'guide', label: 'Refiner', role: 'quick', slot: 'guide', settingsKey: 'guideModel', engines: 'claude', effort: 'low', kind: 'job' }),
   row({ id: 'requirementsInterview', label: 'Requirements interview', role: 'everyday', slot: 'requirementsInterview', settingsKey: 'requirementsInterview', engines: 'claude', effort: 'medium', kind: 'job' }),
   // The caller passes the night config's decider pick as `own`.
   row({ id: 'awayDecider', label: "Away mode's decider", role: 'deep', settingsKey: 'nightMode.deciderModel', engines: 'all', effort: 'medium', kind: 'job' }),
@@ -104,7 +103,6 @@ export const HELPER_JOBS = Object.freeze({
     helper('claude', 'agentGen', 'Agent generation'),
     helper('claude', 'naming', 'Run naming', { flag: 'smartRunNaming' }),
     helper('claude', 'commandSummary', 'Command summaries', { flag: 'commandSummaries' }),
-    helper('claude', 'guide', 'Refiner', { flag: 'shaperSmallRuns', offLabel: 'Guide' }),
     helper('claude', 'secondOpinion', 'Second-opinion reviewer'),
     helper('claude', 'requirementsInterview', 'Requirements interview', { flag: 'requirements' }),
   ]),

@@ -126,11 +126,12 @@ test('history-pr batches repaint the row’s PR chip in place, even when the wor
   const OPEN = { state: 'OPEN', url: 'https://gh/x/pull/8', number: 8 };
   assert.equal(chip(), null, 'the lookup has not answered: nothing drawn');
   await send({ ...OPEN, isDraft: true, mergeable: 'UNKNOWN' });
-  assert.deepEqual(chip(), ['runs-pr is-draft', 'Draft']);
+  // The row's ring is the pull request's glyph, so the chip is its word alone (is-word).
+  assert.deepEqual(chip(), ['runs-pr is-draft is-word', 'Draft']);
   assert.equal(wordOf(ctx), 'In review');
   // Same row word from here on: only the chip's word tells the repaint something changed.
   await send({ ...OPEN, isDraft: false, mergeable: 'UNKNOWN' });
-  assert.deepEqual(chip(), ['runs-pr is-ready', 'Ready']);
+  assert.deepEqual(chip(), ['runs-pr is-ready is-word', 'Ready']);
   await send({ ...OPEN, isDraft: false, mergeable: 'CONFLICTING' });
   assert.deepEqual(chip(), ['runs-pr is-conflicts', 'Conflicts']);
   assert.equal(wordOf(ctx), 'needs-you', 'a conflicting PR raises the run to Needs you (D31)');
@@ -138,7 +139,7 @@ test('history-pr batches repaint the row’s PR chip in place, even when the wor
   assert.deepEqual(chip(), ['runs-pr is-closed', 'Closed']);
   assert.equal(wordOf(ctx), 'Ready to ship');
   await send({ ...OPEN, state: 'MERGED', isDraft: false, mergeable: 'UNKNOWN' });
-  assert.deepEqual(chip(), ['runs-pr is-merged', 'Merged']);
+  assert.deepEqual(chip(), ['runs-pr is-merged is-word', 'Merged']);
   await send(null);
   assert.equal(chip(), null, 'no PR: the chip goes');
 });
@@ -161,15 +162,15 @@ test('a workspace run’s history-pr batch draws its most urgent member PR and t
     await ctx.tick();
   };
   await send([{ memberKey: 'api', pr: pr(1) }, { memberKey: 'web', pr: pr(2, { state: 'MERGED' }) }, { memberKey: 'doc', pr: null }]);
-  assert.deepEqual(chip(), ['runs-pr is-ready', 'Ready · 2 PRs']);
+  assert.deepEqual(chip(), ['runs-pr is-ready is-word', 'Ready · 2 PRs']);
   await send([{ memberKey: 'api', pr: pr(1) }, { memberKey: 'web', pr: pr(2, { state: 'MERGED' }) }, { memberKey: 'doc', pr: pr(3) }]);
-  assert.deepEqual(chip(), ['runs-pr is-ready', 'Ready · 3 PRs'], 'the count alone repaints the row');
+  assert.deepEqual(chip(), ['runs-pr is-ready is-word', 'Ready · 3 PRs'], 'the count alone repaints the row');
   // The rollup (`pr`) stays the same open PR: only the members' states repaint the row.
   await send([{ memberKey: 'api', pr: pr(1) }, { memberKey: 'web', pr: pr(2, { mergeable: 'CONFLICTING' }) }, { memberKey: 'doc', pr: pr(3, { isDraft: true }) }]);
   assert.deepEqual(chip(), ['runs-pr is-conflicts', 'Conflicts · 3 PRs']);
   assert.equal(wordOf(ctx), 'needs-you', 'a conflicting member PR raises the run to Needs you (D11)');
   await send([{ memberKey: 'api', pr: pr(1) }, { memberKey: 'web', pr: null }, { memberKey: 'doc', pr: null }]);
-  assert.deepEqual(chip(), ['runs-pr is-ready', 'Ready'], 'one member PR: no count');
+  assert.deepEqual(chip(), ['runs-pr is-ready is-word', 'Ready'], 'one member PR: no count');
 });
 
 test('id collision across projects: only the (id, projectKey)-matched row is patched', async () => {

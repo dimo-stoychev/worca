@@ -51,6 +51,8 @@ const COMMENT_WRITE_TOOLS = new Set([
 const WORKTREE_TOOLS = new Set(['mcp__worca__open_worktree', 'mcp__worca__remove_worktree', 'mcp__worca__git']);
 // The environment cards' tools (env-proposal.mjs ENV_PROPOSAL_TOOLS; events.mjs imports no proposal module).
 const ENV_PROPOSAL_NAMES = new Set(['mcp__worca__propose_environment_spec_change', 'mcp__worca__propose_environment_build']);
+// The proposal cards' tools: a run and several runs in a row (proposal-check.mjs PROPOSAL_TOOLS, 05-5).
+const PROPOSAL_NAMES = new Set(['mcp__worca__propose_run', 'mcp__worca__propose_run_sequence']);
 const GIT_NAV_SUBCOMMANDS = new Set(['checkout', 'switch', 'fetch']);
 // The memory writers (agent-memory-design.md §9.1): a successful remember/forget in the CHILD
 // becomes the same `memory-changed` broadcast the REST routes emit (ui/server.mjs emitMemoryChanged).
@@ -61,6 +63,9 @@ const MEMORY_WRITE_TOOLS = new Set(['mcp__worca__remember', 'mcp__worca__forget'
 // `scripts-changed` broadcast the REST routes emit — a script the chat saved shows up in an
 // open Scripts tab. There is no delete tool, and test_script writes nothing outside the bench.
 const SCRIPT_WRITE_TOOLS = new Set(['mcp__worca__save_script']);
+// …and the widget writer (plan 01 C9): set_widgets writes the chat's widget column in the CHILD (or in the server under
+// the relay), so the parent turns a change into the `ask-widgets` frame (ui/server.mjs, for every chat that has widgets).
+export const WIDGET_WRITE_TOOLS = new Set(['mcp__worca__set_widgets']);
 // G6: the two calls that wait on the user's card — main stream only (a sub-agent's call mints nothing and ran nothing).
 const SCRIPT_APPROVAL_TOOLS = new Set(['mcp__worca__save_script', 'mcp__worca__test_script']);
 // The direct schedule writes (docs/scheduled-runs.md "Chat"): reversible, never a run start.
@@ -70,8 +75,7 @@ const SCHEDULE_WRITE_TOOLS = new Set(['mcp__worca__pause_schedule', 'mcp__worca_
 // for the two schedule verbs the child already ran, posts their receipt) and adds the receipt or card to the reply.
 const CHAT_ACTION_TOOLS = new Set(['mcp__worca__change_setting', 'mcp__worca__pause_run', 'mcp__worca__resume_run',
   'mcp__worca__propose_stop_run', 'mcp__worca__send_direction', 'mcp__worca__propose_pull_request',
-  'mcp__worca__pause_schedule', 'mcp__worca__resume_schedule', 'mcp__worca__propose_changes', 'mcp__worca__route_message',
-  'mcp__worca__change_requirement']);
+  'mcp__worca__pause_schedule', 'mcp__worca__resume_schedule', 'mcp__worca__propose_changes']);
 // The Workflows chat's card tools (D13): their RESULT becomes a composer card in the parent (turn.mjs).
 const COMPOSER_CARD_TOOLS = new Set(['mcp__worca__edit_canvas', 'mcp__worca__build_workflow', 'mcp__worca__draft_agent', 'mcp__worca__draft_script']);
 // The Design chat's tools (Design P5): the child validated; the PARENT acts on the RESULT — starts or changes the build,
@@ -188,9 +192,12 @@ export function labelForTool(name, input = {}, attachmentNames = {}) {
     case 'get_run':
     case 'get_run_diff': return id ? `Reading run ${id.slice(0, 12)}` : 'Reading run';
     case 'list_workflows': return 'Looking at workflows';
+    case 'set_widgets': return 'Updating the widgets';
+    case 'get_widgets': return 'Reading the widgets';
     case 'list_projects': return 'Looking at projects';
     case 'list_branches': return 'Looking at branches';
     case 'propose_run': return 'Preparing a run';
+    case 'propose_run_sequence': return 'Preparing runs';
     case 'propose_workflow': return 'Building a workflow';
     case 'get_canvas': return 'Reading the canvas';
     case 'edit_canvas': return 'Changing the canvas';
@@ -282,8 +289,6 @@ export function labelForTool(name, input = {}, attachmentNames = {}) {
     case 'send_direction': return 'Sending a direction';
     case 'propose_pull_request': return 'Preparing a pull request';
     case 'propose_changes': return 'Preparing a Changes card';
-    case 'route_message': return 'Asking where this goes';
-    case 'change_requirement': return 'Preparing a requirement change';
     case 'web_fetch': { let host = ''; try { host = new URL(String(input?.url ?? '')).hostname; } catch { /* label only */ } return host ? `Reading ${host}` : 'Reading a web page'; }
     case 'web_search': return 'Searching the web';
     case 'propose_web_access': return 'Asking to read a new site';
@@ -306,6 +311,23 @@ const SCRIPT_PENDING_NOTE = 'waiting for you';
 export function scriptToolKey(name, input = {}) {
   if (!SCRIPT_TOOL_NAMES.has(short(name))) return null;
   return typeof input?.key === 'string' ? input.key.trim().slice(0, 64) : '';
+}
+
+/**
+ * What a set_widgets RESULT adds to its thread row (plan 01 D13): `{ widgets: 'changed' | 'unchanged' }` for an
+ * accepted call, `{ widgets: 'refused', codes }` (the unique error codes, at most 8) for a refusal. Enum-shaped like
+ * scriptResultNote: no free text rides along. null = not set_widgets, or an errored call (it keeps its own error).
+ */
+export function widgetResultNote(name, text, isError = false) {
+  if (isError || !WIDGET_WRITE_TOOLS.has(name)) return null;
+  let parsed = null;
+  try { parsed = JSON.parse(text); } catch { return null; }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  if (parsed.ok === true) return { widgets: parsed.changed === true ? 'changed' : 'unchanged' };
+  if (parsed.ok !== false) return null;
+  const codes = [...new Set((Array.isArray(parsed.errors) ? parsed.errors : [])
+    .map((e) => (e && typeof e.code === 'string' ? e.code.slice(0, 32) : null)).filter(Boolean))].slice(0, 8);
+  return { widgets: 'refused', codes };
 }
 
 /**
@@ -338,7 +360,9 @@ export function scriptResultNote(name, text, isError = false) {
  * @param {()=>number} [o.now]
  * @param {Function} [o.setTimeout]  (fn, ms) => id
  * @param {Function} [o.clearTimeout]
- * @param {(p:{toolUseId:string, input:object, childOk:boolean|null})=>void} [o.onProposal]
+ * @param {(p:{toolUseId:string, input:object, childOk:boolean|null, tool:string})=>void} [o.onProposal]  `tool`: the proposal tool's short name
+ * @param {(p:{name:string, input:object})=>void} [o.onToolSeen]  chat flow C5: every tool call of the reply and of its
+ *   helpers (a helper's helper too), with its full name and input, as it arrives
  * @param {(p:{runId:string})=>void} [o.onCommentMutation]  a successful MCP-side comment write
  * @param {(p:{tool:string})=>void} [o.onWorktreeMutation]  a successful MCP-side worktree open/remove/navigate
  * @param {(usage:object)=>number|null} [o.estimateLiveCost]  DISPLAY-ONLY $ estimate of the running usage (null = no estimate)
@@ -361,6 +385,7 @@ export function createTurnReducer({
   setTimeout: setT = globalThis.setTimeout,
   clearTimeout: clearT = globalThis.clearTimeout,
   onProposal = null,
+  onToolSeen = null,             // chat flow C5: every tool call, main stream and helpers (the turn's outside-text mark)
   onWorkflowStart = null,
   onWorkflowResult = null,
   onMetricsProposal = null,      // propose_metrics_change RESULT (team metrics card; the parent re-validates the input)
@@ -390,6 +415,7 @@ export function createTurnReducer({
   onMemoryMutation = null,
   onMemoryRead = null,           // read_memory RESULT → { scope, projectKey, name, layer } (memory usage counts; never the body)
   onScriptMutation = null,        // save_script RESULT { ok: true, key, created } → { key, action }
+  onWidgetMutation = null,        // set_widgets RESULT { ok: true, changed: true, rev } → { rev } (main stream and sub-agents)
   onScriptApproval = null,        // G6: save_script / draft test_script RESULT { ok: true, pending: true } → the approval card
   onComposerResult = null,     // Workflows chat: edit_canvas / build_workflow / draft_* RESULT → a composer card (turn.mjs)
   onDesignAction = null,       // Design chat: start_design_build / change_design / design_questions RESULT → the parent acts (turn.mjs)
@@ -671,8 +697,12 @@ export function createTurnReducer({
   function onToolCalls(evt, isMain) {
     if (isMain) sawAssistant = true;
     for (const c of evt.calls) {
-      if (typeof c.toolUseId !== 'string') continue;
       const input = c.input && typeof c.input === 'object' ? c.input : {};
+      // C5: before any branch skips the call (no id, an Agent spawn, a helper's helper with no block of its own).
+      if (typeof onToolSeen === 'function') {
+        try { onToolSeen({ name: c.name, input }); } catch { reducerErrors += 1; }
+      }
+      if (typeof c.toolUseId !== 'string') continue;
       if (isMain) {
         if (isAgentTool(c.name)) continue;                                // arrives as a `subagent` spawn
         flushDeltas();                                                    // the text before a tool reaches the client before its block (voice speaks it then)
@@ -794,6 +824,17 @@ export function createTurnReducer({
     } catch { /* unparseable result — no poke; the next open refetches anyway */ }
   }
 
+  // And for widgets: a set_widgets that changed the column, from the assistant or a sub-agent (both wrote it). Like
+  // save_script, a refusal is an ordinary result, so the body (ok, changed) decides; the rev rides the result.
+  function pokeWidgetWrite(name, text, isError) {
+    if (isError || !WIDGET_WRITE_TOOLS.has(name) || typeof onWidgetMutation !== 'function') return;
+    try {
+      const parsed = JSON.parse(text);
+      if (!parsed || parsed.ok !== true || parsed.changed !== true || !Number.isInteger(parsed.rev)) return;
+      onWidgetMutation({ rev: parsed.rev });
+    } catch { /* unparseable result or a broken sink — no poke; the column refetches on its next open */ }
+  }
+
   // And for schedules: pause / resume / skip / mark-read succeeded in the CHILD, so the parent
   // broadcasts the same schedules-changed / notifications-changed frames the REST routes emit.
   function pokeScheduleWrite(name, isError) {
@@ -817,6 +858,7 @@ export function createTurnReducer({
         pokeMemoryWrite(ct.name, text, c.is_error);
         pokeMemoryRead(ct.name, text, c.is_error);
         pokeScriptWrite(ct.name, text, c.is_error);
+        pokeWidgetWrite(ct.name, text, c.is_error);
         pokeScheduleWrite(ct.name, c.is_error);
         if (CHAT_ACTION_TOOLS.has(ct.name) && !c.is_error && typeof onChatAction === 'function') {
           // worca Chat P2: a sub-agent's ok result — the turn says "not applied" (only the assistant's own call acts;
@@ -836,12 +878,14 @@ export function createTurnReducer({
       if (c.is_error) b.error = redact(clipStr(text, limits.blockIoMaxChars));
       const note = scriptResultNote(b.name, text, c.is_error);
       if (note) b.script = { ...(b.script || {}), ...note };                       // §9.3: the row shows what came back
+      const widgetNote = widgetResultNote(b.name, text, c.is_error);
+      if (widgetNote) b.widgets = widgetNote;                                     // D13: changed, unchanged or refused (codes)
       upsertBlock(b);
-      if (b.name === 'mcp__worca__propose_run' && typeof onProposal === 'function') {
+      if (PROPOSAL_NAMES.has(b.name) && typeof onProposal === 'function') {
         let childOk = null;
         try { const parsed = JSON.parse(text); childOk = typeof parsed?.ok === 'boolean' ? parsed.ok : null; } catch { childOk = null; }
         try {
-          const ret = onProposal({ toolUseId: b.id, input: fullInputs.get(b.id) ?? {}, childOk });
+          const ret = onProposal({ toolUseId: b.id, input: fullInputs.get(b.id) ?? {}, childOk, tool: short(b.name) });
           if (ret && typeof ret.then === 'function') pendingHooks.push(ret.then(() => {}, () => { reducerErrors += 1; }));
         } catch { reducerErrors += 1; }
       }
@@ -1028,6 +1072,7 @@ export function createTurnReducer({
       pokeMemoryWrite(b.name, text, c.is_error);
       pokeMemoryRead(b.name, text, c.is_error);
       pokeScriptWrite(b.name, text, c.is_error);
+      pokeWidgetWrite(b.name, text, c.is_error);
       pokeScheduleWrite(b.name, c.is_error);
     }
   }
@@ -1061,7 +1106,7 @@ export function createTurnReducer({
   function handle(evt) {
     if (!evt || typeof evt !== 'object') return;
     if (!isNormalized(evt)) { for (const n of normalize(evt)) handle(n); return; }
-    if (evt.type === 'compact' || evt.type === 'toolInput') return;       // Run telemetry's and Design's, never a chat's
+    if (evt.type === 'compact' || evt.type === 'toolInput' || evt.type === 'thinking') return; // Run telemetry's, Design's and the run log's, never a chat's
     if (evt.type === 'limit') { if (onLimit) onLimit(evt); return; }      // the usage rings' reading, never a chat line
     if (!labels.length) label('Thinking');
     const isMain = (evt.parentId ?? null) === null;

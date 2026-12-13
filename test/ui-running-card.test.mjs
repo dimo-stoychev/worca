@@ -41,9 +41,11 @@ function helloRunning(ctx, extra = {}, more = []) {
 // The run's row: each run is listed once (runs redesign §3.1).
 const rowOf = (ctx, runId = RUN_ID) =>
   ctx.window.document.querySelector(`#runs-list a.runs-row[data-run-id="${runId}"]`);
-const dotOf = (row) => row.closest('.runs-item').querySelector(':scope > .runs-pick .status-dot');
+// A row's one status mark: the ring (data-form), or the dot's "?" / "!" for Needs you and Failed (data-state).
+const markOf = (row) => row.closest('.runs-item').querySelector(':scope > .runs-pick > :is(.status-ring, .status-dot)');
+const RING_FORM = { ready: 'finished' };
 
-test('the status dot per run state, and Needs you holds the question, the pause and the unread failure', async () => {
+test('the status mark per run state, and Needs you holds the question, the pause and the unread failure', async () => {
   const ctx = await boot();
   const run = (runId, extra) => ({ runId, title: runId, projectDir: '/tmp/p', kind: 'run', startedAt: '09:30:15', ...extra });
   helloRunning(ctx, {}, [
@@ -80,8 +82,10 @@ test('the status dot per run state, and Needs you holds the question, the pause 
   for (const [id, state] of cases) {
     const row = rowOf(ctx, id);
     assert.ok(row, `${id}: listed`);
-    assert.equal(row.closest('.runs-item').querySelectorAll(':scope > .runs-pick .status-dot').length, 1, `${id}: exactly one dot`);
-    assert.equal(dotOf(row).dataset.state, state, `${id}: ${state}`);
+    assert.equal(row.closest('.runs-item').querySelectorAll(':scope > .runs-pick :is(.status-ring, .status-dot)').length, 1, `${id}: exactly one mark`);
+    const mark = markOf(row);
+    if (state === 'needs-you' || state === 'failed') assert.equal(mark.dataset.state, state, `${id}: the dot's symbol for ${state}`);
+    else assert.equal(mark.dataset.form, RING_FORM[state] || state, `${id}: the ${state} ring`);
     assert.equal(row.dataset.state, state);
   }
   // Needs you (D5): the question, the pause and the unread failure; not pausing/interrupted.

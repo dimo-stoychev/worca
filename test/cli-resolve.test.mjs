@@ -124,7 +124,7 @@ test('l. a shim run by another interpreter stays as-is; the hint names the env v
   const o = { ...WIN, exists: has(shim, target), readFile: () => text };
   assert.equal(resolveCliBin('gemini', GEMINI_CLI, o).source, 'as-is');
   const msg = explainUnspawnableCli('gemini', GEMINI_CLI, o);
-  assert.match(msg, /WORCA_GEMINI_BIN/);
+  assert.match(msg, /WORCA_AGY_BIN/);
   assert.match(msg, /No native binary was found/);
 });
 

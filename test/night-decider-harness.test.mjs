@@ -191,17 +191,24 @@ test('a Codex run: a Claude Decided by pick reads as stale, and the run\'s Codex
   assert.equal(seen[0].engine, 'codex');
 });
 
-test('a Codex run with no model: the decider runs on Worca\'s Deep default (#1450); an effort it does not offer drops to medium, said once', async () => {
+test('a Codex run with no model: the decider runs on Worca\'s Deep default (#1450) and keeps supported max effort; an unsupported effort drops to medium, said once', async () => {
   await setNightMode({ enabled: true, strategy: 'analysis', graceMinutes: 1, deciderEffort: 'max' });
   await setNightModeToggle('on');
   const clock = fakeClock();
   const { run, seen } = recordingRun();
   const orch = createOrchestrator({ projectDir: '/tmp/night-dm-codex3', nightClock: clock, nightRunClaude: run, claude: { engine: 'codex' } });
-  const logged = [];
-  orch._log = (source, level, text) => logged.push({ source, level, text });
   await answerOne(orch, clock, 'cx3');
   assert.equal(seen[0].model, 'gpt-5.6-sol');
-  assert.equal(seen[0].effort, 'medium');
+  assert.equal(seen[0].effort, 'max');
+  // A model that does not offer `max` (Haiku 4.5 only offers medium/high) still drops to medium, said once.
+  await setNightMode({ enabled: true, strategy: 'analysis', graceMinutes: 1, deciderModel: 'claude-haiku-4-5', deciderEffort: 'max' });
+  const { run: run2, seen: seen2 } = recordingRun();
+  const orch2 = createOrchestrator({ projectDir: '/tmp/night-dm-codex3b', nightClock: clock, nightRunClaude: run2 });
+  const logged = [];
+  orch2._log = (source, level, text) => logged.push({ source, level, text });
+  await answerOne(orch2, clock, 'cx3b');
+  assert.equal(seen2[0].model, 'claude-haiku-4-5');
+  assert.equal(seen2[0].effort, 'medium');
   assert.equal(logged.filter((l) => /does not offer effort "max"/.test(l.text)).length, 1, JSON.stringify(logged));
 });
 

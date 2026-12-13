@@ -81,7 +81,6 @@ try {
   // ---- seed: settings, two git projects, a run that needs you, the chats
   await api('/api/settings', { uiLevel: 'expert' });
   await api('/api/onboarding', { welcomeSeen: true });
-  await api('/api/worca-level/ack', { what: 'welcome' });   // the level welcome is a second boot-time modal
   const mkProject = async (name) => {
     const dir = realpathSync(await mkdtemp(path.join(tmpdir(), `worca-sidebar-${name}-`)));
     projects.push(dir);
@@ -307,8 +306,8 @@ try {
   check('7. a chat pick closes the drawer', await ev(`!document.body.classList.contains('nav-open')`));
   check('7. and lands on the chat', await until(`location.hash === ${JSON.stringify(`#chat/${pick}`)}`, 5000), await ev('location.hash'));
 
-  // 8. The account popup at 1280×620, Expert: inside the window, scrolling, Settings reachable.
-  await size(1280, 620);
+  // 8. The account popup at 1280×420, Expert: inside the window, scrolling, Settings reachable.
+  await size(1280, 420);
   await open('runs');
   await ev(`document.getElementById('side-acct').click(), 1`);
   await settle();

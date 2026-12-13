@@ -1303,3 +1303,26 @@ test('the watcher leaves a pull_request_target check to a person: handled once, 
   assert.doesNotMatch(io.calls.start[0].body.prompt, /Linked issue/);
   assert.match(io.calls.start[0].body.prompt, /Failed check: unit/);
 });
+
+test('collectTriggers: a cancelled run superseded by a newer run of the same check fires nothing', () => {
+  const run = (conclusion) => ({ type: 'check', name: 'Linked issue', status: 'COMPLETED', conclusion, isRequired: false });
+  const t = collectTriggers(openPr({ contexts: [run('CANCELLED'), run('SUCCESS')] }), []);
+  assert.equal(t.fire, false);
+  assert.deepEqual(t.failures, []);
+});
+
+test('collectTriggers: timestamped required reruns collapse, but a same-named job in another workflow still fails', () => {
+  const run = (conclusion, workflowName, startedAt) => ({ type: 'check', name: 'build', status: 'COMPLETED', conclusion, isRequired: true, workflowName, startedAt });
+  const rerun = collectTriggers(openPr({ contexts: [run('CANCELLED', 'CI', '2026-12-05T14:05:04Z'), run('SUCCESS', 'CI', '2026-12-05T14:06:00Z')] }), []);
+  assert.equal(rerun.fire, false);
+  const two = collectTriggers(openPr({ contexts: [run('FAILURE', 'CI', '2026-12-05T14:00:00Z'), run('SUCCESS', 'Release', '2026-12-05T14:00:05Z')] }), []);
+  assert.equal(two.fire, true);
+  assert.equal(two.failures.length, 1);
+});
+
+test('collectTriggers: a failing check still fires when a same-named run of another event passed later', () => {
+  const run = (conclusion, startedAt) => ({ type: 'check', name: 'build', status: 'COMPLETED', conclusion, isRequired: true, workflowName: 'CI', startedAt });
+  const t = collectTriggers(openPr({ contexts: [run('FAILURE', '2026-12-05T14:00:00Z'), run('SUCCESS', '2026-12-05T14:00:05Z')] }), []);
+  assert.equal(t.fire, true);
+  assert.equal(t.failures.length, 1);
+});

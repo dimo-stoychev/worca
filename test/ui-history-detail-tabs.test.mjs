@@ -14,8 +14,10 @@ import { checkRows } from './helpers/rows.mjs';
 import { openTab as openRunTab } from './helpers/run-tabs.mjs';
 import { useAppTimers } from './helpers/app-timers.mjs';
 import { ICONS } from '../ui/public/icons.mjs';
-import { applyFlags } from '../ui/public/flags.mjs';
-import { careRunPlan } from '../src/shared/shape/feature-record.mjs';
+/** The `careRun` a run started by the old Shaper's Care stored in its manifest (careRunPlan('balanced', { runRoles }),
+ *  as feature-record.mjs wrote it before it left in plan 08, 08-12a). */
+const careRunPlan = (position, { runRoles }) => ({ position, testWriter: true, planReviewers: [...runRoles], challenger: false,
+  secondOpinion: null, fixCycles: 2, modelRoles: { deep: 'deep', everyday: 'everyday', quick: 'quick' } });
 
 // One app boot for the file (test/helpers/shared-app-boot.mjs), reset before each test. The boot's own answers are
 // history-detail-boot's: the project list, and a benign default for everything else.
@@ -2036,6 +2038,21 @@ test('a running service shows in the sidebar, the header pill and the tab dot; S
   assert.equal(stop.opts.method, 'POST');
 });
 
+// Its only pin left with the removed chat run panel's tests (review cycle 3 M2): the header pill opens the Actions tab.
+test('the saved header\'s running-service pill opens the Actions tab on the run\'s address', async () => {
+  const ctx = await bootDetail({ arms: actionArms(ACT_RUNNING) });
+  await openDetail(ctx, 'details/overview');
+  ctx.wsBox.ws.dispatch('message', { data: JSON.stringify({ type: 'actions-changed', action: 'start' }) });
+  await settle(ctx.window, 4);
+  const doc = ctx.window.document;
+  const pill = doc.querySelector('#hist-detail .hd-row1 .act-pill');
+  assert.equal(pill && pill.textContent, 'Run :4417');
+  click(ctx.window, pill);
+  await settle(ctx.window, 6);
+  assert.equal(ctx.window.location.hash, `#${detailHash}/details/actions`);
+  assert.ok(doc.querySelector('#hist-detail .hd-tab[data-sec="actions"]').classList.contains('active'));
+});
+
 test('Running actions on the rail: one tile with the count opens the same rows in a side flyout; Stop works there; the last stop puts it all away', async () => {
   const running = [...ACT_RUNNING];
   const ctx = await bootDetail({ arms: actionArms(running) });
@@ -2350,7 +2367,7 @@ test('History › Overview: the Perspective checklists group is on the saved run
 });
 
 // ---------------------------------------------------------------------------
-// Shaper small runs D2 (D11, D12, D16): the saved page's one Agents place and the run's facts
+// Plan 08, 08-7b: the Shaper's saved-page Agents place and run facts left with the old Shaper
 // ---------------------------------------------------------------------------
 const d2Agent = (id, key) => ({ id, kind: 'agent', key, x: 0, y: 0, label: key, ports: { inputs: [], outputs: [] } });
 const d2Manifest = (careRun) => ({ version: 2, template: { id: 'wf_shape_slice_req' },
@@ -2360,108 +2377,11 @@ const d2Row = (nodeId) => ({ key: `x:${nodeId}:1`, executionId: `x:${nodeId}:1`,
 const D2_CARE_DETAIL = { ...DETAIL, state: { ...DETAIL.state, stepper: d2Manifest(careRunPlan('balanced', { runRoles: ['product'] })),
   steps: ['n_clarify', 'n_plan', 'n_roles', 'n_refine', 'n_tests', 'n_impl', 'n_review'].map(d2Row),
   subAgents: [{ id: 'a1', label: 'Explore repo', nodeId: 'n_impl', cycle: 1, status: 'finished' }] } };
-const D2_SLICE = { featureId: 'feat_d2', title: 'Charts everywhere', index: 2, total: 3, sliceTitle: 'Export', state: 'done', next: null, threadId: null,
-  owns: [{ id: 'R-po-1', text: 'Export the report', pass: true }],
-  startsFrom: { kind: 'feature', branch: 'main', text: 'the feature branch: nothing is finished yet' },
-  stored: { planVersion: 2, planReviewed: true, tests: { passed: 12, total: 12 } } };
-const SLICE_URL = `/api/shape/pipelines/${ROW.id}/slice`;
 const hdAgentsPlaces = (doc) => [...doc.querySelectorAll('#hist-detail .rd-run-agents')].filter((x) => !x.hidden).length
   + [...doc.querySelectorAll('#hist-detail .hd-tab[data-sec="agents"]')].filter((x) => !x.hidden).length;
 
-// A saved Care run of its own id (app.uid), flag on, open on its Overview; `slice()` answers its /slice ask. The page
-// keeps a pipeline's /slice answer for as long as it lives (app.js SLICE_INFO), and this file's tests share one page.
-// Earlier tests send live runs on ROW.id while the reset's route, Chat home, shows; Chat home re-reads the runs 250 ms
-// after a run frame (chat/home.mjs RUNS_COALESCE_MS) and asks /slice for each live run's pipeline. On a loaded machine
-// that re-read fires before those tests leave Chat home, and their answer (not a slice) stayed cached for ROW.id.
-async function openD2Run(slice) {
-  const id = app.uid('d2-');
-  const detail = { ...D2_CARE_DETAIL, state: { ...D2_CARE_DETAIL.state, id } };
-  const sliceUrl = `/api/shape/pipelines/${id}/slice`;
-  const detailUrl = `/api/history/${KEY}/${id}`;
-  const ctx = await bootDetail({ rows: [{ ...ROW, id }], detail,
-    arms: (url) => (url.endsWith(sliceUrl) ? slice() : url.endsWith(detailUrl) ? ok(detail) : null) });
-  ctx.sliceAsks = () => ctx.calls.filter((c) => c.url.endsWith(sliceUrl)).length;
-  applyFlags({ shaperSmallRuns: true }, ctx.window.document);
-  go(ctx.window, `history/${KEY}/${id}/details/overview`);   // openDetail, on this run
-  await settle(ctx.window);
-  return ctx;
-}
-
-// Slice 10 (R-ux-2, D14, I7): a flag-started saved run keeps its Agents tab; the Overview's Agents place stays empty.
-const hdAgentsTab = (doc) => doc.querySelector('#hist-detail .hd-tab[data-sec="agents"]');
-
-test('D2 (D12) slice 10: flag on, a saved Care run has an Agents tab at simple holding the role rows and sessions; its Overview place is hidden; the facts and the Planner detail come from a late /slice answer', async () => {
-  let release;
-  const late = new Promise((r) => { release = r; });
-  const ctx = await openD2Run(() => late.then(() => ok(D2_SLICE)));
-  const doc = ctx.window.document;
-  await settle(ctx.window, 6);
-  const tab = hdAgentsTab(doc);
-  assert.ok(tab && !tab.hidden, 'the Agents tab is shown');
-  assert.equal(tab.dataset.minLevel, 'simple');
-  const box = doc.querySelector('#hist-detail .rd-run-agents');
-  assert.ok(box, 'the Overview keeps its Agents place');
-  assert.equal(box.hidden, true, 'a saved run has no working agent');
-  assert.equal(box.children.length, 0, 'no rows, no sessions, no line');
-  assert.equal(doc.querySelector('#hist-detail .run-agents-now'), null);
-  assert.equal(hdAgentsPlaces(doc), 1, 'the tab alone');
-  assert.equal(doc.querySelector('#hist-detail .rd-run-facts'), null, 'no facts node before the answer');
-  click(ctx.window, tab);
-  await settle(ctx.window, 4);
-  const sec = secOf(doc, 'agents');
-  const rows = sec.querySelector('.run-agents');
-  assert.ok(rows, 'the role rows, before the answer too');
-  const title = rows.nextElementSibling;
-  assert.equal(title?.textContent, 'Sub-agents');
-  assert.equal(title.dataset.minLevel, 'expert');
-  const sub = title.nextElementSibling;
-  assert.ok(sub?.classList.contains('rd-run-subagents'));
-  assert.equal(sub.dataset.minLevel, 'expert');
-  assert.ok(sub.querySelector('.hd-ag-group, .rd-ag-group, .hint'), 'dev\'s sub-agent body');
-  assert.equal(ctx.sliceAsks(), 1, 'the page asks for the run\'s slice');
-  release();
-  await settle(ctx.window, 8);
-  const facts = doc.querySelectorAll('#hist-detail .rd-run-facts');
-  assert.equal(facts.length, 1);
-  assert.equal(facts[0].closest('.rov-extra').nextElementSibling, box, 'its shell is before the Agents place (run 08, D22)');
-  assert.equal(box.hidden, true);
-  assert.equal((doc.querySelector('#hist-detail').textContent.match(/Starts from/g) || []).length, 1);
-  const planner = [...sec.querySelectorAll('.run-agents .plan-check-row')].find((r) => r.querySelector('.plan-check-label').textContent === 'Planner');
-  assert.equal(planner?.querySelector('.plan-check-detail').textContent, 'plan v2 · after the plan review');
-  for (const sel of ['.run-agents', '.run-agents-sessions-title', '.rd-run-subagents']) assert.equal(doc.querySelectorAll(`#hist-detail ${sel}`).length, 1, sel);
-});
-
-test('slice 10 (I6): a saved flag-started run shows its Agents tab at Simple without a count; at Expert with today\'s count', async () => {
-  const ctx = await openD2Run(() => ok(D2_SLICE));
-  const doc = ctx.window.document;
-  await settle(ctx.window, 8);
-  const tab = hdAgentsTab(doc);
-  assert.ok(tab && !tab.hidden, 'the tab');
-  assert.equal(tab.dataset.minLevel, 'simple');
-  const badge = tab.querySelector('.hd-tab-badge');
-  assert.equal(badge?.textContent, '1', 'the sub-agent count');
-  assert.equal(badge.dataset.minLevel, 'expert', 'shown at Expert only');
-});
-
-test('D2 (D16): the saved page paints its facts at build from a cached /slice answer', async () => {
-  const ctx = await openD2Run(() => ok(D2_SLICE));
-  const doc = ctx.window.document;
-  await settle(ctx.window, 8);
-  assert.equal(doc.querySelectorAll('#hist-detail .rd-run-facts').length, 1);
-  const gets = ctx.sliceAsks;
-  const n = gets();
-  click(ctx.window, doc.querySelector('#hist-detail .hd-tab[data-sec="task"]'));
-  await settle(ctx.window);
-  secOf(doc, 'overview').dataset.loaded = '';
-  click(ctx.window, doc.querySelector('#hist-detail .hd-tab[data-sec="overview"]'));
-  await settle(ctx.window);
-  assert.equal(gets(), n, 'the cached answer, no new ask');
-  assert.equal(doc.querySelectorAll('#hist-detail .rd-run-facts').length, 1);
-  assert.equal(doc.querySelector('#hist-detail .rd-run-facts').hidden, false);
-});
-
-test('D2: flag off, a saved Care run keeps dev\'s Agents tab and no .rd-run-agents, no facts', async () => {
-  const ctx = await bootDetail({ detail: D2_CARE_DETAIL, arms: (url) => (url.endsWith(SLICE_URL) ? ok(D2_SLICE) : null) });
+test('08-7b: a saved Care run keeps dev\'s Agents tab and no .rd-run-agents, no facts, and asks no /slice, whatever the flags', async () => {
+  const ctx = await bootDetail({ detail: D2_CARE_DETAIL });
   const doc = ctx.window.document;
   await openDetail(ctx, 'details/overview');
   await settle(ctx.window, 6);
@@ -2469,6 +2389,7 @@ test('D2: flag off, a saved Care run keeps dev\'s Agents tab and no .rd-run-agen
   assert.equal(doc.querySelector('#hist-detail .rd-run-agents'), null);
   assert.equal(doc.querySelector('#hist-detail .rd-run-facts'), null);
   assert.equal(hdAgentsPlaces(doc), 1);
+  assert.deepEqual(ctx.calls.filter((c) => c.url.includes('/api/shape/')), [], 'no Shaper read');
 });
 
 // --- the header state line -------------------------------------------------

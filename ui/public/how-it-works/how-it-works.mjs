@@ -18,7 +18,7 @@ const WORKSPACES_BTN_ID = 'ws-howto-btn';
 const LIST_AREAS = new Set(['chat', 'design']);
 
 /** A page button's name: "How Runs works". */
-// The design start is a stop on the Chat page (its bar title reads Chat), but its guide is still the Design one.
+// A design chat is a stop on the Chat page (its bar title reads Chat), but its guide is still the Design one.
 const nameOf = (area) => `How ${area === 'design' ? 'Design' : pageTitle(area)} works`;
 
 // The patch POST /api/onboarding takes: the legacy flag for Workspaces, the map for the rest.

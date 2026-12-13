@@ -12,9 +12,9 @@ export function rerunGate({ status, live, hasRecord }) {
 }
 
 /**
- * The prefill `openNewPipeline` takes, from GET /api/pipelines/:id/rerun (plus `runId` and `label`) and the files the
- * client fetched (`[{ name, dataBase64 }]`; a file without bytes was not attached). The settings themselves are applied
- * by applyAskPrefill from `rerun.setup`.
+ * The prefill `openNewPipeline` takes, from GET /api/pipelines/:id/rerun (plus `runId` and `label`; its `plan` becomes
+ * `plan` and `planShow`) and the files the client fetched (`[{ name, dataBase64 }]`; a file without bytes was not
+ * attached). The settings themselves are applied by applyAskPrefill from `rerun.setup`.
  */
 export function rerunPrefill(payload, files) {
   const attached = (files || []).filter((f) => f && typeof f.dataBase64 === 'string').map((f) => ({ name: f.name, dataBase64: f.dataBase64 }));
@@ -37,6 +37,8 @@ export function rerunPrefill(payload, files) {
     ...(s && s.sourceBranchByKey ? { sourceBranchByKey: s.sourceBranchByKey } : {}),
     ...(s && s.sameAsSource !== undefined ? { sameAsSource: s.sameAsSource } : {}),
     ...(s && Array.isArray(s.tags) ? { tags: s.tags } : {}),
+    // The plan it was given (C11): what to send (null when it is gone) and how to show it. The request stays `prompt`.
+    ...(payload.plan && typeof payload.plan === 'object' ? { plan: payload.plan.send || null, planShow: payload.plan.show || {} } : {}),
     extras: attached,
     rerun: { runId: payload.runId, label: payload.label, setup: s || null, broken: payload.broken || [], missing, extrasLost: !!payload.extrasLost,
       restored: [...(rec.workflowId ? ['workflow'] : []), ...(rec.guardrailsId ? ['guardrail set'] : [])], lost: s ? [] : [...(payload.lost || [])] },

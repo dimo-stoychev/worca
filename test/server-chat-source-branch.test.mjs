@@ -31,6 +31,7 @@ before(async () => {
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   process.env.WORCA_MOCK = '1';
   const mod = await import('../ui/server.mjs');
+  await (await import('../src/core/settings.mjs')).setChatPrefs({ replyToRuns: false });   // no flag gates the chat's reply to a card's run: off in this HOME
   ({ runs } = mod);
   srv = mod.server;
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
@@ -58,7 +59,7 @@ after(async () => {
 /** What an older Worca left in settings.json (sandbox HOME; no value = nothing stored): never read. */
 function staleUserValue(mode) {
   mkdirSync(join(sandboxHome, '.worca-cc'), { recursive: true });
-  writeFileSync(join(sandboxHome, '.worca-cc', 'settings.json'), JSON.stringify(mode ? { chat: { sourceBranch: mode } } : {}));
+  writeFileSync(join(sandboxHome, '.worca-cc', 'settings.json'), JSON.stringify({ chat: { replyToRuns: false, ...(mode ? { sourceBranch: mode } : {}) } }));   // the reply stays off
 }
 const projectMode = (dir, mode, fixed) => writeProjectSettings({ projectDir: dir }, { 'chat.sourceBranch': mode, ...(fixed === undefined ? {} : { 'chat.sourceBranchFixed': fixed }) });
 const fixedMode = (dir, name) => writeProjectSettings({ projectDir: dir }, { 'chat.sourceBranch': 'fixed', 'chat.sourceBranchFixed': name });

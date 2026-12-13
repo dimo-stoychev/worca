@@ -590,18 +590,14 @@ test('V17/V22: paramsPort is a known key, legal only where a wire has something 
   assert.deepEqual(v22(wired({ params: {}, paramsPort: true }), req), ["script node 'n_tests' is missing required param 'cmd'"], 'a command param is never deferred');
 });
 
-test('V23 Shape-it-first agent config: approve, maxQuestions, promptHints', () => {
+test('V23 agent config: maxQuestions, promptHints; an old saved `approve` is accepted and ignored (S25)', () => {
   const withPlan = (config, key = 'planner') => { const t = ok(); t.nodes = t.nodes.map((n) => (n.id === 'n_plan' ? A('n_plan', key, config) : n)); return t; };
   const v23 = (t) => V(t).errors.filter((e) => e.code === 'V23');
-  assert.equal(v23(withPlan({ approve: { kind: 'plan' } })).length, 1, 'approve without a port');
-  assert.match(v23(withPlan({ approve: { kind: 'plan' } }))[0].message, /config\.approve must be/);
-  assert.equal(v23(withPlan({ approve: 'plan' })).length, 1, 'approve must be an object');
-  assert.equal(v23(withPlan({ approve: { kind: 'nope', port: 'plan' } })).length, 1, 'approve.kind must be plan');
-  assert.match(v23(withPlan({ approve: { kind: 'plan', port: 'nope' } }))[0].message, /'nope' is not an md output/);
-  assert.equal(v23(withPlan({ approve: { kind: 'plan', port: 'pass' } }, 'reviewer')).length, 1, 'pass is a void output');
-  const good = withPlan({ approve: { kind: 'plan', port: 'plan' } });
-  assert.deepEqual(v23(good), []);
-  assert.deepEqual(V(good).warnings.filter((w) => w.code === 'V17'), [], 'approve is a known key');
+  for (const approve of [{ kind: 'plan', port: 'plan' }, { kind: 'plan' }, 'plan', { kind: 'nope', port: 'nope', when: 'now' }]) {
+    const t = withPlan({ approve });
+    assert.deepEqual(v23(t), [], `approve ${JSON.stringify(approve)} is no V23 error`);
+    assert.deepEqual(V(t).warnings.filter((w) => w.code === 'V17'), [], 'approve is still a known key');
+  }
   for (const bad of [9, 0, 2.5, '3']) assert.equal(v23(withPlan({ maxQuestions: bad })).length, 1, `maxQuestions ${bad}`);
   for (const good1 of [1, 8]) assert.deepEqual(v23(withPlan({ maxQuestions: good1 })), []);
   assert.equal(v23(withPlan({ promptHints: 3 })).length, 1, 'promptHints must be a string');

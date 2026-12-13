@@ -73,6 +73,14 @@
     "why": "Secret vault (#1521) rebased onto dev a3cd8b9cc: the same 14 lines the three raises above recorded on the older dev (10574 to 10588: the startSecretsProbe and flag-helper imports, the probe call in the listen callback, the boot settle and migration call, the flag-change handler), now on top of the #1619 integration cap; measured with readServerSource on the rebase" },
   { "file": "ui/server.mjs", "from": 10936, "to": 10945, "commit": "0262861a0",
     "why": "Chat runs: source branch gets four options (#1820) merged onto dev 0262861a0: the Fixed branch check and the same-name check of a branch the gate fills in on the start route (net 9 lines more than dev), the chatSourceBranchFixed pass-through on clone and settings, and the source-branch mode on the Ask context; measured with wc -l on this branch merged with dev"},
+  { "file": "ui/server.mjs", "from": 10936, "to": 10939, "commit": "47966ef2e",
+    "why": "plan 03-2: plan at the run's doors" },
+  { "file": "ui/server.mjs", "from": 10939, "to": 10943, "commit": "47966ef2e",
+    "why": "run sequences: hooks" },
+  { "file": "ui/server.mjs", "from": 10943, "to": 10947, "commit": "47966ef2e",
+    "why": "plan 01-4 widget buttons: the holds and flag imports, the widgetCardFlipped line in flipCard and the widgetRunKnown line in attachAskFollower" },
+  { "file": "ui/server.mjs", "from": 10947, "to": 10948, "commit": "47966ef2e",
+    "why": "run sequences (integration): startRunHandler refuses a run-sequence or sequence-stop card, which only its own door starts or answers" },
   { "file": "ui/server.mjs", "from": 10945, "to": 10949, "commit": "386418d10",
     "why": "Watch PR ends a merged or closed PR's fix round (#1880, on dev 856aa9ddd): the stopFix dep the watcher calls (1 line and its comment); the PR body's Refs line for the issues a prompt run names (the guarded prompt read and the issue line, 2 lines; the parsing lives in git-info.mjs); measured with wc -l" }
 ]

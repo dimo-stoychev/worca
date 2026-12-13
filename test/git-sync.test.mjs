@@ -2,13 +2,14 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { rm, writeFile, readFile, chmod, utimes } from 'node:fs/promises';
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import {
   fetchRemote, syncStatus, fastForward, fastForwardTo, ensureLocalBranch, syncBaseForRun, listBranches,
   resolveSourceRef, incomingCommits, commitsBetween, isSafeBranchName, isSafeRemoteName,
-  classifyFetchError, scrubGitText, syncState, runSyncOptions, lastFetchedAt, fetchHeadUrls, syncRepo, _testing,
+  classifyFetchError, scrubGitText, syncState, runSyncOptions, lastFetchedAt, fetchHeadUrls, syncRepo, readBlob, _testing,
 } from '../src/core/git-sync.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { templateWorld } from './helpers/git-dir.mjs';
@@ -797,4 +798,93 @@ test('fastForwardTo: an untracked local file at a path the run adds → refused,
   assert.equal(r.ok, false, JSON.stringify(r)); assert.equal(r.kind, 'dirty');
   assert.equal(g(dir, 'rev-parse', 'dev'), before);
   assert.equal(await readFile(join(dir, 'a.txt'), 'utf8'), 'mine\n');
+});
+
+const ok = (stdout = '') => Promise.resolve({ ok: true, stdout, stderr: '', code: 0, timedOut: false });
+
+test('readBlob: an id that is not a full object id is refused with no git call', async () => {
+  const calls = [];
+  _testing.setRunner((args) => { calls.push(args); return ok(); });
+  try {
+    for (const oid of ['HEAD:x', '-x']) {
+      const r = await readBlob('/p', oid);
+      assert.equal(r.ok, false); assert.equal(r.kind, 'bad-request', oid);
+    }
+  } finally { _testing.setRunner(null); }
+  assert.deepEqual(calls, []);
+});
+
+test('readBlob: cat-file -s then blob <oid> with the base remote\'s read credential, never a GitHub token', async () => {
+  const oid = 'a'.repeat(40);
+  const calls = [];
+  _testing.setRunner((args, opts) => {
+    const az = answerAzureUrl(args);
+    if (az) return az;
+    if (args[0] === 'cat-file') { calls.push({ args, opts }); return ok(args[1] === '-s' ? '5\n' : '## T\n'); }
+    return Promise.resolve({ ok: false, stdout: '', stderr: 'unexpected', code: 1, timedOut: false });
+  });
+  let r;
+  try {
+    r = await withEnv({ ...NO_ADO, WORCA_ADO_TOKEN: 'pat', GH_TOKEN: 'ghp_x' }, () => readBlob('/p', oid));
+  } finally { _testing.setRunner(null); }
+  assert.deepEqual(r, { ok: true, text: '## T\n' });
+  assert.deepEqual(calls.map((c) => c.args), [['cat-file', '-s', oid], ['cat-file', 'blob', oid]]);
+  for (const call of calls) {
+    assert.equal(call.opts.cwd, '/p');
+    assert.equal(call.opts.env.WORCA_ADO_GIT_TOKEN, 'pat');
+    assert.equal(call.opts.env.GH_TOKEN, undefined);
+  }
+  assert.equal(calls[0].opts.timeoutMs, calls[1].opts.timeoutMs);
+});
+
+test('readBlob: a blob over the size limit is too-large and never read', async () => {
+  const oid = 'd'.repeat(40);
+  const calls = [];
+  _testing.setRunner((args) => {
+    calls.push(args);
+    return args[0] === 'cat-file' ? ok(args[1] === '-s' ? '2000000\n' : 'x') : Promise.resolve({ ok: false, stdout: '', stderr: '', code: 1, timedOut: false });
+  });
+  let r;
+  try { r = await readBlob('/p', oid); } finally { _testing.setRunner(null); }
+  assert.equal(r.ok, false); assert.equal(r.kind, 'too-large'); assert.ok(r.error);
+  assert.deepEqual(calls.filter((a) => a[0] === 'cat-file'), [['cat-file', '-s', oid]]);
+});
+
+test('readBlob: a refused read is auth, a slow one timeout; cat-file is a network command', async () => {
+  const oid = 'b'.repeat(64);
+  const run = (answer) => {
+    _testing.setRunner((args) => (args[0] === 'cat-file' ? Promise.resolve(answer) : Promise.resolve({ ok: false, stdout: '', stderr: '', code: 1, timedOut: false })));
+    return readBlob('/p', oid).finally(() => _testing.setRunner(null));
+  };
+  const auth = await run({ ok: false, stdout: '', stderr: 'fatal: Authentication failed', code: 128, timedOut: false });
+  assert.equal(auth.ok, false); assert.equal(auth.kind, 'auth'); assert.equal(auth.error, 'fatal: Authentication failed');
+  const slow = await run({ ok: false, stdout: '', stderr: '', code: -1, timedOut: true });
+  assert.equal(slow.ok, false); assert.equal(slow.kind, 'timeout');
+  assert.equal(_testing.NETWORK_CMDS.has('cat-file'), true);
+});
+
+test('readBlob: in a blobless clone a changed template is fetched lazily from the host; an unreachable host is ok:false', async () => {
+  const dir = tmpDir('git-sync-blob-');
+  worlds.push(dir);
+  const host = join(dir, 'host.git');
+  g(dir, 'init', '-q', '--bare', 'host.git');
+  g(host, 'config', 'uploadpack.allowfilter', 'true');
+  g(host, 'config', 'uploadpack.allowanysha1inwant', 'true');
+  g(dir, 'clone', '-q', host, 'work');
+  const work = join(dir, 'work');
+  mkdirSync(join(work, '.github'));
+  writeFileSync(join(work, '.github', 'pull_request_template.md'), '## Old\n');
+  g(work, 'add', '-A'); g(work, 'commit', '-qm', 'old'); g(work, 'push', '-q', 'origin', 'dev');
+  g(dir, 'clone', '-q', '--filter=blob:none', pathToFileURL(host).href, 'clone');
+  const clone = join(dir, 'clone');
+  writeFileSync(join(work, '.github', 'pull_request_template.md'), '## New\n');
+  g(work, 'commit', '-qam', 'new'); g(work, 'push', '-q', 'origin', 'dev');
+  g(clone, 'fetch', '-q', 'origin');
+  const oid = g(clone, 'rev-parse', 'refs/remotes/origin/dev:.github/pull_request_template.md');
+  assert.match(g(clone, 'rev-list', '--objects', '--missing=print', 'refs/remotes/origin/dev'), new RegExp(`\\?${oid}`), 'the new blob is missing');
+  renameSync(host, `${host}.away`);
+  const gone = await readBlob(clone, oid);
+  assert.equal(gone.ok, false, JSON.stringify(gone));
+  renameSync(`${host}.away`, host);
+  assert.deepEqual(await readBlob(clone, oid), { ok: true, text: '## New\n' });
 });

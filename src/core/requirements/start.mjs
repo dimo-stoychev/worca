@@ -98,13 +98,13 @@ export async function liveRunId(seq, runSummary) {
  * read again after that check, so a spec edited or an archive done meanwhile is what the start sees.
  * @param {{ reason?:string, workflowId?:string, sourceBranch?:string, reportBack?:boolean, overlay?:object|null,
  *   note?:string, noteOverrides?:boolean, confirmRunning?:boolean, allowUnguardedEngine?:boolean }} input
- * @param {{ by?:string|null }} who
- * @param {{ startRun:(body:object, opts:{runId:string, startedBy:string|null,
+ * @param {{ by?:string|null, bySource?:string|null }} who
+ * @param {{ startRun:(body:object, opts:{runId:string, startedBy:string|null, startedBySource?:string|null,
  *     extrasFiles?:Array<{id:string, name:string, path:string, sha256:string}>, reportTo?:object})=>Promise<{status:number, body:any}>,
  *   target:{ ok:boolean, label?:string, hint?:string, name?:string, path?:string }, newRunId?:()=>string }} deps
  * @returns {Promise<{ runId:string, version:number }>}
  */
-export async function startFeature(seq, { reason, workflowId, sourceBranch, reportBack, overlay, note, noteOverrides, confirmRunning, allowUnguardedEngine } = {}, { by = null } = {}, deps = {}) {
+export async function startFeature(seq, { reason, workflowId, sourceBranch, reportBack, overlay, note, noteOverrides, confirmRunning, allowUnguardedEngine } = {}, { by = null, bySource = null } = {}, deps = {}) {
   const { startRun, target = { ok: false }, newRunId = randomUUID, runSummary = () => null } = deps;
   if (typeof startRun !== 'function') throw new Error('starting runs is not available');
   const f0 = requireFeature(seq);
@@ -164,7 +164,7 @@ export async function startFeature(seq, { reason, workflowId, sourceBranch, repo
     const reportTo = link && link.key && reportBack !== false ? { plugin: link.plugin, sourceId: link.sourceId, profile: link.profile || null,
       taskId: link.key, url: link.url || null, title: f.title, inputs: { writeBack: 'yes' },   // writeBack: jira-source's reserved "on"
       ...(link.trackerProject ? { project: link.trackerProject } : {}) } : null;   // Ticket updates (D6): the ticket's project
-    const res = await startRun(body, { runId, startedBy: by,
+    const res = await startRun(body, { runId, startedBy: by, ...(bySource ? { startedBySource: bySource } : {}),
       ...(sent.length ? { extrasFiles: sent.map(({ id, name, path, sha256 }) => ({ id, name, path, sha256 })) } : {}),
       ...(reportTo ? { reportTo } : {}) });
     const status = Number(res && res.status);

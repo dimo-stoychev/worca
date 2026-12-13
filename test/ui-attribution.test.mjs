@@ -369,7 +369,7 @@ test('the row that needs you: "Stopped by <name>" on the live page and on the sa
 const SUMMARY = { target: 'project', workflowId: 'wf_default', guardrailsId: null, prompt: 'x', source: null, sourceBranch: null, featureBranch: null, memoryScope: null, mock: false, extras: 0 };
 const IN_AN_HOUR = new Date(Date.now() + 3600_000).toISOString();
 const SCHED = {
-  schedules: [{ id: 'sch_00000001', kind: 'recurring', title: 'Nightly', projectDir: '/x/alpha', workspaceId: null, rule: { freq: 'daily', interval: 1, time: '02:00', tz: 'UTC' },
+  schedules: [{ id: 'sch_00000001', kind: 'recurring', title: 'Nightly', projectDir: '/x/alpha', workspaceId: null, rule: { freq: 'daily', interval: 1, time: '02:00', tz: 'UTC', anchor: '2026-01-01' },
     sentence: 'Every day at 02:00', tz: 'UTC', overlap: 'skip', maxFailures: 3, failureStreak: 0, ifMissed: 'run', graceMin: 360, status: 'active', pauseReason: null,
     runsCount: 0, nextRunAt: IN_AN_HOUR, lastResult: null, createdBy: 'ada.lovelace@example.com', updatedBy: 'grace@example.com', summary: SUMMARY }],
   tickets: [
@@ -381,44 +381,50 @@ const SCHED = {
   counts: { scheduled: 2, missed: 0, recurring: 1, unread: 0 }, defaults: { graceMin: 360, ifMissed: 'run', maxFailures: 3 },
 };
 
-async function schedules(whoami, tab) {
+async function schedules(whoami) {
   const ctx = await boot({ whoami, fetchHandler: (u) => {
     if (u.includes('/api/notifications')) return ok({ notifications: [], unread: 0 });
+    if (u.includes('/api/schedules/history')) return ok({ starts: [] });
     if (u.includes('/api/schedules')) return ok(SCHED);
     if (u.includes('/api/workspaces')) return ok({ workspaces: [] });
     return null;
   } });
   // The rows' icons parse SVG through a global DOMParser (schedules-view.mjs svgIcon).
   Object.defineProperty(globalThis, 'DOMParser', { value: ctx.window.DOMParser, configurable: true, writable: true });
-  go(ctx.window, `schedules/${tab}`);
+  go(ctx.window, 'schedules');
   await settle(ctx.window, 8);
   return ctx;
 }
-const cardBy = (ctx, title) => [...ctx.doc.querySelectorAll('.sched-item')].find((c) => c.querySelector('.rc-title')?.textContent === title);
+const rowBy = (ctx, title) => [...ctx.doc.querySelectorAll('#schedules-page .sx-row[data-key]')].find((r) => r.querySelector('.sx-title-text')?.textContent === title);
+/** Open a row in place and read its Details (the click repaints the row: re-read it). */
+function detailsBy(ctx, title) {
+  rowBy(ctx, title).querySelector('.sx-row-btn').click();
+  const row = rowBy(ctx, title);
+  assert.equal(row.querySelector('.sx-row-btn').getAttribute('aria-expanded'), 'true');
+  return Object.fromEntries([...row.querySelectorAll('.sx-kvs .sx-kv')].map((r) => [r.querySelector('.sx-k').textContent, r.querySelector('.sx-v').textContent]));
+}
 
-test('Schedules: \'by <creator>\' with Created/Changed by on a shared deployment, nobody on local/solo', async () => {
+test('Schedules: Created/Changed by in an opened row\'s Details on a shared deployment, nobody on local/solo', async () => {
   await checkRows([
-    { name: 'Schedules: "by <creator>" with initials, "by you", nothing for local; Details name creator and changer', run: async () => {
-      const rep = await schedules(SHARED, 'repeating');
-      const nightly = cardBy(rep, 'Nightly');
-      assert.ok(nightly, rep.doc.querySelector('#schedules-repeating')?.textContent);
-      assert.equal(nightly.querySelector('.sched-by-text').textContent, 'by ada.lovelace@example.com');
-      assert.equal(nightly.querySelector('.sched-by .person-ini').textContent, 'AL');
-      assert.equal(nightly.querySelector('.sched-by').title, 'Created by ada.lovelace@example.com');
-      const kv = Object.fromEntries([...nightly.querySelectorAll('.sched-kv')].map((r) => [r.querySelector('.sched-k').textContent, r.querySelector('.sched-v').textContent]));
+    { name: 'Schedules: Details name creator and changer on a shared deployment; the closed row\'s meta names nobody', run: async () => {
+      const ctx = await schedules(SHARED);
+      const nightly = rowBy(ctx, 'Nightly');
+      assert.ok(nightly, ctx.doc.getElementById('schedules-page')?.textContent);
+      assert.doesNotMatch(nightly.querySelector('.sx-meta').textContent, /ada|grace|by /, 'the closed row names no person');
+      const kv = detailsBy(ctx, 'Nightly');
       assert.equal(kv['Created by'], 'ada.lovelace@example.com');
       assert.equal(kv['Changed by'], 'grace@example.com');
-
-      const once = await schedules(SHARED, 'once');
-      assert.equal(cardBy(once, 'Mine').querySelector('.sched-by-text').textContent, 'by you');
-      assert.equal(cardBy(once, 'Local').querySelector('.sched-by'), null);
+      const mine = detailsBy(ctx, 'Mine');
+      assert.equal(mine['Created by'], ME);
+      assert.equal(mine['Changed by'], undefined, 'the same person: no Changed by');
+      assert.equal(detailsBy(ctx, 'Local')['Created by'], undefined, 'local names nobody');
     } },
     { name: 'Schedules: nobody is shown on a local or one-person deployment', run: async () => {
       for (const whoami of [SOLO, { name: null, source: 'local', shared: false }]) {
-        const ctx = await schedules(whoami, 'repeating');
-        const nightly = cardBy(ctx, 'Nightly');
-        assert.equal(nightly.querySelector('.sched-by'), null);
-        assert.equal([...nightly.querySelectorAll('.sched-k')].some((k) => /by$/.test(k.textContent)), false);
+        const ctx = await schedules(whoami);
+        assert.doesNotMatch(rowBy(ctx, 'Nightly').querySelector('.sx-meta').textContent, /ada|grace|by /);
+        assert.equal(Object.keys(detailsBy(ctx, 'Nightly')).some((k) => /by$/.test(k)), false);
+        assert.equal(Object.keys(detailsBy(ctx, 'Mine')).some((k) => /by$/.test(k)), false);
       }
     } },
   ]);

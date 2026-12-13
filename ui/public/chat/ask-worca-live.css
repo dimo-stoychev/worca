@@ -75,6 +75,8 @@
 
 .ask-notice{font-size:12px;color:var(--ink-3);}
 .ask-notice-link{color:var(--blue-ink);}
+.ask-notice-lead{margin-right:12px;}
+.ask-notice-lead + .ask-notice-text{color:var(--ink-2);}
 .ask-error-line{font-size:12px;color:var(--red-ink);}
 /* The classified-failure notice's raw-detail expander: expert only — the
    human line is the explanation at every level (ui-levels rule 1 keeps it). */
@@ -86,21 +88,13 @@
 
 .ask-card{margin-top:2px;display:flex;flex-direction:column;gap:10px;padding:13px 15px;
   border:1.5px solid var(--line);border-radius:var(--r-card);background:var(--panel);}
-.ask-card-target{display:flex;flex-direction:column;gap:10px;}
-/* P3: the No project target's one-line note (a workflow whose agents expect a code repository) — never blocking. */
-.ask-card-needs-repo{margin:0;color:var(--ink-2);font-size:12px;line-height:1.45;}
 /* Not inside a chat run card's question: its fields keep the Runs page's own metrics. :where() adds no weight. */
 .ask-card :is(select,input[type="text"],textarea):where(:not(.chat-rc-q *)){font-size:12px;padding:8px 11px;border-radius:var(--r-sm);}
-.ask-card textarea.ask-card-brief{min-height:0;height:auto;max-height:160px;resize:none;line-height:1.5;}
-.ask-card-members{font-family:var(--mono);font-size:11px;color:var(--ink-3);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.ask-card-members-src summary{font-weight:600;font-size:11px;color:var(--ink-3);cursor:pointer;}
-.ask-card-members-src-list{display:flex;flex-direction:column;gap:8px;margin-top:8px;}
 .ask-card-err{font-size:12px;color:var(--red-ink);min-height:0;}
 .ask-card-err:empty{display:none;}
 .ask-card-open-np{border:0;background:transparent;padding:0;color:var(--blue-ink);font-family:inherit;
   font-size:11px;cursor:pointer;}
-.ask-card :is(.ask-card-seg-btn,.ask-card-open-np):focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+.ask-card .ask-card-open-np:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
 .ask-card-stub{font-size:12px;color:var(--ink-3);}
 .ask-card-failed{color:var(--red-ink);}
 .ask-card-link{color:var(--blue-ink);}

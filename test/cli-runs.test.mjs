@@ -8,6 +8,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { getDb } from '../src/core/db.mjs';
+import { addV60Shaper } from './helpers/upgrade-snapshot.mjs';
 import { writeStoreMeta } from '../src/core/artifacts.mjs';
 import { markUnread, prStatusKey } from '../src/core/pr-status-cache.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -282,14 +283,27 @@ test('statusLine PR status unknown from an unread mark', async () => {
   assert.match((await run(['runs', 'hhh70001'])).stdout, /^\s+state\s+PR status unknown$/m);
 });
 
-test('--json carries shapeStats for a shaped run (Shaper D28) and no shapeStats key otherwise', async () => {
+test('--json carries no shapeStats key, even for a row whose old shape_stats column is set (08-11)', async () => {
   const STATS = { questions: { asked: 2, skipped: 1 }, revises: [{ round: 1, by: 'person' }], shapeScore: 0.875,
     reviewCycles: 2, checklist: null, cost: { shaping: 12.5, building: 30 } };
   insertPipeline({ id: 'fff50001', projectKey: 'proj-f', title: 'shaped run', status: 'done', minutesAgo: 1 });
   insertPipeline({ id: 'fff50002', projectKey: 'proj-f', title: 'plain run', status: 'done', minutesAgo: 1 });
+  addV60Shaper(getDb());                     // an older home keeps the column (a fresh one has none since 08-12a)
   getDb().prepare('UPDATE pipelines SET shape_stats = ? WHERE id = ?').run(JSON.stringify(STATS), 'fff50001');
   const shaped = JSON.parse((await run(['runs', 'show', 'fff50001', '--json'])).stdout);
-  assert.deepEqual(shaped.shapeStats, STATS);
+  assert.equal('shapeStats' in shaped, false);
   const plain = JSON.parse((await run(['runs', 'show', 'fff50002', '--json'])).stdout);
   assert.equal('shapeStats' in plain, false);
+});
+
+test('detail: a branch dropped as unchanged (07-3 C14) is not printed as the run\'s branch', async () => {
+  insertPipeline({ id: 'c7d30001', projectKey: 'proj-a', title: 'dropped branch run', status: 'error', minutesAgo: 5,
+    branch: JSON.stringify({ source: 'dev', feature: 'fix/login', branchKept: false, branchDeleted: { reason: 'unchanged', at: 'x' } }) });
+  const r = await run(['runs', 'c7d30001']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /branch\s+from dev\n/);
+  assert.doesNotMatch(r.stdout, /fix\/login/);
+  const d = JSON.parse((await run(['runs', 'show', 'c7d30001', '--json'])).stdout);
+  assert.equal(d.featureBranch, null);
+  assert.equal(d.sourceBranch, 'dev');
 });

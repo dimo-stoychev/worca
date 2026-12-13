@@ -47,7 +47,7 @@ test('GET /api/security/posture: the native rows, Local not sandboxed', async ()
   const r = await call('GET', '/api/security/posture');
   assert.equal(r.status, 200);
   assert.equal(r.body.where, 'native');
-  assert.deepEqual(r.body.rows.map((x) => x.id), ['where', 'broker', 'agents', 'network', 'proxy', 'exec-env']);
+  assert.deepEqual(r.body.rows.map((x) => x.id), ['where', 'broker', 'agents', 'network', 'proxy', 'exec-env', 'secrets']);
   assert.equal(r.body.execEnv.name, 'local');
   assert.equal(r.body.execEnv.sandboxed, false);
 });

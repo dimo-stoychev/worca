@@ -12,11 +12,10 @@ export function auditRunsLayout(root, env, doc = root.ownerDocument) {
   for (const item of root.querySelectorAll('.runs-item')) {
     const list = item.parentElement;
     const ends = list && list.classList.contains('runs-members') && !folds(list) ? buckets.narrow : buckets.tail;
-    for (const n of item.querySelectorAll(':scope > a.runs-row > .runs-row-right, :scope > a.runs-row > .runs-row-prog')) {
+    for (const n of item.querySelectorAll(':scope > a.runs-row > .runs-row-right')) {
       const r = rect(n);
       if (r.width > 0) ends.push({ n, x: r.right });
     }
-    // The bar marks ("Plan Build Review Ready") are labels, not statements: only the line and the right column count.
     const text = (sel) => [...item.querySelectorAll(`:scope > a.runs-row > ${sel}`)].map((n) => n.textContent).join(' ');
     const said = `${text('.runs-row-sub')} ${text('.runs-row-right')}`;
     const facts = [item.dataset.stateWord, ...[...item.querySelectorAll(':scope > a.runs-row .runs-count')].map((n) => n.textContent)].filter(Boolean);
@@ -38,10 +37,11 @@ export function auditRunsLayout(root, env, doc = root.ownerDocument) {
       const rt = rightEl ? rect(rightEl) : null;
       if (rt && rt.width > 0 && rt.top < t.bottom - 1 && t.width < rr.width / 2 - 1) out.push({ rule: 'title-share', got: `${t.width} of ${rr.width}`, text: titleEl.textContent });
     }
-    // #955: a row inside a group is one line, 26px (40px on a coarse pointer), unless it draws its live 3px line.
-    if (item.dataset.level === 'member' && rowEl && !rowEl.querySelector(':scope > .runs-row-prog')) {
+    // #955: a row inside a group is one line: 26px for a chat in a topic group, 28px for a nested run on the connector
+    // (.runs-members-tree), 40px on a coarse pointer.
+    if (item.dataset.level === 'member' && rowEl) {
       const coarse = env && 'coarse' in env ? !!env.coarse : !!(win.matchMedia && win.matchMedia('(pointer: coarse)').matches);
-      const want = coarse ? 40 : 26;
+      const want = coarse ? 40 : list && list.classList.contains('runs-members-tree') ? 28 : 26;
       const h = rect(item).height;
       if (h > 0 && Math.abs(h - want) > 0.5) out.push({ rule: 'member-height', got: `${h} not ${want}`, text: titleEl ? titleEl.textContent : '' });
     }
@@ -58,44 +58,38 @@ export function auditRunsLayout(root, env, doc = root.ownerDocument) {
   return out;
 }
 
-/** Spec §3.3a: on the group page, title, status card, tabs and the Runs table share left and right edges, and every
- *  row's Open button ends at one x. `env.rect(el)` / `env.viewport` are injectable for jsdom; else the real layout. */
+/** Spec §3.3a (group card plan): on the group page, the head, the card, the tabs and the Runs rail share left and right
+ *  edges, and every row's chevron ends at one x. `env.rect(el)` / `env.viewport` are injectable for jsdom; else the real layout. */
 export function auditGroupPageLayout(root, env, doc) {
   const rect = (env && env.rect) || ((e) => e.getBoundingClientRect());
   const out = [];
-  const blocks = ['.gpage-head', '.gpage-card', '.gpage-tabs', '.run-members.is-table'];
+  const blocks = ['.gpage-head', '.gcard', '.gpage-tabs', '.gruns'];
   const found = blocks.map((s) => [s, root.querySelector(s)]).filter(([, e]) => e && !e.closest('[hidden]'));
   const ref = found.length ? rect(found[0][1]) : null;
   for (const [s, e] of found.slice(1)) {
     const r = rect(e);
     if (Math.abs(r.left - ref.left) > 1 || Math.abs(r.right - ref.right) > 1) {
-      out.push({ rule: 'edges', selector: s === '.run-members.is-table' ? '.run-members' : s, left: r.left, right: r.right, want: [ref.left, ref.right] });
+      out.push({ rule: 'edges', selector: s, left: r.left, right: r.right, want: [ref.left, ref.right] });
     }
   }
-  const opens = [...root.querySelectorAll('.run-members.is-table .run-member-go')].filter((e) => !e.closest('[hidden]'));
+  const opens = [...root.querySelectorAll('.gruns .gruns-go')].filter((e) => !e.closest('[hidden]') && e.querySelector('svg'));
   const rights = opens.map((e) => rect(e).right);
   if (rights.length > 1 && Math.max(...rights) - Math.min(...rights) > 1) out.push({ rule: 'open-column', rights });
   const vw = (env && env.viewport && env.viewport.width) || (doc && doc.defaultView ? doc.defaultView.innerWidth : Infinity);
   for (const [s, e] of found) { const r = rect(e); if (r.right > vw + 1) out.push({ rule: 'off-screen', selector: s, right: r.right }); }
-  // QA 8: inside each table row, the title, the PR chip and the cost never overlap, and no row runs past its table.
+  // QA 8: inside each rail row, the title, the PR chip and the cost never overlap, and no row runs past its rail.
   const hit = (a, b) => a.width > 0 && b.width > 0 && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
-  for (const li of root.querySelectorAll('.run-members.is-table > .run-member')) {
+  for (const li of root.querySelectorAll('.gruns > .gruns-row')) {
     const tr = rect(li.parentElement), lr = rect(li);
-    if (lr && tr && lr.width > 0 && (lr.right > tr.right + 1 || lr.left < tr.left - 1)) out.push({ rule: 'row-overflow', got: `${lr.left}-${lr.right} vs ${tr.left}-${tr.right}`, text: li.querySelector('.run-member-title')?.textContent || '' });
-    const cells = [li.querySelector('.run-member-title'), li.querySelector('.run-member-pr .runs-pr'), li.querySelector('.run-member-cost')]
+    if (lr && tr && lr.width > 0 && (lr.right > tr.right + 1 || lr.left < tr.left - 1)) out.push({ rule: 'row-overflow', got: `${lr.left}-${lr.right} vs ${tr.left}-${tr.right}`, text: li.querySelector('.gruns-title')?.textContent || '' });
+    const cells = [li.querySelector('.gruns-title'), li.querySelector('.gruns-pr .runs-pr'), li.querySelector('.gruns-cost')]
       .filter((n) => n && n.textContent.trim()).map((n) => [n, rect(n)]);
     for (let i = 0; i < cells.length; i++) for (let j = i + 1; j < cells.length; j++) {
-      if (hit(cells[i][1], cells[j][1])) out.push({ rule: 'overlap', got: `${cells[i][0].className} × ${cells[j][0].className}`, text: li.querySelector('.run-member-title')?.textContent || '' });
+      if (hit(cells[i][1], cells[j][1])) out.push({ rule: 'overlap', got: `${cells[i][0].className} × ${cells[j][0].className}`, text: li.querySelector('.gruns-title')?.textContent || '' });
     }
-    // Bundle QA 2: the number shares the title's first line, and the chip's icon and word share one line.
-    const titleEl = li.querySelector('.run-member-title');
-    const numEl = li.querySelector('.run-member-num');
-    if (titleEl && numEl && numEl.textContent.trim()) {
-      const n = rect(numEl), t = rect(titleEl);
-      if (n.width > 0 && t.width > 0 && n.top >= t.bottom - 1) out.push({ rule: 'num-line', got: `${n.top} vs title ${t.top}-${t.bottom}`, text: titleEl.textContent });
-    }
-    const icEl = li.querySelector('.run-member-pr .runs-pr > .ic');
-    const wordEl = li.querySelector('.run-member-pr .runs-pr-word');
+    // The chip's icon and word share one line.
+    const icEl = li.querySelector('.gruns-pr .runs-pr > .ic');
+    const wordEl = li.querySelector('.gruns-pr .runs-pr-word');
     if (icEl && wordEl) {
       const a = rect(icEl), b = rect(wordEl);
       if (a.width > 0 && b.width > 0 && (a.top >= b.bottom - 1 || b.top >= a.bottom - 1)) out.push({ rule: 'chip-wrap', got: `icon ${a.top}-${a.bottom} word ${b.top}-${b.bottom}`, text: wordEl.textContent });

@@ -4,17 +4,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SCREENS, MATRIX, table } from '../tools/ui-polish-cdp.mjs';
 
-test('SCREENS: the 9 review screens plus a Ship card; MATRIX gives 60 combinations', () => {
-  assert.equal(SCREENS.length, 10);
+test('SCREENS: the 9 review screens; MATRIX gives 54 combinations', () => {
+  assert.equal(SCREENS.length, 9);
   assert.deepEqual(SCREENS.map((s) => s.key), ['chat', 'new-run', 'runs', 'run-page', 'group-page', 'schedules', 'workflows',
-    'statistics', 'settings', 'ship-card']);
+    'statistics', 'settings']);
   for (const s of SCREENS) assert.match(s.hash, /^#/);
-  assert.equal(SCREENS.length * MATRIX.themes.length * MATRIX.widths.length, 60);
+  assert.equal(SCREENS.length * MATRIX.themes.length * MATRIX.widths.length, 54);
 });
 
-test('SCREENS: the card screen waits for the real Ship card, never a generic run card', () => {
+test('SCREENS: each screen names what must be on screen; the group page is a run group\'s', () => {
   const by = Object.fromEntries(SCREENS.map((s) => [s.key, s]));
-  assert.equal(by['ship-card'].ready, '.ask-card[data-ship-card="ready"]');
+  assert.equal(by['group-page'].hash, '#group/{group}');
+  assert.ok(SCREENS.every((s) => !s.prep), 'no screen needs a step first');
   assert.equal(by['run-page'].also.ready, '.hd-tabs [role="tab"]', 'the saved run page is measured in Details too, where its tabs are');
   for (const s of [...SCREENS, ...SCREENS.map((x) => x.also).filter(Boolean)]) assert.equal(typeof s.ready, 'string', `${s.key || s.hash} names what must be on screen before the audit`);
 });
@@ -25,7 +26,7 @@ test('table: one row per screen x theme x width, before → after, "–" for a m
   const after = before.slice(1).map((m) => ({ ...m, violations: 0 }));
   const lines = table(before, after).split('\n');
   assert.equal(lines[0], '| Screen | Theme | Width | Violations before | after |');
-  assert.equal(lines.length, 2 + 60);
+  assert.equal(lines.length, 2 + 54);
   assert.equal(lines[2], '| chat | light | 1280 | 3 | – |', 'the first combination has no after');
   assert.equal(lines[3], '| chat | light | 375 | 3 | 0 |');
 });

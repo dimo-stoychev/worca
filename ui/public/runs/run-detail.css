@@ -1,7 +1,7 @@
 /* ---- run-detail variant: the ask cards of the "Worca Ask Cards Redesign" canvas ---- */
 /* Every kind reads as a white card here; clarify and form go further below (a card per
-   question, a pill footer). The chat run card's question (`.chat-rc-q`, ui/public/chat/
-   run-card.mjs) shares every rule that draws the card, so the two mounts read alike; its one
+   question, a pill footer). The chat's run question card (`.chat-rc-q`, ui/public/chat/
+   run-question-card.mjs) shares every rule that draws the card, so the two mounts read alike; its one
    column, padding and amber line are in the "Chat P3: run card" block.
    NO `animation` here: Task 6 already put `animation:wr-rise …` on the `.rd-questions`
    WRAPPER (and neutralizes it under reduced motion). Animating

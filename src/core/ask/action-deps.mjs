@@ -77,7 +77,7 @@ export function createChatActionHost({
       let r;
       // baseCheck: like every Resume button (app.js resumeBody) — a moved or missing base needs the user's say-so.
       try { r = await resumeRun(run.pipelineId, { by: actor, baseCheck: true }); }
-      catch (err) { return notice(`Could not resume ${run.title}: ${msg(err)}${needsUser(err) ? '; press Resume on the run card to confirm.' : ''}`); }
+      catch (err) { return notice(`Could not resume ${run.title}: ${msg(err)}${needsUser(err) ? '; press Resume on the run\'s card beside the chat to confirm.' : ''}`); }
       return applied(runReceipt('resume', run, run.status, 'running', r && r.runId));
     }
     if (kind === 'stop') {
@@ -165,7 +165,7 @@ export function createChatActionHost({
         if (run.status === 'pausing') return failed('The run is still pausing; try again in a moment');
         if (run.status !== 'paused') return changed();
         try { await resumeRun(run.pipelineId, { by: actor, baseCheck: true }); }
-        catch (err) { return failed(`${msg(err)}${needsUser(err) ? '; press Resume on the run card to confirm' : ''}`); }
+        catch (err) { return failed(`${msg(err)}${needsUser(err) ? '; press Resume on the run\'s card beside the chat to confirm' : ''}`); }
         return reverted(card);
       }
       case 'resume': {

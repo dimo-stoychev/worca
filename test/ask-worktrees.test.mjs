@@ -168,6 +168,11 @@ test('run-id sugar: a single-project run resolves the feature branch; a workspac
       spawnSync('git', ['branch', '-D', 'worca-cc/feat-00000001'], { cwd: repo });
       await assert.rejects(() => openAskWorktree({ threadId: t.id, runId: run.id }), /no longer exists.*get_run_diff/);
       await assert.rejects(() => openAskWorktree({ threadId: t.id, runId: 'ffffffff' }), /run not found/);
+      // 07-3 C14: a branch dropped as unchanged is gone even when a newer run reuses its name.
+      spawnSync('git', ['branch', 'worca-cc/feat-00000001'], { cwd: repo });
+      const dropped = await seedPipeline(repo, { status: 'error', branch: { source: 'main', feature: 'worca-cc/feat-00000001',
+        branchKept: false, branchDeleted: { reason: 'unchanged', at: 'x' } } });
+      await assert.rejects(() => openAskWorktree({ threadId: t.id, runId: dropped.id }), /has no feature branch/);
     } },
     { name: 'run-id sugar: workspace run needs projectKey and resolves the member branch', run: async () => {
       const repoA = await freshRepo();
@@ -199,6 +204,13 @@ test('run-id sugar: a single-project run resolves the feature branch; a workspac
       spawnSync('git', ['branch', '-D', 'worca-cc/feat-00000001'], { cwd: repoB });
       await assert.rejects(() => openAskWorktree({ threadId: t.id, runId: run.id, projectKey: 'beta-00000002' }),
         /no longer exists.*get_run_diff/);
+      // 07-3 C14: a member branch dropped as unchanged is gone even when a newer run reuses its name in that repo.
+      const dropped = await seedWorkspacePipeline(repoA, 'wks-demo-00000001', { status: 'done', projects: members,
+        projectKeys: members.map((m) => m.projectKey), branches: {
+          'alpha-00000001': { source: 'main', feature: 'worca-cc/feat-00000001', branchKept: false, branchDeleted: { reason: 'unchanged', at: 'x' } },
+          'beta-00000002': { source: 'main', feature: 'worca-cc/feat-00000002' } } }, members);
+      await assert.rejects(() => openAskWorktree({ threadId: t.id, runId: dropped.id, projectKey: 'alpha-00000001' }),
+        /no member alpha-00000001 with a feature branch/);
     } },
   ]);
 });

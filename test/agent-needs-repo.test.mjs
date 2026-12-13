@@ -25,10 +25,10 @@ after(async () => {
   delete process.env.WORCA_MOCK;
 });
 
-test('the five shipped agents that expect a repository carry needsRepo; nobody else does', () => {
+test('the eight shipped agents that expect a repository carry needsRepo; nobody else does', () => {
   const registry = loadAgentRegistry();
   assert.deepEqual(Object.values(registry).filter((m) => m.needsRepo).map((m) => m.key).sort(),
-    ['architect', 'manualTestsChecklist', 'promoCapture', 'promoExplorer', 'reviewer']);
+    ['architect', 'manualTestsChecklist', 'planSizer', 'planSweep', 'planWriter', 'promoCapture', 'promoExplorer', 'reviewer']);
   assert.equal(registry.reviewer.needsRepo, true);
   assert.equal('needsRepo' in registry.planner, false, 'absent when not set, never false');
 });
@@ -68,6 +68,7 @@ test('GET /api/workflows rows carry needsRepo', async () => {
   assert.equal(by.wf_memory_defrag, false);
   assert.equal(by.wf_presentation, false);
   assert.equal(by.wf_promo_video, true);
+  assert.equal(by.wf_plans, true);
   assert.ok(workflows.every((w) => typeof w.needsRepo === 'boolean'));
 });
 

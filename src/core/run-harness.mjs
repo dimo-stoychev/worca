@@ -22,24 +22,25 @@ import { join, basename, dirname, resolve, sep, relative } from 'node:path';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { readFile, writeFile, copyFile, readdir, mkdir, realpath, rename, stat, rm } from 'node:fs/promises';
 
-import { generateTitle } from './title.mjs';
+import { generateTitle, capTitleWords } from './title.mjs';
 import { recordClaudeLimit } from './usage-limits.mjs';
 import {
   createPipeline, updatePipelineTitle, appendAudit, appendAuditById, writeState, artifactPaths, slugify, today,
   recordArtifact, writeClarify, readPipelineExtras, claimPipelineOwnership, touchHeartbeat,
   clearPipelineOwnership, HEARTBEAT_INTERVAL_MS, upsertSubAgent, newestPlanPath, pipelineRowStamp,
-  claimPausedForStop, claimForResume, findPipelineRowById, readPipelineForResume, isTestPipeline, resolveRerunOf,
+  claimPausedForStop, claimForResume, findPipelineRowById, readPipelineForResume, isTestPipeline, resolveRerunOf, planRefState,
 } from './artifacts.mjs';
 import { diffNameStatus, diffNumstat, diffPatch, untrackedFiles, untrackedPatch } from './git-info.mjs';
 import { clearStaleGitLocks, staleGitLockNote } from './git-lock.mjs';
 import { claimPipelineCommand, discardPendingPipelineCommands, controlCheckIntervalMs } from './pipeline-commands.mjs';
 import {
   assembleResults, persistResults, persistDiffPatch, buildPerProject, rollupSummary,
-  retainedWorkPatchName, sizeOfChange,
+  retainedWorkPatchName,
 } from './results.mjs';
 import { reportedAuditLine, reportRunEvent, resolveTaskInput, retryWriteback, sourcePlaceholderTitle, ticketRunTitle } from './sources.mjs';
 import { projectKey, projectStorePath, workspaceStorePath, noProjectWorkDir, isNoProjectWorkDir } from './store.mjs';
 import { NO_PROJECT_KEY, NO_PROJECT_NAME, NO_PROJECT_ERRORS, WORK_DIR_NAME, isNoProjectKey } from '../shared/no-project.mjs';
+import { parsePlanRef } from '../shared/plan-input.mjs';
 import { harvestWork, ownWorkDir, WORK_ARTIFACT_KIND } from './no-project-work.mjs';
 import { appendDirection, readDirections, pendingDirections, DIRECTIONS_FILE, DIRECTIONS_KIND, DIRECTIONS_CLOSED } from './directions.mjs';
 import { worcaHome, getProjectByPath, enclosingRepoOf, nestedInRepoMessage, worcaNestedRepoOf, worcaNestedRepoHint } from './projects.mjs';
@@ -70,8 +71,10 @@ import {
   RETAIN_REASONS, removeRunMcpConfig,
 } from './run-manifest.mjs';
 import { removeRunScratch } from './run-manifest.mjs';
+import { writesProjectOf, notWrittenText } from '../shared/graph/writes-project.mjs';
 import { manifestEngines, manifestWithoutEngines } from '../shared/graph/manifest.mjs';
 import { assembleRunContext, renderContextAudit, renderSkillAudit, MCP_GRANT_MODE, discoverProjectSettings, skillsRelFor, realDirsBelow } from './run-context.mjs';
+import { unapprovedAgyMcpStatus, agyMcpRefusalText, agyUserMcpStatus } from './mcpjson-approval.mjs';
 import { createRunLogWriter, RUN_LOG_FILE, RUN_LOG_KIND } from './run-log.mjs';
 import { createTelemetryRecorder, TELEMETRY_FILE } from './telemetry/recorder.mjs';
 import { dbPath } from './db.mjs';
@@ -100,17 +103,14 @@ import { writeReadinessSnapshot } from './repo-readiness/snapshot.mjs';
 import { serialQueue } from './graph/human-evidence.mjs';
 import { deriveBranchName, uniqueBranch } from './naming.mjs';
 import { flagEnabled } from './flags.mjs';
-import { syncBaseForRun, ensureLocalBranch, fetchRemote, isSafeBranchName, runSyncOptions, INTERACTIVE_TIMEOUT_MS, mergeBaseBeforeRun, baseMovedAudit, checkBaseMerge, mergeBaseInto } from './git-sync.mjs';
-import { featureBase } from './shape/features.mjs';
-import { shaperSmallRunsOn, smallRunsAtStart, smallRunsOfFeature } from './shape/small-runs.mjs';
-import { latestFinishedSource, combineDependencies, combinedAudit, takeInVerdict, takeInClashAudit } from './shape/chain.mjs';
-import { cleanOutcome } from './shape/rounds.mjs';
+import { syncBaseForRun, ensureLocalBranch, fetchRemote, isSafeBranchName, runSyncOptions, INTERACTIVE_TIMEOUT_MS } from './git-sync.mjs';
+import { cleanOutcome } from './run-rounds.mjs';
 import { SYNC_EXECUTION_ID } from '../shared/graph/constants.mjs';
 import { readPluginsLock, pluginCurrentDir } from './plugins-lock.mjs'; // §9.4 disabled-plugin hint
 import { classifyError, rateLimitHint, brokerHint, freeDailyHint, limitResetAt, limitScopeOf, untilText } from './recoverable-error.mjs';
 import { isPremiumModel } from './model-tiers.mjs';
 import { preStepVerdict } from './model-guard.mjs';
-import { CODEX_DEFAULT_MODEL, CODEX_COMMAND_RULE_REACH } from './engines/codex.mjs';
+import { CODEX_DEFAULT_MODEL, CODEX_COMMAND_RULE_REACH, codexEffortFor } from './engines/codex.mjs';
 import { ENGINE_PROJECT_FILES, ALL_PROJECT_FILES, worcaOwnsProjectFile, excludeLine } from './engines/project-files.mjs';
 import { helperEngineFor, OPENCODE_ZEN_RE } from './model-env.mjs';
 import { hasCodexEndpoint } from './engines/codex-endpoint.mjs';
@@ -185,10 +185,7 @@ import { effectiveNightConfig } from './night/effective.mjs';
 import { nightState, decideDelayMs, nightAnchorMs, runAllowed } from './night/activation.mjs';
 import { decideAsk } from './night/decider.mjs';
 import { planRule } from './night/strategies.mjs';
-import { PLAN_ASK_KIND, initialShaping } from './shape/run.mjs';
-import { outlineKeptNote, outlineKeptStub, careAuditLine, logMeta } from '../shared/shape/feature-log.mjs';
-import { NEW_WORDS } from '../shared/shape/stored-words.mjs';
-import { logBy, auditStoppedToAsk } from './shape/feature-history.mjs';
+import { PLAN_ASK_KIND } from '../shared/ask-kinds.mjs';
 import { runNightAnalysis, readMemoryText } from './night/analysis.mjs';
 import { resolveDeciderPair } from './night/decider-model.mjs';
 import { writeNightDecision, countNightDecisions, nightCounts, nightGateCycles, nightSpendSinceUsd } from './night/store.mjs';
@@ -209,8 +206,6 @@ import { HOST_TOOLS_MODE, CHILD_INHERITS_PARENT } from './engines/session-dispat
 import { HOST_MAIN_THREAD_GUARD, HOST_GUARD_CONTEXT_FIELD, SESSION_SHARED_RUNTIME } from './session-host.mjs';
 import { effortOn, runsOn, connectionLabel } from '../shared/connections.mjs';
 import { readyEnginesCached } from './engines/ready-cache.mjs';
-import { shapeRecordFrom, buildShapeStats } from './shape/stats.mjs';
-import { autoPrototypeAnswer } from '../shared/shape/prototype.mjs';
 import { gitAvailable, gitMissingResult } from './git-available.mjs';
 import { guardedGitEnv } from './git-guard.mjs';
 import { stripHostCredentials } from './host-credentials.mjs';
@@ -444,31 +439,6 @@ export function safeParse(text) {
   }
 }
 
-/** Shaper s5 (D14): a feature's run k ≥ 2 merges the moved base first — single project, fresh branch only. A run with
- *  no slice, a workspace run, or a reused checkout never does. */
-export function mergesFeatureBase({ slice, freshStart, isWorkspace }) {
-  return !!(slice && slice.index >= 2 && freshStart && !isWorkspace);
-}
-
-/** Shaper small runs (slice 2, D2): a slice run's fresh branch takes in every run it builds on before the first agent.
- *  A slice of a feature, a fresh start, a single project, and `smallRuns` (the flag on and the feature marked). */
-export function combinesDependencies({ slice, freshStart, isWorkspace, smallRuns }) {
-  return !!(slice && slice.feature && freshStart && !isWorkspace && smallRuns);
-}
-
-/** Shaper small runs (D9): a resumed slice run first merges the feature's latest finished work. Single project, flag on
- *  (`smallRuns` = shaperSmallRunsOn()). */
-export function mergesLatestOnResume({ slice, isWorkspace, smallRuns }) {
-  return !!(slice && !isWorkspace && smallRuns);
-}
-
-/** Shaper small runs (slice 3, D3): a run that waited at a stop takes in the finished work before its answer
- *  goes on. A slice of a feature with a run number, a single project, `smallRuns` (the flag on and the feature marked),
- *  and not a run on its source branch (its siblings' work reaches it by their merge back). */
-export function takesInBeforeAnswer({ slice, isWorkspace, smallRuns, sameAsSource }) {
-  return !!(slice && slice.feature && Number.isInteger(slice.index) && !isWorkspace && smallRuns && !sameAsSource);
-}
-
 export function firstLine(text) {
   if (!text) return '';
   for (const line of String(text).split(/\r?\n/)) {
@@ -549,19 +519,29 @@ function describeToolUses(calls, projectDir) {
     const target = toolTarget(c.name, c.input, projectDir);
     const text = target ? `${c.name} ${target}` : c.name;
     const d = c.name === 'Bash' && typeof c.input?.description === 'string' ? clip(c.input.description, BASH_DESC_MAX) : '';
-    return d ? { text, desc: d } : { text };
+    const out = d ? { text, desc: d } : { text };
+    return typeof c.toolUseId === 'string' ? { ...out, toolUseId: c.toolUseId } : out;
   });
 }
 
 /**
- * Describe the results of a normalized `toolResult` event as short outcome
- * one-liners (`result ok <id8>` / `result error <id8>`). The 8-char tool_use_id
- * prefix matches worca's contract and is enough to correlate a result with its
- * call within one turn. Mirrors describeToolUses: the `← ` arrow prefix is added
- * by the caller.
+ * Describe the results of a normalized `toolResult` event as short outcome one-liners that name the
+ * call they answer: `<call text> ok` / `<call text> failed`, where `<call text>` is exactly what
+ * describeToolUses logged on the `→` line, looked up by tool_use id in `calls` (Map<`scope\0id`, text>, consumed
+ * as it is used; `scope` is the execution id, since Codex ids repeat across concurrent executions). Claude ids all start with the same prefix, so the id itself cannot tell calls apart.
+ * A result whose call was never seen reads `tool ok` / `tool failed`, then the id's last 6 chars when it has one. The
+ * `← ` arrow prefix is added by the caller.
  */
-function describeToolResults(results) {
-  return results.map((r) => `result ${r.isError ? 'error' : 'ok'} ${typeof r.toolUseId === 'string' ? r.toolUseId.slice(0, 8) : '?'}`);
+function describeToolResults(results, calls, scope = '') {
+  return results.map((r) => {
+    const id = typeof r.toolUseId === 'string' ? r.toolUseId : '';
+    const key = `${scope}\u0000${id}`;
+    const known = id ? calls.get(key) : undefined;
+    if (known !== undefined) calls.delete(key);
+    const outcome = r.isError ? 'failed' : 'ok';
+    if (known !== undefined) return `${known} ${outcome}`;
+    return id ? `tool ${outcome} ${id.slice(-6)}` : `tool ${outcome}`;
+  });
 }
 
 /**
@@ -859,8 +839,6 @@ export function autoAnswerPayload(q) {
     case 'form': return { form: q.form, version: q.version, values: q.autoValues || {} };
     case 'recovery': return { decision: 'pause' };
     case 'workflow': return { decision: 'accept', name: q.workflow?.name, nodes: {} };
-    case 'care': return { care: { position: q.care?.pick?.position } };   // Shaper small runs B2 (D19): Worca's pick
-    case 'prototype': return autoPrototypeAnswer(q.prototype) || { decision: 'stop' };   // Shaper small runs C1 (D19)
     default: return { decision: 'continue' };
   }
 }
@@ -905,6 +883,11 @@ const PAUSED_STATE_SKIP = new Set([
 function folderNameStatus(files) {
   return files.map((f) => ({ path: f.path, status: f.change === 'added' ? 'A' : f.change === 'deleted' ? 'D' : 'M' }));
 }
+
+/** Whose answer a text or result belongs to: the step execution, or the role on the legacy path that has no attr. */
+const answerKey = (role, attr) => attr?.executionId ?? role;
+/** The same text but for whitespace (a harness joins its messages with '\n' or a blank line). */
+const sameText = (a, b) => String(a).replace(/\s+/g, ' ').trim() === String(b).replace(/\s+/g, ' ').trim();
 
 export class RunHarness extends EventEmitter {
   constructor(opts) {
@@ -1189,20 +1172,9 @@ export class RunHarness extends EventEmitter {
     this.memoryScope = this.opts.memoryScope || this.resumeOpts?.resumePoint?.memoryScope || null;
     // #943: a run started without memory (POST /api/run `noMemory`, `--no-memory`) mounts none, on every resume too.
     this.memoryOff = !this.memoryScope && !!(this.opts.noMemory || this.resumeOpts?.resumePoint?.noMemory);
-    // Shape it first (spec D5): { perspectives } for a shaped run, null otherwise. NOT `this.shape` — the
-    // orchestrator's Auto path already uses "shape" for the classifier's shape.
-    this.runShape = this.opts.shape || this.resumeOpts?.resumePoint?.shape || null;
     // Requirements features attached at start ([{seq,id,title,version,ready,criteriaCount,agreed}]): the agreement gate
     // asks before the first node. A resumed run reads the list back from its point, with the agreements already given.
     this.attachedRequirements = attachedList(this.opts.attachedRequirements ?? this.resumeOpts?.resumePoint?.attachedRequirements);
-    // Shaper D28: the recorded half of shapeStats (questions, revises, score); null on an unshaped run.
-    // A resumed run reads it back from its row (shape_stats).
-    this._shapeRec = this.runShape ? shapeRecordFrom(safeParse(this.resumeOpts?.row?.shape_stats)) : null;
-    // Shaper small runs B1 (D1): a new planning run is stamped when it starts (the flag, or the marked feature a re-plan
-    // replaces, and only that: an unmarked feature's re-plan keeps dev's card whatever the flag says now); a resume reads
-    // the stamp back from its row above and never re-reads the flag. Slice runs never are, nor is a Verifier run (C5).
-    if (this._shapeRec && !this.resumeOpts?.row && !this.runShape.slice && !this.runShape.verify
-      && (this.runShape.replaces ? smallRunsOfFeature(this.runShape.replaces) : smallRunsAtStart())) this._shapeRec.smallRuns = true;
     {
       const wf = this.resumeOpts?.resumePoint?.workflowId || this.workflowId;
       const reason = validateMemoryScope({ workflowId: wf, memoryScope: this.memoryScope, isWorkspace: this.isWorkspace });
@@ -1223,6 +1195,8 @@ export class RunHarness extends EventEmitter {
     // last: Map<key.id, { ...key, ok, reason }> }. Filled by _trackMemoryCalls/_trackMemoryResults from every tool event,
     // drained by _takeFailedMemoryWrites at sync time.
     this._memoryWrites = new Map();
+    // tool_use id -> the `→` line text of that call, so the `←` result line can name its call; consumed on the result.
+    this._toolCallText = new Map();
     // Memory usage (memory-usage.mjs): Map<executionId, tally> of the note reads seen in tool events — a Set.add per
     // event, no I/O; merged into <worcaHome>/memory-usage at that execution's sync-back.
     this._memoryUsage = new Map();
@@ -1296,7 +1270,6 @@ export class RunHarness extends EventEmitter {
       modelConfirm: null,  // mirrors this.modelConfirm (#1450)
       limitModel: null,    // mirrors this.limitModel
       limitScope: null,    // mirrors this.limitScope
-      ...(this.runShape ? { shaping: initialShaping(this.runShape, this.resumeOpts?.resumePoint?.shaping) } : {}),
       // Sub-agent lifecycle records (rides the existing `state` snapshot; mirrored to
       // the sub_agents table). Each: { id, label, nodeId, stepIndex, cycle, stepKey,
       // status, startedAt, finishedAt, durationMs?, tokens?, costUsd? };
@@ -1334,14 +1307,6 @@ export class RunHarness extends EventEmitter {
   /** @returns {object} a deep-ish snapshot of current state. */
   getState() {
     return JSON.parse(JSON.stringify(this.state));
-  }
-
-  /** Save to plans/ (server): the saved checkout path rides state.shaping so the run card can show it. */
-  recordPlanSaved(rel) {
-    if (!this.state.shaping || typeof rel !== 'string') return false;
-    this.state.shaping.savedTo = rel;
-    this._emit('state', this.getState());
-    return true;
   }
 
   /**
@@ -1498,46 +1463,14 @@ export class RunHarness extends EventEmitter {
    *  and form answers are audited where they are written (with " by <name>"). */
   _auditDecision(pq, value, by) {
     if (!this.pipeline || !pq) return;
-    if (pq.stop) return;                 // Small runs C3 (D14): the orchestrator writes the stop's one answered line
     const d = value && typeof value === 'object' && typeof value.decision === 'string' ? value.decision : null;
     let line = null;
-    let source = pq.kind;                // D7: the record's source, by ask
     if (pq.kind === 'workflow') line = `Workflow proposal **${d === 'decline' ? 'declined' : d || 'answered'}**`;
     else if (pq.kind === 'gate') line = `Gate **${d || 'answered'}**`;
     else if (pq.kind === 'recovery') line = `Recovery decision **${d || 'answered'}**`;
-    else if (pq.kind === PLAN_ASK_KIND && pq.plan?.attached) { line = `Attached requirements **${d === 'approve' ? 'agreed' : d || 'answered'}**`; source = 'attached'; }
-    else if (pq.kind === PLAN_ASK_KIND && pq.plan?.outline) { line = `Slice outline **${d || 'answered'}** (round ${pq.plan.round || 1}${outlineKeptNote(pq.plan, d, value)})`; source = 'outline'; }
-    else if (pq.kind === PLAN_ASK_KIND && pq.concern) { line = `Plan concern **${d === 'revise' ? 'accepted' : d === 'approve' ? 'overridden' : d || 'answered'}**`; source = 'concern'; }
-    // B1 (D6): a marked run's requirements approval names its own step ("Requirements agreed" on the one card).
-    else if (pq.kind === PLAN_ASK_KIND && pq.plan?.requirements && this._shapeRec?.smallRuns) { line = shaperSmallRunsOn() ? `${NEW_WORDS.approval} **${d || 'answered'}**` : `Requirements approval **${d || 'answered'}**`; source = 'requirements'; }
-    else if (pq.kind === PLAN_ASK_KIND) { line = `Plan approval **${d || 'answered'}**`; source = 'plan'; }
-    else if (pq.kind === 'care') line = careAuditLine(value, { effort: shaperSmallRunsOn() });
-    else if (pq.kind === 'prototype') line = `Prototype **${d || 'answered'}** (${pq.prototype?.moment || 'step'})`;   // C1
+    else if (pq.kind === PLAN_ASK_KIND && pq.plan?.attached) line = `Attached requirements **${d === 'approve' ? 'agreed' : d || 'answered'}**`;
     if (!line) return;
-    const facts = { decision: d || 'answered', ...(pq.kind === 'prototype' ? { moment: pq.prototype?.moment || 'step' } : {}) };
-    appendAudit(this.pipeline.dir, `${line}${byActor(by)}.`, { actor: by, meta: this._logMeta({ kind: 'decision', source, actor: by, facts }) }).catch(() => {});
-  }
-
-  /** Shaper D7: whether this run's audit rows carry the feature log's record. The run's own marker (set before the
-   *  scheduler starts), its Start record, or, for a slice run before the marker is set and a Verifier run (never
-   *  stamped), its feature's. Never the live flag: a marked feature stays marked. */
-  _recordMarked() {
-    if (this._smallRunsMarked === true || this._shapeRec?.smallRuns === true) return true;
-    const fid = this.runShape?.slice?.feature || this.runShape?.verify?.featureId || null;
-    if (!fid) return false;
-    if (this._recordMarkedOf?.fid !== fid) {
-      let marked = false;
-      try { marked = !!smallRunsOfFeature(fid); } catch { marked = false; }
-      this._recordMarkedOf = { fid, marked };
-    }
-    return this._recordMarkedOf.marked;
-  }
-
-  /** Shaper D7: an audit row's record (src/shared/shape/feature-log.mjs logMeta), or null on a run that is not marked.
-   *  `by` names who answered outright; otherwise it is read from the answer's `actor`. */
-  _logMeta({ kind, source, actor = null, by = null, run = null, qid = null, facts = null }) {
-    if (!this._recordMarked()) return null;
-    return logMeta({ kind, by: by ?? logBy(actor, { auto: this.auto === true }), source, run, qid, facts });
+    appendAudit(this.pipeline.dir, `${line}${byActor(by)}.`, { actor: by }).catch(() => {});
   }
 
   _checkPause() {
@@ -1846,12 +1779,14 @@ export class RunHarness extends EventEmitter {
         title: this.opts.title,
         guardrailsId: this.guardrailsId,
         startedBy: this.opts.startedBy || null,
+        startedBySource: this.opts.startedBySource || null,
         prWatchRunId: this.opts.prWatchRunId || null,
         tags: this.opts.tags || [],
         labels: this.opts.labels || [],
         runSetup: typeof this.opts.runSetup === 'string' ? this.opts.runSetup : null,
         prAuto: this.opts.prAuto ?? null,
         rerunOf: typeof this.opts.rerunOf === 'string' ? this.opts.rerunOf : null,
+        planRef: this.opts.planRef ?? null,   // plan 03 C4: the plan the run was given (pipelines.plan_ref)
         ...(this.opts.workflowTest === true ? { isTest: true } : {}),   // D21/D22: a test try, marked once
         ...(this.workMode === 'none' ? { id: this.opts.pipelineId } : {}),
         ...(this.isWorkspace ? {} : { projectKey: this.members[0].projectKey, ...(this.workMode !== 'git' ? { workMode: this.workMode } : {}) }),
@@ -1884,9 +1819,12 @@ export class RunHarness extends EventEmitter {
       this.state.guardrailsId = this.guardrailsId;
       // Who started it (identity.mjs): creation-immutable too, mirrored for the same reason.
       this.state.startedBy = this.opts.startedBy || null;
+      this.state.startedBySource = this.opts.startedBySource || null;
       // Rerun: the source as rowToState shows it, so a live rerun's page links back without reading the saved run.
       // toPipelineRow keeps no such key: rerun_of was written by createPipeline above.
       if (typeof this.opts.rerunOf === 'string') this.state.rerunOf = resolveRerunOf(this.opts.rerunOf);
+      // Plan 03 (C4): the plan the run was given, as rowToState shows it; plan_ref was written by createPipeline above.
+      if (this.pipeline.planRef) this.state.planRef = planRefState(this.pipeline.planRef);
       // Workspace: mirror the §5.2 superset onto the live state and FREEZE the
       // description now (read from the pipeline's frozen state.json snapshot, never
       // re-read from workspaces.json), so later registry edits never alter this run.
@@ -2164,7 +2102,6 @@ export class RunHarness extends EventEmitter {
     } finally {
       this._stopHeartbeat(); // clear timer + NULL owner columns (done/stopped/launch-error/paused)
       this._runSlot?.release(); this._runSlot = null;   // a paused run waits for a slot again on resume
-      await this._takeInFlight?.catch(() => {});   // slice 3 (D13): no teardown commit races a take-in's merge
       await this._stopGraphBuild();   // before teardown removes the checkout it writes into (a resume rebuilds or reuses it)
       // C1: tear the run root + worktree(s) down on done/stopped/launch-error — the branch is
       // kept (except a workspace member's branch this run never changed, and every branch of
@@ -2244,6 +2181,8 @@ export class RunHarness extends EventEmitter {
       this.state.title = row.title;
       this.state.startedAt = row.started_at;
       this.state.prompt = row.prompt;
+      this.state.startedBy = row.started_by ?? null;
+      this.state.startedBySource = row.started_by_source ?? null;
       this.state.stepper = safeParse(row.stepper);
       this.state.tools = safeParse(row.tools);
       this.state.branch = safeParse(row.branch);
@@ -2284,9 +2223,12 @@ export class RunHarness extends EventEmitter {
       if (Array.isArray(saved.state?.execEnvReview)) this.state.execEnvReview = saved.state.execEnvReview.map((x) => ({ ...x }));
       // Rerun: the link run() mirrors at start, so a resumed rerun's live page still links back.
       if (row.rerun_of) this.state.rerunOf = resolveRerunOf(row.rerun_of);
+      // Plan 03 (C4): a resumed run keeps its plan, or _engineRun renders a task document without it.
+      const planRef = parsePlanRef(row.plan_ref);
+      if (planRef) this.state.planRef = planRefState(planRef);
       this.baseName = row.base_name;
       this.planDatePrefix = row.date_prefix;
-      this.pipeline = { id: row.id, dir: rp.pipelineDir, promptText: row.prompt || '' };
+      this.pipeline = { id: row.id, dir: rp.pipelineDir, promptText: row.prompt || '', planRef };
       this.state.pipelineDir = rp.pipelineDir;
       // Ownership starts at the claim (claimForResume above; nothing awaited since): beat from here,
       // so no liveness sweep reads the rehydrating row as dead, and drop the store commands aimed at
@@ -2410,10 +2352,6 @@ export class RunHarness extends EventEmitter {
         // The replay (re)wrote the run manifest; the re-assembly below reads it.
         if (this.runRootMode === 'detached') resumeManifest = await readRunManifest(this.runRoot);
       }
-      // Shaper small runs (D9): a resumed slice takes in the feature's latest finished work first (the reattach above
-      // restored injectedPaths). On a marked feature it takes in every finished run it lacks, as a stop's answer does,
-      // and records the branch it now builds on as its base. Never the resume's outcome.
-      await this._takeInOnResume();
       // A run paused while its graph was still building (the build stops with the run) gets it now:
       // reused when that build had finished, else rebuilt in the background. The replay above did it already.
       if (rp.setupIncomplete !== true) {
@@ -2529,7 +2467,6 @@ export class RunHarness extends EventEmitter {
     } finally {
       this._stopHeartbeat(); // clear timer + NULL owner columns (done/stopped/launch-error/paused)
       this._runSlot?.release(); this._runSlot = null;   // a paused run waits for a slot again on resume
-      await this._takeInFlight?.catch(() => {});   // slice 3 (D13): no teardown commit races a take-in's merge
       await this._stopGraphBuild();   // before teardown removes the checkout it writes into (a resume rebuilds or reuses it)
       // Same teardown as run()'s finally — wiring only run()'s would keep legacy
       // teardown on every detached run that finishes after a resume (including every
@@ -2817,7 +2754,7 @@ export class RunHarness extends EventEmitter {
         // Only what failed is lost: e.g. a checkout that was not re-attached stays where it is
         // (Archive reclaims it).
         this.state.id = row.id;
-        if (!this.pipeline) this.pipeline = { id: row.id, dir: rp.pipelineDir, promptText: row.prompt || '' };
+        if (!this.pipeline) this.pipeline = { id: row.id, dir: rp.pipelineDir, promptText: row.prompt || '', planRef: parsePlanRef(row.plan_ref) };
         if (this.state.lastAction?.kind !== 'stop') this._recordAction('stop', by);
         this._log('orchestrator', 'warn', `stop: the run could not be fully restored (${err?.message || err}); settling it as stopped anyway`);
       }
@@ -2854,7 +2791,7 @@ export class RunHarness extends EventEmitter {
     this.baseName = row.base_name;
     this.planDatePrefix = row.date_prefix;
     this.workflowId = rp.workflowId || this.workflowId;
-    this.pipeline = { id: row.id, dir: rp.pipelineDir, promptText: row.prompt || '' };
+    this.pipeline = { id: row.id, dir: rp.pipelineDir, promptText: row.prompt || '', planRef: parsePlanRef(row.plan_ref) };
     this.state.pipelineDir = rp.pipelineDir;
     this._nightSyncCounts();                   // the Away mode counters the stopped frame reports
     this.logWriter.bind(rp.pipelineDir);
@@ -3136,9 +3073,6 @@ export class RunHarness extends EventEmitter {
                                                 ...(this.branchOpts.roundOf ? { roundOf: this.branchOpts.roundOf } : {}),
                                                 ...(mergeIn ? { mergeIn } : {}),
                                                 ...(sameAsSource ? { sameAsSource: true } : {}) };
-          // Shaper s5 (D14): a feature's next run starts from the moved base. Slice k ≥ 2, single project, fresh branch only.
-          const sl = this.runShape && this.runShape.slice;
-          await this._startFromFeature(m, info, sl, freshStart);
           const short = (s) => String(s).slice(0, 10);
           if ((freshStart || recreated) && diffBase && (baseMoved || (checkoutHead && diffBase !== checkoutHead))) {
             const startAt = this.state.branches[m.projectKey]?.diffBase || diffBase;   // after the combine and base merge
@@ -3517,15 +3451,12 @@ export class RunHarness extends EventEmitter {
     const reviews = readPipelineExtras(this.pipeline.id).reviews || [];
     const r = await this._finalizeFolderMember(key, files, { stage });
     if (!r) return;
-    let summary = null;
     if (r.files.length || !stage) {
       const results = assembleResults({ nameStatus: folderNameStatus(r.files), numstat: r.numstat, reviews });
       const memory = this.memorySummary();
       if (memory) results.memory = memory;
       await persistResults(this.pipeline.dir, results);
-      summary = results.summary;
     }
-    this.state.runSize = sizeOfChange(summary);
     await this._persist();
   }
 
@@ -3546,15 +3477,12 @@ export class RunHarness extends EventEmitter {
     const reviews = readPipelineExtras(this.pipeline.id).reviews || [];
     const members = await this._folderMemberResults({ stage, reviews });
     if (!members.length) return;
-    let summary = null;
     if (members.some((x) => x.listed) || !stage) {
       const perProject = buildPerProject(members.map(({ projectKey: k, results }) => ({ projectKey: k, results })));
       const memory = this.memorySummary();
       const results = { summary: rollupSummary(perProject), perProject, ...(memory ? { memory } : {}) };
       await persistResults(this.pipeline.dir, results);
-      summary = results.summary;
     }
-    this.state.runSize = sizeOfChange(summary);
     await this._persist();
   }
 
@@ -3785,6 +3713,10 @@ export class RunHarness extends EventEmitter {
         : harnesses.includes('claude')
           ? `${P}: ${what}; the nodes that name it run on ${name}'s default model, so their cost stays unknown`
           : `${P}: ${what}; the nodes that name it run on ${name}'s default model`);
+    }
+    if (name === 'gemini') {
+      const userMcpWarn = this._agyUserMcpWarning(P);
+      if (userMcpWarn) lines.push(userMcpWarn);
     }
     return lines;
   }
@@ -4145,7 +4077,7 @@ export class RunHarness extends EventEmitter {
       // A start leaves the node-level checks (an mcp__ grant, a routed model) to run(); a resume judges its frozen steps.
       const nodes = Array.isArray(plan.nodes) ? plan.nodes.filter((nc) => this._stepEngine(nc) === name) : [];
       const args = { ...base, nodes, name };
-      const mcp = this._engineMcpRefusal(layer, name);
+      const mcp = this._engineMcpRefusal(layer, name) || (name === 'gemini' ? await this._engineAgyMcpRefusal() : null);
       const why = this._engineRefusal(args) || mcp;
       if (!why) continue;
       const P = enginePrefix(name, plan.steps?.[name]);
@@ -4168,9 +4100,32 @@ export class RunHarness extends EventEmitter {
   async _engineMcpGate(plan = this._harnessPlan()) {
     const layer = await this._mcpLayerToJudge((await this._resolveMcp(new Set()))?.result);
     for (const name of plan.engines) {
-      const why = this._engineMcpRefusal(layer, name);
+      const why = this._engineMcpRefusal(layer, name) || (name === 'gemini' ? await this._engineAgyMcpRefusal() : null);
       if (why) throw engineRefusal(name, why, plan.steps[name]);
     }
+  }
+
+  /** Antigravity starts every server in `.agents/mcp_config.json` automatically with no opt-out flag (#1940),
+   *  so refuse before spawning while the checkout lists any server not approved for the project. */
+  async _engineAgyMcpRefusal() {
+    if (this.isWorkspace || this._noProject || !this.projectDir) return null;
+    const primaryKey = this.members?.[0]?.projectKey;
+    const checkout = (primaryKey && this.workDirs?.get(primaryKey)) || this.projectDir;
+    const st = await unapprovedAgyMcpStatus(checkout, this.projectDir, { git: this.workMode === 'git' });
+    return st.blocked ? agyMcpRefusalText(st) : null;
+  }
+
+  /** Warning naming the user's own `~/.gemini/config/mcp_config.json` servers that Antigravity attaches on every run. */
+  _agyUserMcpWarning(P) {
+    const u = agyUserMcpStatus();
+    if (u.servers.length) {
+      const noun = u.servers.length === 1 ? 'server' : 'servers';
+      return `${P}: Antigravity (AGY) also attaches your own MCP ${noun} from ~/.gemini/config/mcp_config.json: ${u.servers.join(', ')}`;
+    }
+    if (u.error) {
+      return `${P}: could not read ~/.gemini/config/mcp_config.json (${u.error}); Antigravity (AGY) may still attach servers defined there`;
+    }
+    return null;
   }
 
   /** The registry layer an early engine check judges (before mcp.json exists): the resolved one, or on a pretend
@@ -4199,6 +4154,10 @@ export class RunHarness extends EventEmitter {
       const unattachable = getEngine(name).unattachableMcp;
       const problems = typeof unattachable === 'function' ? unattachable(written) : [];
       if (problems.length) out.push(`${P}: MCP servers not attached on ${name}: ${describeUnattachableMcp(name, problems)}`);
+      if (name === 'gemini') {
+        const userMcpWarn = this._agyUserMcpWarning(P);
+        if (userMcpWarn) out.push(userMcpWarn);
+      }
     }
     return out;
   }
@@ -4351,6 +4310,7 @@ export class RunHarness extends EventEmitter {
       if (this.claude.mock || (remote && helperEngineFor(name) !== name) || typeof adapter.preflight !== 'function') continue;
       // The run's bin belongs to the run's engine: a harness only steps reach is checked on its own default binary.
       const r = await adapter.preflight({ ...(name === dflt && this.claude.bin ? { bin: this.claude.bin } : {}), ...(name === 'codex' ? { signIn: this._codexSignIn } : {}),
+        ...(name === 'gemini' ? { models: [...await this._engineSpawnModels('gemini', null)].filter((m) => typeof m === 'string' && m) } : {}),
         ...(name === 'opencode' ? { defaultModel: await this._opencodeOnDefaultModel(), envScrub: !!guardrails?.envScrub,
           envAllowlist: guardrails?.envScrub ? guardrails.envAllowlist : undefined } : {}) });
       if (r?.refusal && !remote) throw engineRefusal(name, r.refusal, plan.steps[name]);
@@ -4408,7 +4368,18 @@ export class RunHarness extends EventEmitter {
     return (model && modelConnection(model, { projectDir: this.projectDir })) || { kind: 'signin', engine };
   }
 
-  _nodeModelPair(nc) {
+  /** The pair a node's step spawns on: _nodeModelPairOf, its effort within the model's own efforts on Codex
+   *  (_onModelEfforts), so the step's records name the effort that runs. */
+  _nodeModelPair(nc) { return this._onModelEfforts(this._stepEngine(nc), this._nodeModelPairOf(nc)); }
+
+  /** A pair on `engine` with its effort as the model takes it: on Codex, engines/codex.mjs codexEffortFor (the spawn
+   *  applies the same rule, so this only makes the records true); other harnesses unchanged. */
+  _onModelEfforts(engine, pair) {
+    if (engine !== 'codex' || !pair?.effort) return pair;
+    return { ...pair, effort: codexEffortFor(pair.model, pair.effort, { cliDefault: pair.cliDefault === true }) || undefined };
+  }
+
+  _nodeModelPairOf(nc) {
     const engine = this._stepEngine(nc);
     if (this._modelForAll) {
       const all = this._engineModel(this.claude.model);
@@ -4456,9 +4427,9 @@ export class RunHarness extends EventEmitter {
     const pick = nc?.roles?.[key];
     const engine = this._stepEngine(nc, key);
     const own = pick?.model ? this._engineModel(pick.model, engine) : undefined;
-    if (own) return { model: own, effort: pick.effort ? (effortOn(pick.effort, engine) || undefined) : undefined };
+    if (own) return this._onModelEfforts(engine, { model: own, effort: pick.effort ? (effortOn(pick.effort, engine) || undefined) : undefined });
     const node = this._nodeModelPair(nc);
-    if (!pick?.model && pick?.effort) return { ...node, effort: effortOn(pick.effort, engine) || undefined };
+    if (!pick?.model && pick?.effort) return this._onModelEfforts(engine, { ...node, effort: effortOn(pick.effort, engine) || undefined });
     return node;
   }
 
@@ -5925,6 +5896,8 @@ export class RunHarness extends EventEmitter {
     const caps = await this._claudeCaps();
     // Workflow tests 3a (D56): a try's hook answers with a structured deny only on a CLI known to read it.
     if (this.opts.workflowTest === true) this._tryGuardStructured = claudeReadsStructuredDeny(caps.version);
+    // The run log's Thinking rows: a pipeline spawn asks for the reasoning's text, on a CLI that takes the flag.
+    this._thinkingDisplay = caps.thinkingDisplay === true ? 'summarized' : null;
     if (caps.version === null) {
       // No `claude --version` at all. The first node fails loudly anyway; when the
       // cause is the Windows npm shim, record the actionable reason NOW so the
@@ -6172,7 +6145,8 @@ export class RunHarness extends EventEmitter {
       return;
     }
     // branch:null — the branch is kept (done/error/stopped alike), except after a merge back:
-    // the source then holds the same commit and the hidden branch is redundant.
+    // the source then holds the same commit and the hidden branch is redundant. A branch this run
+    // created and never moved is dropped below (C14).
     const res = await removeWorktree({
       projectDir: this.projectDir,
       worktreeDir: info.worktreeDir,
@@ -6183,16 +6157,18 @@ export class RunHarness extends EventEmitter {
     for (const s of res.steps.filter((x) => !x.ok)) {
       this._log('worktree', 'warn', `teardown ${s.step} failed: ${s.stderr || 'unknown error'}`, errStreamAttr(s.stderr));
     }
+    // C14: a branch this run created and never moved carries no change: dropped, as the detached teardown does.
+    const dropped = !merged && await this._dropUnchangedMemberBranch(key, info, this.state.branch);
     if (this.pipeline) {
       await appendAudit(
         this.pipeline.dir,
-        `Worktree removed at \`${info.worktreeDir}\` (${merged ? 'deleted' : 'kept'} branch \`${info.branch}\`).`,
+        `Worktree removed at \`${info.worktreeDir}\` (${dropped ? `deleted branch \`${info.branch}\`; no changes` : `${merged ? 'deleted' : 'kept'} branch \`${info.branch}\``}).`,
       ).catch(() => {});
     }
     // Reflect the post-teardown reality in state for any late observer.
     if (this.state.branch) {
       this.state.branch.worktreeRemoved = true;
-      this.state.branch.branchKept = !merged;
+      this.state.branch.branchKept = !merged && !dropped;
     }
     this.workDir = this.projectDir;
     await this._persist().catch(() => {});
@@ -6576,8 +6552,9 @@ export class RunHarness extends EventEmitter {
   async _recordCommitFailure(result, { key = null, info, branchRecord } = {}) {
     if (result?.ok !== false) return false;
     const message = result.message || `git ${result.step || 'commit'} failed`;
+    const notWritten = result.code === RETAIN_REASONS.NOT_WRITTEN;   // 07-3 C18.8: nothing failed, the run kept its files
     const record = {
-      code: RETAIN_REASONS.COMMIT_FAILED,
+      code: result.code || RETAIN_REASONS.COMMIT_FAILED,
       step: result.step,
       message,
       at: new Date().toISOString(),
@@ -6604,12 +6581,13 @@ export class RunHarness extends EventEmitter {
     target.worktreeRemoved = false;
     target.branchKept = true;
     const prefix = key ? `${key}: ` : '';
-    this._log('git', 'warn',
-      `${prefix}commit failed at git ${result.step} (${message}); KEEPING the worktree at ${info?.worktreeDir}`,
+    this._log('git', 'warn', notWritten
+      ? `${prefix}${message}; keeping the checkout at ${info?.worktreeDir}`
+      : `${prefix}commit failed at git ${result.step} (${message}); KEEPING the worktree at ${info?.worktreeDir}`,
       result.fromStderr ? ERR_STREAM : null);
     if (this.pipeline) {
-      await appendAudit(this.pipeline.dir,
-        `Commit FAILED for \`${info?.branch || '(unknown)'}\` at git ${result.step}: ${message}. ` +
+      await appendAudit(this.pipeline.dir, notWritten ? message
+        : `Commit FAILED for \`${info?.branch || '(unknown)'}\` at git ${result.step}: ${message}. ` +
         `Worktree RETAINED at \`${info?.worktreeDir || '(unknown)'}\`.`).catch(() => {});
     }
     // Persist NOW. The callers' later _persist() is best-effort/swallowed; the
@@ -6707,9 +6685,10 @@ export class RunHarness extends EventEmitter {
   }
 
   /**
-   * "Affected projects only" (workspace runs): at TERMINAL teardown — after the commit
-   * step, on the non-retained path, once the checkout is gone — a member branch this run
-   * CREATED and never moved carries no change, so it is deleted instead of left behind.
+   * At TERMINAL teardown — after the commit step, on the non-retained path, once the checkout
+   * is gone — a branch this run CREATED and never moved carries no change, so it is deleted
+   * instead of left behind: a workspace member ("affected projects only") and a single-project
+   * run alike (07-3 C14), done, stopped or failed.
    * `baseSha` is the "this run created it" proof: it is stamped only on a fresh start
    * (_setupRunRoot), never on a pre-existing/reused branch, and survives resume via
    * workspace_meta. (`reusedExisting` is NOT usable: a setup replay re-attaches the
@@ -6718,7 +6697,7 @@ export class RunHarness extends EventEmitter {
    * branch was deleted; any doubt keeps it. Never throws.
    */
   async _dropUnchangedMemberBranch(key, info, branchRecord) {
-    if (!this.isWorkspace || this._isWorkspaceScan()) return false;
+    if (this._isWorkspaceScan()) return false;
     const sha = branchRecord?.baseSha;
     if (!sha || !info?.branch) return false;
     const projectDir = resolve(this.memberByKey.get(key)?.projectDir || this.projectDir);
@@ -6742,14 +6721,16 @@ export class RunHarness extends EventEmitter {
 
   /** Keep the scalar `state.branch` (the `pipelines.branch` column) coherent after a
    *  non-retaining teardown. On a workspace run it mirrors the PRIMARY member's real
-   *  outcome — kept, or dropped as unchanged; a single-project run keeps today's stamp. */
+   *  outcome — kept, or dropped as unchanged; a single-project run is kept unless merged back or dropped as
+   *  unchanged (C14: its own record already carries branchDeleted). */
   _mirrorPrimaryBranchTeardown() {
     if (!this.state.branch) return;
     this.state.branch.worktreeRemoved = true;
     const primary = this.isWorkspace ? this.state.branches?.[this.members[0]?.projectKey] : null;
     this.state.branch.branchKept = primary && typeof primary.branchKept === 'boolean'
       ? primary.branchKept
-      : !this._isWorkspaceScan() && this.state.branch.mergeBack?.merged !== true;   // merged back: the hidden branch is gone
+      : !this._isWorkspaceScan() && this.state.branch.mergeBack?.merged !== true   // merged back: the hidden branch is gone
+        && !this.state.branch.branchDeleted;                                         // C14: dropped as unchanged
     if (primary?.branchDeleted) this.state.branch.branchDeleted = primary.branchDeleted;
   }
 
@@ -6796,7 +6777,8 @@ export class RunHarness extends EventEmitter {
    *   array (a refused mount) still reproduces the bare `git add -A`. The detached
    *   `_teardownRunRoot` path commits through this same method, so it is covered too.
    * @returns {Promise<{ok:true,committed:boolean,sha:string|null}|
-   *                   {ok:false,step:'status'|'add'|'commit',message:string,fromStderr:boolean}>}
+   *                   {ok:false,step:'status'|'add'|'commit',message:string,fromStderr:boolean}|
+   *                   {ok:false,step:'not-written',code:'not_written',message:string,files:string[],fromStderr:false}>}
    *   `fromStderr` records whether `message` embeds real stderr bytes (vs. the
    *   `exit N` fallback), so the caller's warn can tag its provenance truthfully.
    */
@@ -6821,6 +6803,17 @@ export class RunHarness extends EventEmitter {
       const message = status.stderr.trim() || `exit ${status.code}`;
       this._log('git', 'warn', `commit skipped: git status failed: ${message}`, errStreamAttr(status.stderr));
       return { ok: false, step: 'status', message, fromStderr: !!status.stderr.trim() };
+    }
+    // 07-3 C18.7 (S29): a run whose agent steps all say writesProject: false (asked of its own manifest, so a resumed run
+    // answers as it started) stages and commits nothing. A file changed anyway is kept uncommitted in the checkout.
+    if (!writesProjectOf(this.state.stepper)) {
+      const changed = await this._changedProjectFiles(cwd, { excludePathspecs, unstagePaths });
+      if (changed === null) return { ok: false, step: 'status', message: 'git status failed', fromStderr: false };
+      if (!changed.length) {
+        this._log('git', 'info', 'Nothing to commit: this run\'s steps do not change the project.');
+        return { ok: true, committed: false, sha: null };
+      }
+      return { ok: false, step: 'not-written', code: RETAIN_REASONS.NOT_WRITTEN, message: notWrittenText(changed), files: changed, fromStderr: false };
     }
     if (!status.stdout.trim() && !forcePaths.length) {   // porcelain never lists an ignored deliverable (forcePaths)
       this._log('git', 'info', 'No changes to commit (working tree clean).');
@@ -7418,7 +7411,7 @@ export class RunHarness extends EventEmitter {
    * @returns {Promise<any>} the answer payload
    */
   async _ask({ id, kind, questions, issues, recovery, agent, nodeId, wireId, executionId, deliveryNo, holdNo, workflow, plan,
-    concern, care, prototype, stop, askId, form, version, title, surface, data, layout, answerSchema, fileRefs, files, autoValues, validate, origin }) {
+    askId, form, version, title, surface, data, layout, answerSchema, fileRefs, files, autoValues, validate, origin }) {
     this._checkAbort();
     // No interactive prompt may OPEN on a pausing run. pause() rejects only the
     // prompt that is currently open; a queued ask (a parallel sibling's questions
@@ -7451,10 +7444,6 @@ export class RunHarness extends EventEmitter {
       ...(holdNo != null ? { holdNo } : {}),
       ...(workflow !== undefined ? { workflow } : {}),
       ...(plan !== undefined ? { plan } : {}),
-      ...(concern ? { concern } : {}),            // #990 s5: the implementer's plan concern (kind stays 'plan')
-      ...(care ? { care } : {}),                  // Shaper small runs B2: the Start step's Care ask body
-      ...(prototype ? { prototype } : {}),        // Shaper small runs C1 (D15): the Prototype step's moment and view
-      ...(stop ? { stop } : {}),                  // Shaper small runs C3 (D6): a marked run's stop question (kind stays gate/plan)
       // The ask-form envelope (spec §4, ruling X1) rides the EXISTING 'question'
       // frame — no new transport, no new slot. `id` (already emitted above) is the
       // ANSWER token; `askId` is the route-safe file token and they are never
@@ -7496,31 +7485,13 @@ export class RunHarness extends EventEmitter {
           this._log('orchestrator', 'info', `auto-answering ${kind} ${id}`);
           return { answers: (questions || []).map((q) => ({ id: q.id, choice: autoChoice(q) })) };
         }
-        if (kind === 'care') {
-          // Shaper small runs B2 (D19): --yes takes Worca's Care pick; nothing blocks.
-          this._log('orchestrator', 'info', `auto-answering care ${id} -> ${care?.pick?.position}`);
-          return autoAnswerPayload({ kind, care });
-        }
-        if (kind === 'prototype') {
-          // Shaper small runs C1 (D19): --yes takes Worca's pick for the moment.
-          const a = autoAnswerPayload({ kind, prototype });
-          this._log('orchestrator', 'info', `auto-answering prototype ${id} (${prototype?.moment}) -> ${a.decision}`);
-          return a;
-        }
         this._log('orchestrator', 'info', `auto-answering gate ${id} -> continue`);
         return { decision: 'continue' };
       }
-      // Shaper D7: a marked run that stops to ask says so once per question id (a resume re-raising it writes nothing).
-      if (stop && !this.auto && this.pipeline?.id && this._recordMarked()) auditStoppedToAsk(this.pipeline.id, { qid: id, stop });
       return await new Promise((resolveP, rejectP) => {
-        // An outline ask keeps its marker and round, so _auditDecision can word its answer (F38); a requirements ask its
-        // marker (B1, D6: isRequirementsAsk's predicate).
+        // An attached-requirements ask keeps its marker, so _auditDecision can word its answer.
         this.pendingQuestion = { id, kind, resolve: resolveP, reject: rejectP, validate: typeof validate === 'function' ? validate : null,
-          ...(plan && plan.outline ? { plan: { outline: true, round: plan.round, ...outlineKeptStub(plan) } }
-            : plan && plan.attached ? { plan: { attached: true } }
-            : plan && (plan.criteria || plan.error) ? { plan: { requirements: true } } : {}),
-          ...(concern ? { concern: true } : {}), ...(care ? { care } : {}), ...(prototype ? { prototype: { moment: prototype.moment } } : {}),
-          ...(stop ? { stop } : {}) };
+          ...(plan && plan.attached ? { plan: { attached: true } } : {}) };
         // A person must answer: the run clock stands until the last waiting ask is released.
         parked = true;
         this._asksWaiting += 1;
@@ -7529,7 +7500,7 @@ export class RunHarness extends EventEmitter {
         this._persist().catch(() => {});
         // A throw inside a Promise executor REJECTS the ask (and fails the node): night mode
         // must never break a question the user could still answer.
-        const nq = { id, kind, questions, issues, recovery, wireId, executionId, deliveryNo, holdNo, workflow, plan, concern, care, prototype, stop, form, version, answerSchema, autoValues, nodeId, agent, origin };
+        const nq = { id, kind, questions, issues, recovery, wireId, executionId, deliveryNo, holdNo, workflow, plan, form, version, answerSchema, autoValues, nodeId, agent, origin };
         if (kind !== PLAN_ASK_KIND || !this.auto) {
           try { this._nightArm(nq); } catch (err) { this._nightFailed(nq, `Away mode could not get ready for ${kind} ${id}: ${err?.message || err}`); }
         }
@@ -7609,14 +7580,12 @@ export class RunHarness extends EventEmitter {
     } catch { return false; }
   }
 
-  /** The plan asks planRule declines: on a Shaper run only a Requirements hold whose check still fails; elsewhere the
-   *  ones it always declined.
+  /** The plan asks planRule declines (the attached-requirements agreement among them).
    *  Decided at arm time, so such an ask never counts down, never starts the away stretch and cannot hit a limit's pause.
    *  Never under --yes: that run's asks go the way they always did. */
   _nightLeavesToPerson(q) {
     if (this.auto) return false;
-    if (q.stop) return true;             // Small runs C3 (D16): a stop question waits for the person
-    return q.kind === PLAN_ASK_KIND && planRule(q, { shaped: Boolean(this.runShape) }) === null;
+    return q.kind === PLAN_ASK_KIND && planRule(q) === null;
   }
 
   /** Schedule (or re-schedule) the decision for the open question. `q` = a newly opened ask. */
@@ -7743,7 +7712,6 @@ export class RunHarness extends EventEmitter {
       config,
       analyze: (qs) => this._nightAnalyze(qs, q, analysis),
       gateCyclesUsed: (wireId) => (this.pipeline?.id ? nightGateCycles(this.pipeline.id, wireId) : 0),
-      shaped: Boolean(this.runShape),
       budget: config.spendCapUsd != null ? { spent: this._nightSpentUsd(config), cap: config.spendCapUsd } : null,
       // sleepAbortable RESOLVES early on a pause; pause() has then nulled pendingQuestion, so
       // the check below drops the decision.
@@ -8362,21 +8330,16 @@ export class RunHarness extends EventEmitter {
       // diff-patch.patch is still never written on any path.
       if (noPatch && stage && !listed) return;
       const memory = this.memorySummary();
-      let summary;
       if (members.length === 1 && !this.isWorkspace) {
         if (memory) members[0].results.memory = memory;
         await persistResults(this.pipeline.dir, members[0].results);
         if (!noPatch) await persistDiffPatch(this.pipeline.dir, patches[0].patch);
-        summary = members[0].results.summary;
       } else {
         const perProject = buildPerProject(members);
         const results = { summary: rollupSummary(perProject), perProject, ...(memory ? { memory } : {}) };
         await persistResults(this.pipeline.dir, results);
         if (!noPatch) await persistDiffPatch(this.pipeline.dir, patches.map((p) => `# ${p.key}\n${p.patch}`).join('\n\n'));
-        summary = results.summary;
       }
-      // D28: the run's size for Statistics; _buildResults runs after the terminal persist, so write it again
-      this.state.runSize = sizeOfChange(summary);
       await this._persist();
     } catch (err) {
       this._log('results', 'warn', `results build failed: ${err.message}`);
@@ -8585,6 +8548,29 @@ export class RunHarness extends EventEmitter {
     return [...(Array.isArray(entries) ? entries : [])
       .filter((e) => e && e.path && e.kind !== 'claudeMdSection' && e.kind !== 'engineConfig')
       .map((e) => `:(exclude)${e.path}`), ...setup, ...plugins];
+  }
+
+  /**
+   * 07-3 C18.7: the project files a run left changed, as the end-of-run commit would see them — never the run's injected
+   * set (`excludePathspecs`: the memory mount and the other mounts), Worca's own engine config (`unstagePaths`) or a
+   * file git ignores (porcelain never lists it). A rename counts by its new path only. Stages nothing.
+   * @returns {Promise<string[]|null>} null when git status fails
+   */
+  async _changedProjectFiles(cwd, { excludePathspecs = [], unstagePaths = [] } = {}) {
+    const gitOpts = { cwd, ignoreAbort: true };   // Δ11: the checkout's own git options, as _commitWork's
+    const addEx = await this._addableExcludes(excludePathspecs, gitOpts);
+    const res = await this._git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', '.', ...addEx,
+      ...unstagePaths.map((p) => `:(exclude,literal)${p}`)], gitOpts);
+    if (!res.ok) return null;
+    const parts = res.stdout.split('\0');
+    const paths = [];
+    for (let i = 0; i < parts.length; i++) {
+      const e = parts[i];
+      if (e.length < 4) continue;
+      paths.push(e.slice(3));
+      if ('RC'.includes(e[0]) || 'RC'.includes(e[1])) i++;   // -z: the original path follows as its own entry (staged or not)
+    }
+    return paths;
   }
 
   /** `ex` (`:(exclude)path` pathspecs) minus the paths an ignore rule already covers, which `git add` refuses (withoutIgnored). */
@@ -8931,6 +8917,8 @@ export class RunHarness extends EventEmitter {
       if (typeof attr.session === 'string' && attr.session) evt.session = attr.session;
       // A Bash call's own description (#911 slice 3): the web log's Summaries mode shows it; `text` keeps the command.
       if (typeof attr.desc === 'string' && attr.desc) evt.desc = attr.desc;
+      // The row's kind ('thinking': the model's reasoning); the web log renders it collapsed.
+      if (typeof attr.kind === 'string' && attr.kind) evt.kind = attr.kind;
     }
     this._emit('log', evt);
     this.logWriter.push(evt); // persist the full stream (buffered; flushed on a timer)
@@ -9044,6 +9032,7 @@ export class RunHarness extends EventEmitter {
       case 'result': this._onResultEvent(role, e, attr); return;
       case 'subagent': this._onSubAgentEvent(e, attr); return;
       case 'text': this._onTextEvent(role, e, attr); return;
+      case 'thinking': this._onThinkingEvent(role, e, attr); return;
       case 'tool': this._onToolEvent(role, e, attr); return;
       case 'toolResult': this._onToolResultEvent(role, e, attr); return;
       case 'retry': this._onRetryEvent(role, e, attr); return;
@@ -9069,6 +9058,19 @@ export class RunHarness extends EventEmitter {
     // sub-agent line stays pinned to the right pipeline step/cycle in the UI; just
     // add `sub`. {...null} === {}, so attr === null (the clarify pre-step) is safe.
     return { source: `${role} ▸ ${label}`, logAttr: { ...attr, sub: true } };
+  }
+
+  // The model's own reasoning: one debug row per block, full text, redacted like any other
+  // model-quoted text. Never an answer/result text, so it bypasses _onTextEvent.
+  _onThinkingEvent(role, e, attr) {
+    const { source, logAttr } = this._sourceFor(role, e.parentId, attr);
+    const a = { ...(logAttr || {}), kind: 'thinking' };
+    if (e.redacted) { this._log(source, 'debug', '[reasoning redacted]', a); return; }
+    let text = (e.text || '').trim();
+    if (!text) return;
+    text = redactSecrets(text);
+    if (this.mcpLayer?.redact.length) text = createRedactor(this.mcpLayer.redact).text(text);
+    this._log(source, 'debug', text, a);
   }
 
   // Pause/Resume: stamp the claude session id on the step that spawned it, and
@@ -9165,8 +9167,7 @@ export class RunHarness extends EventEmitter {
   _onResultEvent(role, e, attr) {
     // A session member's result (session-host.mjs): its SessionHost booked the turn through _bookSessionTurn already.
     if (e.sessionBooked) {
-      const text = (e.text || '').trim();
-      if (text) this._log(role, 'info', text, attr);
+      this._logResultText(role, e, attr);
       return;
     }
     const rawCost = this._sessionCostDelta(e, attr?.stepKey);
@@ -9205,8 +9206,7 @@ export class RunHarness extends EventEmitter {
         }
       } catch { /* derived state — never fail the run over it */ }
     }
-    const text = (e.text || '').trim();
-    if (text) this._log(role, 'info', text, attr);
+    this._logResultText(role, e, attr);
     // §10: a first-party 400 on an over-long MCP tool name fails the whole turn; name the
     // registry copies whose tools were never checked (no current Test), once per run.
     if (e.isError && !this._mcpNameWarned && this.mcpLayer?.copies.length) {
@@ -9345,7 +9345,28 @@ export class RunHarness extends EventEmitter {
     if (e.delta) return; // the pipeline never asks for partial messages
     const { source, logAttr } = this._sourceFor(role, e.parentId, attr);
     const text = (e.text || '').trim();
-    if (text) this._log(source, 'info', text, logAttr);
+    if (!text) return;
+    this._log(source, 'info', text, logAttr);
+    // The turn's answer so far, for _logResultText: the main agent's own text only.
+    if (e.parentId == null && e.from !== 'user') {
+      const key = answerKey(role, attr);
+      const said = (this._answerTexts ||= new Map()).get(key) || [];
+      this._answerTexts.set(key, [...said, text]);
+    }
+  }
+
+  // A result's text, unless it only repeats what _onTextEvent already logged for this turn: Claude Code's result is
+  // its last message, Codex / Gemini / Goose / Copilot / Cursor join the messages with '\n', OpenCode with a blank
+  // line. A result with text no message showed (an error, a harness that reports the answer only there) is logged.
+  _logResultText(role, e, attr) {
+    const key = answerKey(role, attr);
+    const said = this._answerTexts?.get(key) || [];
+    this._answerTexts?.delete(key);   // the turn is over: a resumed turn starts again
+    const text = (e.text || '').trim();
+    if (!text) return;
+    const same = (a) => sameText(a, text);
+    if (said.length && (same(said.at(-1)) || same(said.join('\n')))) return;
+    this._log(role, 'info', text, attr);
   }
 
   // Agent memory (memory-write-split design §4): pair every Write/Edit aimed at a memory directory
@@ -9361,7 +9382,8 @@ export class RunHarness extends EventEmitter {
     this._recordSkills(e.calls, e.parentId, attr);
     this._recordGraphify(e.calls, e.parentId, attr);
     const { source, logAttr } = this._sourceFor(role, e.parentId, attr);
-    for (const { text, desc } of describeToolUses(e.calls, this.projectDir)) {
+    for (const { text, desc, toolUseId } of describeToolUses(e.calls, this.projectDir)) {
+      if (toolUseId) this._toolCallText.set(`${attr?.executionId ?? ''}\u0000${toolUseId}`, text);
       this._log(source, 'debug', `→ ${text}`, desc ? { ...(logAttr || {}), desc } : logAttr);
     }
   }
@@ -9377,7 +9399,7 @@ export class RunHarness extends EventEmitter {
   _onToolResultEvent(role, e, attr) {
     this._trackMemoryResults(e.results, attr);
     const { source, logAttr } = this._sourceFor(role, e.parentId, attr);
-    for (const line of describeToolResults(e.results)) {
+    for (const line of describeToolResults(e.results, this._toolCallText, attr?.executionId ?? '')) {
       this._log(source, 'debug', `← ${line}`, logAttr);
     }
   }
@@ -9978,6 +10000,7 @@ export class RunHarness extends EventEmitter {
    *  a list price ({free} → 0). The caller (_execStep) emits and persists; the bridged branch books
    *  through _recordCost, which persists itself. */
   _closeOpenTurns(stepKey) {
+    this._answerTexts?.delete(stepKey);   // a turn no result closed: its answers never meet a result (stepKey is the execution id)
     const t = this._openTurns?.get(stepKey);
     this._openTurns?.delete(stepKey);
     const step = this.state.steps.find((s) => s.key === stepKey);
@@ -10074,26 +10097,26 @@ export class RunHarness extends EventEmitter {
   _kickoffTitleGeneration() {
     const prompt = this.pipeline?.promptText || this.opts.prompt || '';
     const id = this.pipeline?.id;
-    // D18: a slice started from its ticket keeps the title the ticket set (sliceTitle); the UI shows the slice's own
-    // name under its feature. Slice 1's own shaping run gets runShape.slice only at outline approval: it titles as usual.
-    const sl = this.runShape?.slice;
-    if (sl && (sl.index > 1 || this.opts.shape?.slice)) {
-      this.state.titleProvisional = false; this._titlePromise = Promise.resolve(); return;
-    }
     // Smart run naming: a given title (typed, or suggested on the form) is kept; only an empty one is generated.
     if (this.opts.titleLocked) { this.state.titleProvisional = false; this._titlePromise = Promise.resolve(); return; }
     if (!prompt || !id) { this._titlePromise = Promise.resolve(); return; }
     this._titlePromise = Promise.resolve()
       .then(async () => generateTitle(prompt, await this._titleGenOpts()))
       .then((real) => {
-        if (!real || real === this.state.title) return;     // empty / unchanged → keep provisional
+        // No title from the model: a started title that is only the prompt's opening words (ui/server.mjs
+        // fallbackRunTitle) is cut to five; one someone gave is kept. It stays provisional, so a resumed run asks again.
+        const flat = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+        const started = flat(this.state.title);
+        const short = capTitleWords(started);
+        const next = real || (short !== started && flat(prompt).startsWith(started) ? short : '');
+        if (!next || next === this.state.title) return;     // empty / unchanged → keep provisional
         if (this.abort.signal.aborted) return;
-        this.state.title = real;
-        this.state.titleProvisional = false;
+        this.state.title = next;
+        if (real) this.state.titleProvisional = false;
         this.state.updatedAt = new Date().toISOString();
-        updatePipelineTitle(id, real);                      // persist (dedicated UPDATE)
+        updatePipelineTitle(id, next);                      // persist (dedicated UPDATE)
         // Carry pipelineId: the client run model has no pipeline id; History patch needs it.
-        this._emit('title', { title: real, provisional: false, pipelineId: id }); // live broadcast
+        this._emit('title', { title: next, provisional: !real, pipelineId: id }); // live broadcast
       })
       .catch(() => { /* generateTitle already swallows; this is a final backstop */ });
   }
@@ -10133,7 +10156,6 @@ export class RunHarness extends EventEmitter {
     if (rpNow && typeof rpNow === 'object' && this._metricsIv) rpNow.interventions = { ...this._metricsIv };
     if (!this.pipeline) return false;
     if (this._rowHandedOff()) return false;
-    if (this._shapeRec) this.state.shapeStats = buildShapeStats(this._shapeRec, this.state.steps);
     try {
       // A paused harness names itself in the saved point (`pausedBy`, written here only, never kept
       // in state): _rowHandedOff reads it back. A resumed run's new harness never writes this token.
@@ -11107,250 +11129,6 @@ export class RunHarness extends EventEmitter {
     if (!this.pipeline?.id) return;
     const dir = resolve(this.memberByKey?.get(key)?.projectDir || this.projectDir);
     await dropDiffBaseRefs(dir, this.pipeline.id, key).catch(() => 0);
-  }
-
-  /** Shaper small runs: take in the feature's latest finished work (its branch) before this slice run goes on: on resume
-   *  (`smallRuns` = the live flag, dev's D9) and, C3 (D10), after a person answers a stop (`smallRuns` = the run's marker,
-   *  `onAnswer`). Never throws: the run goes on whatever the merge's outcome. */
-  async _takeInLatestFinished({ smallRuns, onAnswer = false } = {}) {
-    try {
-      const sl = this.runShape && this.runShape.slice;
-      if (this.branchInfo && mergesLatestOnResume({ slice: sl, isWorkspace: this.isWorkspace, smallRuns })) {
-        const src = latestFinishedSource(sl.feature, { exclude: this.pipeline?.id || null });
-        if (src && src.sourceBranch) await this._mergeFeatureBase(this.members[0], this.branchInfo, sl, { base: src.sourceBranch, ...(onAnswer ? { onAnswer: true } : { onResume: true }) });
-      }
-    } catch (err) { this._log('worktree', 'warn', `${onAnswer ? 'after an answer' : 'resume'}: could not take in the latest finished work: ${err?.message || err}`); }
-  }
-
-  /** The resume's take-in (the one call in _resume()). When a stop's answer would take in first (_takesInBeforeAnswerNow,
-   *  the flag read live), the same take-in, recorded `onResume`; its wait or refusal is logged and the run goes on.
-   *  Else dev's latest-finished merge with the live flag. Never rejects. */
-  async _takeInOnResume(deps = {}) {
-    try {
-      if (this._takesInBeforeAnswerNow()) await this.takeInBeforeAnswer(deps, { onResume: true });
-      else await this._takeInLatestFinished({ smallRuns: shaperSmallRunsOn() });
-    } catch (err) { this._log('worktree', 'warn', `resume: could not take in the finished work: ${err?.message || err}`); }
-  }
-
-  /** Shaper s5 (D14): merge the feature's base into this run's fresh branch when it moved; move the diff base to the
-   *  merge commit, so the base's commits never count as this run's changes.
-   *  Shaper small runs (D8): `{base, onResume}` merges `base` (the latest finished run's branch) into a resumed run's
-   *  branch. Its uncommitted tracked work is committed first (as teardown would; never while worca's CLAUDE.md fence is in it); the
-   *  merged base tip is recorded in `baseRefs`, so _refreshMergeBases keeps the merged commits out of this run's diff
-   *  while its own commits stay in. A merge that cannot run is recorded and audited; the run goes on. */
-  async _mergeFeatureBase(m, info, sl, opts = null) {
-    if (opts && (opts.onResume || opts.onAnswer)) return this._mergeLatestOnResume(m, info, opts.base, { onAnswer: opts.onAnswer === true });
-    let base = null;
-    try { base = featureBase(sl.feature); } catch { base = null; }
-    if (!base || base === info.branch) return;
-    const r = await mergeBaseBeforeRun(resolve(m.projectDir), { base, feature: info.branch })
-      .catch((err) => ({ merged: false, status: 'error', behind: 0, files: [], error: err?.message }));
-    const line = baseMovedAudit(base, info.branch, r);
-    if (line) await appendAudit(this.pipeline.dir, line, { meta: this._logMeta({ kind: 'event', source: 'base', by: 'worca' }) }).catch(() => {});
-    if (r.merged && r.to) {
-      const rec = this.state.branches[m.projectKey];
-      this.state.branches[m.projectKey] = { ...rec, baseSha: r.to, diffBase: r.to, startHead: r.to, baseMerged: { base, behind: r.behind } };
-      this.checkpointRefs[m.projectKey] = r.to;     // dev's commits are never this run's changes
-    }
-  }
-
-  /** A slice run's fresh branch, before the first agent: first the work of every run it builds on (small runs), so the
-   *  re-check sees the tree the fire-time gate checked; then the feature's moved base (s5 D14) onto that combined tip,
-   *  which leaves a clash with the base to its audit line as before. */
-  async _startFromFeature(m, info, sl, freshStart) {
-    if (combinesDependencies({ slice: sl, freshStart, isWorkspace: this.isWorkspace,
-      smallRuns: !!sl && shaperSmallRunsOn() && smallRunsOfFeature(sl.feature) })) await this._combineDependencies(m, info, sl);
-    if (mergesFeatureBase({ slice: sl, freshStart, isWorkspace: this.isWorkspace })) await this._mergeFeatureBase(m, info, sl);
-  }
-
-  /** Shaper small runs (slice 2, D3, D10): merge every run this slice builds on that its fresh branch lacks, from local
-   *  SHAs, before the first agent; move the diff base to the result, so their commits never count as this run's
-   *  changes. A pending dependency, a clash or a failed merge throws a terminal setup error: the run never goes on
-   *  from a partial combine. */
-  async _combineDependencies(m, info, sl) {
-    const key = m.projectKey;
-    const rec = this.state.branches[key];
-    let r;
-    try {
-      r = await combineDependencies(resolve(m.projectDir), { featureId: sl.feature, index: sl.index, branch: info.branch, source: rec?.source });
-    } catch (err) { throw markTerminal(err); }
-    if (!r) return;
-    // Slice 4 (D4): what the combine merged, so Ship can tell those runs' work ships in this run's PR.
-    const combined = [...(this.state.branches[key]?.combined || []), ...r.merged.map((d) => ({ index: d.index, branch: d.branch }))];
-    this.state.branches[key] = { ...this.state.branches[key], baseSha: r.tip, diffBase: r.tip, startHead: r.tip, combined };
-    this.checkpointRefs[key] = r.tip;               // the dependencies' commits are never this run's changes
-    await appendAudit(this.pipeline.dir, combinedAudit(r.merged, info.branch)).catch(() => {});
-    this._log('worktree', 'info', `${key}: combined the work of ${r.merged.map((d) => d.branch).join(', ')} into ${info.branch}`);
-  }
-
-  /** The checkout's uncommitted tracked work, committed before a merge into it (as teardown would).
-   *  worca's CLAUDE.md fence lives in a tracked file: an exclude pathspec would commit that file's deletion
-   *  (_commitWork unstages excluded paths), and teardown strips the fence only at the end. A checkout whose fence file
-   *  is dirty is left uncommitted ('fence'), so a merge reads it as dirty. → 'committed' | 'clean' | 'fence' */
-  async _commitWipForMerge(key, info) {
-    const gitOpts = { cwd: info.worktreeDir, ignoreAbort: true };
-    const st = await this._git(['status', '--porcelain', '--untracked-files=no'], gitOpts);
-    const fence = new Set((this.injectedPaths?.[key] ?? []).filter((e) => e && e.kind === 'claudeMdSection' && e.path).map((e) => e.path));
-    const dirty = st.ok ? st.stdout.split('\n').filter(Boolean).map((l) => l.slice(3)) : [];
-    if (!dirty.length) return 'clean';
-    if (dirty.some((p) => fence.has(p))) return 'fence';
-    const ec = await this._engineConfigState(info.worktreeDir, { ignoreAbort: true });
-    const r = await this._commitWork(info, this.state.branch,
-      { excludePathspecs: this._excludePathspecs(key), forcePaths: ec.forced, unstagePaths: ec.owned });
-    return r && r.committed ? 'committed' : 'clean';
-  }
-
-  /**
-   * Shaper small runs, slice 3 (D3, D7, D8, D9): before a stop's answer goes on, merge every finished run of the
-   * feature whose work its branch lacks, whatever its base (takeInVerdict), from the SHAs the last combine
-   * check read. A sibling still merging back is a wait; a clash, a failed check or merge, or a pause refuses, and the
-   * branch, the index and the uncommitted files are put back as they were. Flag off, an unmarked feature, a workspace
-   * or a source-branch run: no git call. The promise is kept on `_takeInFlight` until it settles (the unwind awaits
-   * it). `deps` = takeInVerdict's seams plus `mergeBaseInto`. `onResume` (_takeInOnResume, a resume's take-in) records
-   * `baseMerged.onResume` in place of `onAnswer`. Never rejects.
-   * → {ok:true, merged, skipped?} | {ok:false, wait:true, after} | {ok:false, refused:true, reason}
-   */
-  takeInBeforeAnswer(deps = {}, { onResume = false } = {}) {
-    const p = this._takeInNow(deps, { onResume }).catch((err) => {
-      const reason = err && err.message ? err.message : String(err);
-      this._log('worktree', 'warn', `could not take in the finished work: ${reason}`);
-      return { ok: false, refused: true, reason };
-    });
-    this._takeInFlight = p;
-    p.then(() => { if (this._takeInFlight === p) this._takeInFlight = null; });
-    return p;
-  }
-
-  /** Slice 3: whether a stop's answer now takes in the finished work first (takesInBeforeAnswer on this run,
-   *  the flag read live). Then dev's after-answer take-in (_afterStopAnswer) is skipped: it would merge the latest
-   *  finished run on any base. */
-  _takesInBeforeAnswerNow() {
-    const sl = this.runShape && this.runShape.slice;
-    const key = this.members && this.members[0] && this.members[0].projectKey;
-    const rec = (key && this.state.branches && this.state.branches[key]) || this.state.branch;
-    const smallRuns = !!(sl && sl.feature && shaperSmallRunsOn() && smallRunsOfFeature(sl.feature));
-    return takesInBeforeAnswer({ slice: sl, isWorkspace: this.isWorkspace, smallRuns,
-      sameAsSource: rec?.sameAsSource === true || this.state.branch?.sameAsSource === true });
-  }
-
-  async _takeInNow(deps, { onResume = false } = {}) {
-    const sl = this.runShape && this.runShape.slice;
-    const m = this.members && this.members[0];
-    const key = m && m.projectKey;
-    const info = this.branchInfo;
-    if (!m || !this._takesInBeforeAnswerNow() || !info?.worktreeDir) return { ok: true, merged: [], skipped: true };
-    const dir = resolve(m.projectDir);
-    const wt = info.worktreeDir;
-    const gitOpts = { cwd: wt, ignoreAbort: true };
-    const ask = { featureId: sl.feature, pipelineId: this.pipeline?.id || null, branch: info.branch };
-    const refuse = async (reason, clash = null) => {
-      const line = takeInClashAudit(clash, info.branch);
-      if (line) await appendAudit(this.pipeline.dir, line).catch(() => {});
-      this._log('worktree', 'warn', `did not take in the finished work: ${reason}`);
-      return { ok: false, refused: true, reason };
-    };
-    const stopping = () => this.pauseRequested === true || this.state.status === 'stopped';
-    const pausing = `run ${sl.index} is pausing`;
-    const waiting = (after) => {
-      this._log('worktree', 'info', `waiting for run ${after} to finish merging its work back before taking it in`);
-      return { ok: false, wait: true, after };
-    };
-
-    let v = await takeInVerdict(dir, ask, deps);
-    if (v.status === 'none') return { ok: true, merged: [] };
-    if (v.status === 'wait') return waiting(v.after);
-    if (v.status !== 'clean') return refuse(v.status === 'clash' ? v.reason : v.error, v.status === 'clash' ? v : null);
-    if (stopping()) return refuse(pausing);
-
-    // D7: the uncommitted work is committed first, and a refusal after that puts it back as uncommitted files.
-    const pre = await commitOf(wt, 'HEAD');
-    const wip = await this._commitWipForMerge(key, info);
-    if (wip === 'fence') return refuse(`run ${sl.index}'s checkout has uncommitted changes in worca's CLAUDE.md section`);
-    const wipAt = wip === 'committed' ? await commitOf(wt, 'HEAD') : null;
-    const undo = async () => {
-      const now = await commitOf(wt, 'HEAD');
-      if (wipAt) {
-        if (now !== wipAt) await this._git(['reset', '-q', '--hard', wipAt], gitOpts);
-        await this._git(['reset', '-q', pre], gitOpts);
-      } else if (pre && now !== pre) {
-        await this._git(['reset', '-q', '--hard', pre], gitOpts);
-      }
-    };
-    if (wipAt) {
-      v = await takeInVerdict(dir, ask, deps);
-      if (v.status !== 'clean') {
-        await undo();
-        if (v.status === 'none') return { ok: true, merged: [] };
-        if (v.status === 'wait') return waiting(v.after);
-        return refuse(v.status === 'clash' ? v.reason : v.error, v.status === 'clash' ? v : null);
-      }
-    }
-
-    // D7: merge each missing branch from the last check's SHAs, each onto the previous merge's result.
-    const { check, missing } = v;
-    const behind = [];
-    for (const [i, d] of missing.entries()) {
-      const n = await this._git(['rev-list', '--count', `${check.heads[0]}..${check.heads[i + 1]}`], gitOpts);
-      behind.push(n.ok ? Number.parseInt(n.stdout.trim(), 10) || 0 : 0);
-    }
-    const merge = deps.mergeBaseInto || mergeBaseInto;
-    let tip = check.heads[0];
-    for (const [i, d] of missing.entries()) {
-      if (stopping()) { await undo(); return refuse(pausing); }
-      const r = await merge(dir, { feature: info.branch, baseSha: check.heads[i + 1], headSha: tip, baseRef: d.branch, runIdentity: true });
-      if (!r || !r.ok) {
-        await undo();
-        return refuse(`could not take in the work of run ${d.index} (${d.branch}): ${(r && r.kind) || 'failed'}`);
-      }
-      tip = r.to;
-    }
-
-    // D9: the recorded base names the branch this run now builds on; its start never moves.
-    const last = missing.at(-1);
-    const took = missing.map((d, i) => ({ index: d.index, branch: d.branch, pipelineId: d.pipelineId, sha: check.heads[i + 1] }));
-    const patch = (r) => {
-      if (!r) return r;
-      const old = r.source;
-      const oldSha = (r.baseRefs && r.baseRefs[old]) || r.baseSha || null;
-      return { ...r, source: last.branch, sourceFrom: r.sourceFrom || old, tookIn: [...(Array.isArray(r.tookIn) ? r.tookIn : []), ...took],
-        baseRefs: { ...(r.baseRefs || {}), ...(old && oldSha ? { [old]: oldSha } : {}), ...Object.fromEntries(took.map((t) => [t.branch, t.sha])) },
-        baseMerged: { base: last.branch, behind: behind.at(-1), merged: true, ...(onResume ? { onResume: true } : { onAnswer: true }) } };
-    };
-    if (this.state.branch) this.state.branch = patch(this.state.branch);
-    if (this.state.branches?.[key]) this.state.branches[key] = patch(this.state.branches[key]);
-    await this._refreshMergeBases();
-    await this._persist();
-    for (const [i, d] of missing.entries()) {
-      await appendAudit(this.pipeline.dir, baseMovedAudit(d.branch, info.branch, { merged: true, behind: behind[i] }),
-        { meta: this._logMeta({ kind: 'event', source: 'base', by: 'worca' }) }).catch(() => {});
-    }
-    this._log('worktree', 'info', `took in the work of ${missing.map((d) => d.branch).join(', ')} before going on`);
-    return { ok: true, merged: missing.map((d) => ({ index: d.index, branch: d.branch })) };
-  }
-
-  async _mergeLatestOnResume(m, info, base, { onAnswer = false } = {}) {
-    if (!base || base === info.branch || !info.worktreeDir) return;
-    const key = m.projectKey;
-    // Nothing newer to take in (already merged, or no such branch): no WIP commit, no audit line, baseMerged kept.
-    const NOTHING = new Set(['up-to-date', 'no-branch']);
-    const pre = await checkBaseMerge(resolve(m.projectDir), { base, feature: info.branch }).catch(() => null);
-    if (pre && NOTHING.has(pre.status)) return;
-    await this._commitWipForMerge(key, info);
-    const r = await mergeBaseBeforeRun(resolve(m.projectDir), { base, feature: info.branch })
-      .catch((err) => ({ merged: false, status: 'error', behind: 0, files: [], error: err?.message }));
-    if (NOTHING.has(r.status)) return;
-    const status = r.error === 'dirty' ? 'dirty' : r.status;   // mergeBaseInto refused a checkout with uncommitted work
-    const lead = onAnswer ? 'After your answer' : 'Resumed';
-    const moved = baseMovedAudit(base, info.branch, r);
-    const line = moved || (r.merged ? null : `${lead} · could not take in the latest finished work (${status}).`);
-    if (line) await appendAudit(this.pipeline.dir, line, moved ? { meta: this._logMeta({ kind: 'event', source: 'base', by: 'worca' }) } : {}).catch(() => {});
-    const tip = r.merged && r.to ? await commitOf(info.worktreeDir, `${r.to}^2`) : null;
-    const baseMerged = { base, behind: r.behind || 0, merged: !!tip, onResume: true, ...(tip ? {} : { status }) };
-    const patch = (rec) => (rec ? { ...rec, ...(tip ? { baseRefs: { ...(rec.baseRefs || {}), [base]: tip } } : {}), baseMerged } : rec);
-    if (this.state.branch) this.state.branch = patch(this.state.branch);
-    if (this.state.branches?.[key]) this.state.branches[key] = patch(this.state.branches[key]);
-    if (tip) await this._refreshMergeBases();
-    await this._persist();
   }
 
   /**

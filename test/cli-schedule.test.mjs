@@ -276,3 +276,64 @@ test('enforced tags: --after with no --tag checks the tags the chain inherits an
     assert.equal(storedTags('Chain keeps parent'), undefined, 'a default never replaces the inherited tags');
   } finally { writeHomeSettings({}); }
 });
+
+test('worca schedule run-now, cancel and move refuse a run sequence member\'s ticket', async () => {
+  const { createRunSequence, newSequenceId, SEQUENCE_TICKET_REFUSAL } = await import('../src/core/run-sequences.mjs');
+  const s = createRunSequence({ id: newSequenceId(), title: 'Team accounts', projectKey: projectKey(proj), projectDir: proj, sourceBranch: 'main', pr: {},
+    members: ['Seq roles', 'Seq invites'].map((title) => ({ title, request: { projectDir: proj, title, prompt: title }, dependsOn: [] })) });
+  try {
+    for (const m of s.members) {
+      const short = m.ticketId.slice(0, 8);
+      for (const args of [['run-now', short], ['cancel', short], ['move', short, '--at', 'tomorrow 05:00']]) {
+        const r = await run(['schedule', ...args]);
+        assert.equal(r.code, 2, `${args[0]}: ${r.stdout}`);
+        assert.match(r.stderr, new RegExp(SEQUENCE_TICKET_REFUSAL.replace(/[.,]/g, '\\$&')));
+      }
+      assert.equal(getTicket(m.ticketId).status, 'scheduled');
+    }
+    // Show says what the held member does when the run before it ends badly (Δ6).
+    const show = await run(['schedule', 'show', s.members[1].ticketId.slice(0, 8)]);
+    assert.equal(show.code, 0, show.stderr);
+    assert.match(show.stdout, /on error {3}wait for its run sequence/);
+  } finally {
+    for (const m of s.members) getDb().prepare("UPDATE scheduled_runs SET status = 'canceled' WHERE id = ?").run(m.ticketId);
+  }
+});
+
+// 03-6 Δ2: the plan is staged once, when the ticket is made; `--wait` runs from that copy, never the project's file.
+test('--plan with --at --wait: the source edited after the ticket, the run gets the staged text', { timeout: 120000 }, async () => {
+  const { createHash } = await import('node:crypto');
+  const { readFileSync } = await import('node:fs');
+  const { runDirForRow } = await import('../src/core/artifacts.mjs');
+  const { planCopyName } = await import('../src/shared/plan-input.mjs');
+  const staged = '# Wait plan\n\nBuild what this copy says.\n';
+  mkdirSync(join(proj, 'plans'), { recursive: true });
+  writeFileSync(join(proj, 'plans', 'wait.md'), staged);
+  const tmp = join(home, 'wait-tmp');
+  mkdirSync(tmp);
+  const r = await new Promise((res) => {
+    const env = { ...process.env, WORCA_MOCK: '1', WORCA_HOME: home, HOME: home, USERPROFILE: home, TZ: 'Europe/Berlin', TMPDIR: tmp };
+    const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', CLI, '--project', proj, '--plan', 'plans/wait.md',
+      '--workflow', 'auto', '--at', '+2s', '--wait', '--yes', '--mock'], { env, cwd: proj, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = ''; let stderr = ''; let edited = false;
+    child.stdout.on('data', (b) => {
+      stdout += b.toString();
+      if (!edited && /Waiting here/.test(stdout)) { edited = true; writeFileSync(join(proj, 'plans', 'wait.md'), '# Edited later\n\nNot this.\n'); }
+    });
+    child.stderr.on('data', (b) => (stderr += b.toString()));
+    child.on('exit', (code) => res({ code: code ?? 0, stdout, stderr, edited }));
+  });
+  assert.equal(r.code, 0, r.stderr + r.stdout.slice(-600));
+  assert.ok(r.edited, 'the source was edited while the ticket waited');
+  assert.match(r.stdout, /Starting the scheduled run/);
+  // By title, straight from the DB: the busy-home row above left more tickets than listTickets returns.
+  const t = getTicket(getDb().prepare("SELECT id FROM scheduled_runs WHERE title = 'Wait plan'").get().id);
+  assert.equal(t.status, 'fired');
+  const row = getDb().prepare('SELECT * FROM pipelines WHERE id = ?').get(t.pipelineId);
+  const sha = createHash('sha256').update(staged).digest('hex');
+  assert.equal(JSON.parse(row.plan_ref).sha256, sha, 'the plan_ref is the staged text\'s');
+  assert.equal(row.title, 'Wait plan');
+  assert.equal(readFileSync(join(await runDirForRow(row), 'extras', planCopyName(sha)), 'utf8'), staged, 'the run\'s copy is the staged text');
+  const { readdirSync } = await import('node:fs');
+  assert.deepEqual(readdirSync(tmp).filter((n) => n.startsWith('worca-plan-')), [], 'a --wait run stages nothing of its own');
+});

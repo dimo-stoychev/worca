@@ -1,0 +1,167 @@
+/* Chat flow C11, C12: the runs a chat follows, in the widget column (docs/design-system.md › Chat widgets; the square
+   cards of the redesign, 2026-12-09; the tighter cards, 2026-12-11; variant B, tight cards, loose groups, 2026-12-11).
+   Each followed run is a group with no outline, fill, corner or head of its own: it holds the run's card
+   (chat/run-card-view.mjs) and the widgets about that run, 9px in at the sides and 6px apart, with nothing drawn between
+   them, every card 288px wide. The card is a widget card: --panel with a 1px --line-2 line, the one large corner
+   (--r-widget), the cards' soft shadow (--shadow-widget), as tall as what it holds. Its top row is the run's name (the
+   fold button), the chevron and the clock; then the state on one line (the word and its quiet detail), the facts, what
+   the run waits on, the run page's own status line in the cards' colours, and at its foot who works, the newest file as
+   a quiet row and the actions as 40px pills. One accent (--cwg-accent) means now; done is grey, failed is ink. Its
+   checks are cells of their own (.chat-cells): the status line's .rl-cell is scoped to .rl. Tokens only. */
+.chat-run-group{flex:none;display:flex;flex-direction:column;gap:6px;padding:0 9px;}
+/* A docked widget is as wide as the run's card: no inset. It is positioned and later in the tree, so it paints over the
+   shadow of the card above (D14). That shadow reaches about 19px under the card, so most of it lies under the next card
+   and 6px of it shows in the gap; the next card's halo reaches 6px up, to the edge of the card above and no further. */
+.chat-run-group > .chat-widget{margin:0;position:relative;}
+.chat-run-card{flex:none;display:flex;flex-direction:column;min-width:0;box-sizing:border-box;padding:16px 18px;border:1px solid var(--line-2);border-radius:var(--r-widget);background:var(--panel);box-shadow:var(--shadow-widget);color:var(--ink);}
+/* C12: the name takes two lines at most. The row and the fold align to the top, so the chevron, the clock, the mark and
+   the short word stay on a long name's first line: the 13px name and the 12px clock on its 18px line, the 14px chevron
+   2px down (folded, the 20px line holds the 20px mark). */
+.chat-run-top{display:flex;align-items:flex-start;gap:8px;}
+.chat-run-title{flex:1 1 auto;min-width:0;margin:0;font-size:var(--fs-body);line-height:18px;font-weight:500;}
+.chat-run-fold{display:flex;align-items:flex-start;gap:6px;width:100%;min-width:0;padding:0;border:0;border-radius:var(--r-sm);background:none;color:var(--ink-2);font:inherit;text-align:left;cursor:pointer;}
+.chat-run-fold:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+.chat-run-mark{flex:none;display:inline-grid;place-items:center;width:20px;height:20px;}
+.chat-run-name{flex:1 1 auto;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;}
+.chat-run-short{flex:none;margin-left:auto;font-size:var(--fs-meta);font-weight:500;color:var(--ink-2);white-space:nowrap;}
+.chat-run-short[data-tone="ask"]{color:var(--cwg-accent-text);}
+.chat-run-chev{flex:none;margin-top:2px;color:var(--cwg-ink-3);}
+.chat-run-hides{flex:none;font-size:var(--fs-meta);font-weight:400;color:var(--cwg-ink-3);white-space:nowrap;}
+.chat-run-time{flex:none;font-size:var(--fs-meta);line-height:18px;font-weight:500;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap;}
+/* The state, on one line: the word in the large type and, on its baseline, its quiet detail (into main, task 3 of 8),
+   which gives way; where the detail does not fit beside the word, it wraps whole to the line under it and gives way
+   there. Then the facts (PR #1913 · 14 files · +684 −20): one 12px line, the numbers in even widths. */
+.chat-run-state{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px;margin:6px 0 0;}
+.chat-run-word{flex:0 1 auto;min-width:0;font-size:var(--fs-page);line-height:28px;font-weight:600;letter-spacing:-0.02em;color:var(--ink);overflow-wrap:anywhere;}
+.chat-run-word[data-tone="ask"]{color:var(--cwg-accent-ink);}
+.chat-run-sub{flex:0 1 auto;min-width:0;font-size:var(--fs-body);line-height:18px;font-weight:400;letter-spacing:0;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.chat-run-change{margin:2px 0 0;font-size:var(--fs-meta);line-height:18px;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+/* The run page's status line (runs/run-line.css) in the cards' colours: the bubble on the step at work is the accent
+   pill with the step's name alone (no avatar, no task cells: the sub-line counts the tasks), the knob wears a 3px ring of
+   the card, the line's ink never turns green or violet, a parked step and a bubble that stands still (paused, failed,
+   stopped) are grey. The names and the footer are 11px. The painter measures its names in place, so its layout follows. */
+.chat-run-line{min-width:0;margin-top:10px;}
+.chat-run-line:has(> .rl:is([data-tone="done"],[data-tone="review"],[data-tone="merged"])){margin-top:12px;}
+.chat-run-line .rl{--rl-tone:var(--cwg-accent);}
+.chat-run-line .rl:is([data-tone="paused"],[data-tone="stopped"]){--rl-tone:var(--cwg-mid);}
+.chat-run-line .rl[data-tone="failed"]{--rl-tone:var(--ink);}
+.chat-run-line .rl:is([data-tone="review"],[data-tone="merged"]) .rl-ink{background:var(--ink);}
+.chat-run-line .rl-knob,.chat-run-line .rl-dot.is-run{box-shadow:0 0 0 3px var(--panel);}
+.chat-run-line .rl-pill{height:24px;padding:0 10px 0 4px;gap:6px;background:var(--cwg-fill);}
+.chat-run-line .rl-pill .rl-ava{width:16px;height:16px;}
+.chat-run-line .rl-pill.is-cur{padding:0 10px;outline-width:0;}
+.chat-run-line .rl:is([data-tone="running"],[data-tone="asking"]) .rl-pill.is-cur{background:var(--cwg-accent);color:var(--cwg-on-accent);}
+.chat-run-line .rl-pill.is-cur :is(.rl-ava,.rl-cells){display:none;}
+.chat-run-line .rl-nm{font-size:var(--fs-caption);line-height:16px;font-weight:700;}
+.chat-run-line .rl:is([data-tone="running"],[data-tone="asking"]) .rl-pill.is-cur .rl-nm{color:var(--cwg-on-accent);}
+.chat-run-line .rl-rc{background:var(--cwg-accent-bg);color:var(--cwg-accent-text);}
+.chat-run-line .rl-rc.is-last{background:var(--cwg-on-accent);color:var(--cwg-accent);}
+.chat-run-line .rl-arrow{border-color:var(--cwg-accent);color:var(--cwg-accent);}
+.chat-run-line .rl-name,.chat-run-line .rl-foot{font-size:var(--fs-caption);line-height:16px;color:var(--cwg-ink-3);}
+/* The bubble has no halo here (the accent pill is the signal); a glide keeps its own animation. The footer says the
+   next step alone, at the left: the step before is the ink on the line, and a finished line has none to name. */
+.chat-run-line .rl[data-tone] .rl-pill.is-cur:not(.in-l):not(.in-r){box-shadow:none;animation:none;}
+.chat-run-line .rl-foot{justify-content:flex-start;margin-top:6px;}
+.chat-run-line .rl-prev{display:none;}
+.chat-run-line .rl:is([data-tone="done"],[data-tone="review"],[data-tone="merged"]) .rl-foot{display:none;}
+/* A finished run's line has no bubble. In a card the 37px it would stand in go, so the full line sits 12px under the
+   block above it; the zone keeps its own height (the painter's), and the clip keeps its hover slots off the words. */
+.chat-run-line .rl:is([data-tone="done"],[data-tone="review"],[data-tone="merged"]) .rl-zone{margin-top:-37px;clip-path:inset(37px -8px -8px -8px);}
+/* Cells: one per item. Done in ink, at work in the accent (it breathes), waiting in grey, failed an outline in ink. In a
+   run card (the checks of its pull request) they are 30px high, with what the run waits on under them. */
+.chat-cells{display:flex;gap:3px;}
+.chat-cell{flex:1 1 0;height:8px;box-sizing:border-box;border-radius:var(--r-xs);background:var(--line-2);}
+.chat-cell[data-state="done"]{background:var(--ink);}
+.chat-cell[data-state="work"]{background:var(--cwg-accent);animation:chat-cell-breathe 1.6s ease-in-out infinite;}
+.chat-cell[data-state="wait"]{background:var(--cwg-mid);}
+.chat-cell[data-state="failed"]{background:none;border:2px solid var(--ink);}
+@keyframes chat-cell-breathe{0%,100%{opacity:1;}50%{opacity:.4;}}
+.chat-run-strip{margin-top:12px;}
+.chat-run-strip > .chat-cells{gap:4px;}
+.chat-run-strip > .chat-cells > .chat-cell{height:30px;border-radius:var(--r-md);}
+.chat-run-strip-note{margin-top:8px;font-size:var(--fs-caption);line-height:16px;color:var(--cwg-ink-3);}
+.chat-run-strip-note:empty{display:none;}
+/* What the run waits on, above the status line: a 20px round mark ("?" on the accent, "!" on ink, the clock or the
+   pause icon in a ring), a title and a line, two lines each at most. Its action is at the card's foot. */
+.chat-run-wait{display:flex;align-items:flex-start;gap:10px;min-width:0;margin-top:12px;}
+.chat-run-wait-dot{flex:none;display:inline-grid;place-items:center;width:20px;height:20px;box-sizing:border-box;border:2px solid var(--line-2);border-radius:var(--r-pill);color:var(--ink-2);font-size:var(--fs-meta);line-height:1;font-weight:700;}
+.chat-run-wait-dot[data-kind="ask"]{border:0;background:var(--cwg-accent);color:var(--cwg-on-accent);}
+.chat-run-wait-dot[data-kind="failed"]{border:0;background:var(--ink);color:var(--on-ink);}
+.chat-run-wait-words{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;}
+.chat-run-wait-title{font-size:var(--fs-body);line-height:20px;font-weight:600;color:var(--ink);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;}
+.chat-run-wait-text{font-size:var(--fs-meta);line-height:16px;color:var(--ink-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;}
+/* The foot, 8px under the block above: who works (a breathing accent dot, the step's name in ink and what it does, one
+   line), "+N more agents · N tasks wait", the newest file as a quiet list row (a 15px glyph in a 20px slot, its name
+   on one line that gives way in its middle, +N and a chevron; .row-btn's hover), then the actions. */
+.chat-run-foot{display:flex;flex-direction:column;gap:0;min-width:0;margin-top:8px;}
+.chat-run-foot > .chat-run-agent:first-child{margin-top:2px;}
+.chat-run-agent{display:flex;align-items:center;gap:8px;min-width:0;font-size:var(--fs-meta);line-height:20px;color:var(--ink-2);}
+.chat-run-agent-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--cwg-accent);animation:chat-cell-breathe 1.6s ease-in-out infinite;}
+.chat-run-agent.is-idle{opacity:.6;}
+.chat-run-agent.is-idle > .chat-run-agent-dot{background:var(--cwg-mid);animation:none;}
+.chat-run-agent-words{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.chat-run-agent-name{font-weight:600;color:var(--ink);}
+.chat-run-more{padding-left:16px;font-size:var(--fs-caption);line-height:16px;color:var(--cwg-ink-3);}
+.chat-run-file{flex:none;display:flex;align-items:flex-start;gap:10px;min-width:0;min-height:28px;margin-inline:-8px;width:calc(100% + 16px);padding:5px 8px;box-sizing:border-box;border-radius:var(--r-md);background:none;color:var(--ink);font-size:var(--fs-body);line-height:18px;font-weight:500;}
+.chat-run-file-ic{flex:none;margin:1px 2px 0 3px;color:var(--ink-2);}
+.chat-run-file-name{flex:1 1 auto;min-width:0;display:flex;white-space:pre;}
+.chat-run-file-head{min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.chat-run-file-tail{flex:none;}
+.chat-run-file-more{flex:none;font-size:var(--fs-meta);color:var(--cwg-ink-3);}
+.chat-run-file-go{flex:none;margin-top:2px;color:var(--cwg-ink-3);}
+/* The actions: 40px pills, as a widget's buttons are, 6px under the block above (8px under the file row). Open is the
+   raised grey (ink on a failed run); the main action is the accent, at the right, Answer too, with its arrow after its
+   label; View PR is a link. */
+.chat-run-acts{display:flex;gap:6px;min-width:0;margin-top:6px;}
+.chat-run-file:not([hidden]) ~ .chat-run-acts{margin-top:8px;}
+.chat-run-acts > .chat-run-act{flex:1 1 0;min-width:0;height:40px;padding:0 14px;gap:6px;border:0;border-radius:var(--r-pill);background:var(--cwg-fill);color:var(--ink);font-size:var(--fs-body);font-weight:600;}
+.chat-run-acts > .chat-run-act:hover:not(:disabled){background-color:var(--line-2);}
+.chat-run-acts > .chat-run-act-main{flex:1.35 1 0;background:var(--cwg-accent);color:var(--cwg-on-accent);}
+.chat-run-acts > .chat-run-act-main:hover:not(:disabled){background-color:var(--cwg-accent);opacity:.9;}
+.chat-run-act-label{min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.chat-run-act-go{flex:none;display:inline-flex;color:inherit;}
+.chat-run-act-go > .ic{transform:rotate(90deg);}
+.chat-run-card[data-state="failed"] .chat-run-act-open{background:var(--ink);color:var(--on-ink);}
+.chat-run-card[data-state="failed"] .chat-run-act-open:hover:not(:disabled){background-color:var(--ink);opacity:.9;}
+/* Folded (and while the run's facts have not come): a 50px pill, the state's mark, the name in ink on one line (the
+   fold's title holds it whole), the state's short word, +N and the chevron turned. The whole row is the fold button. */
+.chat-run-card:is([data-folded],[data-empty]){min-height:50px;justify-content:center;padding:0 16px 0 14px;border-radius:var(--r-pill);}
+.chat-run-card:is([data-folded],[data-empty]) .chat-run-fold{gap:10px;font-size:var(--fs-body);line-height:20px;font-weight:600;color:var(--ink);}
+.chat-run-card:is([data-folded],[data-empty]) .chat-run-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+/* The avatar of a run's agent in the live strip (chat/live-strip.mjs): the step's own family tint, as .rl-ava draws it. */
+.chat-run-ava{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--blue-bg);color:var(--h-blue-ink);}
+.chat-run-ava.h-flow{background:var(--ink);color:var(--on-ink);}
+.chat-run-ava.h-violet{background:var(--slate-bg);color:var(--slate-ink);}
+.chat-run-ava.h-blue{background:var(--blue-bg);color:var(--h-blue-ink);}
+.chat-run-ava.h-green{background:var(--green-bg);color:var(--h-green-ink);}
+.chat-run-ava.h-red{background:var(--red-bg);color:var(--red-ink);}
+.chat-run-ava.h-peach{background:var(--peach-bg);color:var(--h-peach-ink);}
+.chat-run-ava.h-amber{background:var(--amber-bg);color:var(--amber-ink);}
+.chat-run-ava.h-teal{background:var(--teal-bg);color:var(--teal-ink);}
+.chat-run-ava.h-pink{background:var(--pink-bg);color:var(--pink-ink);}
+.chat-run-ava.h-indigo{background:var(--indigo-bg);color:var(--indigo-ink);}
+.chat-run-ava.h-lime{background:var(--lime-bg);color:var(--lime-ink);}
+.chat-run-ava.h-cocoa{background:var(--cocoa-bg);color:var(--cocoa-ink);}
+.chat-run-ava.h-slate{background:var(--slate-bg);color:var(--slate-ink);}
+/* C19, D22: the live strip where the column has no room (chat/live-strip.mjs): one flat card (--panel,
+   1px --line-2, the 12px corner, no shadow) above the chip, one 40px row button per run at work, three at most, then
+   "+N more". A row is the run's agent (28px here), its title over its words, its cells or round, its time. */
+.chat-live-strip{width:100%;max-width:var(--ask-col-max);margin:0 auto 6px;box-sizing:border-box;display:flex;flex-direction:column;padding:4px;border:1px solid var(--line-2);border-radius:var(--r-lg);background:var(--panel);}
+.chat-live-row{display:flex;align-items:center;gap:8px;width:100%;min-width:0;min-height:40px;padding:4px 8px;box-sizing:border-box;border:0;border-radius:var(--r-md);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;}
+.chat-live-row:hover{background:var(--field);}
+.chat-live-row:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;}
+.chat-live-row > .chat-run-ava{width:28px;height:28px;}
+.chat-live-words{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;}
+.chat-live-title{min-width:0;font-size:var(--fs-body);line-height:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.chat-live-doing{min-width:0;font-size:var(--fs-meta);line-height:16px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.chat-live-row > .chat-cells{flex:0 1 72px;min-width:24px;}
+.chat-live-round{flex:none;display:inline-flex;align-items:center;height:18px;padding:0 6px;box-sizing:border-box;border:1px solid var(--line-2);border-radius:var(--r-xs);font-size:var(--fs-caption);line-height:16px;color:var(--ink-2);white-space:nowrap;}
+.chat-live-time{flex:none;font-size:var(--fs-meta);line-height:16px;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.chat-live-more{padding:2px 8px 4px;font-size:var(--fs-meta);line-height:16px;color:var(--ink-2);}
+/* C19: the chat head's live label: a 28px outlined label (not a control) with the status dot, which pulses peach while
+   agents work (.status-dot.is-pulse, still under reduced motion). */
+.chat-head-live{flex:none;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;box-sizing:border-box;border:1px solid var(--line-2);border-radius:var(--r-sm);font-size:var(--fs-meta);line-height:16px;color:var(--ink);white-space:nowrap;}
+.chat-head-live-text{min-width:0;overflow:hidden;text-overflow:ellipsis;}
+@media (prefers-reduced-motion:reduce){
+.chat-cell[data-state="work"],.chat-run-agent-dot{animation:none;}
+}

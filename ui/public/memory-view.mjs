@@ -10,7 +10,7 @@
 // `mem-*`: `mv-*` belongs to the Models page (models-view.mjs). Every string that came from disk
 // (names, hooks, bodies, reasons) is a textContent / value — never innerHTML.
 
-import { setRunButton } from './icons.mjs';
+import { setRunButton, icon } from './icons.mjs';
 
 function h(doc, tag, cls, text) {
   const n = doc.createElement(tag);
@@ -97,7 +97,7 @@ export function patchRunRefs(root, runInfo, { doc = globalThis.document } = {}) 
   }
 }
 
-const NO_HOST_HINT = 'Register a project on the Projects page to host the global defragment run.';
+export const NO_HOST_HINT = 'Register a project on the Projects page to host the global defragment run.';
 
 /** Settings › Memory's defragment model as the host hint names it — ` with Opus 5.5 · high` — from
  *  the report's `defragModel` ({ model, effort, label, stale } | null). '' when unset, so the unset
@@ -132,7 +132,9 @@ function defragIcon(doc) {
  * and the hint says so, in visible text as well as the title. While a run is live the button stays
  * ENABLED, reads "Open run" (the counters line says it is defragmenting) and carries `data-run-id`: the controller routes to
  * `#running/<id>`. The global host hint also names Settings › Memory's defragment model when one is
- * set (`report.defragModel`, see defragModelPhrase).
+ * set (`report.defragModel`, see defragModelPhrase). The ONE Defragment control is a split: the main half as before, and
+ * ▾ for Schedule… (app.js opens its menu; this module stays listener-free). The caret follows the main half's no-host
+ * state and stays enabled while a run is live (Open run │ ▾).
  */
 export function renderHealthCard(report, { doc = globalThis.document, host = null } = {}) {
   const health = report?.health || {};
@@ -162,7 +164,17 @@ export function renderHealthCard(report, { doc = globalThis.document, host = nul
     setRunButton(btn, 'Defragment');
     if (isGlobal && !host) { btn.disabled = true; btn.title = NO_HOST_HINT; }
   }
-  head.appendChild(btn);
+  const more = h(doc, 'button', 'btn btn-sm btn-icon mem-defrag-more');
+  more.type = 'button';
+  more.setAttribute('aria-haspopup', 'menu');
+  more.setAttribute('aria-expanded', 'false');
+  more.setAttribute('aria-label', 'Defragment options');
+  more.title = 'Defragment options';
+  more.appendChild(icon(doc, 'chevron-down', 14));
+  if (isGlobal && !host) { more.disabled = true; more.title = NO_HOST_HINT; }
+  const split = h(doc, 'div', 'btn-split mini mem-defrag-split');
+  split.append(btn, more);
+  head.appendChild(split);
   card.appendChild(head);
   if (Array.isArray(health.reasons) && health.reasons.length) {
     const ul = h(doc, 'ul', 'mem-reasons');

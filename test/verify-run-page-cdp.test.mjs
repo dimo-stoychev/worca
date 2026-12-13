@@ -24,25 +24,21 @@ test('CI runs it in the cdp job', () => {
   assert.match(ci, /proofs: "[^"\n]*\bverify:run-page\b[^"\n]*"/);
 });
 
-test('it reads six widths, the full page and the chat panel, both themes, live and finished: 48 states', () => {
+test('it reads six widths on the full page (no chat panel since the chat flow\'s C14), both themes, live and finished: 24 states', () => {
   const src = source();
   assert.deepEqual(missing(src, [
     ...[320, 460, 700, 760, 960, 1280].map((w) => [`${w}px`, new RegExp(`\\b${w}\\b`)]),
     ['the full page', /name: 'page'/],
-    ['the panel beside a new chat', /name: 'chat-beside'/],
-    ['the panel as a sheet', /name: 'chat-sheet'/],
-    ['the tool panel\'s Run tab', /name: 'tool-tab'/],
     ['the live page', /running\/\$\{runId\}/],
     ['the saved page', /history\/\$\{pkey\}\/\$\{pid\}/],
-    ['the chat panel', /chat\/new\/run\/\$\{runId\}/],
-    ['the tool tab maximized', /max: true/],
     ['both themes', /\[\s*'light',\s*'dark'\s*\]/],
     ['both states', /\[\s*'live',\s*'finished'\s*\]/],
-    ['48 states', /states === 48/],
+    ['24 states', /states === 24/],
     ['one media call for theme and motion', /Emulation\.setEmulatedMedia[\s\S]*prefers-reduced-motion/],
     ['the drawn default per load', /removeItem\('worca-cc\.run\.showWorkflow'\)/],
     ['the width corrected', /fits\(w, target\)/],
   ]), []);
+  for (const gone of ['chat-beside', 'chat-sheet', 'tool-tab']) assert.ok(!src.includes(gone), `no chat panel host left: ${gone}`);
 });
 
 test('it runs the seven checks on every state, and the switch once', () => {

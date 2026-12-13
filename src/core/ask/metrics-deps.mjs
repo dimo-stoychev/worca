@@ -14,6 +14,8 @@ import { readTeamMetricsPrefs } from '../config.mjs';
 import { projectKey } from '../store.mjs';
 import { findPipelineRowById } from '../artifacts.mjs';
 import { listScopes, readScope } from '../metrics/read.mjs';
+import { labelSharedActors, sharedActorNames } from '../metrics/shared-actors.mjs';
+import { joinPeople } from '../../shared/team-metrics/people.mjs';
 import { aggregate, resolveRange, isGroupBy, tagFilterOf, GROUP_BYS, FILTER_DIMS, RANGES } from '../../shared/team-metrics/aggregate.mjs';
 import {
   enableTeamMetrics, setRecordMyRuns, routeWorkspaceMembers, flushSlug, flushProject, flushAll, metricsEvents,
@@ -98,7 +100,9 @@ export function defaultMetricsDeps({ threadId = null } = {}) {   // eslint-disab
       async read(scope, { range = 'this-month', from = null, to = null, groupBy = 'workflow', filter = {}, refresh = false } = {}) {
         resolveRange(range, { from, to });                     // RangeError before any git
         if (!isGroupBy(groupBy)) throw new RangeError(`unknown groupBy "${groupBy}" (expected ${GROUP_BYS.join(' | ')} | tag:KEY)`);
-        const read = await readScope(scope, { refresh: refresh === true });
+        const raw = await readScope(scope, { refresh: refresh === true });
+        // Display names for `HASH@shared` actors, known from this instance's own runs; never stored.
+        const read = { ...raw, records: joinPeople(labelSharedActors(raw.records, sharedActorNames())) };
         const agg = aggregate(read.records, { range, from, to, groupBy, filter: cleanFilter(filter) });
         return { read, agg };
       },

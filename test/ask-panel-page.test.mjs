@@ -287,11 +287,6 @@ test('Escape closes an open popover (focus back on its trigger), never under a d
   assert.equal(ei.defaultPrevented, false, 'an inert page (under the phone drawer) leaves Escape to the drawer');
   assert.ok(doc.querySelector('.ask-pop-model'), 'the popover under the drawer stays');
   panel.root.removeAttribute('inert');
-  const inPanel = doc.createElement('button');
-  panel.root.querySelector('[data-chat-panel]').appendChild(inPanel);
-  const e1 = key(window, inPanel, 'Escape');
-  assert.equal(e1.defaultPrevented, false, 'a key inside the run panel is the panel\'s (P4)');
-  assert.ok(doc.querySelector('.ask-pop-model'));
   const e2 = key(window, input, 'Escape');
   assert.equal(e2.defaultPrevented, true);
   assert.equal(doc.querySelector('.ask-pop-model'), null);

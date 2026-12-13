@@ -208,3 +208,7 @@ test('readServerSource on a split tree: the server, then every area file in inde
   assert.equal(readServerSource(ui, {}), readServerSource(ui), 'the default still appends the routes');
   rmSync(ui, { recursive: true, force: true });
 });
+
+test('the real parts.json loads: every css, html and dirs entry exists', () => {
+  assert.doesNotThrow(() => readPartsManifest(PUBLIC_DIR));
+});

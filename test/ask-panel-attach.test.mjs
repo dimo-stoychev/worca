@@ -337,13 +337,13 @@ test('a feature block in a user message renders as a sent card that opens in pla
 test('shaped card start composes requirements; a card with a source omits them', async () => {
   const runBodies = [];
   const ctx = await openWithFeatureCard(PROJECT_CARD, runBodies);
-  ctx.doc.querySelector('[data-ask-card-start]').click();
+  ctx.doc.querySelector('.rpc-start').click();
   for (let i = 0; i < 8; i += 1) await ctx.tick();
   assert.deepEqual(runBodies[0]?.requirements, [{ seq: 5 }]);
 
   const sourced = [];
   const ctx2 = await openWithFeatureCard({ ...PROJECT_CARD, source: { plugin: 'p', sourceId: 's', taskId: 't' } }, sourced);
-  ctx2.doc.querySelector('[data-ask-card-start]').click();
+  ctx2.doc.querySelector('.rpc-start').click();
   for (let i = 0; i < 8; i += 1) await ctx2.tick();
   assert.equal(sourced.length, 1);
   assert.equal(Object.hasOwn(sourced[0], 'requirements'), false);
@@ -353,7 +353,7 @@ test('a proposal card Start refused for a live run asks, then resends with confi
   const runBodies = [];
   const busy = { ok: false, status: 409, json: async () => ({ code: 'RUN_IN_PROGRESS', runId: 'run-9', error: 'FEAT-5 "Login flow" already has a run in progress. Start another run anyway?' }) };
   const ctx = await openWithFeatureCard(PROJECT_CARD, runBodies, (n) => (n === 1 ? busy : { ok: true, status: 200, json: async () => ({ runId: 'run-2' }) }));
-  ctx.doc.querySelector('[data-ask-card-start]').click();
+  ctx.doc.querySelector('.rpc-start').click();
   for (let i = 0; i < 8; i += 1) await ctx.tick();
   const dialog = ctx.doc.querySelector('.viewer-modal');
   assert.ok(dialog, 'the person is asked');
@@ -371,12 +371,30 @@ test('Cancel on the live-run question sends nothing more', async () => {
   const runBodies = [];
   const busy = { ok: false, status: 409, json: async () => ({ code: 'RUN_IN_PROGRESS', runId: 'run-9', error: 'busy' }) };
   const ctx = await openWithFeatureCard(PROJECT_CARD, runBodies, () => busy);
-  ctx.doc.querySelector('[data-ask-card-start]').click();
+  ctx.doc.querySelector('.rpc-start').click();
   for (let i = 0; i < 8; i += 1) await ctx.tick();
   [...ctx.doc.querySelectorAll('.viewer-modal button')].find((b) => b.textContent === 'Cancel').click();
   for (let i = 0; i < 8; i += 1) await ctx.tick();
   assert.equal(runBodies.length, 1);
-  assert.match(ctx.doc.querySelector('.ask-card-err').textContent, /cancelled/i);
+  assert.match(ctx.doc.querySelector('.rpc-extra[role="status"]').textContent, /cancelled/i);
+});
+
+// Moved from test/ask-panel-card.test.mjs (05-7, G5): the only pin of collectCardExtras' refusals, now through the card.
+test('a card Start refuses the attachments inline and starts nothing: over 100 MB, or a file that cannot be read', async () => {
+  const runBodies = [];
+  const ctx = await openWithFeatureCard({ ...PROJECT_CARD, attachments: [{ id: 'att_00000001', name: 'big.pdf', bytes: 100 * 1024 * 1024 + 1, kind: 'binary' }] }, runBodies);
+  ctx.doc.querySelector('.rpc-start').click();
+  for (let i = 0; i < 8; i += 1) await ctx.tick();
+  assert.equal(ctx.doc.querySelector('.rpc-extra[role="status"]').textContent, 'attachments exceed 100 MB: remove one');
+  assert.equal(runBodies.length, 0);
+  assert.equal(ctx.doc.querySelector('.rpc-start').getAttribute('aria-disabled'), null, 'the card can be pressed again');
+
+  const runBodies2 = [];
+  const ctx2 = await openWithFeatureCard({ ...PROJECT_CARD, attachments: [{ id: 'att_deadbeef', name: 'gone.md', bytes: 1, kind: 'text' }] }, runBodies2);
+  ctx2.doc.querySelector('.rpc-start').click();
+  for (let i = 0; i < 8; i += 1) await ctx2.tick();
+  assert.equal(ctx2.doc.querySelector('.rpc-extra[role="status"]').textContent, 'could not read attachment gone.md');
+  assert.equal(runBodies2.length, 0);
 });
 
 // ---- one set of features per chat (and New chat), saved with its draft -----------------------------------------

@@ -142,7 +142,6 @@ export function useSharedApp(hooks, options = {}) {
   const copyGlobals = () => {
     const { window } = app;
     window.fetch = recordingFetch;
-    window.__shapeFeatureBurstMs = 0;   // the burst pass fires on the next tick, not after 200 ms
     for (const k of GLOBALS) {
       try { Object.defineProperty(globalThis, k, { value: window[k], configurable: true, writable: true }); } catch { /* read-only */ }
     }

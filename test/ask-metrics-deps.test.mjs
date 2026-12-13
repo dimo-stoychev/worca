@@ -107,3 +107,20 @@ test('route_members over file remotes: the member without a branch gets a marker
   await assert.rejects(applyMetricsChange({ kind: 'bogus' }), (e) => e.code === 'BAD_REQUEST');
   await assert.rejects(applyMetricsChange({ kind: 'record', projectKey: 'zzz-00000000', record: true }), (e) => e.code === 'NOT_FOUND');
 });
+
+test('read() labels an @shared actor with the name that started a run here; the key stays the actor', { skip }, async () => {
+  const { getDb } = await import('../src/core/db.mjs');
+  const { createPipeline } = await import('../src/core/artifacts.mjs');
+  const { sharedPersonKey } = await import('../src/core/metrics/record.mjs');
+  const { id } = await createPipeline(gw, { prompt: 'p', title: 't' });
+  getDb().prepare('UPDATE pipelines SET started_by = ? WHERE id = ?').run('Ada Lovelace', id);
+  const actor = `${sharedPersonKey('Ada Lovelace')}@shared`;
+  await sync.writeOutbox('gateway', makeRecord({ id: 'sh1', project: 'gateway', startedAt: new Date().toISOString(), usd: 4, actor }));
+  await deps.flush({ scope: { kind: 'project', id: gwKey } });
+  const { read, agg } = await deps.read({ kind: 'project', id: gwKey }, { range: 'this-month', groupBy: 'actor' });
+  const rec = read.records.find((r) => r.id === 'sh1');
+  assert.equal(rec.actor, actor);
+  assert.equal(rec.actorName, 'Ada Lovelace');
+  const rows = agg.breakdowns.actor.rows ?? agg.breakdowns.actor;
+  assert.equal(rows.find((r) => r.key === actor).label, 'Ada Lovelace');
+});

@@ -30,6 +30,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--panel);}
   .wx-app .chat-page .ask-composer-row{gap:4px;}
 }
 @media (max-width:360px){ .wx-app .chat-page .ask-composer-row > .ask-meter{display:flex;} }
+/* Ask drops the same parts by the conversation's own width too (the column beside the widgets, container chat-convo):
+   the same answer here. The 340px rule below ties these, so it stays after them. */
+@container chat-convo (max-width:520px){ .wx-app .chat-page .ask-meter-cost{display:inline;} }
+@container chat-convo (max-width:420px){ .wx-app .chat-page .ask-composer-row > .ask-meter{display:flex;} }
 @media (max-width:340px){ .wx-app .chat-page .ask-meter-cost{display:none;} }
 .wx-app .chat-page .ask-composer-row > .ask-scope-btn{max-width:120px;}
 /* Settings in the paired shell: under the head, the same disclosure as the state screens. */

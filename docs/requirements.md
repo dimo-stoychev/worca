@@ -387,7 +387,7 @@ confirm before it starts yours.
 
 **In the chat.** A sent message shows each feature as a card. Click it to read the requirements it carried in place; that text is a
 snapshot from the moment you sent, and does not change when the feature does. If the feature has since been archived or deleted, the card
-says *This feature is no longer available.* A chat proposal card started with **Run** or **Shaper** carries the features of the
+says *This feature is no longer available.* A chat proposal card started with **Start** carries the features of the
 message it answers.
 
 Both entries are behind the `requirements` flag, like the page: with it off the button and `#` are gone, a card says **Requirements
@@ -488,17 +488,3 @@ Worca. Exporting costs nothing: no model is called.
 - On a phone or a narrow window (900 px and narrower) the export dialogs open as full-screen sheets, with **← FEAT-7** to
   go back and the description folded behind **Show all**.
 - Not in this version: epics and "is blocked by" links, reading changes back from Jira, attachments in Jira.
-
-## Shaper's requirements (small runs)
-
-A Shaper run started with the `shaperSmallRuns` flag on keeps its agreed requirements on the feature, not on this page.
-Each requirement is owned by one run, which builds it and has it checked, or confirmed by a person in a named role
-(Product, Engineering, Design, DevOps, Security, Compliance or QA). A person marks a confirmed requirement Met, Not met
-or Dropped; Not met and Dropped need a one-line reason. Ship is one PR or stacked, one PR per run (stacked only with the
-flag off), and is refused with
-`ACCEPTANCE_INCOMPLETE` until each confirmed requirement is marked. With the flag on, it waits for a clean
-Verifier check on record for the exact head it would ship (a feature with no criterion to verify gets a skipped, clean check without a Verifier run) ([Ship](shape-it-first.md#ship)). The feature shows in four places: the Runs list
-group row, the run panel, the Expert run page and the feature page. Its requirements are listed in the run panel, the run
-page and the feature page. With the flag off, a feature that started with it on keeps the marks and their Ship block, but
-those lists go away and no Verifier check starts; see [Off](shape-it-first.md#off). The
-Requirements page is not changed by the flag. See [Small runs](shape-it-first.md#small-runs-shapersmallruns).

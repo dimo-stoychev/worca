@@ -131,7 +131,7 @@ async function boot({ url = 'http://localhost:4317/', runResponse = null, workfl
       return Promise.resolve({ ok: true, status: 200, json: async () => ({ workflows: [...wfList] }) });
     }
     if (path.endsWith('/api/guardrails')) {
-      return Promise.resolve({ ok: true, status: 200, json: async () => ({ guardrails: [{ id: 'permissive', name: 'Permissive' }, { id: 'normal', name: 'Normal' }] }) });
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ guardrails: [{ id: 'permissive', name: 'Permissive' }, { id: 'normal', name: 'Normal' }], default: 'normal' }) });
     }
     if (path.endsWith('/api/workspaces')) {
       return Promise.resolve({ ok: true, status: 200, json: async () => ({ workspaces: [{ id: 'wks-team-00000001', name: 'team', projectPaths: ['/repos/proj', '/repos/lib'], projectKeys: ['proj-00000001', 'lib-00000002'] }] }) });
@@ -190,6 +190,8 @@ async function sendText(window, text) {
 const CARD = { target: 'project', projectKey: 'proj-00000001', projectName: 'proj', projectDir: '/repos/proj', workspaceId: null, workspaceName: null, members: null, workflowId: 'wf_review', workflowName: 'Review only', guardrailsId: 'normal', brief: 'Fix the login bug', title: 'Fix login', sourceBranch: 'dev', featureBranch: 'worca/fix-login', sourceBranchByKey: null, note: 'why', attachments: [] };
 // The two exact-body pins above stay byte-identical: only these two tests carry a pill.
 const ATT_CARD = { ...CARD, attachments: [{ id: 'att_00000001', name: 'notes.md', bytes: 5, kind: 'text' }] };
+// A card with a shaping nudge from before the four-line card: one closed line (plan 05, 05-7).
+const NUDGE = { reason: 'decisions', size: 'large', openDecisions: ['Storage engine'], perspectives: ['qa'], estimates: { asIs: null, shaped: null }, asIsAuto: false };
 const WS_CARD ={ ...CARD, target: 'workspace', projectKey: null, projectName: null, projectDir: null, workspaceId: 'wks-team-00000001', workspaceName: 'team', members: [{ projectKey: 'proj-00000001', projectName: 'proj', projectDir: '/repos/proj' }, { projectKey: 'lib-00000002', projectName: 'lib', projectDir: '/repos/lib' }], sourceBranch: '', sourceBranchByKey: { 'lib-00000002': 'release' } };
 
 async function openCard(ctx, card) {
@@ -204,28 +206,30 @@ test('ui-ask-card: Start posts the §9.4 body from inside the app; the page does
   const ctx = await boot();
   await openCard(ctx, CARD);
   const before = ctx.window.location.hash;
-  ctx.window.document.querySelector('[data-ask-card-start]').click();
+  ctx.window.document.querySelector('.rpc-card .rpc-start').click();
   await settle(ctx.window, 6);
   assert.equal(ctx.runBodies.length, 1);
+  // The card names no guardrails (Normal is not a pick): the server takes the install's default.
   assert.deepEqual(ctx.runBodies[0], {
-    projectDir: '/repos/proj', prompt: 'Fix the login bug', workflowId: 'wf_review', guardrailsId: 'normal',
+    projectDir: '/repos/proj', prompt: 'Fix the login bug', workflowId: 'wf_review',
     title: 'Fix login', sourceBranch: 'dev', featureBranch: 'worca/fix-login', mock: false,
     askThreadId: TID, askCardId: 'card_00000001',
   });
   assert.equal(ctx.window.location.hash, before, 'beginRun is never called — no navigation');
-  // the flip frame renders the started link
+  // the flip frame turns the card into its one line with View run (plan 05, C10)
   ctx.recv({ type: 'ask-card', block: { kind: 'card', id: 'card_00000001', state: 'started', runId: 'run-uuid-1', card: CARD }, threadId: TID, messageId: MID, seq: 3 });
   await settle(ctx.window);
-  assert.ok(ctx.window.document.querySelector('.ask-card a[href="#running/run-uuid-1"]'));
+  assert.ok(ctx.window.document.querySelector('.rpc-card .rpc-line[data-line="started"]'));
+  assert.equal(ctx.window.document.querySelector('.rpc-card .rpc-line-act').textContent, 'View run');
 });
 
-test('ui-ask-card: a 403 stays on the editable card with the error inline', async () => {
+test('ui-ask-card: a 403 stays on the proposal card with the error inline', async () => {
   const ctx = await boot({ runResponse: { ok: false, status: 403, json: async () => ({ error: 'total cost limit reached' }) } });
   await openCard(ctx, CARD);
-  ctx.window.document.querySelector('[data-ask-card-start]').click();
+  ctx.window.document.querySelector('.rpc-card .rpc-start').click();
   await settle(ctx.window, 6);
-  assert.equal(ctx.window.document.querySelector('.ask-card-err').textContent, 'total cost limit reached');
-  assert.ok(ctx.window.document.querySelector('.ask-card-brief'), 'still editable');
+  assert.equal(ctx.window.document.querySelector('.rpc-card .rpc-extra').textContent, 'total cost limit reached');
+  assert.equal(ctx.window.document.querySelector('.rpc-card .rpc-start').textContent, 'Start', 'still the proposal, Start again');
 });
 
 test('ui-ask-card: a 409 sync refusal asks once — the remote choice resends with syncPolicy, Cancel posts nothing more (#527)', async () => {
@@ -235,7 +239,7 @@ test('ui-ask-card: a 409 sync refusal asks once — the remote choice resends wi
         members: [{ projectKey: 'proj-00000001', base: 'dev', remote: 'origin', ahead: 1, behind: 2 }] };
       const ctx = await boot({ runResponse: (n) => (n === 1 ? { ok: false, status: 409, json: async () => refusal } : null) });
       await openCard(ctx, CARD);
-      ctx.window.document.querySelector('[data-ask-card-start]').click();
+      ctx.window.document.querySelector('.rpc-card .rpc-start').click();
       await settle(ctx.window, 6);
       const go = [...ctx.window.document.querySelectorAll('.sync-modal button')].find((b) => b.textContent === 'Start from origin/dev');
       assert.ok(go, 'the refusal card offers the remote start');
@@ -244,47 +248,47 @@ test('ui-ask-card: a 409 sync refusal asks once — the remote choice resends wi
       assert.equal(ctx.runBodies.length, 2);
       assert.equal(ctx.runBodies[1].syncPolicy, 'origin');
       assert.equal('syncBeforeStart' in ctx.runBodies[1], false, 'the project default applies');
-      assert.equal(ctx.window.document.querySelector('.ask-card-err').textContent, '');
+      assert.equal(ctx.window.document.querySelector('.rpc-card .rpc-extra').textContent, 'why', 'no error line: the note of the card');
     } },
     { name: 'ui-ask-card: cancelling the sync refusal posts nothing more and says so (#527)', run: async () => {
       const refusal = { code: 'sync-fetch-failed', error: 'offline', options: ['last-fetch', 'cancel'], fetchKind: 'network',
         members: [{ projectKey: 'proj-00000001', base: 'dev', remote: 'origin', fetchKind: 'network' }] };
       const ctx = await boot({ runResponse: () => ({ ok: false, status: 409, json: async () => refusal }) });
       await openCard(ctx, CARD);
-      ctx.window.document.querySelector('[data-ask-card-start]').click();
+      ctx.window.document.querySelector('.rpc-card .rpc-start').click();
       await settle(ctx.window, 6);
       const cancel = [...ctx.window.document.querySelectorAll('.sync-modal button')].find((b) => b.textContent === 'Cancel');
       cancel.click();
       await settle(ctx.window, 6);
       assert.equal(ctx.runBodies.length, 1);
-      assert.equal(ctx.window.document.querySelector('.ask-card-err').textContent, 'Start cancelled.');
+      assert.equal(ctx.window.document.querySelector('.rpc-card .rpc-extra').textContent, 'Start cancelled.');
     } },
   ]);
 });
 
-test('ui-ask-card: Not now dismisses; the flip renders the stub', async () => {
+test('ui-ask-card: Decline dismisses; the flip renders the Declined line with Undo', async () => {
   const ctx = await boot();
   await openCard(ctx, CARD);
-  ctx.window.document.querySelector('[data-ask-card-dismiss]').click();
+  ctx.window.document.querySelector('.rpc-card .rpc-decline').click();
   await settle(ctx.window, 4);
   assert.ok(ctx.calls.some((c) => c.url.includes(`/cards/card_00000001`) && c.opts.method === 'POST'));
   ctx.recv({ type: 'ask-card', block: { kind: 'card', id: 'card_00000001', state: 'dismissed', card: CARD }, threadId: TID, messageId: MID, seq: 3 });
   await settle(ctx.window);
-  assert.ok(ctx.window.document.querySelector('.ask-card-stub'));
+  assert.equal(ctx.window.document.querySelector('.rpc-card .rpc-line-word').textContent, 'Declined');
+  assert.equal(ctx.window.document.querySelector('.rpc-card .rpc-line-act').textContent, 'Undo');
 });
 
-test('ui-ask-card: Open in New Pipeline prefills the form — project fields, or the workspace + member source overrides', async () => {
+test('ui-ask-card: Advanced prefills the form — project fields, or the workspace + member source overrides', async () => {
   await checkRows([
-    { name: 'ui-ask-card: Open in New Pipeline prefills the project form with the source forced to prompt', run: async () => {
+    { name: 'ui-ask-card: Advanced prefills the project form with the source forced to prompt', run: async () => {
       const ctx = await boot();
       await openCard(ctx, CARD);
-      ctx.window.document.querySelector('.ask-card-brief').value = 'edited before handoff';
-      ctx.window.document.querySelector('[data-ask-card-open-np]').click();
+      ctx.window.document.querySelector('.rpc-card .rpc-adv').click();
       await settle(ctx.window, 8); // the async applier awaits workflows/guardrails/branches
       const doc = ctx.window.document;
       assert.equal(ctx.window.location.hash, '#new');
       assert.equal(doc.querySelector('section[data-view="chat"]').classList.contains('hidden'), true, 'New run replaced the Chat page');
-      assert.equal(doc.querySelector('#prompt').value, 'edited before handoff');
+      assert.equal(doc.querySelector('#prompt').value, 'Fix the login bug');
       assert.equal(doc.querySelector('#title').value, 'Fix login');
       assert.equal(doc.querySelector('#workflowSelect').value, 'wf_review');
       assert.equal(doc.querySelector('#guardrailsSelect').value, 'normal');
@@ -293,10 +297,10 @@ test('ui-ask-card: Open in New Pipeline prefills the form — project fields, or
       assert.equal(doc.querySelector('#advanced-config').open, true);
       assert.equal(doc.querySelector('#prompt-pane').classList.contains('hidden'), false, 'prompt source visible');
     } },
-    { name: 'ui-ask-card: Open in New Pipeline for a workspace card selects the workspace and the member overrides', run: async () => {
+    { name: 'ui-ask-card: Advanced for a workspace card selects the workspace and the member overrides', run: async () => {
       const ctx = await boot();
       await openCard(ctx, WS_CARD);
-      ctx.window.document.querySelector('[data-ask-card-open-np]').click();
+      ctx.window.document.querySelector('.rpc-card .rpc-adv').click();
       await settle(ctx.window, 10);
       const doc = ctx.window.document;
       assert.equal(ctx.window.location.hash, '#new');
@@ -314,10 +318,10 @@ test('ui-ask-card: a workspace card Start posts the workspace §9.4 body from in
   // Captured before the click: a bare '#running' is normalized to '#runs' now, so comparing
   // against either literal would pass even if Start navigated somewhere.
   const before = ctx.window.location.hash;
-  ctx.window.document.querySelector('[data-ask-card-start]').click();
+  ctx.window.document.querySelector('.rpc-card .rpc-start').click();
   await settle(ctx.window, 6);
   assert.deepEqual(ctx.runBodies[0], {
-    workspaceId: 'wks-team-00000001', prompt: 'Fix the login bug', workflowId: 'wf_review', guardrailsId: 'normal',
+    workspaceId: 'wks-team-00000001', prompt: 'Fix the login bug', workflowId: 'wf_review',
     title: 'Fix login', featureBranch: 'worca/fix-login', sourceBranchByKey: { 'lib-00000002': 'release' },
     mock: false, askThreadId: TID, askCardId: 'card_00000001',
   });
@@ -326,11 +330,11 @@ test('ui-ask-card: a workspace card Start posts the workspace §9.4 body from in
 
 test('ui-ask-card: the handoff owns the extras list — card pills arrive, a stale earlier pick is cleared', async () => {
   await checkRows([
-    { name: 'ui-ask-card: Open in New Pipeline carries the attachment pills into the extras file list', run: async () => {
+    { name: 'ui-ask-card: Advanced carries the attachment pills into the extras file list', run: async () => {
       const ctx = await boot();
       await openCard(ctx, ATT_CARD);
-      await settle(ctx.window, 4);                       // the lane loaded
-      ctx.window.document.querySelector('[data-ask-card-open-np]').click();
+      await settle(ctx.window, 4);
+      ctx.window.document.querySelector('.rpc-card .rpc-adv').click();
       await settle(ctx.window, 12);                      // attachment fetch → prefill → view switch
       assert.equal(ctx.window.location.hash, '#new');
       const pills = [...ctx.window.document.querySelectorAll('#extrasPills .extra-pill .extra-pill-name')].map((p) => p.textContent);
@@ -347,7 +351,7 @@ test('ui-ask-card: the handoff owns the extras list — card pills arrive, a sta
       assert.deepEqual([...doc.querySelectorAll('#extrasPills .extra-pill-name')].map((p) => p.textContent), ['stale.md']);
       await openCard(ctx, CARD);                         // CARD carries no attachments
       await settle(ctx.window, 4);
-      doc.querySelector('[data-ask-card-open-np]').click();
+      doc.querySelector('.rpc-card .rpc-adv').click();
       await settle(ctx.window, 12);
       assert.equal(ctx.window.location.hash, '#new');
       assert.deepEqual([...doc.querySelectorAll('#extrasPills .extra-pill-name')].map((p) => p.textContent), [],
@@ -358,112 +362,18 @@ test('ui-ask-card: the handoff owns the extras list — card pills arrive, a sta
   ]);
 });
 
-test('ui-ask-card: with "Save as project defaults" on, Start from inside the app writes the lane edits, then posts the §9.4 body + title + extras', async () => {
+test('ui-ask-card: in the real app a card with a nudge or a shape is one closed line, no button — the form is gone (05-7)', async () => {
   const ctx = await boot();
-  await openCard(ctx, ATT_CARD);
-  await settle(ctx.window, 8);
+  await openCard(ctx, { ...CARD, nudge: NUDGE });
+  ctx.recv({ type: 'ask-card', block: { kind: 'card', id: 'card_00000002', state: 'proposed', card: { ...CARD, shape: { lead: 'qa', perspectives: [] }, title: 'Second' } }, threadId: TID, messageId: MID, seq: 3 });
+  await settle(ctx.window, 6);
   const doc = ctx.window.document;
-  const before = ctx.window.location.hash;
-  const sel = doc.querySelector('.ask-rp-tile[data-node-id="n_impl"] .ask-rp-model');
-  assert.ok(sel, 'lane rendered inside the app');
-  const sw = doc.querySelector('.ask-rp-lane [data-ctl="saveDefaults"]');
-  sw.checked = true;
-  sw.dispatchEvent(new ctx.window.Event('change', { bubbles: true }));
-  sel.value = 'claude-haiku-4-5';
-  sel.dispatchEvent(new ctx.window.Event('change', { bubbles: true }));
-  doc.querySelector('[data-ask-card-start]').click();
-  await settle(ctx.window, 10);
-  const pathOf = (u) => u.split('?')[0].replace(/^https?:\/\/[^/]+/, '');
-  const seq = ctx.calls
-    .filter((c) => (c.opts.method || 'GET').toUpperCase() !== 'GET' && ['/api/config', '/api/run'].includes(pathOf(c.url)))
-    .map((c) => `${c.opts.method.toUpperCase()} ${pathOf(c.url)}`);
-  assert.deepEqual(seq, ['PATCH /api/config', 'POST /api/run']);
-  assert.equal(ctx.runBodies[0].title, 'Fix login');
-  assert.deepEqual(ctx.runBodies[0].extras, [{ name: 'notes.md', dataBase64: 'aGVsbG8=' }]);
-  assert.equal(ctx.window.location.hash, before, 'the page does not navigate');
-});
-
-const listCalls = (ctx) => ctx.calls.filter((c) => c.url.split('?')[0].endsWith('/api/workflows')).length;
-
-test('ui-ask-card: a card built after a workflow was saved refetches the lists — the select shows the new id and the lane loads it', async () => {
-  const workflows = [{ id: 'wf_default', name: 'Default' }, { id: 'wf_review', name: 'Review only' }];
-  const ctx = await boot({ workflows });
-  await openCard(ctx, CARD);
-  const first = listCalls(ctx);
-  assert.ok(first >= 1, 'the first card loaded the lists');
-  // The workflow card saved a row seconds later; the panel-lifetime cache never saw it.
-  workflows.push({ id: 'wf_implement-review', name: 'Implement + review' });
-  ctx.recv({ type: 'ask-card', block: { kind: 'card', id: 'card_00000002', state: 'proposed', card: { ...CARD, workflowId: 'wf_implement-review', workflowName: 'Implement + review', title: 'Second' } }, threadId: TID, messageId: MID, seq: 3 });
-  await settle(ctx.window, 6);
-  assert.equal(listCalls(ctx), first + 1, 'the second card fetched /api/workflows again');
-  const cards = [...ctx.window.document.querySelectorAll('.ask-card.ask-rp')];
-  assert.equal(cards.length, 2);
-  const second = cards[1];
-  assert.equal(second.querySelector('.ask-card-workflow').value, 'wf_implement-review');
-  assert.ok(ctx.calls.some((c) => c.url.split('?')[0].endsWith('/api/workflows/wf_implement-review')), 'the lane loaded the proposed workflow');
-  assert.ok(second.querySelector('.ask-rp-agents'), 'the lane rendered its agents');
-  assert.equal(second.querySelector('.ask-card-err').textContent, '');
-  assert.equal(second.querySelector('[data-ask-card-start]').disabled, false);
-  second.querySelector('[data-ask-card-start]').click();
-  await settle(ctx.window, 6);
-  assert.equal(ctx.runBodies.length, 1);
-  assert.equal(ctx.runBodies[0].workflowId, 'wf_implement-review');
-});
-
-test('ui-ask-card: a proposed workflowId no list serves fails loudly — inline error, no substitute selected, Start inert until the user picks', async () => {
-  const ctx = await boot();
-  await openCard(ctx, { ...CARD, workflowId: 'wf_ghost', workflowName: 'Ghost' });
-  const card = ctx.window.document.querySelector('.ask-card.ask-rp');
-  const sel = card.querySelector('.ask-card-workflow');
-  const start = card.querySelector('[data-ask-card-start]');
-  assert.equal(card.querySelector('.ask-card-err').textContent, 'Workflow wf_ghost is not available: pick one');
-  assert.equal(sel.value, '', 'no other option is silently selected');
-  assert.deepEqual([...sel.options].map((o) => o.value), ['wf_default', 'wf_review'], 'the served list is still offered');
-  assert.equal(start.disabled, true);
-  assert.equal(card.querySelector('.ask-rp-lane-msg').textContent, 'Could not load agent settings.', 'the lane never loads a substitute');
-  start.click();
-  await settle(ctx.window, 6);
-  assert.equal(ctx.runBodies.length, 0, 'Start posts nothing while the proposed workflow is missing');
-  sel.value = 'wf_review';
-  sel.dispatchEvent(new ctx.window.Event('change', { bubbles: true }));
-  await settle(ctx.window, 6);
-  assert.equal(card.querySelector('.ask-card-err').textContent, '', 'the pick clears the error');
-  assert.equal(start.disabled, false);
-  assert.ok(card.querySelector('.ask-rp-agents'), 'the lane loaded the picked workflow');
-  start.click();
-  await settle(ctx.window, 6);
-  assert.equal(ctx.runBodies.length, 1);
-  assert.equal(ctx.runBodies[0].workflowId, 'wf_review', 'Start posts the id the USER picked, never a fallback');
-});
-
-test('ui-ask-card: a sameAsSource card shows the checkbox on, disables the feature input, and Start posts the flag', async () => {
-  const ctx = await boot();
-  await openCard(ctx, { ...CARD, sameAsSource: true });
-  const doc = ctx.window.document;
-  assert.equal(doc.querySelector('.ask-card-same-source').checked, true);
-  assert.equal(doc.querySelector('.ask-card-feature').disabled, true);
-  doc.querySelector('[data-ask-card-start]').click();
-  await settle(ctx.window, 6);
-  assert.equal(ctx.runBodies[0].sameAsSource, true);
-  assert.equal('featureBranch' in ctx.runBodies[0], false);
-});
-
-test('ui-ask-card: by default Start sends the lane edit as THIS run\'s overlay and writes no project config', async () => {
-  const ctx = await boot();
-  await openCard(ctx, ATT_CARD);
-  await settle(ctx.window, 8);
-  const doc = ctx.window.document;
-  const sel = doc.querySelector('.ask-rp-tile[data-node-id="n_impl"] .ask-rp-model');
-  sel.value = 'claude-haiku-4-5';
-  sel.dispatchEvent(new ctx.window.Event('change', { bubbles: true }));
-  doc.querySelector('[data-ask-card-start]').click();
-  await settle(ctx.window, 10);
-  const pathOf = (u) => u.split('?')[0].replace(/^https?:\/\/[^/]+/, '');
-  const seq = ctx.calls
-    .filter((c) => (c.opts.method || 'GET').toUpperCase() !== 'GET' && ['/api/config', '/api/run'].includes(pathOf(c.url)))
-    .map((c) => `${c.opts.method.toUpperCase()} ${pathOf(c.url)}`);
-  assert.deepEqual(seq, ['POST /api/run']);
-  assert.equal(ctx.runBodies[0].overlay.nodes.n_impl.model, 'claude-haiku-4-5');
+  const stubs = [...doc.querySelectorAll('.ask-card-stub')].map((n) => n.textContent);
+  assert.deepEqual(stubs, ['Not available any more · Fix login', 'Not available any more · Second']);
+  for (const n of doc.querySelectorAll('.ask-card-stub')) assert.equal(n.querySelector('button'), null);
+  assert.equal(doc.querySelector('.rpc-card'), null);
+  assert.equal(doc.querySelector('.ask-card.ask-rp'), null);
+  assert.equal(ctx.runBodies.length, 0);
 });
 
 const DRAFT_CARD = { type: 'agent-draft', sessionId: null, docToken: null, then: null,
@@ -577,8 +487,8 @@ test('ui-ask-card: a card from a preset says so, and Start posts presetId with t
   const ctx = await boot();
   await openCard(ctx, { ...CARD, preset });
   const doc = ctx.window.document;
-  assert.match(doc.querySelector('.ask-card-preset').textContent, /From preset Quick fix/);
-  doc.querySelector('[data-ask-card-start]').click();
+  assert.ok([...doc.querySelectorAll('.rpc-card .rpc-chips [role="listitem"], .rpc-card .rpc-chips > *')].some((c) => /Preset Quick fix/.test(c.textContent)), 'the preset chip');
+  doc.querySelector('.rpc-card .rpc-start').click();
   await settle(ctx.window, 6);
   const body = ctx.runBodies.at(-1);
   assert.equal(body.presetId, 'rp_aaaaaaaaaaaa');

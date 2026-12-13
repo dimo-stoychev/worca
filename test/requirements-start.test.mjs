@@ -609,7 +609,8 @@ test('a start without files sends no extrasFiles key; a request body cannot hand
   const f = readyFeature();
   await call('POST', `/api/requirements/${f.seq}/start`, { extrasFiles: [{ name: 'x', path: projDir }], _extrasPaths: [projDir] });
   assert.equal('extrasFiles' in calls[0].opts, false);
-  assert.deepEqual(Object.keys(calls[0].opts).sort(), ['runId', 'startedBy']);
+  assert.deepEqual(Object.keys(calls[0].opts).sort(), ['runId', 'startedBy', 'startedBySource']);
+  assert.equal(calls[0].opts.startedBySource, 'local', 'the source of the request\'s identity');
   assert.deepEqual(latestStart(f.seq).files, []);
 });
 

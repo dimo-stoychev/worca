@@ -17,7 +17,7 @@
 // would make getDb() async and break the synchronous data layer.
 
 import { createRequire } from 'node:module';
-import { mkdirSync, existsSync } from 'node:fs';
+import { mkdirSync, existsSync, rmSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { worcaHome } from './projects.mjs';
 import { maybeMigrateFromFs } from './migrate-fs-to-db.mjs';
@@ -34,6 +34,10 @@ import { GRAPH_ARCHITECTURE_WORKFLOW, architectureGraphFingerprint, ARCHITECTURE
   from './graph/architecture-workflow.mjs';
 import { GRAPH_PROMO_VIDEO_WORKFLOW, promoVideoGraphFingerprint, PROMO_VIDEO_SHIPPED_FINGERPRINTS }
   from './graph/promo-video-workflow.mjs';
+import { GRAPH_BUILD_PLAN_WORKFLOW, buildPlanGraphFingerprint, BUILD_PLAN_SHIPPED_FINGERPRINTS }
+  from './graph/build-plan-workflow.mjs';
+import { GRAPH_SHAPER_WORKFLOW, shaperGraphFingerprint, SHAPER_SHIPPED_FINGERPRINTS }
+  from './graph/shaper-workflow.mjs';
 
 const _require = createRequire(import.meta.url);
 let _DatabaseSync; // cached node:sqlite DatabaseSync ctor (lazy-loaded once)
@@ -66,7 +70,7 @@ const OPEN_BACKOFF_MS = 15;
 /** Latest schema version. Bump + append a new migration step when the DDL grows.
  *  Exported so migration tests assert "reached the module's current version"
  *  instead of hardcoding the number — a schema bump then touches no test file. */
-export const SCHEMA_VERSION = 112;
+export const SCHEMA_VERSION = 118;
 
 /** store_meta row holding the install's default guardrail set id (JSON string). */
 export const GUARDRAILS_DEFAULT_META_KEY = 'guardrails:default';
@@ -865,9 +869,7 @@ const INCREMENTAL_COLUMNS = {
                             policy_state: 'TEXT',     // v32: team-policy run state (JSON: home, sha, overrides, exceeded, deviations, reason)
                             human_hours: 'REAL NOT NULL DEFAULT 0',     // v33: Σ pipeline_steps.human_hours (money-saved design §6)
                             started_by: 'TEXT',   // v36: who started the run (identity.mjs; NULL = before attribution)
-                            // Shaper D28, no version of their own (-4-slices owns v57); reconcileSchema adds them
-                            shape_stats: 'TEXT',  // JSON: the shaped run's measurements; NULL = not a shaped run
-                            run_size: 'TEXT',     // small|medium|large from the run's changed lines/files; NULL = unknown
+                            started_by_source: 'TEXT', // v118 (dev's v113): the identity source that named started_by (access|header|operator|local; NULL = unknown)
                             review_stats: 'TEXT', // #990 s6, no version of its own: JSON RunSummary of src/shared/review/quality.mjs; NULL = no role reviews
                             // The run clock, no version of their own; reconcileSchema adds them
                             elapsed_ms: 'INTEGER NOT NULL DEFAULT 0',   // folded elapsed ms; 0 with a NULL elapsed_since = no figure (an old run)
@@ -875,6 +877,7 @@ const INCREMENTAL_COLUMNS = {
                             run_setup: 'TEXT',  // v62 (#712): the run's normalized setup (src/shared/run-presets.mjs keys, full picks); NULL = before v62, a CLI start, a scan, or a No-project run started before Rerun
                             deleted_at: 'TEXT',   // v65: Delete (runs redesign §3.2) keeps an anonymised row for Statistics
                             pr_verdict: 'TEXT',   // v65: the PR chip's CI verdict (JSON), runs redesign §2.1a
+                            pr_base: 'TEXT',      // no version of its own: the branch the recorded PR merges into; NULL = never read (pr-base.mjs reads it for a stack's last merged PR)
                             release_version: 'TEXT',  // v66 (Shaper s4): the Ship it dialog's draft release tag; NULL = none
                             release_target: 'TEXT',   // v66: the branch the tag points at (the PR's base)
                             release_at: 'TEXT',       // v66: when the draft release was claimed (set once; never cleared)
@@ -884,6 +887,7 @@ const INCREMENTAL_COLUMNS = {
                             finished_at: 'TEXT',      // v100: when the run first reached done (set once, a rename never moves it); NULL = not done yet or before v100, readers use COALESCE(finished_at, updated_at)
                             credit_key: 'TEXT',       // v100: the run's level-credit key, written once credit is booked; NULL = none
                             rerun_of: 'TEXT',         // Rerun, no version of its own: the id of the run this one was copied from (set at insert, never changed); NULL = not a rerun
+                            plan_ref: 'TEXT',         // plan 03: the plan the run was given (JSON PlanRef, src/shared/plan-input.mjs); NULL = none
                             extras_names: 'TEXT',     // Rerun: JSON array of the basenames of the files attached at the start (archive wipes the artifacts rows); NULL = before this column (an archived run's attachments are then unknown); '[]' = none attached
                             is_test: 'INTEGER' },     // v103 (workflow tests D21/D22): 1 = a test try, hidden from lists, Statistics, metrics; NULL = a normal run
   pipeline_steps:         { session_id: 'TEXT', skills: 'TEXT', graphify_count: 'INTEGER',
@@ -900,7 +904,8 @@ const INCREMENTAL_COLUMNS = {
   config_workflow_nodes:  { ask_questions: 'INTEGER', subagent_model: 'TEXT',   // v25: sub-agent model policy
                             roles: 'TEXT',     // v84: JSON { roleKey: { model?, effort?, engine? } }, a role-review node's per-role picks; NULL = none
                             engine: 'TEXT' },  // v108 (per-step harness): the harness the node's pick pins; NULL = none (the run's)
-  ask_run_links:          { comment_ids: 'TEXT' },        // v22: JSON array of dc_ ids pending at launch
+  ask_run_links:          { comment_ids: 'TEXT',          // v22: JSON array of dc_ ids pending at launch
+                            origin: 'TEXT' },             // v111 (plan 06): where the link came from: card | sequence | track | feature | fix; NULL = track
   artifacts:              { step_key: 'TEXT', node_id: 'TEXT', cycle: 'INTEGER', created_at: 'TEXT' }, // per-step attribution
   ask_attachments:        { kind: "TEXT NOT NULL DEFAULT 'text'",  // v27: text | image | binary (#398)
                             mime: 'TEXT',                 // v27: sniffed mime; NULL on pre-v27 rows (= text)
@@ -924,28 +929,10 @@ const INCREMENTAL_COLUMNS = {
                             archived_at: 'TEXT',     // v75 (#948 s2): when the chat was archived; NULL = not archived
                             pinned_at: 'TEXT',       // v75 (#948 s2): when the chat was pinned; NULL = not pinned
                             group_id: 'TEXT',        // v76 (#948 s3): the chat's topic group (ask_chat_groups.id); NULL = ungrouped
-                            active_design_id: 'TEXT' },  // v110: the chat's active design (designs.id); NULL = its newest design
-  shape_features:         { ship_mode: 'TEXT',        // v58 (D24): 'stacked' | 'one'; NULL = not shipped
-                            ship_pr_url: 'TEXT',      // v58: the one PR (mode 'one'); NULL otherwise
-                            shipped_at: 'TEXT',       // v58: when Ship as ran
-                            ship_closed: 'INTEGER',   // v66 (Shaper s4): drafts the one PR closed; NULL = unknown
-                            release_version: 'TEXT',  // v66 (Shaper s4): the draft release's tag chosen at Ship; NULL = none
-                            release_target: 'TEXT',   // v66: the branch the tag points at (the feature's base)
-                            release_at: 'TEXT',       // v66: when the draft release was claimed (set once; never cleared)
-                            release_url: 'TEXT',      // v66: the draft release's URL
-                            release_error: 'TEXT',    // v66: why creating it failed (not retried)
-                            pr_open: 'TEXT',          // v87: the feature's PR-when-done choice, saved at outline approval; NULL = before v87 (reads as none)
-                            pr_slices: 'TEXT',        // v87: 'each' | 'one'
-                            pr_source: 'TEXT',        // v87: JSON { open, slices } — where the values came from
-                            pr_outcome: 'TEXT',       // v87: JSON outcome of the automatic one-PR attempt; NULL = none yet
-                            care: "TEXT NOT NULL DEFAULT 'balanced'",           // v106 (Shaper small runs A2): the feature's Care position, 'lean' | 'balanced' | 'thorough'
-                            care_chosen_by: "TEXT NOT NULL DEFAULT 'default'",  // v106 (Shaper small runs A2): who chose it, 'default' | 'person' (the person is created_by)
-                            care_worca_pick: 'TEXT',  // v106 (Shaper small runs A2): the position Worca suggested; NULL = no pick
-                            requirement_kinds: 'TEXT' },   // v106 (Shaper small runs A2): JSON { 'R-po-1': {kind:'owned'} | {kind:'confirmed', role} }; NULL = every requirement owned by its run
-  shape_feature_slices:   { draft_pr_url: 'TEXT',      // v58 (D24): the PR openSliceDraft opened as a draft
-                            kind: 'TEXT' },            // v67 (Shaper s5): 'extra' | 'follow-up' (appendFeatureRun); NULL = from the outline
-  pipeline_events:        { actor: 'TEXT',              // v38: who did it (identity.mjs actor); NULL = the run itself / before attribution
-                            meta: 'TEXT' },             // v109 (Shaper D7): the log record {v, kind, by, source, run, qid?, facts?}; NULL = before the record / an unmarked run
+                            active_design_id: 'TEXT',  // v110: the chat's active design (designs.id); NULL = its newest design
+                            widgets: 'TEXT',    // v112 (chat widgets): the chat's widget column (JSON, src/core/chat-widgets/store.mjs); NULL = none
+                            read_outside: 'TEXT' },  // v117 (chat flow C4): when the chat first read outside content (a web page, a tracker's issue, a command's output); NULL = never. Never cleared
+  pipeline_events:        { actor: 'TEXT' },            // v38: who did it (identity.mjs actor); NULL = the run itself / before attribution
   workspaces:             { metrics_project: 'TEXT',    // v30: team-metrics home (member absolute path); NULL = no home
                             policy_project: 'TEXT',     // v32: team-policy home (member absolute path); NULL = no home
                             map_json: 'TEXT',           // v40: the last scan's { map, synthesis } (workspace map); NULL = none yet
@@ -969,6 +956,7 @@ const INCREMENTAL_COLUMNS = {
   automation_events:      { due_at: 'TEXT', activity_at: 'TEXT',   // debounce: when a quiet item starts; the newest activity it accounts for
                             follow_up: 'INTEGER NOT NULL DEFAULT 0' },   // 1 = one more round is owed after the run in progress
   tool_tabs:              { target: 'TEXT' },   // #1064 chat links: a Files tab's target — heals a tool_tabs table an earlier numbering (v84, v87) made without it
+  run_sequences:          { grow: 'TEXT' },   // v117 (chat flow C15): JSON Grow — a sequence whose planning run's plans become its runs; NULL = a plain sequence
 };
 
 /** v23: per-loop-wire cycle budgets, the graph-engine twin of
@@ -1370,77 +1358,11 @@ CREATE TABLE IF NOT EXISTS run_group_members (
 CREATE INDEX IF NOT EXISTS idx_run_group_members_group ON run_group_members (group_id, position);
 `;
 
-const SHAPE_SLICES_DDL = `
-CREATE TABLE IF NOT EXISTS shape_features (
-  id TEXT PRIMARY KEY,
-  title TEXT NOT NULL,
-  project_dir TEXT NOT NULL,
-  origin_pipeline_id TEXT NOT NULL,
-  source_branch TEXT,
-  outline TEXT NOT NULL,
-  request_base TEXT NOT NULL DEFAULT '{}',
-  perspectives TEXT NOT NULL DEFAULT '[]',
-  workflow_id TEXT NOT NULL,
-  approve_each INTEGER NOT NULL DEFAULT 1,
-  status TEXT NOT NULL DEFAULT 'active',
-  proposed INTEGER,
-  merges INTEGER NOT NULL DEFAULT 0,
-  removals INTEGER NOT NULL DEFAULT 0,
-  replaces TEXT,
-  replaced_by TEXT,
-  replan_ticket_id TEXT,
-  created_by TEXT,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS shape_feature_slices (
-  feature_id TEXT NOT NULL,
-  idx INTEGER NOT NULL,
-  slice_id TEXT,
-  title TEXT NOT NULL,
-  ticket_id TEXT,
-  pipeline_id TEXT,
-  PRIMARY KEY (feature_id, idx),
-  FOREIGN KEY (feature_id) REFERENCES shape_features (id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS idx_shape_features_origin ON shape_features (origin_pipeline_id);
-CREATE INDEX IF NOT EXISTS idx_shape_feature_slices_pipeline ON shape_feature_slices (pipeline_id);
-CREATE INDEX IF NOT EXISTS idx_shape_feature_slices_ticket ON shape_feature_slices (ticket_id);
-CREATE TABLE IF NOT EXISTS shape_plans (
-  thread_id TEXT NOT NULL,
-  card_id TEXT NOT NULL,
-  title TEXT,
-  created_at TEXT NOT NULL,
-  PRIMARY KEY (thread_id, card_id)
-);
-`;
-
-export const SHAPE_NOTES_DDL = `
-CREATE TABLE IF NOT EXISTS shape_feature_notes (
-  id TEXT PRIMARY KEY,
-  feature_id TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('plan', 'idea')),   -- plan: the run's Planner reads it; idea: shown at the checkpoint
-  text TEXT NOT NULL,
-  run_index INTEGER,                                     -- the run it is for; NULL = no run left yet (appendFeatureRun assigns it)
-  created_by TEXT,
-  created_at TEXT NOT NULL,
-  FOREIGN KEY (feature_id) REFERENCES shape_features (id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS idx_shape_feature_notes_feature ON shape_feature_notes (feature_id, run_index);
-`;
-
 // Shaper s5 (D4): the round marker branch.roundOf lives on the round's own pipelines row; this finds a run's rounds.
 // Guarded by json_valid like src/core/artifacts.mjs: an unguarded json_extract index makes every INSERT/UPDATE
 // of a pipelines row whose branch is not valid JSON throw "malformed JSON".
 export const ROUND_OF_EXPR = "json_extract(CASE WHEN json_valid(branch) THEN branch END, '$.roundOf.pipelineId')";
 const ROUND_OF_INDEX_DDL = `CREATE INDEX IF NOT EXISTS idx_pipelines_round_of ON pipelines (${ROUND_OF_EXPR})`;
-
-// v111 (run groups): a feature's tickets are found by these two request paths (featurePipelineIds). Guarded by
-// json_valid like ROUND_OF_EXPR: an unguarded index would make every write of a non-JSON request throw.
-export const SLICE_FEATURE_EXPR = "json_extract(CASE WHEN json_valid(request) THEN request END, '$.shape.slice.feature')";
-export const VERIFY_FEATURE_EXPR = "json_extract(CASE WHEN json_valid(request) THEN request END, '$.shape.verify.featureId')";
-const SLICE_FEATURE_INDEX_DDL = `CREATE INDEX IF NOT EXISTS idx_scheduled_runs_slice_feature ON scheduled_runs (${SLICE_FEATURE_EXPR})`;
-const VERIFY_FEATURE_INDEX_DDL = `CREATE INDEX IF NOT EXISTS idx_scheduled_runs_verify_feature ON scheduled_runs (${VERIFY_FEATURE_EXPR})`;
 
 // v72 Requirements (plans/requirements-design.md §3): product-owner feature specs (FEAT-<seq>), their append-only
 // interview thread, the shared context per project/workspace, and the spend counted toward the limit (D9).
@@ -1666,19 +1588,6 @@ CREATE TABLE IF NOT EXISTS design_cost_ledger (
 CREATE INDEX IF NOT EXISTS design_cost_ledger_ts ON design_cost_ledger(ts);
 `;
 
-// v107 (Shaper small runs A4): one row per finished feature, its Care position and its figures (JSON). Rewritten each
-// time the feature finishes again; no foreign key (like run_group_members). Only src/core/shape/measure.mjs writes it.
-const SHAPE_FIGURES_DDL = `
-CREATE TABLE IF NOT EXISTS shape_feature_figures (
-  feature_id  TEXT PRIMARY KEY,
-  care        TEXT NOT NULL,
-  figures     TEXT NOT NULL,
-  recorded_at TEXT NOT NULL,
-  updated_at  TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_shape_feature_figures_care ON shape_feature_figures(care);
-`;
-
 // v94 Design pictures (D10): one row per picture ask, written once when the ask ends (`made` or `failed`; "making" is a
 // frame only). A remake under the same name adds a row. Reconcile-safe: IF NOT EXISTS + INCREMENTAL_TABLES; no foreign
 // keys. designs.pictures (the design's Pictures switch) comes from INCREMENTAL_COLUMNS.
@@ -1688,6 +1597,45 @@ CREATE TABLE IF NOT EXISTS design_pictures (
   name TEXT NOT NULL, shape TEXT NOT NULL, prompt TEXT NOT NULL, model TEXT, state TEXT NOT NULL,
   file TEXT, w INTEGER, h INTEGER, cost_usd REAL, ms INTEGER, reason TEXT, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS design_pictures_design ON design_pictures(design_id, round, id);
+`;
+
+// v114 Run sequences (plan 04 C1, README S16): a stored list of run requests, 2 to 20, for one Git project, and one row
+// per member. A member's ticket and run are found from the member, never only through the ticket (tickets are purged
+// after 30 days). States are derived, never stored. Reconcile-safe: IF NOT EXISTS + INCREMENTAL_TABLES.
+const RUN_SEQUENCES_DDL = `
+CREATE TABLE IF NOT EXISTS run_sequences (
+  id            TEXT PRIMARY KEY,
+  title         TEXT NOT NULL,
+  project_key   TEXT NOT NULL,
+  project_dir   TEXT NOT NULL,
+  source_branch TEXT NOT NULL,
+  pr_open       TEXT NOT NULL DEFAULT 'none',
+  pr_mode       TEXT NOT NULL DEFAULT 'one',
+  pr_url        TEXT,
+  stop_key      TEXT,
+  ended_at      TEXT,
+  canceled_at   TEXT,
+  ask_thread_id TEXT,
+  ask_card_id   TEXT,
+  created_by    TEXT,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  grow          TEXT            -- v117 (chat flow C15): JSON Grow, NULL for a plain sequence; also in INCREMENTAL_COLUMNS
+);
+CREATE TABLE IF NOT EXISTS run_sequence_members (
+  sequence_id TEXT NOT NULL REFERENCES run_sequences(id) ON DELETE CASCADE,
+  position    INTEGER NOT NULL,
+  title       TEXT NOT NULL,
+  depends_on  TEXT NOT NULL DEFAULT '[]',
+  request     TEXT NOT NULL,
+  ticket_id   TEXT,
+  pipeline_id TEXT,
+  skipped_at  TEXT,
+  attempts    TEXT NOT NULL DEFAULT '[]',
+  PRIMARY KEY (sequence_id, position)
+);
+CREATE INDEX IF NOT EXISTS idx_run_sequence_members_ticket ON run_sequence_members (ticket_id);
+CREATE INDEX IF NOT EXISTS idx_run_sequence_members_pipeline ON run_sequence_members (pipeline_id);
 `;
 
 const INCREMENTAL_TABLES = {
@@ -1713,10 +1661,6 @@ const INCREMENTAL_TABLES = {
   pipeline_member_prs: PIPELINE_MEMBER_PRS_DDL,
   pr_watches: PR_WATCH_DDL,
   pr_watch_runs: PR_WATCH_DDL,
-  shape_features: SHAPE_SLICES_DDL,
-  shape_feature_slices: SHAPE_SLICES_DDL,
-  shape_plans: SHAPE_SLICES_DDL,
-  shape_feature_notes: SHAPE_NOTES_DDL,
   run_tags:       RUN_TAGS_DDL,
   run_tag_events: RUN_TAGS_DDL,
   run_labels:     RUN_LABELS_DDL,
@@ -1756,7 +1700,8 @@ const INCREMENTAL_TABLES = {
   design_cost_ledger: DESIGN_DDL,  // v92
   design_pictures:    DESIGN_PICTURES_DDL,  // v94
   tool_tabs: TOOL_TABS_DDL,  // v97 (#1064)
-  shape_feature_figures: SHAPE_FIGURES_DDL,  // v107 (Shaper small runs A4)
+  run_sequences:        RUN_SEQUENCES_DDL,  // v114 (plan 04, run sequences)
+  run_sequence_members: RUN_SEQUENCES_DDL,  // v114
 };
 
 /**
@@ -1776,8 +1721,6 @@ const INCREMENTAL_INDEXES = {
     table: 'scheduled_runs',
     ddl: 'CREATE INDEX IF NOT EXISTS idx_scheduled_runs_after ON scheduled_runs (after_id)',
   },
-  idx_scheduled_runs_slice_feature: { table: 'scheduled_runs', column: 'request', ddl: SLICE_FEATURE_INDEX_DDL },
-  idx_scheduled_runs_verify_feature: { table: 'scheduled_runs', column: 'request', ddl: VERIFY_FEATURE_INDEX_DDL },
   // An expression index on pipelines.branch: a minimal hand-seeded pipelines(id) has no such column to index.
   idx_pipelines_round_of: { table: 'pipelines', column: 'branch', ddl: ROUND_OF_INDEX_DDL },
   // A2: a resumed run finds its start by pipeline id (startByPipelineId); added after req_starts shipped.
@@ -2235,6 +2178,16 @@ function applySchemaV60(db) {
   seedShippedWorkflow(db, GRAPH_PROMO_VIDEO_WORKFLOW);
 }
 
+/** v113 (plan 03 C8): seed the shipped Build a plan workflow — V41's shape for a fifth shipped graph. */
+function applySchemaV113(db) {
+  seedShippedWorkflow(db, GRAPH_BUILD_PLAN_WORKFLOW);
+}
+
+/** v115: seed the shipped Shaper workflow (wf_plans): V55's shape for one more shipped graph. */
+function applySchemaV115(db) {
+  seedShippedWorkflow(db, GRAPH_SHAPER_WORKFLOW);
+}
+
 /** INSERT OR IGNORE one shipped v2 workflow row (see applySchemaV41). */
 function seedShippedWorkflow(db, t) {
   if (!presentationSeedable(db)) return;
@@ -2278,6 +2231,16 @@ function refreshArchitectureSeed(db) {
 /** The Promo video seed's refresh — the same rules, its own shipped shapes. */
 function refreshPromoVideoSeed(db) {
   refreshShippedSeed(db, GRAPH_PROMO_VIDEO_WORKFLOW, promoVideoGraphFingerprint, PROMO_VIDEO_SHIPPED_FINGERPRINTS);
+}
+
+/** The Build a plan seed's refresh — the same rules, its own shipped shapes. */
+function refreshBuildPlanSeed(db) {
+  refreshShippedSeed(db, GRAPH_BUILD_PLAN_WORKFLOW, buildPlanGraphFingerprint, BUILD_PLAN_SHIPPED_FINGERPRINTS);
+}
+
+/** The Shaper seed's refresh: the same rules, its own shipped shapes. */
+function refreshShaperSeed(db) {
+  refreshShippedSeed(db, GRAPH_SHAPER_WORKFLOW, shaperGraphFingerprint, SHAPER_SHIPPED_FINGERPRINTS);
 }
 
 /** Agent-only config keys a seed refresh keeps on a card that is still an agent (see mergeShippedSeed). */
@@ -2513,18 +2476,18 @@ function mainDbFile(db) {
   } catch { return ''; }
 }
 
-/** A .pre-v24.bak we would actually restore from: opens as SQLite and is stamped
- *  BEFORE the break (a partial file fails to open, a 0-byte file reads 0).
+/** A .pre-v24.bak (or, with `below` 116, a .pre-v116.bak) we would actually restore from: opens as SQLite and is
+ *  stamped BEFORE the break (a partial file fails to open, a 0-byte file reads 0).
  *  databaseSyncCtor() is db.mjs's own lazy accessor — node:sqlite is deliberately
  *  NOT imported at module-link time (see the file header), so never write
  *  `new DatabaseSync(...)` here. */
-function usableBackup(bak) {
+function usableBackup(bak, below = 24) {
   if (!existsSync(bak)) return false;
   let probe = null;
   try {
     probe = new (databaseSyncCtor())(bak, { readOnly: true });
     const v = probe.prepare('PRAGMA user_version').get().user_version;
-    return v > 0 && v < 24;
+    return v > 0 && v < below;
   } catch { return false; }
   finally { try { if (probe) probe.close(); } catch { /* ignore */ } }
 }
@@ -2775,25 +2738,273 @@ export function sweepV1Runs(db = getDb()) {
   return rows.map((r) => r.id);
 }
 
-/** v112 (one home for Shaper picks): the stored ids whose node rows move into wf_shape, best rank first. A frozen
- *  literal: a migration is point-in-time and must not follow the shared list if it grows. */
-export const SHAPER_PICK_SOURCES_V112 = Object.freeze(['wf_shape_ux', 'wf_shape_req', 'wf_shape_slice_req', 'wf_shape_verify', 'wf_shape_ux_req', 'wf_shape_ux_slice_req', 'wf_shape_slice']);
+export const OLD_SHAPER_IDS = Object.freeze(['wf_shape', 'wf_shape_ux', 'wf_shape_req', 'wf_shape_ux_req',
+  'wf_shape_slice_req', 'wf_shape_ux_slice_req', 'wf_shape_verify']);   // literals: the ladder outlives the constants
+// The agents 08-12a deleted: a saved workflow placing one is named (R8), never changed.
+const OLD_SHAPER_AGENTS = Object.freeze(['featureVerifier', 'requirementsDrafter', 'requirementsReviewer', 'requirementsRefiner']);
 
-/** Copies, per (project, node) with no wf_shape row, the whole row of the best-ranked source into wf_shape, then drops
- *  every source row. Runs inside the ladder's transaction. */
-function migrateShaperPicksHome(db) {
-  const sources = SHAPER_PICK_SOURCES_V112;
-  const marks = sources.map(() => '?').join(', ');
-  const cols = db.prepare('PRAGMA table_info(config_workflow_nodes)').all().map((c) => c.name).filter((n) => n !== 'workflow_id');
-  const list = cols.join(', ');
-  const rank = `CASE workflow_id ${sources.map((id, i) => `WHEN '${id}' THEN ${i}`).join(' ')} END`;
-  db.prepare(`INSERT INTO config_workflow_nodes (workflow_id, ${list})
-    SELECT 'wf_shape', ${list} FROM (
-      SELECT *, ROW_NUMBER() OVER (PARTITION BY project_key, node_id ORDER BY ${rank}) AS rk
-      FROM config_workflow_nodes s WHERE workflow_id IN (${marks})
-        AND NOT EXISTS (SELECT 1 FROM config_workflow_nodes h WHERE h.workflow_id = 'wf_shape' AND h.project_key = s.project_key AND h.node_id = s.node_id)
-    ) WHERE rk = 1`).run(...sources);
-  db.prepare(`DELETE FROM config_workflow_nodes WHERE workflow_id IN (${marks})`).run(...sources);
+/**
+ * Plan 08, C6/C7: the old Shaper work still open, read before 08-5 closes it. Reads only. Never throws: a table or a
+ * column that is not there makes that read empty (hand-seeded test schemas, a database from before a Shaper column).
+ * Old ids match exactly, never by prefix: a person's own workflow may be `wf_shaper`, the new one is `wf_plans`.
+ * @returns {{ features: {id:string, title:string, status:string}[], runs: {id:string, status:string}[],
+ *   tickets: {id:string, status:string}[], schedules: {id:string, title:string}[],
+ *   presets: {id:string, name:string, workflowId:string}[], projects: {key:string, workflowId:string}[],
+ *   releases: {featureId:string, version:string, runId:string|null}[], workflows: {id:string, name:string, agents:string[]}[],
+ *   total: number }} total = features + runs + tickets + schedules
+ */
+export function oldShaperWork(db = getDb()) {
+  const colsOf = (table) => {
+    try { return hasSqliteTable(db, table) ? new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)) : null; }
+    catch { return null; }
+  };
+  const has = (table, ...cols) => { const c = colsOf(table); return !!c && cols.every((n) => c.has(n)); };
+  const read = (ok, fn) => { if (!ok) return []; try { return fn(); } catch { return []; } };
+  const OLD = `(${OLD_SHAPER_IDS.map((id) => `'${id}'`).join(', ')})`;
+  const named = (x) => `(json_valid(${x}) AND (json_extract(${x}, '$.shape') IS NOT NULL OR json_extract(${x}, '$.workflowId') IN ${OLD}))`;
+  const shipCols = has('shape_features', 'ship_mode');
+  // R1: open features. Without ship_mode every active feature counts as open.
+  const features = read(has('shape_features', 'id', 'title', 'status'), () => db.prepare(`SELECT id, title, status FROM shape_features
+    WHERE status IN ('active', 'replanning')${shipCols ? ' AND ship_mode IS NULL' : ''} ORDER BY id`).all()
+    .map((r) => ({ id: r.id, title: r.title, status: r.status })));
+  // R2: Shaper runs that have not ended (shape_stats is written on every save of a Shaper run).
+  const runs = read(has('pipelines', 'id', 'status', 'shape_stats'), () => db.prepare(`SELECT id, status FROM pipelines
+    WHERE shape_stats IS NOT NULL AND status NOT IN ('done', 'stopped', 'error') ORDER BY id`).all()
+    .map((r) => ({ id: r.id, status: r.status })));
+  // R3, R4: tickets and schedules that would start one. A paused schedule waits for a person (08-5 pauses the open
+  // ones), so it is not counted again: the step stays idempotent.
+  const tickets = read(has('scheduled_runs', 'id', 'status', 'request'), () => db.prepare(`SELECT id, status FROM scheduled_runs
+    WHERE status IN ('scheduled', 'firing', 'missed') AND ${named('request')} ORDER BY id`).all()
+    .map((r) => ({ id: r.id, status: r.status })));
+  const schedules = read(has('schedules', 'id', 'title', 'status', 'request'), () => db.prepare(`SELECT id, title FROM schedules
+    WHERE status NOT IN ('ended', 'paused') AND ${named('request')} ORDER BY id`).all()
+    .map((r) => ({ id: r.id, title: r.title })));
+  // R5, R6: presets and project defaults that name an old id.
+  const presets = read(has('run_presets', 'id', 'name', 'setup'), () => db.prepare(`SELECT id, name, json_extract(setup, '$.workflowId') AS wf
+    FROM run_presets WHERE json_valid(setup) AND json_extract(setup, '$.workflowId') IN ${OLD} ORDER BY id`).all()
+    .map((r) => ({ id: r.id, name: r.name, workflowId: r.wf })));
+  const projects = read(has('project_config', 'project_key', 'active_workflow_id'), () => db.prepare(`SELECT project_key, active_workflow_id
+    FROM project_config WHERE active_workflow_id IN ${OLD} ORDER BY project_key`).all()
+    .map((r) => ({ key: r.project_key, workflowId: r.active_workflow_id })));
+  // R7: promised draft releases, with the run their ship pull request belongs to (else the run of the highest slice
+  // with a pull request) when that run has no release of its own.
+  const releases = read(shipCols && has('shape_features', 'release_version', 'release_at', 'ship_pr_url'), () => {
+    const runCols = colsOf('pipelines');
+    const byPr = runCols && runCols.has('pr_url') && runCols.has('release_version')
+      ? db.prepare('SELECT id, release_version FROM pipelines WHERE pr_url = ? ORDER BY id LIMIT 1') : null;
+    // Slices 2..N have a NULL pipeline_id: their run is their fired ticket's (draft-release.mjs, featureView).
+    const viaTicket = has('shape_feature_slices', 'ticket_id') && has('scheduled_runs', 'id', 'pipeline_id');
+    const sliceRun = viaTicket ? 'COALESCE(s.pipeline_id, (SELECT r.pipeline_id FROM scheduled_runs r WHERE r.id = s.ticket_id))' : 's.pipeline_id';
+    const bySlice = byPr && has('shape_feature_slices', 'feature_id', 'idx', 'pipeline_id')
+      ? db.prepare(`SELECT p.id, p.release_version FROM shape_feature_slices s JOIN pipelines p ON p.id = ${sliceRun}
+          WHERE s.feature_id = ? AND p.pr_url IS NOT NULL ORDER BY s.idx DESC LIMIT 1`) : null;
+    return db.prepare(`SELECT id, release_version, ship_pr_url FROM shape_features
+      WHERE release_version IS NOT NULL AND ship_mode IS NOT NULL AND release_at IS NULL ORDER BY id`).all().map((f) => {
+      let run = null;
+      try { run = (f.ship_pr_url && byPr ? byPr.get(f.ship_pr_url) : null) || (bySlice ? bySlice.get(f.id) : null) || null; } catch { run = null; }
+      return { featureId: f.id, version: f.release_version, runId: run && run.release_version == null ? run.id : null };
+    });
+  });
+  // R8: live saved workflows that place an agent 08-12a deleted.
+  const workflows = read(has('workflows', 'id', 'name', 'graph', 'archived_at'), () => db.prepare(`SELECT id, name, graph FROM workflows
+    WHERE archived_at IS NULL AND graph IS NOT NULL ORDER BY id`).all().flatMap((r) => {
+    let nodes = [];
+    try { const g = JSON.parse(r.graph); nodes = Array.isArray(g?.nodes) ? g.nodes : []; } catch { nodes = []; }
+    const agents = [...new Set(nodes.map((n) => n && n.key).filter((k) => OLD_SHAPER_AGENTS.includes(k)))];
+    return agents.length ? [{ id: r.id, name: r.name, agents }] : [];
+  }));
+  return { features, runs, tickets, schedules, presets, projects, releases, workflows,
+    total: features.length + runs.length + tickets.length + schedules.length };
+}
+
+// ---- Plan 08, C7 (08-5, schema 116): the old Shaper work is closed once, after a backup, and said so ----------------
+const OLD_SHAPER_GONE = 'started by the old Shaper, which this version of Worca no longer has';
+const OLD_SHAPER_STOPPED = `Stopped: this run was ${OLD_SHAPER_GONE}. Its branch and its work stay.`;
+const OLD_SHAPER_CLOSED_KEY = 'old-shaper-closed';
+
+/** Δ11: the step acts on open pieces, a preset, a project default or a release it can move (one with a run). A release
+ *  with no run is listed only when the step acts for another reason, so a second call still returns null. */
+const oldShaperActs = (w) => w.total + w.presets.length + w.projects.length + w.releases.filter((r) => r.runId).length > 0;
+
+/** The folder of a feature's staged files, `<worcaHome>/scheduled/feature-files-<id>` (the old Shaper's run-inherit.mjs
+ *  staged them there), built as scheduleStageDir builds it: every character outside A-Za-z0-9_- cut. */
+const featureStageDir = (id) => join(worcaHome(), 'scheduled', `feature-files-${id}`.replace(/[^A-Za-z0-9_-]/g, ''));
+
+/** The columns of a table, or an empty set when it is not there. */
+function tableCols(db, table) {
+  try { return hasSqliteTable(db, table) ? new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)) : new Set(); }
+  catch { return new Set(); }
+}
+
+/**
+ * The notice of C7 for a record of closeOldShaperWork: a zero part is left out; with no pieces the first two sentences
+ * go too (Δ63); with no backup the last one does. `worca doctor` prints it when it closed no piece.
+ * @param {{features:object[], runs:object[], tickets:object[], schedules:object[], presets:object[], projects:object[],
+ *   releases:{runId:string|null}[], workflows:{name:string}[], backup:string|null}} rec
+ * @returns {string}
+ */
+export function oldShaperClosedText(rec) {
+  const count = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  const parts = (list) => list.filter(([k]) => k > 0).map(([k, one, many]) => count(k, one, many));
+  const out = [];
+  const pieces = rec.features.length + rec.runs.length + rec.tickets.length + rec.schedules.length;
+  if (pieces) {
+    out.push(`Worca closed ${count(pieces, 'piece', 'pieces')} of old Shaper work: ${parts([
+      [rec.features.length, 'feature', 'features'], [rec.runs.length, 'run stopped', 'runs stopped'],
+      [rec.tickets.length, 'queued run canceled', 'queued runs canceled'], [rec.schedules.length, 'schedule paused', 'schedules paused'],
+    ]).join(', ')}.`, 'Finished runs, their branches and pull requests are untouched.');
+  }
+  const naming = parts([[rec.presets.length, 'preset', 'presets'], [rec.projects.length, 'project default', 'project defaults']]);
+  if (naming.length) out.push(`${naming.join(' and ')} now ${rec.presets.length + rec.projects.length === 1 ? 'uses' : 'use'} the default workflow.`);
+  const moved = rec.releases.filter((r) => r.runId).length;
+  if (moved) out.push(moved === 1 ? '1 draft release moved to the run its pull request belongs to.'
+    : `${moved} draft releases moved to the run their pull request belongs to.`);
+  if (rec.workflows.length) {
+    out.push(`${count(rec.workflows.length, 'saved workflow uses', 'saved workflows use')} a step that is gone: ${rec.workflows.map((w) => w.name).join(', ')}.`);
+  }
+  if (rec.backup) out.push(`A copy of the database from before is at ${rec.backup}.`);
+  return out.join(' ');
+}
+
+/**
+ * v116's backup, taken BEFORE the ladder's transaction as backupBeforeV24's is (`VACUUM INTO` cannot run inside one):
+ * only when the version is below 116 and the step will act. A usable `.pre-v116.bak` already there is kept. A throw
+ * here is fatal on purpose: the step closes a person's work, so it never runs without a way back.
+ */
+function backupBeforeV116(db) {
+  const current = db.prepare('PRAGMA user_version').get().user_version;
+  if (current <= 0 || current >= 116) return;
+  const file = mainDbFile(db);
+  if (!file) return;                       // :memory:
+  if (!oldShaperActs(oldShaperWork(db))) return;
+  const bak = `${file}.pre-v116.bak`;
+  if (usableBackup(bak, 116)) return;
+  try {
+    db.exec(`VACUUM INTO '${bak.replace(/'/g, "''")}'`);
+  } catch (err) {
+    if (usableBackup(bak, 116)) return;   // a competing migrator took it
+    throw new Error(`worca cannot take the pre-v116 database backup at ${bak}: `
+      + `${err && err.message ? err.message : err}. This upgrade closes old Shaper work, so it refuses to run without one. `
+      + `Free disk space or make ${dirname(file)} writable and start worca again.`, { cause: err });
+  }
+}
+
+/** A request holding `shape` and no workflowId, with wf_shape set: the start no longer reads `shape`, so the gate keeps
+ *  refusing it instead of running the old prompt as a plain Default run (C7 point 4). */
+const keepShape = (col) => `CASE WHEN json_valid(${col}) AND json_extract(${col}, '$.shape') IS NOT NULL AND json_extract(${col}, '$.workflowId') IS NULL
+    THEN json_set(${col}, '$.workflowId', 'wf_shape') ELSE ${col} END`;
+
+/** C7 point 4 for a schedule already paused (by a person or its failure streak) before the step: Resume and Run now
+ *  must meet the gate too. Not counted (R4 counts only a schedule the step pauses, so a second call stays null), not
+ *  recorded, and idempotent: a request that names an id is left as it is. An ended schedule never runs again. */
+function nameOldShapedSchedules(db) {
+  const cols = tableCols(db, 'schedules');
+  if (!cols.has('request') || !cols.has('status')) return;
+  db.prepare(`UPDATE schedules SET request = ${keepShape('request')} WHERE status <> 'ended' AND json_valid(request)
+    AND json_extract(request, '$.shape') IS NOT NULL AND json_extract(request, '$.workflowId') IS NULL`).run();
+}
+
+/**
+ * Plan 08, C7: close the old Shaper work still open. Tickets that would start one are canceled, Shaper runs that have
+ * not ended are stopped (one event line each), open features are canceled, schedules are paused, presets and project
+ * defaults lose the old id, and a promised draft release moves to the run its pull request belongs to. It deletes
+ * nothing, leaves req_* alone (S28), records every changed row with its status before in `store_meta`
+ * (`old-shaper-closed`) and posts one notice. Uses the `db` it is given, never tx() or getDb(): the ladder calls it
+ * inside its own BEGIN IMMEDIATE, `worca doctor` inside one of its own. Idempotent: a second call finds nothing.
+ * @param {DatabaseSync} [db]
+ * @returns {null | { at:string, backup:string|null, features:{id:string, was:string, files:string|null}[],
+ *   runs:{id:string, was:string}[], tickets:{id:string, was:string}[], schedules:{id:string, was:string}[],
+ *   presets:{id:string, workflowId:string}[], projects:{key:string, workflowId:string}[],
+ *   releases:{featureId:string, version:string, runId:string|null}[], workflows:{id:string, name:string, agents:string[]}[] }}
+ */
+export function closeOldShaperWork(db = getDb()) {
+  const w = oldShaperWork(db);
+  nameOldShapedSchedules(db);
+  if (!oldShaperActs(w)) return null;
+  const at = new Date().toISOString();
+  const file = mainDbFile(db);
+  const bak = file ? `${file}.pre-v116.bak` : '';
+  const backup = bak && db.prepare('PRAGMA user_version').get().user_version < 116 && usableBackup(bak, 116) ? bak : null;
+  const stageOf = (id) => { const dir = featureStageDir(id); return statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? dir : null; };
+  // R3: tickets.
+  const ticketCols = tableCols(db, 'scheduled_runs');
+  const cancelTicket = db.prepare(`UPDATE scheduled_runs SET status = 'canceled'${ticketCols.has('fail_reason') ? ', fail_reason = ?' : ''},
+    request = ${keepShape('request')} WHERE id = ?`);
+  for (const t of w.tickets) ticketCols.has('fail_reason') ? cancelTicket.run(OLD_SHAPER_GONE, t.id) : cancelTicket.run(t.id);
+  // R2: runs, as claimPausedForStop leaves them, with one event line each.
+  const runCols = tableCols(db, 'pipelines');
+  const stopRun = db.prepare(`UPDATE pipelines SET status = 'stopped'${runCols.has('resume_point') ? ', resume_point = NULL' : ''}`
+    + `${runCols.has('updated_at') ? ', updated_at = ?' : ''} WHERE id = ?`);
+  const event = hasSqliteTable(db, 'pipeline_events') ? db.prepare('INSERT INTO pipeline_events (pipeline_id, ts, text) VALUES (?, ?, ?)') : null;
+  for (const r of w.runs) {
+    runCols.has('updated_at') ? stopRun.run(at, r.id) : stopRun.run(r.id);
+    if (event) event.run(r.id, at, OLD_SHAPER_STOPPED);
+  }
+  // R1: features, with the folder of their staged files (the step does not touch it). A home made after 08-12a has no
+  // shape_features table (its features read empty), so the write is prepared only for a feature that was read.
+  const cancelFeature = w.features.length ? db.prepare("UPDATE shape_features SET status = 'canceled' WHERE id = ?") : null;
+  const features = w.features.map((f) => { cancelFeature.run(f.id); return { id: f.id, was: f.status, files: stageOf(f.id) }; });
+  // R4: schedules, paused as a person pauses one; never deleted.
+  const schedCols = tableCols(db, 'schedules');
+  const statusOf = db.prepare('SELECT status FROM schedules WHERE id = ?');
+  const pause = db.prepare(`UPDATE schedules SET status = 'paused'${schedCols.has('pause_reason') ? ", pause_reason = 'user'" : ''},
+    request = ${keepShape('request')} WHERE id = ?`);
+  const schedules = w.schedules.map((s) => { const was = statusOf.get(s.id)?.status ?? null; pause.run(s.id); return { id: s.id, was }; });
+  // R5, R6: presets and project defaults fall back to the default workflow.
+  const unsetPreset = db.prepare("UPDATE run_presets SET setup = json_remove(setup, '$.workflowId') WHERE id = ?");
+  for (const p of w.presets) unsetPreset.run(p.id);
+  const unsetProject = db.prepare('UPDATE project_config SET active_workflow_id = NULL WHERE project_key = ?');
+  for (const p of w.projects) unsetProject.run(p.key);
+  // R7: a promised release moves to the run its pull request belongs to; draftReleasesOnMerge makes it on merge.
+  const moving = w.releases.filter((r) => r.runId);
+  if (moving.length) {
+    const targetOf = tableCols(db, 'shape_features').has('release_target')
+      ? db.prepare('SELECT release_target FROM shape_features WHERE id = ?') : null;
+    const claim = db.prepare(`UPDATE pipelines SET release_version = ?${runCols.has('release_target') ? ', release_target = ?' : ''}
+      WHERE id = ? AND release_version IS NULL`);
+    const released = db.prepare('UPDATE shape_features SET release_at = ? WHERE id = ?');
+    for (const r of moving) {
+      const target = targetOf ? (targetOf.get(r.featureId)?.release_target ?? null) : null;
+      runCols.has('release_target') ? claim.run(r.version, target, r.runId) : claim.run(r.version, r.runId);
+      released.run(at, r.featureId);
+    }
+  }
+  const rec = { at, backup, features, runs: w.runs.map((r) => ({ id: r.id, was: r.status })),
+    tickets: w.tickets.map((t) => ({ id: t.id, was: t.status })), schedules,
+    presets: w.presets.map((p) => ({ id: p.id, workflowId: p.workflowId })), projects: w.projects,
+    releases: w.releases, workflows: w.workflows };
+  if (hasSqliteTable(db, 'store_meta')) {
+    db.prepare('INSERT OR IGNORE INTO store_meta (key, kind, data) VALUES (?, ?, ?)').run(OLD_SHAPER_CLOSED_KEY, 'migration', JSON.stringify(rec));
+  }
+  // db.mjs cannot import notifications.mjs (it imports this file): the feed's row, written here. A problem stays unread.
+  if (hasSqliteTable(db, 'notifications')) {
+    db.prepare(`INSERT INTO notifications (scope, kind, severity, title, message, created_at)
+      VALUES ('schedule', 'ended', 'problem', 'Old Shaper work closed', ?, ?)`).run(oldShaperClosedText(rec), at);
+  }
+  return rec;
+}
+
+/**
+ * Remove the staged files of the features closeOldShaperWork closed (they can hold a person's attached files, and no
+ * code after 08-12a knows the folder). Only a folder the stored record names AND that equals the one built again from
+ * the feature's id is removed; nothing else under `scheduled/` is touched. `worca doctor` calls it; a server start does
+ * not. → the number removed.
+ * @param {DatabaseSync} [db]
+ * @returns {number}
+ */
+export function removeClosedFeatureFiles(db = getDb()) {
+  if (!hasSqliteTable(db, 'store_meta')) return 0;
+  let rec = null;
+  try { rec = JSON.parse(db.prepare('SELECT data FROM store_meta WHERE key = ?').get(OLD_SHAPER_CLOSED_KEY)?.data || 'null'); }
+  catch { return 0; }
+  let removed = 0;
+  for (const f of Array.isArray(rec?.features) ? rec.features : []) {
+    if (!f || typeof f.id !== 'string' || typeof f.files !== 'string') continue;
+    const dir = featureStageDir(f.id);
+    if (dir !== f.files || !statSync(dir, { throwIfNoEntry: false })?.isDirectory()) continue;
+    try { rmSync(dir, { recursive: true, force: true }); removed += 1; } catch { /* left for the next run */ }
+  }
+  return removed;
 }
 
 /**
@@ -2827,10 +3038,15 @@ export function migrate(db) {
   // V24 rewrites data (archive + seed + sweep): snapshot the file first. Outside
   // the tx by necessity — VACUUM cannot run inside one — and fatal on throw.
   backupBeforeV24(db);
+  // v116 closes old Shaper work: the same, when there is any (plan 08, C7).
+  backupBeforeV116(db);
   db.exec('BEGIN IMMEDIATE');
   try {
     const current = db.prepare('PRAGMA user_version').get().user_version; // re-check under lock
     if (current >= SCHEMA_VERSION) { db.exec('COMMIT'); reconcileSchema(db); return; }
+    // Dev's #1898 stamped 113 for pipelines.started_by_source (v118 here). Read before any repair adds the column:
+    // a database dev stamped 113 has it, one this ladder stamped 113 does not.
+    const devStamped113 = current === 113 && hasColumn(db, 'pipelines', 'started_by_source');
     if (current < 1) db.exec(SCHEMA_V1);
     if (current < 2) db.exec(SCHEMA_V2);
     if (current < 3) db.exec(SCHEMA_V3);
@@ -2917,8 +3133,8 @@ export function migrate(db) {
     if (current < 55) applySchemaV55(db);
     if (current < SCHEMA_VERSION) refreshArchitectureSeed(db);
     if (current < 56) db.exec(PR_WATCH_DDL);         // watched PRs + crash-safe fix-run provenance
-    if (current < 57) db.exec(SHAPE_SLICES_DDL);     // Shape it first: sliced features + Plans
-    // v58 (D24): shape_features ship columns, shape_feature_slices.draft_pr_url — INCREMENTAL_COLUMNS, added by the hoisted repairSchemaGaps
+    // v57: the old Shaper's tables (plan 08, 08-12a: no longer made; a database that has them keeps them)
+    // v58 (D24): shape_features ship columns, shape_feature_slices.draft_pr_url (08-12a: no longer made)
     if (current < 59) db.exec(RUN_TAGS_DDL);         // run tags + tag-edit audit (#718); 57-58 are Shaper's (#708, #730)
     // The shipped Promo video workflow: one-shot seed at its own rung, refresh on every bump
     // (the Presentation seed's two halves, above).
@@ -2929,9 +3145,8 @@ export function migrate(db) {
     // v63 (#712 slice 3): schedules.preset_id, scheduled_runs.preset_id — INCREMENTAL_COLUMNS, added by the hoisted repairSchemaGaps
     // v64: ask_attachments.source_path (a show_files copy's original, for Show in folder) — INCREMENTAL_COLUMNS, added by the hoisted repairSchemaGaps
     if (current < 65) db.exec(RUN_GROUPS_DDL);   // v65 run groups (runs redesign §3.3); pipelines.deleted_at / pr_verdict come from INCREMENTAL_COLUMNS
-    // v66 (Shaper s4): release_* on shape_features and pipelines, ship_closed on shape_features — INCREMENTAL_COLUMNS, added by the hoisted repairSchemaGaps
-    if (current < 67) {                              // v67 (Shaper s5); slices.kind via INCREMENTAL_COLUMNS
-      db.exec(SHAPE_NOTES_DDL);
+    // v66 (Shaper s4): release_* on pipelines — INCREMENTAL_COLUMNS, added by the hoisted repairSchemaGaps (08-12a: no longer on shape_features)
+    if (current < 67) {                              // v67: the rounds index (the old Shaper's notes table is no longer made)
       if (hasColumn(db, 'pipelines', 'branch')) db.exec(ROUND_OF_INDEX_DDL);
     }
     if (current < 68) db.exec(RUN_LABELS_DDL);   // v68 run labels
@@ -2965,7 +3180,7 @@ export function migrate(db) {
     if (current < 85) db.exec(CHAT_CONVERSATIONS_DDL);   // v85 freeform chat conversations (first written as v84; dev took 84)
     // v86: chat_conversations.header_new_off — INCREMENTAL_COLUMNS, added by the hoisted repairSchemaGaps (a v85 DB) or
     // by the v85 DDL above (an older DB)
-    // v87: pipelines.pr_auto, workspaces.settings_json, shape_features.pr_* — INCREMENTAL_COLUMNS, added by the hoisted repairSchemaGaps
+    // v87: pipelines.pr_auto, workspaces.settings_json — INCREMENTAL_COLUMNS, added by the hoisted repairSchemaGaps (and shape_features.pr_* until 08-12a)
     // v88 requirements A6.1: req_export_links.origin + req_attachments.fetch_json (INCREMENTAL_COLUMNS; first written as v80, then v81,
     // v82, v84, v85, v86, then v87: A6 took 80, security #854 took 81, dev's automations #711 took 82, #943 took 83, #990 took 84, #1145 and
     // freeform chat #1142 took 85, #1142 took 86 and PR-when-done #1156 took 87). The repair runs here, after the v77 and v80 rungs created
@@ -3065,19 +3280,35 @@ export function migrate(db) {
     // reset runs (`current < 100`). IF NOT EXISTS; the repair adds wf_test_examples.criteria and .judge
     // (INCREMENTAL_COLUMNS) to the v103 table, as v104 did for wf_test_tries.
     if (current < 105) { db.exec(WORKFLOW_TEST_CRITERIA_DDL); repairSchemaGaps(db, schemaGaps(db)); }
-    // v106 (Shaper small runs A2): shape_features.care, care_chosen_by, care_worca_pick, requirement_kinds — INCREMENTAL_COLUMNS, added by the hoisted repairSchemaGaps
-    // v107 (Shaper small runs A4): shape_feature_figures, one row per finished feature
-    if (current < 107) db.exec(SHAPE_FIGURES_DDL);
+    // v106 (Shaper small runs A2): shape_features.care, care_chosen_by, care_worca_pick, requirement_kinds (08-12a: no longer made)
+    // v107 (Shaper small runs A4): shape_feature_figures (plan 08, 08-12a: no longer made)
     // v108 (per-step harness): config_workflow_nodes.engine — INCREMENTAL_COLUMNS, added by the hoisted repairSchemaGaps
     // v109 (Shaper D7): pipeline_events.meta — INCREMENTAL_COLUMNS, added by the hoisted repairSchemaGaps
     // v110 (several designs per chat): ask_threads.active_design_id — INCREMENTAL_COLUMNS
-    // v111 (run groups): expression indexes for a feature's tickets (featurePipelineIds)
-    if (current < 111 && hasSqliteObject(db, 'table', 'scheduled_runs')) {
-      db.exec(SLICE_FEATURE_INDEX_DDL);
-      db.exec(VERIFY_FEATURE_INDEX_DDL);
+    // v111 (plan 06): ask_run_links.origin — INCREMENTAL_COLUMNS, added by the hoisted repairSchemaGaps
+    // v112 (chat widgets): ask_threads.widgets — INCREMENTAL_COLUMNS
+    // v113 (plan 03 C8): the shipped Build a plan workflow: one-shot seed at its own rung, refresh on every bump
+    // (the Presentation seed's two halves, above).
+    // v115 (plan 07 C15): the shipped Shaper workflow, seeded and refreshed the same way (data only, no incremental entry).
+    // v117 (chat flow C15): run_sequences.grow — INCREMENTAL_COLUMNS, added by the hoisted repairSchemaGaps (a sequence
+    // whose planning run's plans become its runs). (C4): ask_threads.read_outside — INCREMENTAL_COLUMNS too (the chat's
+    // mark: it read outside content, so its proposals ask first).
+    // v113 had two meanings too: a database dev stamped 113 (devStamped113, above) has no Build a plan row and gains
+    // it here. One this ladder stamped 113 skips the seed, so a row its user deleted stays deleted.
+    if (current < 113 || devStamped113) applySchemaV113(db);
+    if (current < 114) db.exec(RUN_SEQUENCES_DDL);   // v114 (plan 04 C1): run_sequences + run_sequence_members, in INCREMENTAL_TABLES
+    if (current < 115) applySchemaV115(db);
+    // v111/v112 had two meanings: dev's #1829 old-Shaper run-group indexes and Shaper pick home, never released, are
+    // not in this ladder. A database dev stamped 112 or 113 runs 113–116, the hoisted repairSchemaGaps adds origin,
+    // widgets and run_sequences, and v116 drops the two indexes. Its moved wf_shape node rows stay, unread.
+    if (current < 116) {   // v116 (plan 08, C7): the old Shaper work still open is closed, once
+      closeOldShaperWork(db);
+      db.exec('DROP INDEX IF EXISTS idx_scheduled_runs_slice_feature; DROP INDEX IF EXISTS idx_scheduled_runs_verify_feature');
     }
-    // v112 (one home for Shaper picks): every Shaper id's node rows move into wf_shape; the card and PATCH /api/config write there
-    if (current < 112 && hasSqliteObject(db, 'table', 'config_workflow_nodes')) migrateShaperPicksHome(db);
+    // v118 (team metrics name a signed-in person by a key, dev's v113): pipelines.started_by_source — INCREMENTAL_COLUMNS,
+    // added by the hoisted repairSchemaGaps (a database dev stamped 113 has it already).
+    if (current < SCHEMA_VERSION) refreshBuildPlanSeed(db);
+    if (current < SCHEMA_VERSION) refreshShaperSeed(db);
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec('COMMIT');
   } catch (err) {

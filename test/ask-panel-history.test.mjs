@@ -717,18 +717,18 @@ test('picking a sidebar chat off the Chat page calls goChat(id) and closeSideNav
   assert.equal(rowOf(ctx, 'ask_00000002').hasAttribute('aria-current'), false, 'left the Chat page: unmarked');
 });
 
-test('a run under a sidebar chat off the Chat page opens through openRunPanel with its chat; the drawer closes', async () => {
+test('a run under a sidebar chat off the Chat page opens through openRun with its chat; the drawer closes', async () => {
   const opened = [];
   const threads = LIST.threads.map((t, i) => (i === 1 ? { ...t, startedRunRefs: [{ runId: 'r1', pipelineId: 'p1' }] } : t));
   const ctx = makePanel({ fetchHandler: api({}, { threads, total: 3 }), chatDeps: {
     chatRunRows: (refs) => refs.map((r) => ({ key: `run:${r.runId}`, runId: r.runId, pipelineId: r.pipelineId, projectKey: 'k', kind: 'run', title: 'A run', href: '#running/r1',
       labels: [], model: { state: 'running', dot: 'green', line: 'Running' } })),
-    openRunPanel: (ref, opts) => opened.push([ref.runId, opts || null]) } });
+    openRun: (ref, opts) => opened.push([ref.runId, opts || null]) } });
   await ticks(ctx);
   const run = ctx.doc.querySelector(`${SIDE} a.runs-row[data-row-key="chatrun:ask_00000002/p1"]`);
   assert.ok(run, 'the run sits under its chat');
   run.click();
-  assert.deepEqual(opened, [['r1', { threadId: 'ask_00000002' }]], 'the run panel opens with its chat (app.js routes to Chat)');
+  assert.deepEqual(opened, [['r1', { threadId: 'ask_00000002' }]], 'the run opens with its chat');
   assert.deepEqual(ctx.calls, [['closeSideNav']]);
 });
 

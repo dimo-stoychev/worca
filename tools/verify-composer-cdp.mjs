@@ -91,9 +91,10 @@ const base = `http://127.0.0.1:${srv.address().port}`;
 // a fresh WORCA_HOME would otherwise serve Simple and hide what they measure.
 { const r = await fetch(`${base}/api/settings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uiLevel: 'expert' }) });
   if (!r.ok) throw new Error(`could not pin the interface mode: HTTP ${r.status}`); }
-// The worca-level welcome is a boot-time modal; acknowledge it so it never covers the canvas.
-{ const r = await fetch(`${base}/api/worca-level/ack`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ what: 'welcome' }) });
-  if (!r.ok) throw new Error(`could not acknowledge the worca-level welcome: HTTP ${r.status}`); }
+// No onboarding write here: the first-run welcome shows on Chat and New run only, never over this canvas, and an
+// install whose welcome is marked seen stops being a fresh one, which brings up the one-time "Steps now run on Worca's
+// defaults" toast. A toast on screen is placed again on every frame something changes (feedback.mjs placeToasts reads
+// rectangles), and check (2) counts those reads.
 log(`server ${base}`);
 
 // ---- chrome + cdp

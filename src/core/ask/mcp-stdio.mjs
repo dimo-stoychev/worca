@@ -42,6 +42,7 @@ import { defaultActionsDeps } from './actions-deps.mjs';
 import { defaultMcpServerDeps } from './mcp-deps.mjs';
 import { defaultProxyDeps } from './proxy-deps.mjs';
 import { defaultSecurityDeps } from './security-deps.mjs';
+import { defaultSequenceDeps } from './sequence-deps.mjs';
 import { defaultTabDeps } from './tab-deps.mjs';
 import { defaultWebDeps } from './web-deps.mjs';
 import { defaultFileDeps } from './file-deps.mjs';
@@ -51,7 +52,9 @@ import { defaultComposerDeps } from './composer-deps.mjs';
 import { defaultDesignDeps } from './design-deps.mjs';
 import { defaultChatActionDeps } from './chat-action-deps.mjs';
 import { gitAvailable, gitState } from '../git-available.mjs';
-import { defaultShapeToolDeps } from './shape-tool-deps.mjs';
+import { defaultRunChangesDeps } from './run-changes-deps.mjs';
+import { defaultWidgetDeps } from './widget-deps.mjs';
+import { runEventToolDeps } from './run-events.mjs';
 
 // The JSON-RPC server itself lives in rpc-server.mjs (re-exported: tests and the Codex file tools use it).
 export { createRpcServer } from './rpc-server.mjs';
@@ -67,69 +70,91 @@ export function parseArgv(argv) {
   return out;
 }
 
+/** The turn's origin (plan 01 D4): 'person', 'event' or 'run-event'; anything else, or nothing, reads as 'event'. */
+export function turnOriginOf(v) {
+  return v === 'person' || v === 'event' || v === 'run-event' ? v : 'event';
+}
+
 /**
  * The worca tools of one chat, wired to their real deps. Used by this process (the classic
  * mode, where the MCP child reads worca's database itself) and, in relay mode, by the worca
  * server (ui/server.mjs /api/ask/relay), when the chat's claude runs as an agent user that
  * cannot read that database (agent-pool.mjs, credential broker).
+ *
+ * The bundles merge in order. Then `toolFamilies` is every bundle's families joined in bundle order (security's
+ * first, `extraDeps` last), each family once, and `turnOrigin` is the turn's origin: the parameter (the relay), else
+ * WORCA_ASK_TURN (the tool child). `extraDeps` sets neither.
  */
-export function createAskToolServer({ threadId, reader = null, signal, write, log, env = process.env, extraDeps = {} }) {
-  return createRpcServer({
-    tools: createAskTools({
+export function createAskToolServer({ threadId, reader = null, signal, write, log, env = process.env, extraDeps = {}, turnOrigin = null }) {
+  const bundles = [
+    {
       // git missing (P0): the git-only tools are neither listed nor callable. The classic child reads the WORCA_GIT the
       // parent forwards (spawn.mjs buildMcpConfig), the relay the server's own probed state.
       gitAvailable,
-      ...defaultToolDeps({ threadId, viewer: reader }),
-      ...defaultWorktreeDeps({ threadId }),
-      ...defaultShowFilesDeps({ threadId }),
-      ...defaultMemoryDeps({ threadId }),
-      // The life signal (already built for propose_workflow's nested classifier): the turn
-      // ending or being stopped also stops a bench run still going.
-      ...defaultScriptDeps({ threadId, signal }),
-      ...defaultCommentDeps(),
-      ...defaultWorkflowDeps({ threadId, signal, env }),
-      ...defaultMetricsDeps({ threadId }),
-      ...defaultPolicyDeps({ threadId }),
-      ...defaultAwayDeps(),
-      ...defaultScheduleDeps({ threadId, reader }),
-      ...defaultSourceDeps(),
-      ...defaultModelDeps({ threadId }),
-      ...defaultCloneDeps(),
-      ...defaultProjectDeps(),
-      ...defaultWorkspaceDeps(),
-      // Actions (docs/actions.md "Chat"): read the config, checkouts and running services; propose config.
-      ...defaultActionsDeps(),
-      // MCP servers (docs/mcp-servers.md "Chat"): read the registry; propose a Manual server change (validate only).
-      ...defaultMcpServerDeps(),
-      // Corporate proxy (docs/network-proxy.md "From Chat"): read + test over the per-turn bridge; two cards.
-      ...defaultProxyDeps({ env }),
-      // Security setups and sandboxes (docs/chat.md "Security and sandboxes"): the posture, the execution environments, a
-      // project's sandbox environment, get_run's sandbox state, and the environment cards (security-tools.mjs).
-      ...defaultSecurityDeps({ env }),
-      // Branch reads + fetch-only (#527): list_branches, list_projects.sync, get_run.baseMoved.
-      ...defaultBranchDeps(),
-      // Web access: present only when this turn's env carries WORCA_ASK_WEB (web-deps.mjs) — the
-      // child's env (classic), or the relay's own copy built from the turn's web access (ui/server.mjs).
-      ...defaultWebDeps({ threadId, signal, env }),
-      // Locked-down chats only (WORCA_ASK_ENGINE names the engine): read_file / grep / glob under the shared deny rules (D13).
-      ...defaultFileDeps({ threadId, env, signal }),
-      // Agent mode (#574): present only when this turn's env names the command bridge (command-deps.mjs).
-      ...defaultCommandDeps({ env }),
-      // The tool panel's tab tools (issue 1064 slice 3): present only when this turn's env names the tab bridge.
-      ...defaultTabDeps({ env }),
-      // The composer family (composer-deps.mjs): all of it on a composer thread (Workflows view, D10); an Ask thread gets
-      // the drafts and build_workflow without the canvas.
-      ...defaultComposerDeps({ threadId }),
-      // The Design chat (P5): its four tools on a design thread only (design-deps.mjs); composer-deps sets its askMode.
-      ...defaultDesignDeps({ threadId }),
-      // worca Chat P2: settings and run controls — validate here, applied by the parent (chat-action-deps.mjs).
-      ...defaultChatActionDeps(),
-      // Shaper: propose_changes / route_message — only with the gate and a thread (shape-tool-deps.mjs); relay overrides it.
-      ...defaultShapeToolDeps({ threadId }),
-      // Readers only the host process can supply (relay mode: ui/server.mjs passes
-      // readLiveDiff, which needs the live runs). Absent in the classic child.
-      ...extraDeps,
-    }),
+    },
+    defaultToolDeps({ threadId, viewer: reader }),
+    defaultWorktreeDeps({ threadId }),
+    defaultShowFilesDeps({ threadId }),
+    defaultMemoryDeps({ threadId }),
+    // The life signal (already built for propose_workflow's nested classifier): the turn
+    // ending or being stopped also stops a bench run still going.
+    defaultScriptDeps({ threadId, signal }),
+    defaultCommentDeps(),
+    defaultWorkflowDeps({ threadId, signal, env }),
+    defaultMetricsDeps({ threadId }),
+    defaultPolicyDeps({ threadId }),
+    defaultAwayDeps(),
+    defaultScheduleDeps({ threadId, reader }),
+    defaultSourceDeps(),
+    defaultModelDeps({ threadId }),
+    defaultCloneDeps(),
+    defaultProjectDeps(),
+    defaultWorkspaceDeps(),
+    // Actions (docs/actions.md "Chat"): read the config, checkouts and running services; propose config.
+    defaultActionsDeps(),
+    // MCP servers (docs/mcp-servers.md "Chat"): read the registry; propose a Manual server change (validate only).
+    defaultMcpServerDeps(),
+    // Corporate proxy (docs/network-proxy.md "From Chat"): read + test over the per-turn bridge; two cards.
+    defaultProxyDeps({ env }),
+    // Security setups and sandboxes (docs/chat.md "Security and sandboxes"): the posture, the execution environments, a
+    // project's sandbox environment, get_run's sandbox state, and the environment cards (security-tools.mjs).
+    defaultSecurityDeps({ env }),
+    // Several runs in a row (docs/chat.md "Several runs in a row"): propose_run_sequence, checked only (sequence-deps.mjs).
+    defaultSequenceDeps(),
+    // Chat widgets (docs/chat.md "Widgets beside the chat"): set_widgets / get_widgets, only with WORCA_ASK_WIDGETS=1 and a
+    // thread (widget-deps.mjs); they write through the widget store, here or in the server under the relay.
+    defaultWidgetDeps({ threadId, env, viewer: reader }),
+    // Branch reads + fetch-only (#527): list_branches, list_projects.sync, get_run.baseMoved.
+    defaultBranchDeps(),
+    // Web access: present only when this turn's env carries WORCA_ASK_WEB (web-deps.mjs) — the
+    // child's env (classic), or the relay's own copy built from the turn's web access (ui/server.mjs).
+    defaultWebDeps({ threadId, signal, env }),
+    // Locked-down chats only (WORCA_ASK_ENGINE names the engine): read_file / grep / glob under the shared deny rules (D13).
+    defaultFileDeps({ threadId, env, signal }),
+    // Agent mode (#574): present only when this turn's env names the command bridge (command-deps.mjs).
+    defaultCommandDeps({ env }),
+    // The tool panel's tab tools (issue 1064 slice 3): present only when this turn's env names the tab bridge.
+    defaultTabDeps({ env }),
+    // The composer family (composer-deps.mjs): all of it on a composer thread (Workflows view, D10); an Ask thread gets
+    // the drafts and build_workflow without the canvas.
+    defaultComposerDeps({ threadId }),
+    // The Design chat (P5): its four tools on a design thread only (design-deps.mjs); composer-deps sets its askMode.
+    defaultDesignDeps({ threadId }),
+    // worca Chat P2: settings and run controls — validate here, applied by the parent (chat-action-deps.mjs).
+    defaultChatActionDeps(),
+    // propose_changes on a plain run — only with a thread that follows one (run-changes-deps.mjs); relay overrides it.
+    defaultRunChangesDeps({ threadId }),
+    // Readers only the host process can supply (relay mode: ui/server.mjs passes
+    // readLiveDiff, which needs the live runs). Absent in the classic child.
+    extraDeps,
+  ];
+  const deps = Object.assign({}, ...bundles);
+  deps.toolFamilies = [...new Set(bundles.flatMap((b) => (b && Array.isArray(b.toolFamilies) ? b.toolFamilies : [])))];
+  deps.turnOrigin = turnOriginOf(turnOrigin ?? env.WORCA_ASK_TURN);
+  // Plan 06 C11: what a woken turn may call, merged after the bundles so that extraDeps cannot replace the check.
+  Object.assign(deps, runEventToolDeps());
+  return createRpcServer({
+    tools: createAskTools(deps),
     write,
     ...(log ? { log } : {}),
   });

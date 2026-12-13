@@ -173,29 +173,6 @@ test('6. helper jobs follow flags and today\'s default words', () => {
   assert.equal(rowOf(codex, 'Run overview').text, 'GPT-6.1 Sol');
 });
 
-test('6b. R-qa-13: Guide is a helper job only with shaperSmallRuns, names its default model and saves guideModel', () => {
-  const id = 'models.claude.utility.guide';
-  const guideOf = (settings, flags, { draft = {}, engine = 'claude' } = {}) =>
-    rowOf(sectionOf(build(settings, engine, { flags, draft, view: showAll(engine, 'helpers') }), 'helpers'), 'Refiner');
-  assert.equal(guideOf(SETTINGS, {}), undefined, 'flag off: no row');
-  assert.equal(guideOf(SETTINGS, { shaperSmallRuns: false, commandSummaries: true }), undefined);
-  assert.equal(guideOf(SETTINGS, { shaperSmallRuns: true }, { engine: 'codex' }), undefined, 'Claude only');
-  const auto = { ...SETTINGS, guideModel: { model: null, effort: null },
-    guideModelEffective: { model: 'claude-haiku-4-5', effort: 'medium', source: 'auto' } };
-  const row = guideOf(auto, { shaperSmallRuns: true });
-  assert.ok(row, 'flag on: the Guide row');
-  assert.deepEqual([row.id, row.text, row.effort], [id, 'The default model', ''], 'it follows Quick jobs: no per-job built-in');
-  const named = { ...SETTINGS, guideModelEffective: { model: 'claude-haiku-4-5', effort: 'medium', source: 'settings' } };
-  assert.equal(guideOf(named, { shaperSmallRuns: true }).text, 'The default model');
-  assert.match(rowOf(sectionOf(buildJobs({ ...DATA(BASE55), catalog: CAT55, flags: { shaperSmallRuns: true } }, {},
-    showAll('claude', 'helpers')), 'helpers'), 'Refiner').text, /^From Quick jobs · .* \(Worca default\)$/, 'unset, it follows the Quick jobs role');
-  // The pick: stored under guideModel, posted under guideModel.
-  const saved = { 'models.claude.utility.guide': { model: 'claude-opus-5-5' } };
-  assert.deepEqual(jobsSaved({ guideModel: { model: 'claude-opus-5-5', effort: null } }), saved);
-  assert.deepEqual(jobsSaveBody({ [id]: { model: 'claude-opus-5-5' } }, {}), { guideModel: { model: 'claude-opus-5-5', effort: '' } });
-  assert.deepEqual(jobsSaveBody({ [id]: null }, saved), { guideModel: null });
-});
-
 test('the interview row follows Everyday (no Opus built-in), with the role\'s effort', () => {
   const settings = { ...SETTINGS, modelRoles: { claude: { deep: { model: 'claude-opus-5-5', effort: 'xhigh' }, everyday: { model: 'claude-haiku-4-5', effort: 'high' } } },
     requirementsInterviewDefault: { model: 'claude-haiku-4-5', effort: 'medium' } };
@@ -312,7 +289,7 @@ test('jobDefaultText: today\'s words by row', () => {
   const factory = { ...SETTINGS, factoryModels: { claude: { helpers: { memoryDefrag: { model: 'claude-sonnet-5' } } } } };
   assert.deepEqual(jobDefaultText('models.claude.memoryDefrag', opts('claude', factory)), { text: 'The default model', effort: '' }, 'no defragment factory pair: it follows Quick jobs');
   assert.deepEqual(jobDefaultText('models.claude.secondOpinion', opts('claude')), { text: 'The default model', effort: '' });
-  assert.deepEqual(jobDefaultText('models.gemini.design.lead', opts('gemini')), { text: "Gemini CLI's default model", effort: '' });
+  assert.deepEqual(jobDefaultText('models.gemini.design.lead', opts('gemini')), { text: "Antigravity (AGY)'s default model", effort: '' });
   // The id names its harness.
   assert.deepEqual(jobDefaultText('models.codex.utility.title', opts('claude')), { text: "OpenAI Codex's default model", effort: '' });
 });

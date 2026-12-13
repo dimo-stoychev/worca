@@ -1,7 +1,7 @@
 // src/core/workspace-settings.mjs
 // A workspace's own settings (workspaces.settings_json, v86). Today one id: `pr.open`, the workspace layer of
 // "open a PR when a run finishes". Workspace runs have no project layer, so this is the only place a workspace
-// can say it; `pr.slices` is a per-project setting (a workspace run is never sliced).
+// can say it.
 
 import { getDb, prepare, tx } from './db.mjs';
 import { PR_OPEN } from '../shared/pr-auto.mjs';
@@ -26,7 +26,6 @@ export function writeWorkspaceSettings(id, patch) {
   if (!isObj(patch)) throw refuse(400, 'workspace settings must be an object of setting id → value (null clears it)');
   const next = { ...current };
   for (const [key, value] of Object.entries(patch)) {
-    if (key === 'pr.slices') throw refuse(400, 'pr.slices is set per project (workspace runs are never sliced)');
     if (!WORKSPACE_SETTING_IDS.includes(key)) throw refuse(400, `unknown workspace setting "${key}"`);
     if (value === null) { delete next[key]; continue; }
     if (!PR_OPEN.includes(value)) throw refuse(400, 'pr.open must be one of none | draft | ready');
