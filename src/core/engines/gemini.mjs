@@ -50,7 +50,7 @@ export const geminiCapabilities = Object.freeze(Object.fromEntries(CAPABILITY_KE
 /** What the gate and the run log say about the rules Antigravity holds only in part. */
 export const GEMINI_RULE_TERMS = Object.freeze({
   kind: 'command and path rules',
-  reach: 'a command rule matches the start of the command, so a wrapper (env, a VAR= prefix) or another program gets past it, and an exact Read, Edit or Write path rule stops Antigravity\'s file tools, not its shell (glob path rules are not enforced)',
+  reach: 'a command rule matches the start of the command, so a wrapper (env, a VAR= prefix) or another program gets past it, and an exact Read, Edit or Write path rule (a file, or a folder with /**) stops Antigravity\'s file tools, not its shell (other glob path rules are not enforced)',
 });
 
 export const GEMINI_RESUME_NOT_FOUND_RE = /conversation\b[^.\n]*not found|invalid conversation|failed to resume|session not found|no conversation found/i;
@@ -105,7 +105,11 @@ const AGY_GLOB_RE = /[*?[\]{}]/;
  * Translate a Claude path rule body into an exact path Antigravity's `read_file(...)` / `write_file(...)` deny rules
  * match (verified live on agy 1.5.30: exact paths and bare `*` match; glob patterns like `.env*`, `sub/*`, `**\/*.pem`
  * do NOT match and return null so the caller reports them as unenforced).
- * - `*` → `'*'` (matches the whole tool, same as bare `Read`/`Edit`/`Write`)
+ * - `*` or `**` → `'*'` (matches the whole tool, same as bare `Read`/`Edit`/`Write`)
+ * - `<folder>/**` → the folder's path: a folder rule blocks every file inside it, at any depth, for reads and writes,
+ *   and matches whole path segments (`secrets` does not block `secrets-public`), verified live on agy 1.5.30, so it
+ *   holds exactly what Claude's `<folder>/**` means. The folder itself must be glob-free; `/**` is the project
+ *   (`cwd`), `//**` the filesystem root, `~/**` the home folder.
  * - `//abs/path` → `'/abs/path'` (Claude filesystem-absolute form)
  * - `~` or `~/rel` → resolved under `home`
  * - `/rel` → resolved under `cwd` (Claude project-root form)
@@ -114,7 +118,14 @@ const AGY_GLOB_RE = /[*?[\]{}]/;
 export function agyExactPath(body, { cwd = process.cwd(), home = homedir() } = {}) {
   const s = String(body ?? '').trim();
   if (!s) return null;
-  if (s === '*') return '*';
+  if (s === '*' || s === '**') return '*';
+  if (s.endsWith('/**')) {
+    const folder = s.slice(0, -3);
+    if (folder === '') return resolve(cwd);
+    if (folder === '/') return '/';
+    if (AGY_GLOB_RE.test(folder)) return null;
+    return agyExactPath(folder, { cwd, home });
+  }
   if (AGY_GLOB_RE.test(s)) return null;
   if (s.startsWith('//')) return s.slice(1);
   if (s === '~') return home;
@@ -130,7 +141,8 @@ export function agyExactPath(body, { cwd = process.cwd(), home = homedir() } = {
  * Held: bare Bash/Read/Edit/Write/MultiEdit/WebFetch (and `Read(*)` etc.), MCP server/tool rules.
  * Partial (GEMINI_RULE_TERMS): command prefix rules (`command(prefix)`) and exact path rules translated to absolute
  * paths (`read_file(<abs>)`, `write_file(<abs>)`).
- * Unenforced: glob path rules (`Read(.env*)`, `Read(**\/*.pem)`, …), Glob, Grep, WebSearch and anything else.
+ * Folder rules (`Read(/secrets/**)`) become the folder's absolute path, which agy holds for everything inside it.
+ * Unenforced: other glob path rules (`Read(.env*)`, `Read(**\/*.pem)`, …), Glob, Grep, WebSearch and anything else.
  * @returns {{deny:string[], partial:string[], unenforced:string[]}}
  */
 export function geminiRulePlan(permissionRules, { cwd = process.cwd(), home = homedir() } = {}) {
