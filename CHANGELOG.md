@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Antigravity CLI replaces Gemini CLI
+
+- **The Gemini engine now runs Google's Antigravity CLI (`agy`)** instead of the retired Gemini CLI. Install it (`brew install --cask antigravity-cli` on macOS) and sign in once with `agy login`. Your engine choices and settings keep working. Worca finds `agy` on `PATH` or through `WORCA_AGY_BIN`. `WORCA_GEMINI_BIN` still counts, but a binary named `gemini` is refused. Checked on agy 1.5.30; an older agy gets a warning.
+- **Models come from your account.** Models › Add model › Antigravity (AGY) imports what `agy models` lists. At Start, a run whose model `agy models` does not list gets a warning; agy itself refuses an id it does not know.
+- **Chat and Requirements are not available on Antigravity.** agy cannot turn off its own web search and scheduling. A Chat engine saved as Gemini shows as **Antigravity (AGY) (unavailable)** in Settings › Chat; new chats use Claude Code until you pick another engine. Old Gemini chats keep their history and continue on another engine. A Requirements feature set to Gemini asks you to pick another model.
+- **A repository's own `.agents/mcp_config.json` needs approval.** agy starts every server in that file by itself, so an Antigravity run is refused until you approve the servers on **Project › Sets**. An approval allows the server's current command only: if the repository changes it, approve it again. Approving a server of the same name in `.mcp.json` does not count. Your own servers in `~/.gemini/config/mcp_config.json` attach to every Antigravity run; New run, the run gate and the run log name them.
+- **Deny rules on Antigravity:** a Read, Edit or Write rule for a file, or for a folder with `/**` (`Read(/secrets/**)`), stops agy's file tools but not its shell. Other wildcard path rules are reported as not enforced.
+- **Usage rings** show the limits `agy usage` reports (on some plans only a weekly one), and a run that hits a limit pauses until it resets.
+
 ### The old Shaper is gone
 
 - The old Shaper is gone. Work it had open was closed at upgrade; a notice lists it.
