@@ -144,7 +144,16 @@ test('geminiRulePlan maps deny rules to AGY permissions.deny syntax: resolves ex
   assert.equal(agyExactPath('//etc/passwd', { cwd, home }), '/etc/passwd');
   assert.equal(agyExactPath('~/.ssh/id_ed25519', { cwd, home }), '/home/alice/.ssh/id_ed25519');
   assert.equal(agyExactPath('*', { cwd, home }), '*');
-  for (const glob of ['.env*', '**/*.pem', 'sub/*', '//**/.worca-cc/plugins/**', 'foo?.txt']) {
+  assert.equal(agyExactPath('**', { cwd, home }), '*');
+  // `<folder>/**`: agy 1.5.30 blocks every file inside a folder rule, at any depth, matching whole path segments.
+  assert.equal(agyExactPath('/secrets/**', { cwd, home }), '/repo/app/secrets');
+  assert.equal(agyExactPath('secrets/**', { cwd, home }), '/repo/app/secrets');
+  assert.equal(agyExactPath('./secrets/**', { cwd, home }), '/repo/app/secrets');
+  assert.equal(agyExactPath('~/.ssh/**', { cwd, home }), '/home/alice/.ssh');
+  assert.equal(agyExactPath('//etc/**', { cwd, home }), '/etc');
+  assert.equal(agyExactPath('/**', { cwd, home }), '/repo/app');
+  assert.equal(agyExactPath('//**', { cwd, home }), '/');
+  for (const glob of ['.env*', '**/*.pem', 'sub/*', '//**/.worca-cc/plugins/**', 'foo?.txt', 'sub*/**', '**/secrets/**']) {
     assert.equal(agyExactPath(glob, { cwd, home }), null, glob);
   }
 
@@ -152,7 +161,7 @@ test('geminiRulePlan maps deny rules to AGY permissions.deny syntax: resolves ex
     deny: [
       'Bash', 'Bash(git push:*)',
       'Read(.env)', 'Read(/secret.txt)', 'Edit(//etc/hosts)', 'Write(~/notes.txt)', 'Read(*)',
-      'Read(.env*)', 'Read(**/*.pem)', 'Edit(//**/.worca-cc/plugins/**)',
+      'Read(.env*)', 'Read(**/*.pem)', 'Edit(//**/.worca-cc/plugins/**)', 'Read(/secrets/**)', 'Edit(~/.ssh/**)',
       'Write', 'WebFetch', 'WebSearch', 'mcp__pg__drop', 'mcp__docs', 'Unknown(foo)',
     ],
   }, { cwd, home });
@@ -168,7 +177,9 @@ test('geminiRulePlan maps deny rules to AGY permissions.deny syntax: resolves ex
   assert.ok(plan.deny.includes('mcp(pg/drop)'));
   assert.ok(plan.deny.includes('mcp(docs/*)'));
   assert.ok(!plan.deny.some((d) => d.includes('.env*') || d.includes('.pem') || d.includes('.worca-cc')), 'glob rules are not emitted');
-  assert.deepEqual(plan.partial, ['Bash(git push:*)', 'Read(.env)', 'Read(/secret.txt)', 'Edit(//etc/hosts)', 'Write(~/notes.txt)']);
+  assert.ok(plan.deny.includes('read_file(/repo/app/secrets)'));
+  assert.ok(plan.deny.includes('write_file(/home/alice/.ssh)'));
+  assert.deepEqual(plan.partial, ['Bash(git push:*)', 'Read(.env)', 'Read(/secret.txt)', 'Edit(//etc/hosts)', 'Write(~/notes.txt)', 'Read(/secrets/**)', 'Edit(~/.ssh/**)']);
   assert.deepEqual(plan.unenforced, ['Read(.env*)', 'Read(**/*.pem)', 'Edit(//**/.worca-cc/plugins/**)', 'WebSearch', 'Unknown(foo)']);
   assert.deepEqual(partialRules({ deny: ['Bash(git push:*)', 'Read(.env)', 'Read(**/*.pem)', 'WebFetch'] }), ['Bash(git push:*)', 'Read(.env)']);
   assert.deepEqual(unenforcedRules({ deny: ['Read(.env*)', 'Read(**/*.pem)', 'Unknown(foo)', 'WebSearch', 'WebFetch'] }), ['Read(.env*)', 'Read(**/*.pem)', 'Unknown(foo)', 'WebSearch']);
