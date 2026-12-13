@@ -284,7 +284,7 @@ import { checkBrokerAtBoot } from '../src/core/broker-boot.mjs';
 import { secretFileRefusals } from '../src/core/secret-files.mjs';
 import { sealGithubAppKey, loadAppConfig, appBotLogin } from '../src/core/github-app.mjs';
 import { createOwnIdentityResolver } from '../src/core/automation-identity.mjs';
-import { createGithubIssuePictures, githubLabelOps, githubReviewRequest, newestItems } from '../src/core/automation-github.mjs';
+import { createGithubIssuePictures, githubLabelOps, githubReviewOps, newestItems } from '../src/core/automation-github.mjs';
 import { modelSlot, missingCredentials, describeMissing, workflowNeedsModel } from '../src/core/broker-routing.mjs';
 import { syncPluginSlots } from '../src/core/plugin-broker-slots.mjs';
 import { planClone, cloneProject, CloneError } from '../src/core/clone-project.mjs';
@@ -442,6 +442,7 @@ import {
 } from '../src/core/automations.mjs';
 import { ensureAutomationTemplate, listAutomationTemplates, TEMPLATE_FOR_ACTION } from '../src/core/automation-templates.mjs';
 import { createAzureAutomationHost, azureWebhookItems } from '../src/core/automation-azure.mjs';
+import { runVerdicts } from '../src/core/pr-post.mjs';
 import { workItemIdFromSourceRef, prSummary, workItemSummaries } from '../src/core/pr/azure.mjs';
 import { checkRunPrBody, resolveRunPr } from '../src/core/pr-auto.mjs';
 import { createPrAutoFinisher, setPrAutoFinisher, prAutoFinisher } from '../src/core/pr-auto-finish.mjs';
@@ -6307,13 +6308,7 @@ const automationHost = {
   // One issue's newest comments (the last page when there are several), for a rule that re-runs on comments.
   issueComments: ({ repo, number }) => newestItems(ghApi, { repo, path: `repos/${repo}/issues/${Number(number)}/comments`, want: CONVERSATION_LIMITS.comments }),
   comment: ({ repo, number, body }) => ghApi({ role: 'write', repo, method: 'POST', path: `repos/${repo}/issues/${Number(number)}/comments`, body: { body } }),
-  // One review: Worca never approves; it requests changes only when the review asks (prReview).
-  review: ({ repo, number, commitId, review }) => ghApi({ role: 'write', repo, method: 'POST', path: `repos/${repo}/pulls/${Number(number)}/reviews`,
-    body: githubReviewRequest({ commitId, review }) }),
-  prFiles: async ({ repo, number }) => {
-    const r = await ghApi({ repo, path: `repos/${repo}/pulls/${Number(number)}/files?per_page=100` });
-    return r.ok ? { ok: true, files: (Array.isArray(r.json) ? r.json : []).map((f) => f.filename) } : r;
-  },
+  ...githubReviewOps(ghApi),
   fetchPrHead: async ({ projectDir, repo, number, headSha }) => {
     const remote = await automationRemote(projectDir, repo);
     const r = await fetchPullHead(projectDir, { remote, number });
@@ -6411,7 +6406,7 @@ const automations = createAutomationEngine({
   },
   planText: automationPlanText,
   issuePictures: (a) => (/^dev\.azure\.com\//i.test(String(a.repo || '')) ? null : automationIssuePictures(a)),   // GitHub only
-  reviews: (pipelineId) => readPipelineExtras(pipelineId).reviews.filter((r) => r.kind === 'impl' || r.kind === 'impl-review' || !r.kind),
+  reviews: runVerdicts,
   openDraftPr: (pipelineId) => automationDraftPr(pipelineId),
   workspaceMembers: (id) => automationWorkspaceMembers(id),
   runUrl: () => null,

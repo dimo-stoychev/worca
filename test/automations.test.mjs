@@ -7,7 +7,7 @@ import { useTempHome } from './helpers/temp-home.mjs';
 import { getDb } from '../src/core/db.mjs';
 import {
   validateRule, normalizeFilter, normalizeLimits, decide, isTrusted, limitDecision, verifyGithubSignature, webhookEvents,
-  issueEvent, prEvent, subjectFor, buildTask, buildReview, foldReview, asComment, isApproval, planComment, createRule, updateRule, listRules,
+  issueEvent, prEvent, subjectFor, buildTask, buildReview, foldReview, asComment, postReview, isApproval, planComment, createRule, updateRule, listRules,
   claimEvent, getEvent, listEvents, recordDelivery, hasTriggerLabel, labelGoAhead, setAutoHandle, autoHandleState, pollTargets, createAutomationEngine, createAutomationRunner,
   setCursor, trustOf, hasUntrustedLabel, skipWords,
   AUTOMATION_MARKER, MISSED_GRACE_MS, DEFAULT_GUARDRAILS, MAX_QUEUED_PER_RULE,
@@ -672,6 +672,61 @@ test('engine: a review GitHub refuses for an inline line is posted again without
   assert.equal(h.gh.reviews.length, 1);
   assert.equal(h.gh.reviews[0].review.comments.length, 0);
   assert.match(h.gh.reviews[0].review.body, /`src\/a\.js:3`/);
+});
+
+/** A fake host for postReview: `statuses` scripts the review answers, `extra` is merged into a success. */
+function reviewHost({ statuses = [], extra = {} } = {}) {
+  const posts = [];
+  return {
+    posts,
+    review: async (a) => {
+      posts.push(a.review);
+      const s = statuses.shift();
+      return s ? { ok: false, status: s, error: `status ${s}` } : { ok: true, ...extra };
+    },
+    prFiles: async () => ({ ok: true, files: ['src/a.js'] }),
+  };
+}
+const POST_REVIEWS = [{ cycle: 1, verdict: 'request_changes', summary: 's', issues: [{ severity: 'major', title: 't', location: 'src/a.js:3' }] }];
+
+test('postReview: post false builds the review and writes nothing', async () => {
+  const host = reviewHost();
+  const out = await postReview({ host, repo: REPO, number: 1, reviews: POST_REVIEWS, post: false });
+  assert.equal(out.ok, true);
+  assert.equal(out.posted, false);
+  assert.equal(host.posts.length, 0);
+  assert.deepEqual(out.review, buildReview(POST_REVIEWS, { files: ['src/a.js'] }));
+});
+
+test('postReview: no host builds without files and calls nothing', async () => {
+  const out = await postReview({ host: null, repo: REPO, number: 1, reviews: POST_REVIEWS });
+  assert.equal(out.posted, false);
+  assert.deepEqual(out.review, buildReview(POST_REVIEWS, { files: null }));
+});
+
+test('postReview: a 422 folds once, then succeeds', async () => {
+  const host = reviewHost({ statuses: [422] });
+  const out = await postReview({ host, repo: REPO, number: 1, reviews: POST_REVIEWS });
+  assert.equal(out.posted, true);
+  assert.equal(host.posts.length, 2);
+  assert.deepEqual(host.posts[1].comments, []);
+});
+
+test('postReview: a refused request for changes falls back to a comment', async () => {
+  const host = reviewHost({ statuses: [422, 422] });
+  const out = await postReview({ host, repo: REPO, number: 1, reviews: POST_REVIEWS, verdictFields: true });
+  assert.equal(host.posts.length, 3);
+  assert.equal(host.posts[2].event, 'COMMENT');
+  assert.equal(out.posted, true);
+  assert.equal(out.changesRequested, false);
+});
+
+test('postReview: a refused vote is reported, not a failure', async () => {
+  const host = reviewHost({ extra: { vote: { ok: false, error: 'x' } } });
+  const out = await postReview({ host, repo: REPO, number: 1, reviews: POST_REVIEWS, verdictFields: true });
+  assert.equal(out.ok, true);
+  assert.equal(out.changesRequested, false);
+  assert.equal(out.vote.ok, false);
 });
 
 test('engine: a webhook delivery and the poll share one decision', async () => {

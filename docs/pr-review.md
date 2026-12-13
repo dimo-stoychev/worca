@@ -50,3 +50,15 @@ With the `prReview` Labs flag on, a `request_changes` verdict posts the review a
 A `request_changes` verdict with no critical or major issue still gets a synthetic major issue, so the workflow that writes the verdict should list the blocking issue itself. On a native install and on hosted Worca this is the blocking signal.
 
 Worca does not lift its own block. A GitHub "Request changes" review or an Azure DevOps "Waiting for author" vote stays after a later clean review of the same PR, until a person dismisses the review or resets the vote.
+
+## Posting a verdict from anywhere: worca pr post
+
+```
+worca pr post --pr <url> --run <id> [--head <sha>] [--dry-run] [--json]
+worca pr post --pr <url> --verdict <file> [--head <sha>] [--dry-run] [--json]
+worca pr post --verdict <file> --dry-run [--json]
+```
+
+It posts a run's verdict, or a verdict file, as a review on a GitHub or Azure DevOps pull request, from a script or CI. It uses the same poster as the automation rule: inline comments where a finding names a line, the fold into the review body when the host answers 422, and request changes with its fallback to a comment. It needs the `prReview` flag; with it off the command refuses and posts nothing.
+
+`--dry-run` is the silent mode: it checks the verdict and prints what would be posted, and posts nothing. Run it before anything is posted. The options, the limits on the verdict file, the tokens and the exit codes are in [the CLI guide](cli.md).

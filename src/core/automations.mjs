@@ -1093,6 +1093,29 @@ export function asComment(review, reason) {
   return { ...review, event: 'COMMENT', body: `${review.body}\n\n_Worca asked for changes, but the host refused it (${why}). This review is posted as a comment._` };
 }
 
+/**
+ * The one review poster: the review finish and `worca pr post` (src/cli/pr.mjs) both post through it.
+ * Builds the review (inline comments only for files in the PR), posts it, folds it once when GitHub refuses an
+ * inline line, and posts a refused request for changes as a comment. With `post` false or no host it writes nothing.
+ */
+export async function postReview({ host, repo, number, commitId = null, projectDir = null, reviews, verdictFields = false, post = true }) {
+  const files = host ? await host.prFiles?.({ projectDir, repo, number }) : null;
+  let review = buildReview(reviews, { files: files?.ok ? files.files : null, verdictFields });
+  if (!post || !host) return { ok: true, posted: false, review, changesRequested: review.event === 'REQUEST_CHANGES' };
+  const send = () => host.review({ projectDir, repo, number, commitId, review });
+  let r = await send();
+  if (!r?.ok && r?.status === 422 && review.comments.length) {
+    review = foldReview(review);
+    r = await send();
+  }
+  if (!r?.ok && r?.status === 422 && review.event === 'REQUEST_CHANGES') {
+    review = asComment(review, r.error);
+    r = await send();
+  }
+  if (!r?.ok) return { ok: false, status: r?.status, error: r?.error || 'failed', review };
+  return { ok: true, posted: true, review, changesRequested: review.event === 'REQUEST_CHANGES' && r.vote?.ok !== false, ...(r.vote ? { vote: r.vote } : {}) };
+}
+
 /** `/worca approve` in a comment by a trusted author, not Worca's own. */
 export function isApproval(comment, { ownLogins = [] } = {}) {
   const body = String(comment?.body || '');
@@ -1810,25 +1833,12 @@ export function createAutomationEngine(deps = {}) {
     if (event.posted) return upd(event.id, { status: 'done' });
     const reviews = (await deps.reviews?.(pipelineId)) || [];
     if (!reviews.length) return fail(event, rule, 'run-failed', 'the run wrote no review');
-    const files = await H(event.repo).prFiles?.({ projectDir: rule.projectDir, repo: event.repo, number: event.number });
-    let review = buildReview(reviews, { files: files?.ok ? files.files : null, verdictFields: flagOn('prReview') });
-    let r = await H(event.repo).review({ projectDir: rule.projectDir, repo: event.repo, number: event.number, commitId: event.headSha, review });
-    if (!r?.ok && r?.status === 422 && review.comments.length) {
-      review = foldReview(review);
-      r = await H(event.repo).review({ projectDir: rule.projectDir, repo: event.repo, number: event.number, commitId: event.headSha, review });
-    }
-    if (!r?.ok && r?.status === 422 && review.event === 'REQUEST_CHANGES') {
-      review = asComment(review, r.error);
-      r = await H(event.repo).review({ projectDir: rule.projectDir, repo: event.repo, number: event.number, commitId: event.headSha, review });
-    }
-    if (!r?.ok) { log(`automations: review on ${event.url}: ${r?.error || 'failed'}`); return event; }
-    let asked = review.event === 'REQUEST_CHANGES';
-    if (asked && r.vote?.ok === false) {
-      log(`automations: review on ${event.url}: the request for changes was not recorded: ${r.vote.error}`);
-      asked = false;
-    }
+    const out = await postReview({ host: H(event.repo), repo: event.repo, number: event.number, commitId: event.headSha,
+      projectDir: rule.projectDir, reviews, verdictFields: flagOn('prReview') });
+    if (!out.ok) { log(`automations: review on ${event.url}: ${out.error}`); return event; }
+    if (out.vote?.ok === false) log(`automations: review on ${event.url}: the request for changes was not recorded: ${out.vote.error}`);
     const next = upd(event.id, { status: 'done', posted: true });
-    notify('done', next, rule, `Review posted on PR #${event.number}${asked ? ', changes requested' : ''}.`);
+    notify('done', next, rule, out.changesRequested ? `Review posted on PR #${event.number}, changes requested.` : `Review posted on PR #${event.number}.`);
     changed();
     return next;
   }

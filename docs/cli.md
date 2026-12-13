@@ -27,6 +27,11 @@ worca --project /path/to/your/project --prompt "Add a /search endpoint" --workfl
 # review a PR with none of the checkout's Claude Code settings, hooks or MCP servers loaded (Labs, needs the prReview flag; Claude only)
 worca --project /path/to/repo --prompt "Review this PR" --workflow wf_auto_pr_review --no-human --yes --no-checkout-settings
 
+# post a review verdict on a pull request (Labs: prReview)
+worca pr post --pr https://github.com/you/your-repo/pull/12 --run <id> --dry-run
+worca pr post --pr https://github.com/you/your-repo/pull/12 --verdict verdict.json [--head <sha>] [--json]
+worca pr post --verdict verdict.json --dry-run
+
 # run on another default engine (beta: codex, copilot, cursor, gemini, goose, opencode, qwen); a step whose saved pick names a harness still runs there
 worca --project /path/to/your/project --prompt "Add a /search endpoint" --engine codex
 
@@ -104,8 +109,16 @@ worca flags on smartRunNaming   # a Labs feature, off by default
 - The project registry: `add`, `list` and `remove`. These are top-level, so it's `worca list`, not
   `worca projects list`.
 - The rest: `ui`, `run --preset`, `resume`, `runs`, `logs`, `stop`, `pause`, `schedule`, `workflow`, `script`,
-  `plugin`, `marketplace`, `models`, `config`, `flags`, `metrics`, `policy`, `memory team`, `container`, `broker`,
+  `plugin`, `marketplace`, `pr`, `models`, `config`, `flags`, `metrics`, `policy`, `memory team`, `container`, `broker`,
   `proxy`, `exec-env`, `e2b`, `secrets`, `setup`, `extension`, `readiness`, `doctor` and `version`.
+- `worca pr post` posts a review verdict on a pull request (Labs, needs the `prReview` flag). `--pr` is a GitHub or
+  Azure DevOps PR URL, `--head` the commit that was reviewed, `--run` takes the verdict a run wrote and `--verdict`
+  a JSON file instead. `--dry-run` prints what would be posted and posts nothing, and `--json` prints the result for
+  machines. The verdict file is untrusted input: one JSON object of at most 1 MiB, a summary up to 20000
+  characters, up to 200 issues, each title and location up to 300 and each detail up to 8000. It needs a token:
+  `GH_TOKEN` or `GITHUB_TOKEN` (or Worca's split or App variables) for GitHub, `WORCA_ADO_*` or
+  `AZURE_DEVOPS_EXT_PAT` for Azure DevOps, and `gh` on the PATH for GitHub. It needs no model credential, no
+  checkout and no running server. See [PR review](pr-review.md).
 - `worca container up --hardened` starts the [Hardened box](hardened-box.md), and `worca container status`
   then prints its posture report.
 - `exec-env spec` shows, sets or clears a project's environment spec. See
@@ -141,6 +154,8 @@ For scripts and CI wrappers, `worca` exits with:
 - `2` on a usage error.
 - `3` on any pause under `--yes`. The run parked itself (auth, quota, a usage or cost limit, retries used up, a
   step error) and nobody is attached to resume it.
+
+`worca pr post` exits 0 when the review is posted or a dry run printed, 1 when the host refused it or the run wrote no review, and 2 on a usage error, the Labs flag off or an invalid verdict file.
 
 Nothing is thrown away on a pause. The cause is printed with the pause block on stdout, and
 `worca resume <pipelineId>` picks the run up where it stopped, on the model it was started with (`--model`, or the

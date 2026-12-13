@@ -49,3 +49,14 @@ test('docs: request changes and the verdict fields are documented with their fla
   const row = read('docs/feature-flags.md').split('\n').find((l) => l.startsWith('| `prReview` |'));
   assert.ok(row && row.includes('request_changes'));
 });
+
+test('docs: worca pr post is documented with its flag, options and exit codes', () => {
+  const cli = read('docs/cli.md');
+  for (const s of ['worca pr post', '--verdict', '--dry-run', 'prReview']) assert.ok(cli.includes(s), s);
+  const exitCodes = cli.slice(cli.indexOf('## Exit codes'));
+  assert.ok(exitCodes.includes('worca pr post'));
+  const page = read('docs/pr-review.md');
+  assert.ok(page.includes('worca pr post') && page.includes('--dry-run'));
+  const row = read('docs/feature-flags.md').split('\n').find((l) => l.startsWith('| `prReview` |'));
+  assert.ok(row && row.includes('worca pr post'));
+});

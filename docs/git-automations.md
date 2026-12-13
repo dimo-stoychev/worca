@@ -43,6 +43,7 @@ projects and workspaces automate what, how events arrive, and the latest activit
   where a finding names a line in the diff (the rest go in the review's body). It never approves and never
   merges. It requests changes only with the prReview Labs flag, when the review's verdict asks for it
   ([PR review](pr-review.md)). It skips drafts and Worca's own PRs. A new push gets a new review.
+  The same review can be posted from a script or CI with `worca pr post` ([PR review](pr-review.md)).
 
 "Triage and propose" and "full fix" both answer new issues, so turning one on turns the other off.
 

@@ -47,6 +47,19 @@ export function githubReviewRequest({ commitId, review }) {
   };
 }
 
+/** review and prFiles for the automation host. */
+export function githubReviewOps(ghApi) {
+  return {
+    // One review: Worca never approves; it requests changes only when the review asks (prReview).
+    review: ({ repo, number, commitId, review }) => ghApi({ role: 'write', repo, method: 'POST', path: `repos/${repo}/pulls/${Number(number)}/reviews`,
+      body: githubReviewRequest({ commitId, review }) }),
+    prFiles: async ({ repo, number }) => {
+      const r = await ghApi({ repo, path: `repos/${repo}/pulls/${Number(number)}/files?per_page=100` });
+      return r.ok ? { ok: true, files: (Array.isArray(r.json) ? r.json : []).map((f) => f.filename) } : r;
+    },
+  };
+}
+
 /** removeLabel, labelExists and createLabel for the automation host. */
 export function githubLabelOps(ghApi) {
   return {
