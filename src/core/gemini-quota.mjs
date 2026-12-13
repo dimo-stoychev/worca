@@ -2,12 +2,11 @@
 // Polls `agy usage --json` (5-hour session and weekly buckets per model group) and records the
 // reading under the `gemini` engine key in usage-limits.json.
 import { execCli } from './engines/exec-cli.mjs';
-import { GEMINI_CLI } from './engines/cli-specs.mjs';
+import { GEMINI_CLI, agyBinOf, isRetiredGeminiBin } from './engines/cli-specs.mjs';
 import { toUsagePct, toResetMs, recordUsageReading } from './usage-limits.mjs';
 
 let lastModel = null; // the model the last Antigravity `session` event reported in this process
 
-const agyBin = (env = process.env) => env?.WORCA_GEMINI_BIN || env?.WORCA_AGY_BIN || 'agy';
 
 const WINDOW_KIND = Object.freeze({ '5h': 'session', weekly: 'week', daily: 'day' });
 
@@ -58,14 +57,15 @@ export function quotaReading(body, { model = lastModel, now = Date.now() } = {})
 }
 
 /** One quota call via `agy usage --json`. Never rejects: `{ ok: true, reading }` or `{ ok: false, why }`. */
-export function fetchGeminiQuota({ env = process.env, bin = agyBin(env), now = Date.now(), timeoutMs = 15000, runCli = null } = {}) {
+export function fetchGeminiQuota({ env = process.env, bin = agyBinOf(env), now = Date.now(), timeoutMs = 15000, runCli = null } = {}) {
   const invoke = runCli || ((cb) => execCli(GEMINI_CLI, bin, ['usage', '--json'], { timeout: timeoutMs, env: { ...process.env, ...env } }, cb));
+  if (!runCli && isRetiredGeminiBin(bin)) return Promise.resolve({ ok: false, why: 'retired-binary' });
   return new Promise((resolve) => {
     invoke((err, stdout) => {
       if (err) {
         if (/^(ENOENT|EACCES|EINVAL)$/.test(String(err.code))) { resolve({ ok: false, why: 'no-binary' }); return; }
-        const msg = String(err.message || '');
-        if (/not logged in|unauthenticated|agy login/i.test(msg)) { resolve({ ok: false, why: 'no-sign-in' }); return; }
+        const msg = `${String(err.message || '')}\n${String(stdout || '')}`;
+        if (/not (?:logged|signed) in|unauthenticated|agy login|please sign in/i.test(msg)) { resolve({ ok: false, why: 'no-sign-in' }); return; }
         resolve({ ok: false, why: 'cli-error' });
         return;
       }

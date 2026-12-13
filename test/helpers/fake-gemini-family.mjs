@@ -27,10 +27,10 @@ export function qwenReplyLines(text, sessionId = '00000000-0000-4000-8000-000000
 
 /**
  * @param {string} dir
- * @param {'gemini'|'qwen'} name
- * @param {{lines?:object[], exit?:number, stderr?:string, resumeError?:string|null, resumeExit?:number, modelsOut?:string|null}} [o]
+ * @param {'agy'|'qwen'} name
+ * @param {{lines?:object[], exit?:number, stderr?:string, resumeError?:string|null, resumeExit?:number, modelsOut?:string|null, signedOut?:boolean, loginStatus?:{exit:number, stderr?:string}|null}} [o]
  */
-function fakeBin(dir, name, { lines, exit = 0, stderr = '', resumeError = null, resumeExit = 1, resumeStdout = null, modelsOut = null, signedOut = false } = {}) {
+function fakeBin(dir, name, { lines, exit = 0, stderr = '', resumeError = null, resumeExit = 1, resumeStdout = null, modelsOut = null, signedOut = false, loginStatus = null } = {}) {
   const bin = join(dir, name);
   const rec = join(dir, `${name}-record.json`);
   const out = join(dir, `${name}-out.jsonl`);
@@ -43,7 +43,10 @@ function fakeBin(dir, name, { lines, exit = 0, stderr = '', resumeError = null, 
     'const a=process.argv.slice(1);const si=a.indexOf("--settings");const pi=a.indexOf("--admin-policy");' +
     `fs.writeFileSync(${JSON.stringify(rec)},JSON.stringify({args:a,env:process.env,cwd:process.cwd(),stdin:fs.readFileSync(0,"utf8"),` +
     'mcpConfig:r(p.join(process.cwd(),".agents","mcp_config.json")),settings:si>=0?r(a[si+1]):null,policy:pi>=0?r(a[pi+1]):null,system:r(process.env.QWEN_CODE_SYSTEM_SETTINGS_PATH)}))';
-  const loginBranch = signedOut
+  // loginStatus {exit, stderr}: `login --status` answers anything else (agy exits 2 on a flag it does not know).
+  const loginBranch = loginStatus
+    ? `if [ "$1" = "login" ] && [ "$2" = "--status" ]; then echo ${JSON.stringify(loginStatus.stderr || '')} >&2; exit ${loginStatus.exit}; fi\n`
+    : signedOut
     ? 'if [ "$1" = "login" ] && [ "$2" = "--status" ]; then echo "Not logged in." >&2; exit 1; fi\n'
     : 'if [ "$1" = "login" ] && [ "$2" = "--status" ]; then echo "Signed in as test@example.com (Google OAuth)."; exit 0; fi\n';
   const modelsBranch = modelsFile ? `if [ "$1" = "models" ]; then cat ${JSON.stringify(modelsFile)}; exit 0; fi\n` : '';
@@ -58,5 +61,6 @@ function fakeBin(dir, name, { lines, exit = 0, stderr = '', resumeError = null, 
   return { bin, record: read, args: () => read()?.args ?? null, env: () => read()?.env ?? null };
 }
 
-export const fakeGemini = (dir, reply, o = {}) => fakeBin(dir, 'gemini', { lines: o.lines || geminiReplyLines(reply ?? ''), ...o });
+// Named `agy`: a bin named `gemini` is the retired Gemini CLI, which the engine refuses (cli-specs.mjs isRetiredGeminiBin).
+export const fakeGemini = (dir, reply, o = {}) => fakeBin(dir, 'agy', { lines: o.lines || geminiReplyLines(reply ?? ''), ...o });
 export const fakeQwen = (dir, reply, o = {}) => fakeBin(dir, 'qwen', { lines: o.lines || qwenReplyLines(reply ?? ''), ...o });
