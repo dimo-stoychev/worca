@@ -2,7 +2,7 @@
 name: server-front-plan-traps
 description: Facts a plan that puts a process or test harness in front of ui/server.mjs gets wrong (test helper API, upgrade listener, CI gate rules, boot DB open, shutdown
 paths: ui/server.mjs, test/helpers/app-server.mjs, tools/test.mjs, .github/workflows/ci.yml
-updated: 2026-12-14T22:47:27.638Z
+updated: 2026-12-14T23:13:15.966Z
 author: Denislav Prinov
 ---
 Checked on the foundation-and-side-by-side-running refine (2026-12-15, checkpoint `f630784a8`). Each cost a blocking finding.
@@ -14,10 +14,39 @@ Checked on the foundation-and-side-by-side-running refine (2026-12-15, checkpoin
   `api-local-peer-guard`, `api-remote-access-failclosed`, `plugin-shim`, `secrets-start-prime`, `server-restart-pauses`)
   plus `cli-ui.test.mjs:231`; `git grep -l ui/server.mjs -- test | xargs grep -l spawn` over-counts (git spawns). A
   re-targeting design must keep `appServer(app)`'s signature and wrap `listen`/`address`/`close`.
-- **A second `upgrade` listener cannot take a new path.** `server.on('upgrade')` at `ui/server.mjs:1056-1065` ends any
-  socket whose path is not `/ws` or `/preview/` with 400 (`:1064`), and listeners cannot stop each other. A module that
-  adds an upgrade path must take `server.listeners('upgrade')`, remove them and re-register one wrapper, after they exist
-  (the listen callback at `:10602`, not beside `createServer` at `:937`).
+- **A second `upgrade` or `request` listener cannot take a new path.** `server.on('upgrade')` at `ui/server.mjs:1056-1065`
+  ends any socket whose path is not `/ws` or `/preview/` with 400 (`:1064`), and listeners cannot stop each other; the same
+  holds for `request` (Express is the listener `http.createServer(app)` registers, so a prepended listener that ANSWERS a
+  path still lets Express write on the same response). A module that adds a path on either event must take
+  `server.listeners(event)`, remove them and re-register one wrapper, after they exist (the listen callback at `:10602`,
+  not beside `createServer` at `:937`). Cycle 2 of the same refine found the plan had re-made the trap for `request`.
+- **A proxy that adds its own secret header to forwarded requests must refuse its internal paths at the edge.** The v2
+  design tunnelled unknown upgrades raw AND stamped `x-worca-front-secret` on them, so an outer upgrade to the internal
+  `/__worca/bus` would have arrived from loopback with the real secret. Refuse the internal prefix before forwarding, and
+  make the internal handler refuse anything that carries the "forwarded" marker header.
+- **Anything the CLI restarts after a self-update reads stale constants.** `PKG_VERSION` (`src/cli/worca-cc.mjs:96`) is read
+  at import; `superviseUi` (`src/core/ui-supervisor.mjs:17-19`) re-calls the same closure in the OLD process after exit 75,
+  and `uiStart` builds `env` once (`:1052-1057`). A per-start value (a version to compare, a binary path) must be re-read
+  from disk inside the closure.
+- **`WORCA_HOST_PID` names ONE pid** (`src/core/host-guard.mjs:263`, literal-kill check `:232-234`); every engine passes
+  Node's `process.pid` and `spawn.mjs:146` stamps it. A second host process (a front, a supervisor) is killable by agents
+  unless the guard takes a list. `checkAskCommand`'s `serverPort` (`ui/server.mjs:6493`) refuses one port the same way.
+- **Node's shutdown waits `drainTimeoutMs() + 8 s + 5 s`** (`:10586-10589`, `SHUTDOWN_STEPS_MS` `:10428`), and
+  `WORCA_DRAIN_TIMEOUT_MS` goes up to 600 s (`src/core/drain.mjs:17-18`, `boundedMs` `:39-43`). A parent's kill timer must
+  derive from the same env, never a fixed 30 s.
+- **The ingress routes sit BEFORE every guard** (`:1819`, `:1868`, `:1893` vs G4 at `:1950`): a chain run in shadow on them
+  logs a mismatch on every webhook.
+- **`updatePort()` (`:978`) is `server.address().port`**, and feeds the About card's start command
+  (`ui/routes/shell/app-update.mjs:49,62`), the update record (`:8094-8096`, printed by `ui-supervisor.mjs:48`) and
+  `previewRefusal`'s `self` (`:6773`). Anything that moves Node off its public port must fix these, not only `/api/health`.
+- **`test/event-golden-replay.test.mjs` is NOT an engine-normalizer oracle**: it reads `test/fixtures/{ask,hooks}` only
+  (`:76`, `:107`) and its 55 goldens are `replayOrchestrator`/`replayAsk` output. Per-adapter fixtures are read by
+  `test/<engine>-adapter.test.mjs`.
+- **The ci.yml `changes` job** (`:51-66`) checks out at depth 1 with no Node: a `git diff origin/dev...HEAD` step there
+  needs `fetch-depth: 0` and `setup-node`. Its `code` filter is `'**'` minus `'!docs/**'`, so new paths need no entry.
+- **`bootMaintenance()` is un-awaited but its synchronous head runs `reconcileStaleRunning` → `getDb()`** (`:10152-10159`,
+  `src/core/artifacts.mjs:1975`) before `server.listen`, so the ladder HAS run by listen time; cite that, not "nothing
+  calls getDb()".
 - **`uiControl` and `shutdown` are `ui/server.mjs` locals** (`:7785`, `:10581`; `uiControl.onShutdown = shutdown`
   at `:10612`); a `src/core` module reaches them only through a passed-in callback. `exitCodeFor` (`:10580`) gives
   130/143 for SIGINT/SIGTERM, 75 for `update`, 0 for any other reason, including `POST /api/shutdown`'s `request`.
