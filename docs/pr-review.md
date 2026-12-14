@@ -55,15 +55,18 @@ point 8.3.
 see which set its run uses. A review started without the set runs as before, with no warning. The agents' own
 instructions tell them to read only inside the checkout, and that is an instruction, not a guard.
 
-**Claude only.** On another engine a step of a Confined run is refused when it starts.
+**Claude only, and only tools the scope holds.** A Confined run is refused before it starts when a step runs on
+another engine, or when an agent's `tools:` line names `Bash`, `Skill`, an MCP tool or another tool the hook cannot
+decide by a path. The message names the node. See [The read scope](guardrails.md#the-read-scope).
 
 **What stays possible.** An agent can still read everything inside the run's folders, including a secret committed to
-the checkout, and quote it in an issue. It can write where the run's permission rules allow. The read scope does not
-hold an agent that has `Bash`; the review agents do not.
+the checkout, and quote it in an issue. It can write where the run's permission rules allow. Under the set a review
+agent is offered `Read`, `Grep`, `Glob`, `Write` and `Edit` only, and the hook refuses any `Bash`, `Skill`, `WebFetch`
+or MCP call.
 
 **What the checkout's own instructions become.** Measured in [pr-review-proof.md](pr-review-proof.md): a checkout's `CLAUDE.md`, its `.claude/rules` and its skills are not read at all. The agent works without the project's instructions, so anything it must know has to be in the prompt. Worca's own memory rules, delivered as project rules, follow the same row: they are not read either.
 
-**Limit.** The mode does not stop an agent's own tools (Bash) from running the checkout's code. That is decided by the reviewer agents' tool lists.
+**Limit.** The mode does not stop an agent's own tools (Bash) from running the checkout's code. That is decided by the reviewer agents' tool lists and, under the Confined set, by the read scope, which leaves `Bash` out.
 
 ## The verdict and requesting changes
 
@@ -148,13 +151,34 @@ The first step is the script `prReviewGate`. It runs before any model and costs 
 
 A skipped run posts no review. It writes a short note saying why, and nothing goes to the PR.
 
-The gate has three params:
+The gate has four params:
 
 | Param | Default | Meaning |
 | --- | --- | --- |
 | `base` | blank | The base ref to diff against. Blank reads it from the task. |
 | `criteriaDir` | `.worca/pr-review` | The folder on the base branch that holds the criteria. |
 | `maxDiffBytes` | 512000 | The largest diff handed to the reviewers, in bytes. |
+| `evidenceDir` | blank | The folder the [browser evidence](#browser-evidence-ci) is read from. Blank reads it from the task; with none there, the review runs without evidence. |
+
+`evidenceDir` must be an absolute folder that is not the checkout and not inside it, by its text and by where it
+really is; anything else stops the gate with an error. In the task it is the line
+``Browser evidence folder: `<dir>` `` after the review sentence, which `ci/review-task.mjs --evidence-dir <dir>` writes.
+The pull request's own title and body are quoted above that sentence and never name a folder.
+
+### Links that leave the checkout
+
+Before any reviewer starts, the gate lists the symbolic links committed at the head (git's tree mode `120000`) and
+reads each link's own text. A link leaves the checkout when its target is absolute, when its text climbs out with
+`..`, or when the place it really lands, through other links, is outside the checkout. With one such link the gate
+skips the review: no reviewer is started, nothing is posted, and the skip note and the run's verdict say which link.
+The scan file lists them under `linksOut`, each with `fromPr`: whether this pull request adds or changes it.
+
+- A link the pull request adds or changes is also reported as a major issue of the gate's verdict, with the link's
+  path as its location.
+- A link the base branch already has stops the review the same way, without an issue. Remove it from the repository,
+  or review such pull requests by hand.
+
+A link that stays inside the checkout changes nothing.
 
 ### The criteria files
 
@@ -198,7 +222,9 @@ raised. The [assemble step](#assemble-score-and-the-comment) then builds the rev
 
 ### Read-only tools
 
-All five agents have the tools `Read`, `Grep`, `Glob` and `Write`, and nothing else: no `Bash`, no web, no `Skill`.
+All five agents declare the tools `Read`, `Grep`, `Glob` and `Write`. Under the Confined set that is what they are
+offered, with `Edit` from the role's default list: no `Bash`, no web, no `Skill`. Under another set Worca adds the
+role's default tools (`Bash`, `Skill`), which is one more reason to run every review with Confined.
 Reviewers never run the PR's code. They write only their own review file and verdict file.
 
 ### Not needed
@@ -434,7 +460,9 @@ Replies are not available in CI yet.
 
 For a pull request that changes the interface, the Evidence job builds and runs the PR's code and checks it in a
 headless Chrome. It writes `evidence.json` and some PNG screenshots into the artifact `pr-review-evidence`. The Review
-job reads that artifact as untrusted data.
+job reads that artifact as untrusted data: it mounts it read-only at `/work/evidence` and names that folder to the gate
+in the task text (`review-task.mjs --evidence-dir /work/evidence`, the gate's `evidenceDir` param). A run cannot be
+given a param when it starts, so the task text carries it, as it carries the base.
 
 ### When it runs
 

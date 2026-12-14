@@ -18,7 +18,8 @@
   "params": [
     { "id": "base", "type": "string", "default": "", "label": "Base ref (blank = read it from the task)" },
     { "id": "criteriaDir", "type": "string", "default": ".worca/pr-review", "label": "Criteria folder on the base branch" },
-    { "id": "maxDiffBytes", "type": "number", "default": 512000, "label": "Largest diff handed to reviewers, in bytes" }
+    { "id": "maxDiffBytes", "type": "number", "default": 512000, "label": "Largest diff handed to reviewers, in bytes" },
+    { "id": "evidenceDir", "type": "string", "default": "", "label": "Browser evidence folder, outside the checkout (blank = read it from the task, else none)" }
   ],
   "verdict": {
     "filename": "pr-review-gate-cycle{cycle}.json"

@@ -100,9 +100,8 @@ the network. [Choose a setup](choose-a-setup.md) compares the setups that do thi
 - **Confined** (wire id `confined`) is Strict plus the read scope
   (`confineReads`): the agents' file tools read and search only the run's own
   folders. It is meant for runs that read text someone else wrote, such as a
-  [pull request review](pr-review.md). Its environment scrub lets one name
-  through, `PR_REVIEW_EVIDENCE_DIR`, the folder a CI review's gate script reads
-  its evidence from. Claude only.
+  [pull request review](pr-review.md). Its environment scrub is Strict's: a
+  script step that needs a folder gets it as a param. Claude only.
 
 ## The read scope
 
@@ -113,7 +112,9 @@ served without the key.
 
 With it on, every Claude agent of the run gets a hook that runs before each
 `Read`, `Grep`, `Glob`, `LS` and `NotebookRead` call and refuses a path outside
-these places:
+the places below. The same hook refuses every call of `Bash`, `BashOutput`,
+`Skill`, `WebFetch` and any MCP tool, because none of them reads by a path the
+hook can check. The allowed places:
 
 - the run's working folder (its checkout or worktree);
 - the folders Worca mounts for the run: the memory mount and the run's scratch
@@ -128,7 +129,34 @@ checkout that points outside is refused, and so is any path with a `..` step,
 no path is the working folder. A file pattern (`Glob`'s `pattern`, `Grep`'s
 `glob`) must be relative: Claude Code searches the folder an absolute pattern
 names. The hook fails closed: when it cannot start or cannot read the call,
-the call is refused.
+the call is refused. It is never built for the file system root, an empty path
+or a relative path.
+
+**The tools a confined agent gets.** A step is offered only the tools the scope
+holds: the five read tools, `Write`, `Edit`, `MultiEdit`, `NotebookEdit`,
+`Task`, `Agent` and `TodoWrite`. The tools a role gets by default (`Bash`,
+`Skill`), `WebFetch`, `ToolSearch` and the run's MCP grants are left out of its
+spawn. Under Confined, `WebFetch` and `WebSearch` are also denied as whole
+tools by Strict's deny list, so no agent fetches a `file://` address or reaches
+the network through them, and with no MCP grant and no `ToolSearch` there is no
+deferred tool to find.
+
+**The start check.** A run with the scope on is refused before any agent
+starts, with a message that names the node, when:
+
+- an agent's own `tools:` line names a tool outside that list (`Bash`, `Skill`,
+  an `mcp__` tool, `WebFetch`, …): remove the tool or pick another set;
+- a step runs on an engine other than Claude Code. The consent to run an
+  engine without its guardrails does not lift this.
+
+Most built-in agents declare `Bash`, so the built-in workflows do not start
+under Confined. The set is for workflows whose agents only read and write
+files, such as the review's.
+
+**Resume.** A paused run remembers that it was confined. It resumes with the
+set's current definition, and the resume is refused when the set is gone or no
+longer has the switch on. Every other run keeps the existing fallback to
+Permissive when its set is gone.
 
 It is a hook and not a deny rule because Claude Code allows a path no rule
 names, and a deny list cannot say "everything else". It travels in Worca's own
@@ -138,18 +166,21 @@ CLI: [pr-review-proof.md](pr-review-proof.md), point 8.3.
 
 What it does not do:
 
-- It holds the file tools only. An agent with `Bash` can still read any file
-  your user can (`cat`, an interpreter), so the scope is a real boundary only
-  for agents without Bash, such as the review agents. For the rest, see
-  [Honest limitations](#honest-limitations).
 - It does not hold writes. `Write` and `Edit` stay under the set's rules and
   the permission mode, as before.
-- An MCP server's tools are not held by it.
+- It decides a search by the folder the call names. Measured against the real
+  CLI ([pr-review-proof.md](pr-review-proof.md), point 8.3), a `Grep` or `Glob`
+  of the checkout did not walk into a linked folder; the review's gate also
+  stops on a checkout with a link that leaves it
+  ([pr-review.md](pr-review.md#links-that-leave-the-checkout)).
+- It covers the run's agent steps. Helper calls a run makes on the side (the
+  Away mode reviewer of a question, the Auto classifier) keep their own fixed
+  tool lists and rules.
 - Claude Code saves a very large tool result to a file under its own folder in
   the home directory and tells the agent to read it there. That read is
   refused, so the agent has to ask for less (a narrower search).
-- A step on another engine is refused at its start: the hook is a Claude Code
-  hook, and a run that asked for the scope never runs without it.
+- It is a Claude Code hook, so it exists on no other engine: see the start
+  check above.
 - A set shipped by a [team policy](team-policy.md) cannot carry the key yet.
 
 ## Resolution and lifecycle

@@ -53,8 +53,8 @@ test('built-ins are virtual: readGuardrailSet resolves Permissive/Normal/Strict 
   assert.equal(getDb().prepare('SELECT 1 FROM guardrail_sets WHERE id = ?').get('secure'), undefined);
   assert.deepEqual(listBuiltinGuardrailSets().map((s) => [s.id, s.name, s.origin]),
     [['permissive', 'Permissive', 'builtin'], ['normal', 'Normal', 'builtin'], ['secure', 'Strict', 'builtin'], ['confined', 'Confined', 'builtin']]);
-  // Confined is Strict plus the read scope (and the one variable a review's gate script needs); no other built-in carries the key.
-  assert.deepEqual((await readGuardrailSet('confined')).settings, { ...sanitizeGuardrails(GUARDRAIL_PRESETS.secure), envAllowlist: ['PR_REVIEW_EVIDENCE_DIR'], confineReads: true });
+  // Confined is Strict plus the read scope; no other built-in carries the key.
+  assert.deepEqual((await readGuardrailSet('confined')).settings, { ...sanitizeGuardrails(GUARDRAIL_PRESETS.secure), confineReads: true });
   assert.equal('confineReads' in strict.settings, false);
 });
 

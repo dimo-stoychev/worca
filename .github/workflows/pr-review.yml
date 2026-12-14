@@ -170,7 +170,7 @@ jobs:
             -v "$GITHUB_WORKSPACE/pr-review-plugin/plugins/pr-review:/plugin:ro" \
             -e HOME=/work/home -e WORCA_HOME=/work/home -e WORCA_FLAGS=prReview \
             "$PR_REVIEW_IMAGE" sh -c '
-              node /plugin/ci/review-task.mjs --worca-app "$(npm root -g)/@worca/app" --event /work/event.json --out /work/task.md
+              node /plugin/ci/review-task.mjs --worca-app "$(npm root -g)/@worca/app" --event /work/event.json --out /work/task.md --evidence-dir /work/evidence
             '
 
       - name: Download evidence
@@ -187,7 +187,7 @@ jobs:
           WORCA_EGRESS_MODE: allow
           WORCA_EGRESS_ALLOW: ${{ vars.PR_REVIEW_EGRESS_ALLOW || 'api.anthropic.com' }}
         run: |
-          # The evidence folder; empty when the Evidence job produced nothing.
+          # The evidence folder (named to the gate by the task text); empty when the Evidence job produced nothing.
           mkdir -p "$RUNNER_TEMP/pr-review-evidence"
           set +e
           docker run --rm --user "$(id -u):$(id -g)" \
@@ -196,7 +196,7 @@ jobs:
             -v "$RUNNER_TEMP/pr-review-evidence:/work/evidence:ro" \
             -e HOME=/work/home -e WORCA_HOME=/work/home -e WORCA_FLAGS \
             -e ANTHROPIC_API_KEY -e WORCA_EGRESS_MODE -e WORCA_EGRESS_ALLOW \
-            -e PR_REVIEW_WORKFLOW -e PR_REVIEW_EVIDENCE_DIR=/work/evidence \
+            -e PR_REVIEW_WORKFLOW \
             "$PR_REVIEW_IMAGE" sh -c '
               worca --project /work/pr --file /work/task.md --workflow "$PR_REVIEW_WORKFLOW" --no-human --yes --no-checkout-settings --guardrails confined
             ' 2>&1 | tee "$RUNNER_TEMP/worca/run.log"

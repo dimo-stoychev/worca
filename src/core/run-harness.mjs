@@ -87,6 +87,7 @@ import { modelLabelOf, resolveStepModels, observeModelCost, resolveModelCost, mo
 import { getEngine, selectRunEngine, CAPABILITY_FALLBACKS, describeUnattachableMcp } from './engines/index.mjs';
 import { bridgeCallsFor, bridgeCostFor, forgetBridgeTag } from './bridge/telemetry.mjs';
 import { readGuardrailSet, defaultGuardrailSetId } from './guardrail-store.mjs';
+import { readScopeHolds } from './file-read-guard.mjs';
 import { unionGuardrails, guardrailsToPermissionRules, mergePermissionRules, gateRules } from './guardrails.mjs';
 import { collectRequiredSkills, validateSkills, injectSkills, pluginSkillDirs, pluginAssetDirs } from './skills.mjs';
 import { isBrowsableKind, BULK_ARTIFACT_THRESHOLD } from '../shared/artifact-kinds.mjs';
@@ -3640,6 +3641,7 @@ export class RunHarness extends EventEmitter {
   _engineGate(nodes = this._checkNodes()) {
     const dflt = this.claude.engine || 'claude';
     const plan = this._harnessPlan(nodes);
+    this._confineRefusal(nodes, plan);
     if (dflt === 'claude') {
       // The run's own model (--model / the start body) naming another engine's model: refused, never dropped —
       // dropping it would run every node on the CLI default model, often the most expensive one.
@@ -3663,6 +3665,25 @@ export class RunHarness extends EventEmitter {
     }
     for (const l of lines) this._log('orchestrator', 'warn', l);
     return lines;
+  }
+
+  /** The read scope's start check (guardrails `confineReads`), on every harness: the scope is a Claude Code hook that
+   *  decides the file tools by their path, so a run is refused before any spawn when a step runs on another engine or
+   *  its agent declares a tool the hook cannot hold (file-read-guard.mjs readScopeHolds: Bash, Skill, an MCP tool, …).
+   *  No consent lifts it. The tools a role gets by default are narrowed at the spawn instead (phases.mjs runOpts). */
+  _confineRefusal(nodes, plan) {
+    if (this.guardrails?.confineReads !== true) return;
+    const scope = `guardrail set "${this.guardrailsId}" keeps file reads inside the run's folders`;
+    const label = (nc) => nc.key || nc.nodeId;
+    const other = plan.engines.find((e) => e !== 'claude');
+    if (other) {
+      const n = nodes.find((nc) => this._stepEngine(nc) === other);
+      throw engineRefusal(other, `${scope}, which only Claude Code can hold${n ? `; node "${label(n)}" runs on ${other}` : ''}. Run it on Claude Code, or with another guardrail set`, plan.steps[other]);
+    }
+    for (const nc of nodes) {
+      const tool = (Array.isArray(nc?.tools) ? nc.tools : []).find((t) => !readScopeHolds(t));
+      if (tool) throw engineRefusal('claude', `${scope}, and node "${label(nc)}" has the tool ${tool}, which can read around it. Remove the tool from the agent, or run with another guardrail set`, plan.steps.claude);
+    }
   }
 
   /** _engineGate for one non-Claude harness of the run: its refusals (judged on the steps on it) and its lines. */
@@ -3960,6 +3981,13 @@ export class RunHarness extends EventEmitter {
    * @returns {Promise<object[]>}
    */
   async _engineResumeGate(rp) {
+    // A run that was confined (its resume point says so) never continues unconfined: a set that is gone would fall back
+    // to Permissive in _resolveGuardrails, and an edited one may have lost the key. Every other run keeps that fallback.
+    if (rp?.confineReads === true) {
+      const set = await readGuardrailSet(rp.guardrailsId || 'permissive');
+      if (!set) throw new Error(`guardrail set "${rp.guardrailsId}" was not found, and this run kept its file reads inside the run's folders: the resume will not continue without it. Restore the set, or start a new run`);
+      if (set.settings?.confineReads !== true) throw new Error(`guardrail set "${rp.guardrailsId}" no longer keeps file reads inside the run's folders, and this run was started with that: switch it back on in the set, or start a new run`);
+    }
     // The frozen nodes first: the checks run for the harnesses they will run on (_harnessPlan reads _stepEngine).
     const nodes = await this._engineGateNodes(rp);
     this._gateNodes = nodes;

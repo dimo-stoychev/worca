@@ -2,17 +2,17 @@
 // guard's path decision, the hook CLI, the settings payload and the spawn options of a run that carries it.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
+import { lstatSync, mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { evaluateScopedRead, readGuardHookEntry, READ_SCOPE_MATCHER } from '../src/core/file-read-guard.mjs';
+import { evaluateScopedRead, readGuardHookEntry, readScopeHolds, realTarget, READ_SCOPE_MATCHER } from '../src/core/file-read-guard.mjs';
 import { buildSettingsPayload, buildClaudeArgs, stageClaudeInvocation } from '../src/core/engines/claude.mjs';
 import { DEFAULT_GUARDRAILS, GUARDRAIL_PRESETS, sanitizeGuardrails, validateGuardrails, unionGuardrails,
   guardrailsToPermissionRules, detectPreset } from '../src/core/guardrails.mjs';
 import { runOpts, READ_WRITE_TOOLS } from '../src/core/phases.mjs';
 import { hostSpawnOpts } from '../src/core/engines/session-dispatch.mjs';
-import { scriptBaseEnv } from '../src/core/graph/script-runner.mjs';
+import { scriptBaseEnv, envForShell } from '../src/core/graph/script-runner.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
 const POSIX = { skip: process.platform === 'win32' ? 'symlinks are POSIX here' : false };
@@ -42,26 +42,28 @@ test('confineReads: validated as a boolean; other unknown keys are still refused
 test('confineReads: the Confined built-in is Strict plus the key, and adds no permission rule', () => {
   const strict = sanitizeGuardrails(GUARDRAIL_PRESETS.secure);
   const confined = sanitizeGuardrails(GUARDRAIL_PRESETS.confined);
-  assert.deepEqual(confined, { ...strict, envAllowlist: ['PR_REVIEW_EVIDENCE_DIR'], confineReads: true });
+  assert.deepEqual(confined, { ...strict, confineReads: true });
+  assert.deepEqual(confined.envAllowlist, [], 'core names no variable of a plugin');
   assert.deepEqual(guardrailsToPermissionRules(confined), guardrailsToPermissionRules(strict));
+  for (const t of ['WebFetch', 'WebSearch']) assert.ok(guardrailsToPermissionRules(confined).deny.includes(t), `${t} is denied as a whole tool, as in Strict`);
   assert.equal(guardrailsToPermissionRules({ confineReads: true }), null, 'the key alone is a hook, never a rule');
   assert.equal(detectPreset(confined), 'confined');
   assert.equal(detectPreset(strict), 'secure');
   assert.equal(detectPreset({ ...sanitizeGuardrails(GUARDRAIL_PRESETS.normal), confineReads: true }), null);
 });
 
-test('Confined scrubs the environment as Strict does, and a script step still gets the review evidence folder', () => {
-  const prev = process.env.PR_REVIEW_EVIDENCE_DIR;
-  process.env.PR_REVIEW_EVIDENCE_DIR = '/work/evidence';
+test('Confined scrubs the environment exactly as Strict does; a script step gets its folder as a param instead', () => {
   process.env.READ_SCOPE_TEST_OTHER = 'x';
+  process.env.PR_REVIEW_EVIDENCE_DIR = '/work/evidence';
   try {
     const env = (id) => { const g = sanitizeGuardrails(GUARDRAIL_PRESETS[id]); return scriptBaseEnv({ envScrub: g.envScrub, envAllowlist: g.envAllowlist }); };
-    assert.equal(env('confined').PR_REVIEW_EVIDENCE_DIR, '/work/evidence');
-    assert.equal('READ_SCOPE_TEST_OTHER' in env('confined'), false, 'still scrubbed');
-    assert.equal('PR_REVIEW_EVIDENCE_DIR' in env('secure'), false, 'Strict is unchanged');
+    assert.equal('READ_SCOPE_TEST_OTHER' in env('confined'), false);
+    assert.equal('PR_REVIEW_EVIDENCE_DIR' in env('confined'), false, 'no name is let through');
+    assert.deepEqual(Object.keys(env('confined')).sort(), Object.keys(env('secure')).sort());
+    assert.equal(envForShell({ params: { evidenceDir: '/work/evidence' } }, env('confined')).WORCA_PARAM_EVIDENCE_DIR, '/work/evidence');
   } finally {
     delete process.env.READ_SCOPE_TEST_OTHER;
-    if (prev === undefined) delete process.env.PR_REVIEW_EVIDENCE_DIR; else process.env.PR_REVIEW_EVIDENCE_DIR = prev;
+    delete process.env.PR_REVIEW_EVIDENCE_DIR;
   }
 });
 
@@ -189,15 +191,42 @@ test('symlinks: a link inside a root that leaves it is refused; a root reached t
   assert.equal(viaAlias(join(wt, 'src', 'a.txt')), null);
 });
 
+test('symlinks: a Read through a linked folder lands, by realTarget, in the folder outside every root and is refused', POSIX, () => {
+  const base = tmp();
+  const wt = join(base, 'wt');
+  const scratch = join(base, 'scratch');
+  const other = join(base, 'other');
+  for (const d of [wt, scratch, other]) mkdirSync(d);
+  writeFileSync(join(other, 'secret.txt'), 'out');
+  symlinkSync(other, join(wt, 'linkdir'));
+  const fp = join(wt, 'linkdir', 'secret.txt');
+  assert.equal(realTarget(fp, { platform: process.platform, real: (p) => realpathSync.native(p), lstat: lstatSync }), join(other, 'secret.txt'));
+  assert.equal(realTarget(join(wt, 'linkdir', 'new', 'x.txt'), { platform: process.platform, real: (p) => realpathSync.native(p), lstat: lstatSync }), join(other, 'new', 'x.txt'), 'a missing tail is added to the real folder');
+  assert.match(evaluateScopedRead({ tool_name: 'Read', tool_input: { file_path: fp }, cwd: wt }, [wt, scratch]), REFUSED);
+  assert.match(evaluateScopedRead({ tool_name: 'Read', tool_input: { file_path: 'linkdir/secret.txt' }, cwd: wt }, [wt, scratch]), REFUSED);
+});
+
+test('tools the scope cannot hold are refused by the hook: a command line, a skill, a web fetch, an MCP tool', () => {
+  for (const t of ['Bash', 'BashOutput', 'Skill', 'WebFetch', 'mcp__files__read_file', 'mcp__x']) {
+    no(call(t, { command: 'cat /etc/hosts', file_path: '/run/wt/a', path: '/run/wt' }), t);
+    assert.equal(new RegExp(`^(?:${READ_SCOPE_MATCHER})$`).test(t), true, `${t} reaches the hook`);
+    assert.equal(readScopeHolds(t), false, t);
+  }
+  for (const t of ['Read', 'Grep', 'Glob', 'LS', 'NotebookRead', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Task', 'Agent', 'TodoWrite', 'Read(//x/**)']) assert.equal(readScopeHolds(t), true, t);
+  for (const t of ['Write', 'Edit', 'Task']) assert.equal(new RegExp(`^(?:${READ_SCOPE_MATCHER})$`).test(t), false, `${t} is left to the run's rules`);
+  for (const t of ['ToolSearch', 'WebSearch', 'Monitor', 'KillShell', '', null]) assert.equal(readScopeHolds(t), false, String(t));
+});
+
 // ── the hook ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('hook entry: the read tools only, the CLI with --within and every folder, a failed launch refuses', () => {
+test('hook entry: the read tools and the tools it refuses, the CLI with --within and every folder, a failed launch refuses', () => {
   const e = readGuardHookEntry({ allowedDirs: ['/run/wt', '/run/s $x`y`'] });
   assert.equal(e.matcher, READ_SCOPE_MATCHER);
-  assert.equal(READ_SCOPE_MATCHER, 'Read|Grep|Glob|LS|NotebookRead');
+  assert.equal(READ_SCOPE_MATCHER, 'Read|Grep|Glob|LS|NotebookRead|Bash|BashOutput|Skill|WebFetch|mcp__.*');
   const cmd = e.hooks[0].command;
   assert.match(cmd, /file-read-guard-cli\.mjs" "--within" "\/run\/wt" "\/run\/s \\\$x\\`y\\`" \|\| exit 2$/);
-  for (const bad of [{}, { allowedDirs: [] }, { allowedDirs: ['wt'] }, { allowedDirs: ['/a', 7] }, { allowedDirs: '/a' }, { allowedDirs: ['/a/../b'] }]) {
+  for (const bad of [{}, { allowedDirs: [] }, { allowedDirs: ['wt'] }, { allowedDirs: ['/a', 7] }, { allowedDirs: '/a' }, { allowedDirs: ['/a/../b'] },
+    { allowedDirs: ['/'] }, { allowedDirs: ['//'] }, { allowedDirs: ['/a', '/'] }, { allowedDirs: [''] }, { allowedDirs: ['.'] }, { allowedDirs: ['~/x'] }]) {
     assert.throws(() => readGuardHookEntry(bad), /allowedDirs/, JSON.stringify(bad));
   }
   // The one-file form is unchanged.
@@ -288,4 +317,18 @@ test('runOpts: the scope holds in the settings-free mode and reaches a session h
   assert.match(args[args.indexOf('--settings') + 1], /--within/);
   const host = hostSpawnOpts(o, { hostSessionId: null, definitions: {}, maxBudgetUsd: null, dispatchText: 'D' });
   assert.deepEqual(host.readGuard, o.readGuard);
+});
+
+test('runOpts: a confined agent is offered only tools the scope holds, and no MCP grant; an open run keeps its list', () => {
+  const o = runOpts(CTX({ confineReads: true }, { node: { key: 'reviewer', tools: ['Read', 'Grep', 'Glob', 'Write'] }, mcpServerGrants: ['mcp__files'] }), ARGS);
+  assert.deepEqual(o.allowedTools, ['Read', 'Write', 'Edit', 'Grep', 'Glob'], 'the role list without Bash and Skill');
+  assert.deepEqual(o.tools, ['Read', 'Write', 'Edit', 'Grep', 'Glob'], 'no WebFetch, no ToolSearch');
+  assert.deepEqual(o.mcpServerGrants, []);
+  const args = buildClaudeArgs(o);
+  assert.equal(args[args.indexOf('--tools') + 1], 'Read,Write,Edit,Grep,Glob');
+  assert.doesNotMatch(args.filter((a) => !a.startsWith('{')).join(' '), /Bash|Skill|WebFetch|ToolSearch|mcp__files/);
+  const open = runOpts(CTX({}, { mcpServerGrants: ['mcp__files'] }), ARGS);
+  assert.deepEqual(open.allowedTools, READ_WRITE_TOOLS);
+  assert.deepEqual(open.tools, [...READ_WRITE_TOOLS, 'WebFetch', 'ToolSearch']);
+  assert.deepEqual(open.mcpServerGrants, ['mcp__files']);
 });

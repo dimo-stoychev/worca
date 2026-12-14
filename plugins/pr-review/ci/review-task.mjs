@@ -1,8 +1,10 @@
 // plugins/pr-review/ci/review-task.mjs — write the review automation's task text for a pull
 // request event, so CI and the automation rule give the reviewers the same words. Reads Worca's
-// code (buildTask), changes none. Usage: --worca-app <dir> --event <file> --out <file>.
+// code (buildTask), changes none. Usage: --worca-app <dir> --event <file> --out <file> [--evidence-dir <dir>].
+// --evidence-dir adds one last line naming the folder the gate reads the browser evidence from
+// (scripts/pr-review-gate.mjs resolveEvidenceDir): the gate's `evidenceDir` param, given by the job that starts the run.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 
 const SHA = /^[0-9a-f]{40}$/i;
@@ -43,8 +45,13 @@ export async function main(argv) {
   try { payload = JSON.parse(readFileSync(eventFile, 'utf8')); } catch { return fail('the event is not a pull request event'); }
   const res = prEventOf(payload);
   if (!res.ok) return fail(res.error);
+  const evidenceDir = arg(argv, '--evidence-dir');
+  if (evidenceDir !== undefined && (!isAbsolute(evidenceDir) || evidenceDir.split(/[\\/]/).includes('..') || /[`\0\r\n]/.test(evidenceDir))) {
+    return fail('--evidence-dir must be an absolute path with no ".." step');
+  }
   const { buildTask } = await import(pathToFileURL(join(resolve(app), 'src/core/automations.mjs')).href);
-  writeFileSync(out, buildTask(res.ev, { action: 'review' }), 'utf8');
+  const evidence = evidenceDir ? `\n\nBrowser evidence folder: \`${evidenceDir}\`\n` : '';
+  writeFileSync(out, buildTask(res.ev, { action: 'review' }) + evidence, 'utf8');
   return 0;
 }
 

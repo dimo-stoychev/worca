@@ -121,9 +121,8 @@ const WORCA_STATE_DENY = [
  * npm install/test, and local git commits are untouched.
  * Confined: Secure + `confineReads` (the agents' file tools read and search only the run's
  * own folders), for runs that read untrusted text such as a pull request review. Its env
- * scrub lets one name through, PR_REVIEW_EVIDENCE_DIR: the folder a CI review's gate script
- * reads its evidence from (a built-in set's allowlist cannot be edited, and a script step
- * gets the scrubbed env too). Not one of GUARDRAIL_LEVELS: it is a per-run set, never a
+ * scrub is Strict's: a script step that needs a folder gets it as a param (WORCA_PARAM_*,
+ * graph/script-runner.mjs). Not one of GUARDRAIL_LEVELS: it is a per-run set, never a
  * stored project level.
  */
 const LEVEL_PRESETS = {
@@ -176,7 +175,7 @@ const LEVEL_PRESETS = {
 };
 export const GUARDRAIL_PRESETS = deepFreeze({
   ...LEVEL_PRESETS,
-  confined: { ...LEVEL_PRESETS.secure, envAllowlist: ['PR_REVIEW_EVIDENCE_DIR'], confineReads: true },
+  confined: { ...LEVEL_PRESETS.secure, confineReads: true },
 });
 
 // A permission rule is `Tool(pattern)` (pattern non-empty), a bare tool name, a

@@ -8,8 +8,9 @@
 // every tool call of a read was decided by the guard (guardDecisionsCover) rather than trusting that the hook ran.
 //
 // The read scope (guardrail key `confineReads`, guardrails.mjs) is the same guard given folders instead of one file:
-// `readGuardHookEntry({ allowedDirs })` runs on the read and search tools only (READ_SCOPE_MATCHER) and refuses a path
-// outside every folder (evaluateScopedRead). It keeps no decision log, and every other tool is left to the run's rules.
+// `readGuardHookEntry({ allowedDirs })` runs on the read and search tools and on the tools that read around a path
+// check (READ_SCOPE_MATCHER): it refuses a path outside every folder and every call of the latter (evaluateScopedRead).
+// It keeps no decision log, and every other tool is left to the run's rules.
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -34,16 +35,31 @@ export function readGuardHookEntry(allowedPath, { log = null } = {}) {
   return { matcher: '*', hooks: [{ type: 'command', command: args.map(q).join(' ') }] };
 }
 
-/** The read and search tools of Claude Code that take a path. Bash is not one: a command line is not a path. */
-export const READ_SCOPE_MATCHER = 'Read|Grep|Glob|LS|NotebookRead';
+// The read and search tools of Claude Code that take a path: the hook decides each call by that path.
+const SCOPE_READ_TOOLS = ['Read', 'Grep', 'Glob', 'LS', 'NotebookRead'];
+// Tools that read around a path check (a command line, a skill's own files, a `file://` fetch, any MCP tool). The hook
+// runs on them too and refuses every call (evaluateScopedRead decides the read tools only).
+const SCOPE_REFUSED_TOOLS = ['Bash', 'BashOutput', 'Skill', 'WebFetch', 'mcp__.*'];
+export const READ_SCOPE_MATCHER = [...SCOPE_READ_TOOLS, ...SCOPE_REFUSED_TOOLS].join('|');
+// Tools that read no file by themselves: left to the run's rules. A sub-agent's own calls pass the same hook.
+const SCOPE_OTHER_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Task', 'Agent', 'TodoWrite'];
+
+/** Whether an agent may be given this tool (a name, or a rule such as `Read(x)`) under the read scope: only the tools
+ *  the hook decides by path and the ones that read nothing. Any other name is one the scope cannot hold. */
+export function readScopeHolds(tool) {
+  const name = String(tool ?? '').replace(/\(.*$/s, '').trim();
+  return SCOPE_READ_TOOLS.includes(name) || SCOPE_OTHER_TOOLS.includes(name);
+}
 
 /** The PreToolUse entry of the read scope: the CLI in its `--within` form, given every allowed folder. Throws unless
- *  `allowedDirs` is a non-empty array of absolute paths, so a caller can never ship an entry that guards nothing.
+ *  `allowedDirs` is a non-empty array of absolute paths, none of them the file system root, so a caller can never ship
+ *  an entry that guards nothing.
  *  `$` and backtick are escaped and ` || exit 2` turns a hook that cannot launch into a refusal, as the Design write
  *  guard does (design/write-guard.mjs writeGuardHookEntry says why). */
 function readScopeHookEntry({ allowedDirs }) {
-  if (!Array.isArray(allowedDirs) || !allowedDirs.length || !allowedDirs.every((d) => typeof d === 'string' && path.isAbsolute(d) && lexicalPath(d) !== null)) {
-    throw new Error('readGuardHookEntry: allowedDirs must be a non-empty array of absolute paths');
+  const usable = (d) => typeof d === 'string' && path.isAbsolute(d) && lexicalPath(d) !== null && !/^([a-z]:)?\/$/.test(lexicalPath(d));
+  if (!Array.isArray(allowedDirs) || !allowedDirs.length || !allowedDirs.every(usable)) {
+    throw new Error('readGuardHookEntry: allowedDirs must be a non-empty array of absolute paths, none of them the root');
   }
   const qq = (s) => q(s).replace(/[$`]/g, '\\$&');
   return { matcher: READ_SCOPE_MATCHER, hooks: [{ type: 'command', command: `${[process.execPath, cliPath(), '--within', ...allowedDirs].map(qq).join(' ')} || exit 2` }] };
@@ -147,7 +163,7 @@ function scopeReadings(p, cwd, { platform, home }) {
 export function evaluateScopedRead(payload, allowedDirs, { platform = process.platform, real = defaultReal, lstat = lstatSync, home = homedir() } = {}) {
   const tool = payload && typeof payload === 'object' && typeof payload.tool_name === 'string' ? payload.tool_name : '';
   const field = Object.hasOwn(SCOPE_PATH_FIELD, tool) ? SCOPE_PATH_FIELD[tool] : null;
-  if (!field) return `read scope: only ${READ_SCOPE_MATCHER.replaceAll('|', ', ')} are decided here (${tool || 'an unknown tool'} refused).`;
+  if (!field) return `read scope: this run's file reads stay inside its own folders, so ${tool || 'an unknown tool'} is refused here. Use ${SCOPE_READ_TOOLS.slice(0, 3).join(', ')}.`;
   const names = Array.isArray(allowedDirs) ? allowedDirs.filter((d) => typeof d === 'string' && d) : [];
   const no = names.length
     ? `read scope: this run may read and search only inside ${names.join(', ')}. Use a path inside one of them, with no ".." step, and a relative file pattern.`

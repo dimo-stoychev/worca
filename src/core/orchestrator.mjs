@@ -1305,6 +1305,8 @@ export class GraphOrchestrator extends RunHarness {
       // read back by the harness constructor. `auto` above is the Auto-workflow state.
       night: { optIn: this._night.optIn, override: this._night.override, ...(this._night.since != null ? { since: this._night.since } : {}), ...(this._night.owner ? { owner: this._night.owner } : {}) },
       guardrailsId: this.guardrailsId,
+      // The read scope was on: a resume refuses to continue without it (run-harness.mjs _engineResumeGate).
+      ...(this.guardrails?.confineReads === true ? { confineReads: true } : {}),
       ...(this.mcpOptOut?.length ? { mcpOptOut: [...this.mcpOptOut] } : {}),   // MCP registry §6.2: resume re-resolves minus it
       memoryScope: this.memoryScope || null,   // agent memory §7.3: a paused defrag resumes with ONE scope (B10)
       ...(this.noCheckoutSettings ? { noCheckoutSettings: true } : {}),

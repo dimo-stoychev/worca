@@ -168,13 +168,16 @@ test('workflow: review needs evidence but runs when it is skipped or fails', () 
   assert.match(review.if, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
 });
 
-test('workflow: review downloads the evidence and passes PR_REVIEW_EVIDENCE_DIR', () => {
+test('workflow: review downloads the evidence and names its folder in the task text, not in the environment', () => {
   const dl = review.steps.find((s) => /actions\/download-artifact/.test(s.uses || ''));
   assert.equal(dl.with.name, 'pr-review-evidence');
   assert.equal(dl['continue-on-error'], true);
   assert.match(dl.with.path, /pr-review-evidence/);
   assert.ok(review.steps.indexOf(dl) < review.steps.indexOf(reviewStep()));
-  assert.match(run(reviewStep()), /-e PR_REVIEW_EVIDENCE_DIR=\/work\/evidence/);
+  assert.match(run(reviewStep()), /-v "\$RUNNER_TEMP\/pr-review-evidence:\/work\/evidence:ro"/);
+  assert.doesNotMatch(readFileSync(new URL('../.github/workflows/pr-review.yml', import.meta.url), 'utf8'), /PR_REVIEW_EVIDENCE_DIR/);
+  const task = review.steps.find((s) => s.name === 'Write the task text');
+  assert.match(run(task), /review-task\.mjs .*--evidence-dir \/work\/evidence/);
 });
 
 test('workflow: Post still has no checkout and no secret', () => {

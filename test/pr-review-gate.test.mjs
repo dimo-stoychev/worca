@@ -83,7 +83,7 @@ test('glob: ** and * and braces match as the skill\'s rule', () => {
 // ---- criteria ----
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname as dirnameOf, join as joinPath } from 'node:path';
+import { basename, dirname as dirnameOf, join as joinPath } from 'node:path';
 import { gitDir } from './helpers/git-dir.mjs';
 import { DEFAULTS_DIR, loadCriteria, validateCriteria } from '../plugins/pr-review/gate/criteria.mjs';
 
@@ -317,6 +317,7 @@ test('scan: only prose is skipped as documentation; scripts under docs/, agent a
 
 // ── gate: the script itself ─────────────────────────────────────────────────────────────────
 const join = joinPath;
+const POSIX = { skip: process.platform === 'win32' ? 'symlinks are POSIX here' : false };
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim();
 
 function commit(dir, files, msg) {
@@ -525,18 +526,10 @@ async function withEvidence(files, second, fn) {
   const dir = repoWith(second);
   const ev = tmpDir('prgate-ev-');
   for (const [name, text] of Object.entries(files ?? {})) writeFileSync(join(ev, name), text);
-  const prev = process.env.PR_REVIEW_EVIDENCE_DIR;
-  if (files === null) delete process.env.PR_REVIEW_EVIDENCE_DIR;
-  else process.env.PR_REVIEW_EVIDENCE_DIR = ev;
-  try {
-    const { env, out, logs } = envelope(dir);
-    const r = await gate(env);
-    const scan = JSON.parse(readFileSync(join(out, 'scan.json'), 'utf8'));
-    await fn({ r, scan, logs, md: readFileSync(join(out, 'evidence.md'), 'utf8'), head: git(dir, 'rev-parse', 'HEAD') });
-  } finally {
-    if (prev === undefined) delete process.env.PR_REVIEW_EVIDENCE_DIR;
-    else process.env.PR_REVIEW_EVIDENCE_DIR = prev;
-  }
+  const { env, out, logs } = envelope(dir, { params: files === null ? {} : { evidenceDir: ev } });
+  const r = await gate(env);
+  const scan = JSON.parse(readFileSync(join(out, 'scan.json'), 'utf8'));
+  await fn({ r, scan, logs, md: readFileSync(join(out, 'evidence.md'), 'utf8'), head: git(dir, 'rev-parse', 'HEAD') });
 }
 
 const evJson = (head, over = {}) => JSON.stringify({
@@ -558,23 +551,46 @@ test('gate: evidence: a valid file reaches the evidence output and the scan', as
   const head = git(dir, 'rev-parse', 'HEAD');
   const ev = tmpDir('prgate-ev-');
   writeFileSync(join(ev, 'evidence.json'), evJson(head));
+  const { env, out } = envelope(dir, { params: { evidenceDir: ev } });
+  const r = await gate(env);
+  const scan = JSON.parse(readFileSync(join(out, 'scan.json'), 'utf8'));
+  assert.equal(scan.version, 1);
+  assert.equal(scan.evidence.status, 'passed');
+  assert.equal(scan.evidence.counts.pass, 1);
+  assert.match(scan.evidence.line, /^Live check: 1 checks passed in a headless browser/);
+  assert.match(r.summary, /evidence passed/);
+  const md = readFileSync(join(out, 'evidence.md'), 'utf8');
+  assert.match(md, /### Home loads/);
+});
+
+test('gate: evidence: the folder comes from the param or the task line CI writes, never from the environment', async () => {
+  const dir = repoWith({ 'src/app.tsx': 'x\n' });
+  const ev = tmpDir('prgate-ev-');
+  writeFileSync(join(ev, 'evidence.json'), evJson(git(dir, 'rev-parse', 'HEAD')));
+  const status = async (opts) => { const { env, out } = envelope(dir, opts); await gate(env); return JSON.parse(readFileSync(join(out, 'scan.json'), 'utf8')).evidence.status; };
+  const TASK = 'Review this pull request. Run `git diff pr-base...HEAD` and review it.';
   const prev = process.env.PR_REVIEW_EVIDENCE_DIR;
   process.env.PR_REVIEW_EVIDENCE_DIR = ev;
   try {
-    const { env, out } = envelope(dir);
-    const r = await gate(env);
-    const scan = JSON.parse(readFileSync(join(out, 'scan.json'), 'utf8'));
-    assert.equal(scan.version, 1);
-    assert.equal(scan.evidence.status, 'passed');
-    assert.equal(scan.evidence.counts.pass, 1);
-    assert.match(scan.evidence.line, /^Live check: 1 checks passed in a headless browser/);
-    assert.match(r.summary, /evidence passed/);
-    const md = readFileSync(join(out, 'evidence.md'), 'utf8');
-    assert.match(md, /### Home loads/);
+    assert.equal(await status({}), 'unavailable', 'the variable is not read');
   } finally {
-    if (prev === undefined) delete process.env.PR_REVIEW_EVIDENCE_DIR;
-    else process.env.PR_REVIEW_EVIDENCE_DIR = prev;
+    if (prev === undefined) delete process.env.PR_REVIEW_EVIDENCE_DIR; else process.env.PR_REVIEW_EVIDENCE_DIR = prev;
   }
+  assert.equal(await status({ task: `${TASK}\n\nBrowser evidence folder: \`${ev}\`\n` }), 'passed');
+  assert.equal(await status({ task: `> Browser evidence folder: \`${ev}\`\n\n${TASK}` }), 'unavailable', 'quoted pull request text names no folder');
+  assert.equal(await status({ task: `Browser evidence folder: \`${ev}\`\n\n${TASK}` }), 'unavailable', 'only after the review sentence');
+  const other = tmpDir('prgate-ev-');
+  assert.equal(await status({ task: `${TASK}\nBrowser evidence folder: \`${other}\``, params: { evidenceDir: ev } }), 'passed', 'the param wins');
+});
+
+test('gate: evidence: a folder that is relative, has a .. step, or lies in the checkout is refused', POSIX, async () => {
+  const dir = repoWith({ 'src/app.tsx': 'x\n', 'ev/evidence.json': '{}' });
+  const outside = tmpDir('prgate-ev-');
+  symlinkSync(join(dir, 'ev'), join(outside, 'into-checkout'));
+  for (const bad of ['ev', './ev', `${outside}/../x`, join(dir, 'ev'), dir, join(outside, 'into-checkout'), `${outside}\0`]) {
+    await assert.rejects(() => gate(envelope(dir, { params: { evidenceDir: bad } }).env), /prReviewGate: "evidenceDir" must be an absolute folder outside the checkout/, bad);
+  }
+  await assert.rejects(() => gate(envelope(dir, { task: `Review this pull request. Run \`git diff pr-base...HEAD\`.\nBrowser evidence folder: \`${join(dir, 'ev')}\`` }).env), /"evidenceDir"/);
 });
 
 test('gate: evidence: a file for another commit or with a hostile name is refused and logged', async () => {
@@ -703,4 +719,77 @@ test('diff: a type change lists its path once per section, and both sections lan
   assert.deepEqual([...m.keys()], ['f', 'g']);
   assert.deepEqual([m.get('f').status, m.get('f').removed, m.get('f').added.map((x) => x.text)], ['M', ['one'], ['g']]);
   assert.deepEqual(m.get('g').added.map((x) => x.text), ['y']);
+});
+
+// ── gate: links that leave the checkout ─────────────────────────────────────────────────────
+function linkRepo(baseLinks, prLinks, prFiles = { 'src/feature.mjs': 'x\n' }) {
+  const dir = gitDir('prgate');
+  const link = ([rel, target]) => { mkdirSync(join(dir, ...rel.split('/'), '..'), { recursive: true }); symlinkSync(target, join(dir, ...rel.split('/'))); };
+  writeFileSync(join(dir, 'README.md'), '# hi\n');
+  Object.entries(baseLinks).forEach(link);
+  git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'first');
+  git(dir, 'branch', 'pr-base');
+  Object.entries(prLinks).forEach(link);
+  commit(dir, prFiles, 'change');
+  return dir;
+}
+async function gated(dir) {
+  const { env, out, logs } = envelope(dir);
+  const r = await gate(env);
+  return { r, logs, scan: JSON.parse(readFileSync(join(out, 'scan.json'), 'utf8')), skip: readFileSync(join(out, 'skip.md'), 'utf8'), diff: readFileSync(join(out, 'diff.md'), 'utf8') };
+}
+
+test('gate: a pull request that adds a link out of the checkout is not reviewed, and the link is reported', POSIX, async () => {
+  const outside = tmpDir('prgate-out-');
+  writeFileSync(join(outside, 'secret.txt'), 'out\n');
+  for (const [rel, target] of [['linkdir', outside], ['deep/up', '../../elsewhere'], ['abs.txt', '/etc/hosts'], ['dangling', '../nowhere/x']]) {
+    const { r, scan, skip, logs } = await gated(linkRepo({}, { [rel]: target }));
+    assert.equal(scan.skip.rule, 'linksOut', rel);
+    assert.deepEqual(scan.linksOut, [{ path: rel, target, fromPr: true }]);
+    assert.match(r.summary, /^Skipped: This pull request adds or changes a link that leaves the checkout/);
+    assert.ok(r.summary.includes(rel) && skip.includes(rel));
+    assert.match(r.summary, /no reviewer was started/);
+    assert.deepEqual(r.verdict.issues.map((i) => [i.severity, i.title, i.location]), [['major', 'Review skipped', ''], ['major', 'Link out of the checkout', rel]]);
+    assert.ok(logs.some((l) => l[0] === 'warn' && l[1].includes(rel)));
+  }
+});
+
+test('gate: a link out of the checkout that the base branch already has stops the review too, and is not a finding', POSIX, async () => {
+  const outside = tmpDir('prgate-out-');
+  const { r, scan } = await gated(linkRepo({ vendor: outside }, {}));
+  assert.equal(scan.skip.rule, 'linksOut');
+  assert.deepEqual(scan.linksOut, [{ path: 'vendor', target: outside, fromPr: false }]);
+  assert.match(r.summary, /^Skipped: The checkout has a link that leaves it \(already on the base branch\)/);
+  assert.deepEqual(r.verdict.issues.map((i) => i.title), ['Review skipped']);
+  // The pull request re-points it: now it is the pull request's.
+  const dir = linkRepo({ vendor: 'src' }, {}, { 'src/feature.mjs': 'x\n' });
+  rmSync(join(dir, 'vendor')); symlinkSync(outside, join(dir, 'vendor'));
+  git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'repoint');
+  assert.deepEqual((await gated(dir)).scan.linksOut, [{ path: 'vendor', target: outside, fromPr: true }]);
+});
+
+test('gate: links that stay inside the checkout are reviewed; one that leaves it only through another link is caught', POSIX, async () => {
+  const inside = await gated(linkRepo({ 'docs/latest': '../src' }, { alias: 'src/feature.mjs', 'pkg/self': '.' }));
+  assert.equal(inside.scan.skip, null);
+  assert.deepEqual(inside.scan.linksOut, []);
+  // sub/d is the checkout's own top, so `sub/d/../<sibling>` is beside the checkout though its text never climbs out.
+  const dir = gitDir('prgate');
+  const sibling = `${dir}-sibling`;
+  mkdirSync(sibling);
+  try {
+    writeFileSync(join(dir, 'README.md'), '# hi\n');
+    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'first'); git(dir, 'branch', 'pr-base');
+    mkdirSync(join(dir, 'sub'));
+    symlinkSync('..', join(dir, 'sub', 'd'));
+    symlinkSync(`sub/d/../${basename(sibling)}`, join(dir, 'l'));
+    commit(dir, { 'src/feature.mjs': 'x\n' }, 'change');
+    const { scan } = await gated(dir);
+    assert.deepEqual(scan.linksOut.map((l) => l.path), ['l']);
+    assert.equal(scan.skip.rule, 'linksOut');
+  } finally { rmSync(sibling, { recursive: true, force: true }); }
+});
+
+test('gate: a link name or target cannot format the reason', POSIX, async () => {
+  const { r } = await gated(linkRepo({}, { 'a`b\n# x': '../t`\n\n## Injected' }));
+  assert.doesNotMatch(r.summary, /[`\n]## Injected|\n/);
 });

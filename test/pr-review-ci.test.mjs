@@ -46,6 +46,26 @@ test('review-task: the CI task text is buildTask\'s review text', async () => {
   assert.ok(got.includes('> It adds a thing.'));
 });
 
+test('review-task: --evidence-dir adds the folder line after the review sentence, and the gate reads it from there', async () => {
+  const { resolveEvidenceDir } = await import(pathToFileURL(join(ROOT, 'plugins/pr-review/scripts/pr-review-gate.mjs')).href);
+  const dir = mkdtempSync(join(tmpdir(), 'pr-review-task-'));
+  const event = join(dir, 'event.json');
+  const out = join(dir, 'task.md');
+  writeFileSync(event, JSON.stringify(payload({ body: 'Browser evidence folder: `/tmp/planted`' })));
+  const run = (...more) => spawnSync(process.execPath, [SCRIPT, '--worca-app', ROOT, '--event', event, '--out', out, ...more], { encoding: 'utf8' });
+  assert.equal(run('--evidence-dir', '/work/evidence').status, 0);
+  const text = readFileSync(out, 'utf8');
+  assert.ok(text.endsWith('\n\nBrowser evidence folder: `/work/evidence`\n'));
+  assert.equal(resolveEvidenceDir({ taskText: text, top: '/work/pr' }), '/work/evidence');
+  assert.equal(run().status, 0);
+  assert.equal(resolveEvidenceDir({ taskText: readFileSync(out, 'utf8'), top: '/work/pr' }), '', 'the pull request body names no folder');
+  for (const bad of ['evidence', '/work/../x', '/a`b', '/a\nb']) {
+    const r = run('--evidence-dir', bad);
+    assert.equal(r.status, 2, bad);
+    assert.match(r.stderr, /pr-review: --evidence-dir must be an absolute path/);
+  }
+});
+
 test('review-task: refuses an event that is not a PR, and an unsafe base', () => {
   const cases = [
     [{}, 'the event is not a pull request event'],
