@@ -168,6 +168,7 @@ const JS_CHECKBOX_OK = [
   ['design/export-dialog.mjs', 'dsx-replace', 'consent: replace the listed files'],
   ['requirements-attach/picker.mjs', 'attach-pick-', 'picks the features to attach to a run or a chat'],
   ['mcp-server-import.mjs', 'mcp-imp-pick', 'picks servers to import'],
+  ['mcp-api-connect.mjs', 'mcp-api-pick', 'picks API operations to turn into tools'],
   ['new-run/plan-pane.mjs', 'plan-file-opt', 'picks the attached files that go with the plan'],
 ].map(([file, token, reason]) => ({ file: `ui/public/${file}`, token, reason }));
 function checkboxEmitters(files) {

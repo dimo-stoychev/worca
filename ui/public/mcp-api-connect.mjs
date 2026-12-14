@@ -34,7 +34,7 @@ export function meterText(n, tokens) {
   const head = `${n} of ${API_TOOL_MAX} tools · about ${tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : tokens} tokens`;
   if (n > API_TOOL_MAX) return { head, hint: `At most ${API_TOOL_MAX} tools: untick some`, tone: 'err' };
   if (n >= API_TOOL_WARN) return { head, hint: `${API_TOOL_WARN} or more tools: agents pick worse from long lists`, tone: 'warn' };
-  return { head, hint: `Fewer than ${API_TOOL_WARN} tools keeps agents choosing well`, tone: '' };
+  return { head, hint: '', tone: '' };
 }
 
 /** The tool to try once after Save: the first picked tool that changes no data and needs no input without a default. */
@@ -81,7 +81,7 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
   // ── 1 · Source ──
   function sourceStep(note = '') {
     const body = h(doc, 'div', 'mcp-api');
-    body.append(steps(0), h(doc, 'p', 'hint', 'Where does the API\'s description come from? Worca reads it here and saves nothing until the last step.'));
+    body.append(steps(0));
     const tabs = h(doc, 'div', 'mcp-api-tabs');
     tabs.setAttribute('role', 'tablist');
     const pane = h(doc, 'div', 'mcp-api-pane');
@@ -104,7 +104,7 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
           name.textContent = `${f.name} · read`;
           tell(msg, '', '');
         });
-        label.append(input, name, h(doc, 'span', 'hint', 'OpenAPI 3 or Swagger 2.0, JSON or YAML, up to 5 MB.'));
+        label.append(input, name, h(doc, 'span', 'hint', 'OpenAPI 3 or Swagger 2.0 · JSON or YAML · up to 5 MB'));
         pane.appendChild(label);
       } else if (st.kind === 'url') {
         const field = h(doc, 'label', 'mcp-api-field');
@@ -112,7 +112,7 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
         Object.assign(input, { type: 'url', value: st.url, placeholder: 'https://api.example.com/openapi.json', autocomplete: 'off', spellcheck: false });
         input.addEventListener('input', () => { st.url = input.value; });
         field.append(h(doc, 'span', '', 'Spec URL'), input,
-          h(doc, 'span', 'hint', 'https only (plain http only to this machine). No sign-in is sent: for a spec behind one, download it and choose the file.'));
+          h(doc, 'span', 'hint', 'https only · fetched without a sign-in'));
         pane.appendChild(field);
       } else {
         const field = h(doc, 'label', 'mcp-api-field');
@@ -120,7 +120,7 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
         Object.assign(ta, { rows: 7, value: st.curl, spellcheck: false, placeholder: 'curl -H "Authorization: Bearer …" https://api.example.com/v1/items?limit=10' });
         ta.addEventListener('input', () => { st.curl = ta.value; });
         field.append(h(doc, 'span', '', 'curl calls, one or more'), ta,
-          h(doc, 'span', 'hint', 'Each call becomes a tool. Tokens and passwords in them are dropped: you enter the sign-in once, in the last step.'));
+          h(doc, 'span', 'hint', 'Tokens and passwords in the calls are not kept'));
         pane.appendChild(field);
       }
     };
@@ -136,7 +136,7 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
     const nameIn = h(doc, 'input', 'input mono mcp-api-name');
     Object.assign(nameIn, { type: 'text', value: st.name, maxLength: 20, autocomplete: 'off', spellcheck: false, placeholder: 'testlab' });
     nameIn.addEventListener('input', () => { st.name = nameIn.value.trim(); });
-    nameField.append(h(doc, 'span', '', 'Server name'), nameIn, h(doc, 'span', 'hint', 'Agents see its tools as <name>__<tool>.'));
+    nameField.append(h(doc, 'span', '', 'Server name'), nameIn);
     const msg = msgLine();
     if (note) tell(msg, note);
     paint();
@@ -172,7 +172,7 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
     const body = h(doc, 'div', 'mcp-api');
     const about = [imp.title, imp.version === 'curl' ? 'from curl calls' : `${imp.version === '2' ? 'Swagger 2.0' : 'OpenAPI 3'}`,
       plural(imp.operations.length, 'operation')].filter(Boolean).join(' · ');
-    body.append(steps(1), h(doc, 'p', 'hint', `${about}. Each picked operation becomes one tool. Read-only ones are picked for you; a tool that changes data stays off until you tick it.`));
+    body.append(steps(1), h(doc, 'p', 'hint', about));
     const meter = h(doc, 'div', 'mcp-api-meter');
     const meterHead = h(doc, 'span', 'mcp-api-meter-head');
     const bar = h(doc, 'div', 'mcp-api-bar');
@@ -295,7 +295,7 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
       input.value = f.secret ? '' : (st.values[f.key] ?? '');
       input.addEventListener('input', () => { (f.secret ? st.secrets : st.values)[f.key] = input.value; });
       field.append(h(doc, 'span', '', `${f.label || f.key}${f.required ? '' : ' (optional)'}`), input);
-      if (f.secret) field.append(h(doc, 'span', 'hint', 'Kept as a secret of the set, never in the definition.'));
+      if (f.secret) field.append(h(doc, 'span', 'hint', 'Stored as a secret of the set'));
       inputs.push(input);
       left.appendChild(field);
     }
@@ -313,7 +313,7 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
       ? `${writes.join(', ')} ${writes.length === 1 ? 'changes' : 'change'} data: agents can use ${writes.length === 1 ? 'it' : 'them'} with this sign-in.`
       : 'No tool that changes data is on.'));
     const right = h(doc, 'div', 'mcp-api-col');
-    right.append(h(doc, 'b', '', 'Test'), h(doc, 'p', 'hint', 'Save and test starts the API bridge, lists the tools and tries one read-only tool once.'));
+    right.append(h(doc, 'b', '', 'Test'));
     const result = h(doc, 'div', 'mcp-api-result');
     result.setAttribute('aria-live', 'polite');
     result.append(h(doc, 'p', 'hint', `Saves ${st.name} with ${plural(def.tools.length, 'tool')}.`));
