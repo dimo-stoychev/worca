@@ -75,6 +75,19 @@ test('case 2 kept: the changes could not be committed, with the patch, Discard a
   assert.equal(n.actions[0].download, PATCH.download);
 });
 
+// 11b (M4 x run 07): kept work the run's steps never write says so, as the head does; Discard and Apply stay.
+test('kept, not written: the row says the steps do not change the project, with Discard and Apply', async () => {
+  const { runNeed } = await load();
+  const NOT_WRITTEN = 'The changes were left uncommitted: this run\'s steps do not change the project.';
+  const n = runNeed({ status: 'done', state: 'needs-you', kept: { provisional: false, notWritten: true } });
+  assert.equal(n.id, 'kept');
+  assert.equal(n.text, NOT_WRITTEN);
+  assert.deepEqual(acts(n).map(([id, kind]) => [id, kind]), [['discard-kept', 'button'], ['apply-kept', 'primary']]);
+  assert.equal(runNeed({ status: 'stopped', kept: { provisional: false, notWritten: true } }).text, `Stopped. ${NOT_WRITTEN}`);
+  assert.equal(runNeed({ status: 'error', kept: { provisional: false, notWritten: true }, end: { step: 'Implementation' } }).text,
+    `Implementation failed. ${NOT_WRITTEN}`);
+});
+
 test('case 3 cost: Pipeline cost limit reached, Open Settings and Continue without cap', async () => {
   const { runNeed } = await load();
   const words = { title: 'Pipeline cost limit reached', text: "This pipeline's estimated cost hit $25.13 of its $25.00 limit." };

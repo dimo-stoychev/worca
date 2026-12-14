@@ -367,7 +367,7 @@ describe('engines module', () => {
     it('the newer engines are checked, never ready without their instruction files', async () => {
       await withRepo(async (dir) => { writeFileSync(join(dir, 'README.md'), '# r'); commitAll(dir); }, async (dir) => {
         const { checks, engines } = evaluateEngines(await collectFacts(dir), { env: NO_LOCKS });
-        const fixes = { gemini: 'Add GEMINI.md.', qwen: 'Add QWEN.md or AGENTS.md.', goose: 'Add AGENTS.md or .goosehints.', opencode: 'Add AGENTS.md.' };
+        const fixes = { gemini: 'Add GEMINI.md or AGENTS.md.', qwen: 'Add QWEN.md or AGENTS.md.', goose: 'Add AGENTS.md or .goosehints.', opencode: 'Add AGENTS.md.' };
         for (const [engine, fix] of Object.entries(fixes)) {
           const r = row(checks, 'instructions.present', engine);
           assert.equal(r.status, 'fail', engine);
@@ -387,10 +387,10 @@ describe('engines module', () => {
       });
     });
 
-    it('Gemini CLI does not read AGENTS.md by default', async () => {
+    it('Antigravity (AGY) reads AGENTS.md by default', async () => {
       await withRepo(async (dir) => { writeFileSync(join(dir, 'AGENTS.md'), '# a'); commitAll(dir); }, async (dir) => {
         const { checks } = evaluateEngines(await collectFacts(dir), { env: NO_LOCKS });
-        assert.equal(row(checks, 'instructions.present', 'gemini').status, 'fail');
+        assert.equal(row(checks, 'instructions.present', 'gemini').status, 'pass');
       });
     });
 

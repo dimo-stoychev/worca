@@ -16,6 +16,7 @@ import { getDb } from './db.mjs';
 import { runDirForRow, readStoreMeta, readPromptFile, appendAuditById } from './artifacts.mjs';
 import { RESULTS_FILE } from './results.mjs';
 import { anyPrHost, findPrForBranch } from './git-info.mjs';
+import { liveFeature } from './workspace-prs.mjs';
 import { moveFor } from './ticket-updates.mjs';
 
 /** Profile roster for a plugin; never throws — the pane must render even when a
@@ -396,9 +397,9 @@ function loadRunForReport(pipelineId) {
   return { row };
 }
 
-/** The row's feature branch, or null. */
+/** The row's feature branch, or null (also when it was dropped as unchanged). */
 function featureBranchOf(row) {
-  try { return row.branch ? (JSON.parse(row.branch)?.feature ?? null) : null; } catch { return null; }
+  try { return row.branch ? liveFeature(JSON.parse(row.branch)) : null; } catch { return null; }   // 07-3 C14: never a dropped name
 }
 
 /** The bundle a terminal or pause report carries: results.json, the feature branch and its PR (best-effort). */

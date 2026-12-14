@@ -56,7 +56,7 @@ test('stepOrder: steps that run side by side share a column', () => {
 
 test('stepOrder: every shipped graph lists each agent and script once and no helper card', () => {
   const graphs = shippedGraphs();
-  assert.ok(graphs.length >= 23, `${graphs.length} shipped graphs`);
+  assert.ok(graphs.length >= 18, `${graphs.length} shipped graphs`);
   for (const tpl of graphs) {
     const m = shipped(tpl.id);
     const ids = stepOrder(m).map((s) => s.id);

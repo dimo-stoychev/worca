@@ -304,3 +304,39 @@ test('when the earlier run cannot be loaded, a toast says so and nothing navigat
   assert.match(doc(ctx).querySelector('#toasts .toast').textContent, /Couldn't load the earlier run/);
   assert.notEqual(ctx.window.location.hash, '#new');
 });
+
+// Plan 03 C11: Rerun carries the plan (D12), and the request beside it stays in the pane's own field (Δ3).
+const planPayload = (plan) => ({ ...PAYLOAD(), prompt: 'Leave out the invoices.', setup: { ...structuredClone(SETUP), workflowId: 'wf_auto' }, plan });
+
+test('a run with a plan reruns with the plan; a changed source gives the copy and the note', async () => {
+  let ctx = await bootRerun({ payload: planPayload({ send: { file: 'plans/billing.md' }, show: { name: 'billing.md' } }) });
+  await chooseRerun(ctx);
+  let d = doc(ctx);
+  const pane = () => d.querySelector('#plan-pane');
+  assert.equal(pane().classList.contains('hidden'), false, 'the Plan source');
+  assert.equal(d.querySelector('input[name="source"][value="plan"]').checked, true);
+  assert.equal(pane().querySelector('[data-plan-file]').value, 'plans/billing.md');
+  assert.equal(pane().querySelector('[data-plan-request]').value, 'Leave out the invoices.', 'the request beside the plan');
+  assert.equal(d.querySelector('#prompt').value, '', 'never in the Prompt field');
+  assert.match(pane().querySelector('[data-plan-show]').textContent, /billing\.md/);
+  assert.equal(pane().querySelector('[data-plan-note]').hidden, true);
+  assert.equal(d.querySelector('#source-field').dataset.levelKeep, '1', 'the prefilled plan shows at every level');
+  let body = await submit(ctx);
+  assert.equal(body.rerunOf, ID);
+  assert.deepEqual(body.plan, { file: 'plans/billing.md' });
+  assert.equal(body.prompt, 'Leave out the invoices.');
+  assert.equal(body.workflowId, 'wf_auto');
+  assert.deepEqual(body.extras.map((e) => e.name), ['spec.md']);
+
+  const note = 'The plan\'s source has changed or is gone: this run gets the copy the earlier run was given.';
+  ctx = await bootRerun({ payload: planPayload({ send: { text: '# Billing page\nas copied' }, show: { name: 'billing.md', note } }) });
+  await chooseRerun(ctx);
+  d = doc(ctx);
+  assert.equal(pane().querySelector('[data-plan-src="text"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(pane().querySelector('[data-plan-text]').value, '# Billing page\nas copied');
+  assert.equal(pane().querySelector('[data-plan-note]').textContent, note);
+  assert.equal(pane().querySelector('[data-plan-note]').hidden, false);
+  body = await submit(ctx);
+  assert.deepEqual(body.plan, { text: '# Billing page\nas copied' });
+  assert.equal(body.prompt, 'Leave out the invoices.');
+});

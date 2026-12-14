@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// tools/ui-polish-cdp.mjs — the UI/UX polish measurements (review 2026-10-19, D23): a mock server on a temp HOME, a
-// finished 3-run feature with PRs (test/helpers/ship-world.mjs), and headless Chrome over the 9 review screens plus a
-// Chat feature card and a Ship card, in light and dark at 1280, 375 and 290 px. Each combination runs the one-button audit
+// tools/ui-polish-cdp.mjs — the UI/UX polish measurements (review 2026-10-19, D23): a mock server on a temp HOME, three
+// finished runs with PRs in one run group, and headless Chrome over the 9 review screens, in light and dark at 1280,
+// 375 and 290 px. Each combination runs the one-button audit
 // and the surface audit (tools/button-audit.mjs) and records the measured heights of tabs, segments, tiles, info tips
 // and the page heading. NOT part of `npm test`: it needs Chrome.
 // Run: node tools/ui-polish-cdp.mjs [--out after.json] [--before before.json]
 //   --out writes the measurements as JSON; --before reads an earlier run's JSON (e.g. on b15f0381) for the table.
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,18 +15,16 @@ import { pathToFileURL } from 'node:url';
 import { auditButtons, auditSurface, BUTTON_SPEC, SURFACE_SPEC } from './button-audit.mjs';
 
 // `ready` must be on screen before the audits run (the tool fails otherwise, so a card screen never measures a stand-in);
-// `also` is a second
-// view of the same screen, audited into the same row: the saved run page's tab strip lives in its Details mode.
+// `also` is a second view of the same screen, audited into the same row: the saved run page's tab strip lives in its Details mode.
 const view = (v) => `[data-view="${v}"]:not(.hidden)`;
 export const SCREENS = Object.freeze([
   { key: 'chat', hash: '#chat', ready: '.chat-home-title' }, { key: 'new-run', hash: '#new', ready: view('new') },
   { key: 'runs', hash: '#runs', ready: view('runs') },
   { key: 'run-page', hash: '#history/{run}', ready: '.hd .rd-glance:not([hidden])',
     also: { hash: '#history/{run}/details', ready: '.hd-tabs [role="tab"]' } },
-  { key: 'group-page', hash: '#feature/{feature}', ready: '#runs-pane #group-detail .gpage' },
+  { key: 'group-page', hash: '#group/{group}', ready: '#runs-pane #group-detail .gpage' },
   { key: 'schedules', hash: '#schedules', ready: view('schedules') }, { key: 'workflows', hash: '#workflows', ready: view('workflows') },
   { key: 'statistics', hash: '#stats', ready: view('stats') }, { key: 'settings', hash: '#settings/runs', ready: view('settings') },
-  { key: 'ship-card', hash: '#chat/{shipThread}', ready: '.ask-card[data-ship-card="ready"]' },
 ].map(Object.freeze));
 export const MATRIX = Object.freeze({ themes: ['light', 'dark'], widths: [1280, 375, 290] });
 
@@ -59,29 +57,28 @@ async function main(argv) {
   const log = (m) => process.stderr.write(`[${((Date.now() - T0) / 1000).toFixed(1)}s] ${m}\n`);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  let chrome = null; let srv = null; let home = null; let profile = null; let cleanup = null;
+  let chrome = null; let srv = null; let home = null; let profile = null; let proj = null;
   async function shutdown(code) {
     try { if (chrome) chrome.kill('SIGKILL'); } catch {}
     try { if (srv) await new Promise((r) => srv.close(r)); } catch {}
-    try { if (cleanup) cleanup(); } catch {}
-    for (const d of [home, profile]) { try { if (d) await rm(d, { recursive: true, force: true }); } catch {} }
+    for (const d of [home, proj, profile]) { try { if (d) await rm(d, { recursive: true, force: true }); } catch {} }
     process.exit(code);
   }
   for (const sig of ['SIGINT', 'SIGTERM', 'uncaughtException', 'unhandledRejection']) {
     process.on(sig, (e) => { if (e && e.stack) console.error(e.stack); shutdown(1); });
   }
 
-  // ---- a sandboxed HOME (settings) and WORCA_HOME (the DB), the Shaper on, then the server in process.
+  // ---- a sandboxed HOME (settings) and WORCA_HOME (the DB), then the server in process.
   home = await mkdtemp(path.join(tmpdir(), 'worca-polish-home-'));
   process.env.HOME = home; process.env.USERPROFILE = home;
   process.env.WORCA_HOME = path.join(home, '.worca-cc');
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   process.env.WORCA_MOCK = '1';
   const { server } = await import(new URL('../ui/server.mjs', import.meta.url).href);
-  const { shipKit } = await import(new URL('../test/helpers/ship-world.mjs', import.meta.url).href);
-  const { createThread, appendMessage, linkRun } = await import(new URL('../src/core/ask/store.mjs', import.meta.url).href);
-  const { recordShapePlan } = await import(new URL('../src/core/shape/features.mjs', import.meta.url).href);
+  const { getDb } = await import(new URL('../src/core/db.mjs', import.meta.url).href);
   const { projectKey } = await import(new URL('../src/core/store.mjs', import.meta.url).href);
+  const { writeStoreMeta } = await import(new URL('../src/core/artifacts.mjs', import.meta.url).href);
+  const { createRunGroup } = await import(new URL('../src/core/run-groups.mjs', import.meta.url).href);
   srv = server;
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${srv.address().port}`;
@@ -89,28 +86,28 @@ async function main(argv) {
   { const r = await post('/api/settings', { uiLevel: 'expert' });
     if (!r.ok) throw new Error(`could not pin the interface mode: HTTP ${r.status}`); }
 
-  // ---- the world: a finished 3-run feature with a PR each. Its plan thread puts the feature card on Chat › Plans
-  // (shape_plans + the run link, as the Shaper records them); a second thread holds the Ship card the server offers
-  // when the last run is done (offerShipCard, ui/server.mjs).
-  let n = 0;
-  const kit = shipKit({ nextId: () => `pl${String(++n).padStart(6, '0')}`,
-    outlineOf: (k) => ({ why: 'polish', slices: Array.from({ length: k }, (_, i) => ({ id: `s${i + 1}`, title: `Slice ${i + 1}`,
-      goal: `Goal ${i + 1}`, inScope: [], outOfScope: [], acceptance: [`ok ${i + 1}`], dependsOn: [], estimate: 'M' })) }) });
-  cleanup = kit.cleanup;
-  const world = kit.shipWorld();
-  const key = projectKey(world.dir);
-  const pid = world.pids[0];
-  const plan = createThread({ title: 'Charts' });
-  appendMessage(plan.id, { role: 'assistant', text: 'Started.', status: 'done',
-    blocks: [{ kind: 'card', id: `card_${pid}`, state: 'started', runId: pid, card: { target: 'project', projectKey: key, pipelineId: pid } }] });
-  recordShapePlan({ threadId: plan.id, cardId: `card_${pid}`, title: 'Charts' });
-  linkRun(plan.id, { runId: pid, cardId: `card_${pid}`, pipelineId: pid, status: 'done' });
-  const ship = createThread({ title: 'Ship Charts' });
-  appendMessage(ship.id, { role: 'assistant', text: '', status: 'done', blocks: [{ kind: 'card', id: 'card_ship', state: 'proposed',
-    card: { type: 'ship', featureId: world.f.id, title: world.f.title || 'Charts', runs: 3, files: 12, added: 840, deleted: 120, suggested: 'one', release: null } }] });
-  const fill = { run: `${key}/${pid}`, feature: world.f.id, shipThread: ship.id };
+  // ---- the world: a git project with three finished runs, a merged PR each, in one run group.
+  proj = await mkdtemp(path.join(tmpdir(), 'worca-polish-proj-'));
+  for (const a of [['init', '-q', '-b', 'main'], ['config', 'user.email', 'proof@worca.local'], ['config', 'user.name', 'proof']]) execFileSync('git', a, { cwd: proj });
+  await writeFile(path.join(proj, 'README.md'), '# polish proof\n');
+  execFileSync('git', ['add', '-A'], { cwd: proj });
+  execFileSync('git', ['commit', '-qm', 'init'], { cwd: proj });
+  const key = projectKey(proj);
+  writeStoreMeta(key, 'project', { key, name: 'Polish', path: proj });
+  const now = new Date().toISOString();
+  const pids = ['Store saved charts', 'Share a chart link', 'Chart access'].map((title, i) => {
+    const id = `pl${String(i + 1).padStart(6, '0')}`;
+    getDb().prepare(`INSERT INTO pipelines (id, project_key, target, title, status, phase, cycle, started_at, updated_at,
+      total_cost_usd, total_active_ms, branch, pr_url, pr_number, pr_state) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(id, key, 'project', title, 'done', 'done', 0, now, now, 0.5, 60_000, JSON.stringify({ source: 'main', feature: `feat/${id}` }),
+        `https://github.com/o/r/pull/${i + 1}`, i + 1, 'MERGED');
+    return id;
+  });
+  const group = createRunGroup({ title: 'Charts', pipelineIds: pids });
+  const pid = pids[0];
+  const fill = { run: `${key}/${pid}`, group: group.id };
   const hashOf = (s) => s.hash.replace(/\{(\w+)\}/g, (_, k) => fill[k]);
-  log(`server ${base} · feature ${world.f.id}`);
+  log(`server ${base} · group ${group.id}`);
 
   // ---- chrome + cdp
   profile = await mkdtemp(path.join(tmpdir(), 'worca-polish-profile-'));

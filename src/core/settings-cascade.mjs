@@ -4,7 +4,7 @@ import {
   readSettings, setProjectLayerReader, nightModeSettings, memoryDefragModel,
   runEngineSetting, execEnvSetting, stepModelsSetting, utilityModelsSetting, normalizeModelPair, SETTING_CHECKS,
   askEngineSetting, askModelsSetting, requirementsInterviewSetting, secondOpinionModelSetting,
-  namingModel, agentGenModel, commandSummaryModel, guideModel,
+  namingModel, agentGenModel, commandSummaryModel,
   assertAskWebInput, askWebStoreShape, assertSmartNamingInput, SMART_NAMING_DEFAULTS, UTILITY_JOBS,
   DEFAULT_CONTEXT_MAX_BYTES_PER_FILE, DEFAULT_CONTEXT_MAX_BYTES_TOTAL, DEFAULT_SKILL_MOUNT,
   DEFAULT_MEMORY_SOFT_BYTES_PER_FILE, DEFAULT_MEMORY_HARD_BYTES_PER_FILE, DEFAULT_MEMORY_MAX_FILES_PER_SCOPE,
@@ -16,7 +16,7 @@ import { cachedPolicyForKey } from './policy/cache.mjs';
 import { fieldsForRun } from './policy/effective.mjs';
 import { MODEL_ENGINES, HELPER_ENGINES, ASK_ENGINES } from './model-env.mjs';
 import { NIGHT_FIELDS, NIGHT_DEFAULTS, fieldError as nightFieldError } from './night/config.mjs';
-import { PR_OPEN, PR_SLICES } from '../shared/pr-auto.mjs';
+import { PR_OPEN } from '../shared/pr-auto.mjs';
 import { CHAT_SOURCE_BRANCH_ID, CHAT_SOURCE_BRANCH_FIXED_ID, CHAT_SOURCE_BRANCH_MODES, CHAT_SOURCE_BRANCH_SETTING, DEFAULT_CHAT_SOURCE_BRANCH, SOURCE_BRANCH_TEXT, normalizeChatSourceBranch, isFixedBranchName } from '../shared/chat-source-branch.mjs';
 import { EXEC_ENVS, selectExecEnv } from './exec-env/index.mjs';
 import { getExecBackend } from './exec-env/registry.mjs';
@@ -80,7 +80,6 @@ const SCALARS = [
   scalar({ id: 'memory.team', path: ['memory', 'team'], check: SETTING_CHECKS.teamMemory, def: false, hint: 'must be true, false or "only"', readUser: () => undefined }),
   // Create a PR when a run finishes: project-only (no user layer); the team layer is the policy's pr.* default.
   scalar({ id: 'pr.open', path: ['pr', 'open'], check: (value) => PR_OPEN.includes(value), def: 'none', teamKey: 'pr.open', hint: 'must be one of none | draft | ready', readUser: () => undefined }),
-  scalar({ id: 'pr.slices', path: ['pr', 'slices'], check: (value) => PR_SLICES.includes(value), def: 'each', teamKey: 'pr.slices', hint: 'must be one of each | one', readUser: () => undefined }),
   scalar({ id: 'memory.teamMaxFiles', path: ['memory', 'teamMaxFiles'], check: SETTING_CHECKS.byteCap, def: DEFAULT_MEMORY_TEAM_MAX_FILES, hint: 'must be a positive whole number' }),
   scalar({ id: 'memory.maxFilesPerScope', path: ['memory', 'maxFilesPerScope'], check: SETTING_CHECKS.byteCap, def: DEFAULT_MEMORY_MAX_FILES_PER_SCOPE }),
   scalar({ id: 'memory.hookMaxChars', path: ['memory', 'hookMaxChars'], check: SETTING_CHECKS.byteCap, def: DEFAULT_MEMORY_HOOK_MAX_CHARS }),
@@ -367,13 +366,13 @@ export function utilityModelFor(engine, job, scope = null) {
   return { model: value.model || null, effort: value.effort || null, source: result.source };
 }
 // The Claude-only, user-only helper slots kept by their own settings.mjs getters (each `{ model, effort }`).
-const GETTER_SLOTS = Object.freeze({ naming: namingModel, agentGen: agentGenModel, commandSummary: commandSummaryModel, guide: guideModel });
+const GETTER_SLOTS = Object.freeze({ naming: namingModel, agentGen: agentGenModel, commandSummary: commandSummaryModel });
 const EMPTY_SLOT = () => ({ model: null, effort: null, source: 'default' });
 /** Whether jobSlotPair's own read of `slotJob` is checked against the catalog (the helper slots, utilityModelFor) or
  *  left to its reader (the Ask slot; the getter slots, which keep any stored id). */
 export const slotCatalogChecked = (slotJob) => slotJob !== 'ask' && !Object.hasOwn(GETTER_SLOTS, slotJob);
 /** The own slot a job reads (model-jobs.mjs MODEL_JOBS `slot`) on `engine`: `'ask'` (Chat's slot, Ask engines only),
- *  `'naming'|'agentGen'|'commandSummary'|'guide'` (Claude only), else the helper slot (utilityModelFor). The ONE place
+ *  `'naming'|'agentGen'|'commandSummary'` (Claude only), else the helper slot (utilityModelFor). The ONE place
  *  a job's `models.*` setting is read. Never throws: an engine without the slot gets an empty pair.
  *  @returns {{model:(string|null), effort:(string|null), source:string}} */
 export function jobSlotPair(engine, slotJob, scope = null) {

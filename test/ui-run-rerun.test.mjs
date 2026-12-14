@@ -110,3 +110,21 @@ test('rerunLinkModel: a link while the source exists, plain text once it is gone
     { text: 'Copied from a run that no longer exists', href: null });
   assert.equal(rerunLinkModel(null), null);
 });
+
+test('rerunPrefill: a run with a plan passes plan and planShow, and its request stays the prompt beside the plan', () => {
+  const base = { title: 'Billing page', target: { kind: 'project', projectDir: '/p' }, setup: null, extras: [] };
+  const show = { name: 'p1t1-plan.md', runTitle: 'Plan the billing page' };
+  const p = rerunPrefill({ ...base, prompt: 'Leave out the invoices.', runId: 'abcd1234', label: 'Billing page',
+    plan: { send: { artifact: { run: '3f9a1c2e', path: 'p1t1-plan.md' } }, show } }, []);
+  assert.deepEqual(p.plan, { artifact: { run: '3f9a1c2e', path: 'p1t1-plan.md' } });
+  assert.deepEqual(p.planShow, show);
+  assert.equal(p.prompt, 'Leave out the invoices.', 'the request rides as prompt; the form puts it in the pane\'s Request field');
+
+  const gone = rerunPrefill({ ...base, prompt: '', plan: { send: null, show: { name: 'x.md', note: 'The earlier run\'s plan is gone. Choose a plan before you start.' } } }, []);
+  assert.equal(gone.plan, null, 'nothing to send: the form asks for a plan');
+  assert.match(gone.planShow.note, /Choose a plan before you start/);
+
+  const plain = rerunPrefill({ ...base, prompt: 'fix it' }, []);
+  assert.equal('plan' in plain, false);
+  assert.equal('planShow' in plain, false);
+});

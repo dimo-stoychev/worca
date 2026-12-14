@@ -23,11 +23,19 @@ const FIRST = 'test/ui-running-detail.test.mjs';
 // A floor, not an exact count: a file may gain tests without an edit here, it may never lose one.
 // The files converted first (the six largest, then the fallbacks), with the number of tests each had before, plus the
 // tests dev added to them while the conversion was in flight (ui-running-detail +6, ui-one-model +4, ui-chat-run-controls +1,
-// ui-group-page-route +16, ui-shape-app-wiring +3, ui-history-detail-tabs +1, each checked against dev when the lines were merged).
+// ui-group-page-route +16, ui-history-detail-tabs +1, each checked against dev when the lines were merged). Plan 08, slice 08-6
+// lowered the floors of the files that lost their Shaper cases (ui-chat-run-controls, ui-plan-panel, ui-question-shaping,
+// ui-chat-home-app) to their new counts, and dropped ui-shape-app-wiring with the Shaper's app wiring; 08-7a lowered
+// ui-group-page-route's with the feature page; 08-7b lowered ui-running-detail, ui-history-detail-tabs, ui-history-shipit
+// and ui-plan-panel with the run page's Shaper cases, and dropped run-page-flag-off-golden. M5's integration lowered
+// ui-plan-panel (a later slice's cut) and ui-question-panel (the plain plan approval) to their new counts. The chat flow
+// plan's C18 removed the chat's large run card: ui-chat-run-controls keeps its 20 tests (rewritten for the run's line and
+// the run question card), and its two siblings, which pinned only the large card's group chip and Create PR offer, left
+// with it. Its D17 removed the chat's own run panel: ui-limit-reset lost its two chat-panel siblings with it.
 const BASELINE = {
-  [FIRST]: 100,
-  'test/ui-history-detail-tabs.test.mjs': 54,
-  'test/ui-history-shipit.test.mjs': 57,
+  [FIRST]: 94,
+  'test/ui-history-detail-tabs.test.mjs': 52,
+  'test/ui-history-shipit.test.mjs': 55,
   'test/ui-workflows-app.test.mjs': 114,
   'test/ui-one-model.test.mjs': 40,
   'test/ui-marketplace-marketplaces.test.mjs': 35,
@@ -37,24 +45,22 @@ const BASELINE = {
   'test/ui-project-add.test.mjs': 37,
   // The batches' other files: each one's runtime count (`ℹ tests N` of `node tools/test.mjs FILE`) before its batch,
   // so tests made in a loop, and subtests, count one each.
-  'test/run-page-flag-off-golden.test.mjs': 5,
   'test/ui-ask-form-panel.test.mjs': 5,
   'test/ui-chat-home-app.test.mjs': 11,
-  'test/ui-chat-run-controls.test.mjs': 23,
+  'test/ui-chat-run-controls.test.mjs': 20,
   'test/ui-cost-breakdown.test.mjs': 10,
   'test/ui-folder-run-history.test.mjs': 18,
   'test/ui-folder-run-running.test.mjs': 19,
-  'test/ui-group-page-route.test.mjs': 49,
+  'test/ui-group-page-route.test.mjs': 15,
   'test/ui-history-base-check.test.mjs': 25,
   'test/ui-history-detail-diff.test.mjs': 26,
   'test/ui-history-detail.test.mjs': 48,
-  'test/ui-limit-reset.test.mjs': 20,
+  'test/ui-limit-reset.test.mjs': 19,
   'test/ui-log-filter-session.test.mjs': 11,
-  'test/ui-newpipeline-shape-link.test.mjs': 6,
   'test/ui-no-project-run-page.test.mjs': 11,
-  'test/ui-plan-panel.test.mjs': 16,
-  'test/ui-question-panel.test.mjs': 4,
-  'test/ui-question-shaping.test.mjs': 13,
+  'test/ui-plan-panel.test.mjs': 5,
+  'test/ui-question-panel.test.mjs': 3,
+  'test/ui-question-shaping.test.mjs': 6,
   'test/ui-question-workflow.test.mjs': 6,
   'test/ui-question.test.mjs': 10,
   'test/ui-run-checklists.test.mjs': 2,
@@ -66,7 +72,6 @@ const BASELINE = {
   'test/ui-running-auto.test.mjs': 6,
   'test/ui-running-card.test.mjs': 2,
   'test/ui-session-step-line.test.mjs': 6,
-  'test/ui-shape-app-wiring.test.mjs': 58,
   'test/ui-skills-run-detail.test.mjs': 3,
   'test/ui-skills-run-picker.test.mjs': 3,
 };
@@ -74,7 +79,6 @@ const BASELINE = {
 // The batches that have landed, each by its helper family. A later batch appends its entry (and its BASELINE counts).
 const BATCHES = {
   'run-page and history families': [
-    'test/run-page-flag-off-golden.test.mjs',
     'test/ui-ask-form-panel.test.mjs',
     'test/ui-chat-home-app.test.mjs',
     'test/ui-chat-run-controls.test.mjs',
@@ -87,7 +91,6 @@ const BATCHES = {
     'test/ui-history-detail.test.mjs',
     'test/ui-limit-reset.test.mjs',
     'test/ui-log-filter-session.test.mjs',
-    'test/ui-newpipeline-shape-link.test.mjs',
     'test/ui-no-project-run-page.test.mjs',
     'test/ui-one-model.test.mjs',
     'test/ui-plan-panel.test.mjs',
@@ -104,7 +107,6 @@ const BATCHES = {
     'test/ui-running-auto.test.mjs',
     'test/ui-running-card.test.mjs',
     'test/ui-session-step-line.test.mjs',
-    'test/ui-shape-app-wiring.test.mjs',
     'test/ui-skills-run-detail.test.mjs',
     'test/ui-skills-run-picker.test.mjs',
   ],
@@ -135,10 +137,20 @@ const offenders = () => JSON.parse(readFileSync(join(ROOT, 'test', 'suite-guard-
 // A sibling boots through the shared helper, is neither one of slice 11's files (read from the committed record, since
 // CI checkouts are shallow) nor a BASELINE key, and belongs only to the longest converted stem it starts with.
 let siblingInputs = null;
+// Files of the committed record that were deleted with the feature they tested (the record's list is sha256-pinned, so
+// it keeps them): plan 08, 08-4 removed the New run Shape link; 08-6 the Shaper's app wiring; 08-7b the run page's
+// flag-off golden; the chat flow plan (D17) the chat's own run panel and its seven test files.
+// The Worca levels removal deleted ui-worca-level-app.
+// The Schedules page plan (12-12-26-schedules-page, task 8) deleted ui-schedules-tabs with the tabs it pinned.
+const RETIRED = new Set(['test/ui-schedules-tabs.test.mjs', 'test/ui-newpipeline-shape-link.test.mjs', 'test/ui-shape-app-wiring.test.mjs',
+  'test/run-page-flag-off-golden.test.mjs', 'test/ui-chat-panel.test.mjs', 'test/ui-chat-panel-context.test.mjs',
+  'test/ui-chat-panel-handoff.test.mjs', 'test/ui-chat-panel-hops.test.mjs', 'test/ui-chat-panel-keys.test.mjs',
+  'test/ui-chat-panel-saved.test.mjs', 'test/ui-chat-panel-view.test.mjs', 'test/ui-worca-level-app.test.mjs']);
 function siblings(file) {
   if (!siblingInputs) {
     assert.ok(!speedup.error, `tools/ui-boot-speedup.mjs loads: ${speedup.error?.message}`);
-    const record = JSON.parse(readFileSync(join(ROOT, 'test', 'ui-boot-speedup.json'), 'utf8'));
+    const committed = JSON.parse(readFileSync(join(ROOT, 'test', 'ui-boot-speedup.json'), 'utf8'));
+    const record = { ...committed, files: committed.files.filter((f) => !RETIRED.has(f)) };
     siblingInputs = {
       converted: speedup.convertedFiles(record, offenders(), (f) => existsSync(join(ROOT, f))),
       excluded: new Set([...record.files, ...Object.keys(BASELINE)]),
@@ -194,7 +206,7 @@ function ownBoots(file) {
   return [...new Set(found)];
 }
 
-test('R-arch-2: test/ui-running-detail.test.mjs boots the app once, through useSharedApp, and keeps its 100 tests', () => {
+test('R-arch-2: test/ui-running-detail.test.mjs boots the app once, through useSharedApp, and keeps its 94 tests', () => {
   assert.ok(usesHelper(FIRST), `${FIRST} imports useSharedApp from ${HELPER}`);
   for (const file of family(FIRST)) {
     assert.ok(usesHelper(file), `${file} imports useSharedApp`);
@@ -249,9 +261,9 @@ const importedBoots = (file) => imports(file).flatMap((i) => i.specifiers
   .filter((s) => HELPER_BOOTS.includes(s.imported?.name) || (s.imported?.name === 'boot' && /-boot\.mjs$/.test(i.source.value)))
   .map((s) => `imports ${s.imported.name} from ${i.source.value}`));
 
-test('batch 1 is the 33 run-page and history files, each with its test count in BASELINE', () => {
+test('batch 1 is the 30 run-page and history files, each with its test count in BASELINE', () => {
   const batch = BATCHES['run-page and history families'];
-  assert.equal(new Set(batch).size, 33);
+  assert.equal(new Set(batch).size, 30);
   assert.equal(new Set(batchFiles()).size, batchFiles().length, 'no file is in two batches');
   assert.deepEqual(batchFiles().filter((f) => !(f in BASELINE) || !topLevel.includes(f)), []);
 });

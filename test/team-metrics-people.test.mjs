@@ -1,10 +1,9 @@
 // test/team-metrics-people.test.mjs — one person, one row (src/shared/team-metrics/people.mjs): a laptop run, a shared
-// instance's run and an older record without a key count together in By person, the leaderboard, Cost and the Timeline.
+// instance's run and an older record without a key count together in By person, Cost and the Timeline.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { joinPeople, personOf, personLabelOf } from '../src/shared/team-metrics/people.mjs';
 import { aggregate, toCsv } from '../src/shared/team-metrics/aggregate.mjs';
-import { buildLeaderboard } from '../src/shared/team-metrics/leaderboard.mjs';
 import { recordFacts, missingKeyTodos } from '../src/shared/team-metrics/cost-facts.mjs';
 import { allocate } from '../src/shared/cost/allocation.mjs';
 import { buildWorkItems, groupByPerson } from '../src/shared/team-metrics/timeline.mjs';
@@ -19,12 +18,11 @@ const ada = () => [
   rec('old', 'ada  acme'),
 ];
 
-test('a laptop run, a shared run and an older key-less record are one row, with one total, in all four views', () => {
+test('a laptop run, a shared run and an older key-less record are one row, with one total, in all three views', () => {
   const rs = joinPeople([...ada(), rec('bob', 'Bob Acme', { actorKey: 'bbbbbbbbbbbbbbbb' })]);
   const row = aggregate(rs, { range: 'all' }).breakdowns.actor.find((r) => r.key === 'Ada Acme');
   assert.deepEqual([row.label, row.runs, row.usd], ['Ada Acme', 3, 6]);
   assert.equal(aggregate(rs, { range: 'all', filter: { actor: 'Ada Acme' } }).runs.length, 3, 'the row filters to all of them');
-  assert.deepEqual(buildLeaderboard(rs, { range: 'all' }).rows.map((r) => [r.label, r.runs]), [['Ada Acme', 3]]);
   const cost = allocate(recordFacts(rs, { range: 'all' }).runs, { by: 'person' }).rows;
   assert.deepEqual(cost.map((r) => [r.label, r.spentUsd]), [['Ada Acme', 6], ['Bob Acme', 2]]);
   assert.deepEqual(groupByPerson(buildWorkItems(rs)).map((g) => g.label), ['Ada Acme', 'Bob Acme']);

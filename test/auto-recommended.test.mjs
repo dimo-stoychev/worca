@@ -46,6 +46,9 @@ test('autoChoice/autoAnswerPayload: the --yes answer per kind; a non-option reco
       assert.deepEqual(autoAnswerPayload({ kind: 'recovery' }), { decision: 'pause' });
       assert.deepEqual(autoAnswerPayload({ kind: 'workflow', workflow: { name: 'wf' } }), { decision: 'accept', name: 'wf', nodes: {} });
       assert.deepEqual(autoAnswerPayload({ kind: 'gate' }), { decision: 'continue' });
+      // 08-9: no run raises a care or prototype ask any more; --yes answers them as any other kind.
+      assert.deepEqual(autoAnswerPayload({ kind: 'care', care: { pick: { position: 'lean' } } }), { decision: 'continue' });
+      assert.deepEqual(autoAnswerPayload({ kind: 'prototype', prototype: { moment: 'built' } }), { decision: 'continue' });
     } },
   ]);
 });

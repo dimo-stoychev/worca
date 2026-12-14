@@ -127,8 +127,9 @@ test('an unmapped *_TABS list throws instead of being skipped; every list in the
   assert.ok(tabListsOf(appJs).SETTINGS_TABS.includes('guardrails'));
 });
 test('GROUP_TABS pairs give their ids, never their labels', () => {
-  const c = catalogue({ appJs: '', views: [], cards: [], groupTabs: [['runs', 'Runs'], ['logs', 'Logs']], ids: { groupId: 'g1', featureId: 'f1' } });
-  assert.ok(c.registered.includes('#group/g1/logs') && c.registered.includes('#feature/f1/runs'));
+  const c = catalogue({ appJs: '', views: [], cards: [], groupTabs: [['runs', 'Runs'], ['logs', 'Logs']], ids: { groupId: 'g1' } });
+  assert.ok(c.registered.includes('#group/g1/logs') && c.registered.includes('#group/g1/runs'));
+  assert.ok(!c.registered.some((r) => r.startsWith('#feature')), 'the old feature page has no tab routes');
   assert.ok(!c.registered.some((r) => r.includes('Runs')));
 });
 test('variants: exactly two exercise variants (desktop and 375px, light, expert); both flag passes', () => {
@@ -198,11 +199,12 @@ test('ownerOf: a discovered route has exactly one owner worker, the same on ever
   const spread = new Set(['#a', '#b', '#c', '#d', '#e', '#f', '#g', '#h', '#i', '#j'].map((x) => ownerOf(x, 4)));
   assert.ok(spread.size > 1, 'routes spread over the workers');
 });
-test('a view that is only ever a detail page (feature) is catalogued with its id, never bare', () => {
-  const c = catalogue({ appJs: '', views: ['chat', 'feature'], cards: [], ids: { featureId: 'f1' } });
-  assert.ok(c.registered.includes('#feature/f1'));
-  assert.ok(!c.registered.includes('#feature'), 'bare #feature falls back to Chat: it is not a page');
+test('no view is only a detail page any more: the old #feature page is gone, a view is catalogued bare', async () => {
+  const { VIEW_ROUTES } = await import('../tools/parity/crawl-routes.mjs');
+  assert.deepEqual(VIEW_ROUTES, {});
+  const c = catalogue({ appJs: '', views: ['chat'], cards: [], ids: {} });
   assert.ok(c.registered.includes('#chat'));
+  assert.ok(!c.registered.some((r) => r.startsWith('#feature')));
 });
 test('normalizeLine: a local server port is normalised (each server has its own)', () => {
   assert.equal(normalizeLine('Failed to fetch http://127.0.0.1:52928/vendor/x and localhost:4317'), 'Failed to fetch http://127.0.0.1:<port>/vendor/x and localhost:<port>');

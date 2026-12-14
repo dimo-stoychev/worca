@@ -1,4 +1,4 @@
-// test/secrets-settings-vault-api.test.mjs — the HTTP surfaces with vaulted provider and model keys (secretVault on):
+// test/secrets-settings-vault-api.test.mjs — the HTTP surfaces with vaulted provider and model keys (the vault on):
 // one getKey for a server start, masks and never a reference or a resolved value in a response, the env-value reveal,
 // and a masked PATCH echo that keeps the stored reference. In process over the file-backed OS-store fake.
 import { test, before, after } from 'node:test';
@@ -28,7 +28,7 @@ before(async () => {
   writeFakeState(STATE, { state: 'available' });
   mkdirSync(HOME, { recursive: true });
   Object.assign(process.env, {
-    HOME, USERPROFILE: HOME, WORCA_HOME: HOME, WORCA_TEST_ALLOW_HOME_FALLBACK: '1', WORCA_FLAGS: 'secretVault', WORCA_TEST_OS_STORE: STATE,
+    HOME, USERPROFILE: HOME, WORCA_HOME: HOME, WORCA_TEST_ALLOW_HOME_FALLBACK: '1', WORCA_TEST_OS_STORE: STATE,
   });
   delete process.env.WORCA_PROJECTS_ROOT;
   // Another process vaults first, so this one starts against a present vault and key.
@@ -61,8 +61,8 @@ const clean = (label, text) => {
   for (const v of VALUES) assert.ok(!text.includes(v), `${label} holds ${v}`);
 };
 
-test('a flag-on server start makes one getKey', async () => {
-  // The server start: the prime (not awaited there), then the Settings status probe through its primed store.
+test('a server start with a vault makes one getKey', async () => {
+  // The server start: the vault key's prime, then the Settings status probe through its primed store.
   assert.deepEqual(await settings.primeSettingsVaultIfEnabled(), { state: 'ready' });
   const st = JSON.parse((await call('GET', '/api/secrets/status')).text);
   assert.equal(st.state, 'ready');
@@ -141,33 +141,31 @@ async function poll(fn, ms = 30_000) {
   for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 50))) if (await fn()) return true;
   return false;
 }
-// An off-to-on edge of the flag, as Labs sends it (WORCA_FLAGS no longer pins it).
-async function flagEdge() {
-  delete process.env.WORCA_FLAGS;
-  assert.equal((await call('PATCH', '/api/flags', { secretVault: false })).status, 200);
-  assert.equal((await call('PATCH', '/api/flags', { secretVault: true })).status, 200);
+// Turn on, as the Settings card does it after an export: the setting off, then POST /api/secrets/enable.
+async function turnOn() {
+  const { setSecretVaultEnabled } = await import('../src/core/settings.mjs');
+  await setSecretVaultEnabled(false);
+  return call('POST', '/api/secrets/enable', { confirm: true });
 }
 
-test('turning secretVault on moves seeded literals in all four stores into the vault; a later flag PATCH writes nothing', async () => {
+test('Turn on moves seeded literals in all four stores into the vault; a flag PATCH writes nothing to it', async () => {
   const { worcaHome } = await import('../src/core/projects.mjs');
   const { createVault, vaultFile } = await import('../src/core/secrets/vault.mjs');
   const { osItemName } = await import('../src/core/secrets/os-store.mjs');
   const worca = worcaHome();
-  delete process.env.WORCA_FLAGS;
-  assert.equal((await call('PATCH', '/api/flags', { secretVault: false })).status, 200);
   seedLiterals({ home: HOME, worca });
-  assert.equal((await call('PATCH', '/api/flags', { secretVault: true })).status, 200);
+  const on = await turnOn();
+  assert.equal(on.status, 200, on.text);
   const vault = createVault({ home: worca, store: fileFakeOsStore(STATE, { item: osItemName(worca) }) });
-  let got;
-  assert.ok(await poll(async () => { got = await readSecrets({ home: HOME, worca, vault }); return Object.values(got).every((g) => g.ref); }),
-    'all four files hold references');
+  const got = await readSecrets({ home: HOME, worca, vault });
+  assert.ok(Object.values(got).every((g) => g.ref), 'all four files hold references');
   for (const x of secretSlots()) assert.equal(got[x.id].value, x.value, x.id);
   const bytes = readFileSync(vaultFile(worca));
   const probes = readFakeCalls(STATE).filter((c) => c.op === 'probe').length;
   assert.equal((await call('PATCH', '/api/flags', { flagsDemo: true })).status, 200);
   assert.equal((await call('PATCH', '/api/flags', { flagsDemo: false })).status, 200);
   await new Promise((r) => setTimeout(r, 200));
-  assert.deepEqual(readFileSync(vaultFile(worca)), bytes, 'no vault write without an off-to-on edge');
+  assert.deepEqual(readFileSync(vaultFile(worca)), bytes, 'no vault write on a flag change');
   assert.equal(readFakeCalls(STATE).filter((c) => c.op === 'probe').length, probes);
 });
 
@@ -180,10 +178,13 @@ test('a failed preflight shows store-check on the Settings secrets route, with n
   const saved = readFileSync(STATE, 'utf8');
   writeFileSync(STATE, JSON.stringify({ ...JSON.parse(saved), failProbe: 'wrong-value' }));
   try {
-    await flagEdge();
-    let body;
-    assert.ok(await poll(async () => { body = await call('GET', '/api/secrets/status'); return JSON.parse(body.text).reason === 'store-check'; }));
+    // The start's own move, noted for the status answer as the server start does it.
+    const { startSecretVault } = await import('../src/core/secrets/flag.mjs');
+    const { noteStoreCheck } = await import('../ui/routes/settings/secrets.mjs');
+    noteStoreCheck(await startSecretVault({ reason: 'start', deployment: 'local', log: () => {} }));
+    const body = await call('GET', '/api/secrets/status');
     const st = JSON.parse(body.text);
+    assert.equal(st.reason, 'store-check');
     assert.equal(st.state, 'unavailable');
     assert.equal(st.message, VAULT_MESSAGES['store-check']);
     assert.equal(st.code, 'probe-mismatch');
@@ -197,7 +198,7 @@ test('a failed preflight shows store-check on the Settings secrets route, with n
   }
 });
 
-test('a container server (WORCA_CONTAINER=1) turned on makes no OS key store call at all and changes no byte', async () => {
+test('a container server (WORCA_CONTAINER=1) makes no OS key store call at all and changes no byte', async () => {
   const dir = mkdtempSync(join(ROOT, 'container-'));
   const home = join(dir, 'tree', 'home');
   const worca = join(dir, 'tree', 'worca', '.worca-cc');
@@ -218,10 +219,12 @@ test('a container server (WORCA_CONTAINER=1) turned on makes no OS key store cal
     assert.ok(await poll(() => /port \d+/.test(out), 60_000), 'the server child listens');
     const port = out.match(/port (\d+)/)[1];
     const before = snapshotTree(join(dir, 'tree'));
-    const r = await fetch(`http://127.0.0.1:${port}/api/flags`, { method: 'PATCH', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ secretVault: true }) });
-    assert.equal(r.status, 200);
-    // A container has no OS key store (secrets/place.mjs): the flag edge neither primes nor migrates, so the fake is never asked.
+    const r = await fetch(`http://127.0.0.1:${port}/api/secrets/enable`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ confirm: true }) });
+    assert.equal(r.status, 409);
+    assert.equal((await r.json()).code, 'VAULT_CONTAINER');
+    assert.equal((await (await fetch(`http://127.0.0.1:${port}/api/secrets/status`)).json()).state, 'container');
+    // A container has no OS key store (secrets/place.mjs): nothing primes or migrates, so the fake is never asked.
     await new Promise((res) => setTimeout(res, 1500));
     assert.deepEqual(readFakeCalls(state), []);
     const diff = diffTrees(before, snapshotTree(join(dir, 'tree'))).filter((d) => !/settings\.json$|worca-cc\.db/.test(d.path));

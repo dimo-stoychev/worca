@@ -13,6 +13,11 @@ worca "Add a /search endpoint"     # bare prompt, from inside the project
 # use a markdown brief as the prompt (a relative path is read from the project)
 worca --project /path/to/your/project --file ./brief.md --title "Search feature"
 
+# build a plan that already exists, as written (Auto, or a workflow that takes a plan; Default refuses it):
+# --plan reads a file of the project (relative to this folder), --plan-run a file an ended run left
+worca --project /path/to/your/project --plan plans/billing-page.md --workflow auto
+worca --project /path/to/your/project --plan-run 3f2a9c1e:plans/billing-page.md --workflow auto --prompt "and add the tests"
+
 # let worca pick the workflow for the task (Auto), review the proposal first
 worca --project /path/to/your/project --prompt "Add a /search endpoint" --workflow auto
 
@@ -108,7 +113,7 @@ worca flags on smartRunNaming   # a Labs feature, off by default
 - `e2b sweep` removes this instance's orphan E2B sandboxes. See [E2B](e2b.md#cleaning-up-orphan-sandboxes).
 - `container build` builds the box image from the projects' environment specs. See
   [Building the box image](environment-spec.md#building-the-box-image).
-- The secret vault (the `secretVault` flag): `worca secrets status` names the OS key store that would hold the
+- The secret vault: `worca secrets status` names the OS key store that would hold the
   vault key (macOS Keychain, Windows Credential Manager, Secret Service or Windows DPAPI on WSL2), its state
   (ready, locked or unavailable) and whether the vault can be read. It always exits 0 and never writes.
   `worca secrets reset` moves an unreadable vault aside (`worca-vault.enc.unreadable-…`) so a new one can

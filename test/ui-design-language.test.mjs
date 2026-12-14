@@ -31,17 +31,24 @@ const ALL = rules(css);
 const decls = (body, prop) => [...body.matchAll(new RegExp(`(?:^|;)\\s*(${prop})\\s*:\\s*([^;]+)`, 'g'))].map((m) => [m[1], m[2].replace(/!important/, '').trim()]);
 const where = (r, v) => `style.css:${r.line} ${r.sel.slice(0, 80)} → ${v}`;
 
-const TOKEN = /^(?:var\(--r-(?:xs|sm|md|lg|pill|card|ctrl)\)|0|inherit)$/;
+const TOKEN = /^(?:var\(--r-(?:xs|sm|md|lg|pill|card|ctrl|widget)\)|0|inherit)$/;
 // D2: the five round kinds. Extend only with a selector of one of these kinds.
 // Dots: nav-rollup, tl-mark.is-open, tl-pr-start, hd-base-pill::before, rg-td, ask-rp-kicker::before, npip/nwarn,
 // mdl-st::before (the Models page's state word).
 // Knobs: .wz .tog::after. Spinners: the busy::after rings. Radios: .qopt::before (the pick-one option mark).
 const ROUND = /dot|\bava\b|-ava\b|avatar|person-ini|knob|switch::after|tog::after|spin|busy::after|\bled\b|radio|status-word::before|nav-rollup|tl-mark\.is-open|tl-pr-start|hd-base-pill::before|rg-td|kicker::before|npip|nwarn|mdl-st::before|qopt::before|rom-run\.is-lit::before/;
 
-test('radius tokens (decided 2026-10-19): xs 4, sm 6, md 8, lg 12, pill; card = md, ctrl = sm', () => {
+test('radius tokens (decided 2026-10-19): xs 4, sm 6, md 8, lg 12, pill; card = md, ctrl = sm; the chat widget card\'s 28 (2026-12-11)', () => {
   const root = ALL.find((r) => r.sel === ':root').body;   // the first :root (line 14) is the token block
   for (const re of [/--r-xs:4px;/, /--r-sm:6px;/, /--r-md:8px;/, /--r-lg:12px;/, /--r-pill:999px;/,
-    /--r-card:var\(--r-md\);/, /--r-ctrl:var\(--r-sm\);/]) assert.match(root, re);
+    /--r-card:var\(--r-md\);/, /--r-ctrl:var\(--r-sm\);/, /--r-widget:28px;/]) assert.match(root, re);
+  assert.doesNotMatch(root, /--r-xl:/, 'no 20px corner: the run group beside a chat lost its outline (2026-12-07)');
+});
+
+test('the ask tokens exist in :root with light-dark arms (group card, design 2026-12)', () => {
+  const root = ALL.find((r) => r.sel === ':root').body;
+  for (const t of ['ask', 'ask-bg', 'ask-ink', 'ask-disc']) assert.match(root, new RegExp(`--${t}:light-dark\\(#[0-9A-Fa-f]{6},#[0-9A-Fa-f]{6}\\);`), t);
+  assert.match(readFileSync(new URL('../docs/design-system.md', import.meta.url), 'utf8'), /`--ask`, `--ask-bg`, `--ask-ink`, `--ask-disc`/);
 });
 
 // The run page's status line (`.rl-`, docs/design-system.md › Corners) draws its track, fills, bubble, task cells and
@@ -51,20 +58,37 @@ const rlPart = (s) => /\.rl-[\w-]/.test(s.replace(/:(?:not|has|is|where)\((?:[^(
   .split(/\s*[>+~]\s*|\s+/).at(-1));
 // --r-lg (run page restyle C14, S13): the chat composer shell and the run page's cards, by exact name: every top-level part
 // ENDS in `.ask-composer-box`, `.rov-card` or `.rov-strip` (`.rov .rov-card` passes; `.rov-card.rov-extra`, `.rov-card:hover`
-// and `:is(.rov-card, .rov-strip)` do not).
-const lgPart = (s) => /(?:\.ask-composer-box|\.rov-card|\.rov-strip)$/.test(s);
-test('--r-pill only on the switch track and the run status line (.rl-), --r-lg only on the chat composer shell and the run page\'s cards', () => {
+// and `:is(.rov-card, .rov-strip)` do not). Chat flow C11: the conversation's live strip (`.chat-live-strip`) too.
+const lgPart = (s) => /(?:\.ask-composer-box|\.rov-card|\.rov-strip|\.chat-live-strip|\.gcard|\.gruns)$/.test(s);
+// The chat's widget cards (docs/design-system.md › Chat widgets, redesign 2026-12-09) draw their buttons, bars, round
+// marks, the file row and the chip as pills: a part passes when the selector STARTS with a class of the widget column's
+// own (`.chat-widget…`, `.chat-widgets-chip…`, `.chat-run-…`, `.chat-piece-…`), so `.card .chat-widget-seg` does not.
+const wgPart = (s) => /^\.(?:chat-widget|chat-widgets-chip|chat-run-|chat-piece-)/.test(s.trim());
+// The Schedules page (docs/design-system.md › Schedules page, schedules page plan 2026-12-12) draws the boards' pills and
+// 12-20 px corners: a part passes when the selector STARTS with the page's own `.sx-` class, so `.card .sx-row` does not.
+const sxPart = (s) => /^\.sx-/.test(s.trim());
+// --r-widget, the one large corner: a widget card and a followed run's card, by exact selector.
+const WIDGET_CORNER = ['.chat-widget', '.chat-run-card'];
+test('--r-pill only on the switch track, the run status line (.rl-) and the chat widget cards\' pills; --r-lg only on the chat composer shell, the raised chat card and the run page\'s cards; --r-widget only on the cards beside a chat', () => {
   const uses = (tok) => ALL.filter((r) => decls(r.body, 'border-radius').some(([, v]) => v.includes(`var(--r-${tok})`)));
-  assert.deepEqual(uses('pill').filter((r) => !splitTop(r.sel).every((s) => /^\.switch$/.test(s) || rlPart(s))).map((r) => where(r, 'pill')), []);
+  assert.deepEqual(uses('pill').filter((r) => !splitTop(r.sel).every((s) => /^\.switch$/.test(s) || rlPart(s) || wgPart(s) || sxPart(s))).map((r) => where(r, 'pill')), []);
+  assert.deepEqual(['.chat-widget-seg', '.chat-widget-btns > .btn', '.chat-widgets-chip', '.chat-run-file', '.chat-piece-bar > span',
+    '.card .chat-widget-seg', '.btn', '.chat-home-preset', '.chat-live-row'].map(wgPart), [true, true, true, true, true, false, false, false, false]);
+  assert.deepEqual(['.sx-row', '.sx-pill', ' .sx-chip', '.card .sx-row', '.btn'].map(sxPart), [true, true, true, false, false]);
+  assert.deepEqual(uses('widget').map((r) => r.sel).filter((sel) => !WIDGET_CORNER.includes(sel)), [], '--r-widget on the cards beside a chat only');
+  for (const sel of WIDGET_CORNER) assert.ok(uses('widget').some((r) => r.sel === sel), `${sel} has the large corner`);
   assert.deepEqual(['.rl-track', '.rl[data-tone="x"] .rl-ink', '.rl-cell.is-now', '.rl .bar', '.rl-x .bar', '.btn:not(.rl-x)',
     '.card:has(.rl-pill)', '.chip:is(.rl-a, .x)', '.mk-tile[data-x=".rl-a"]'].map(rlPart), [true, true, true, false, false, false, false,
     false, false]);
-  assert.deepEqual(uses('lg').filter((r) => !splitTop(r.sel).every(lgPart)).map((r) => where(r, 'lg')), []);
+  // Raised chat cards (design-system › Raised chat cards): the run proposal's shell, exactly `.rpc-card`.
+  assert.deepEqual(uses('lg').filter((r) => !splitTop(r.sel).every((s) => s === '.rpc-card' || lgPart(s) || sxPart(s))).map((r) => where(r, 'lg')), []);
   assert.deepEqual(['.rov .rov-card', '.rov-card.rov-extra', '.rov-card:hover', ':is(.rov-card, .rov-strip)'].map((s) => splitTop(s).every(lgPart)),
     [true, false, false, false]);
-  for (const end of ['.rov-card', '.rov-strip']) {
+  for (const end of ['.rov-card', '.rov-strip', '.chat-live-strip']) {
     assert.ok(uses('lg').some((r) => splitTop(r.sel).some((s) => s.endsWith(end))), `a rule ending in ${end} has border-radius:var(--r-lg)`);
   }
+  // The run group beside a chat draws no line and no corner of its own (its dotted outline left, 2026-12-07).
+  assert.doesNotMatch(ALL.find((r) => r.sel === '.chat-run-group').body, /border|outline/);
 });
 
 test('every border-radius in style.css is a token, 0, inherit, or 50% on a dot/avatar/knob/spinner/radio', () => {
@@ -170,11 +194,22 @@ test('no text character used as an icon: a string or element text that is only a
 });
 
 const RING = /^(?:none|inset .+|0 0 0 [\d.]+px .+|var\(--(?:shadow-pop|shadow-menu|shadow-sheet|shadow-dock|knob-shadow)\))$/;
+/** A raised chat card that holds only a run's anchor (run-proposal-card.css): flat, no resting shadow. */
+const ANCHOR_CARD = '.rpc-card:has(> .rpc-anchor)';
 test('no resting drop shadows: rings, insets and the floating tokens only (spec §1.3, D14)', () => {
   // Definitions and uses, @keyframes included.
   assert.deepEqual(css.match(/--shadow(?:-soft|-hover|-card|-glass)?(?![\w-])/g) || [], []);
-  const bad = ALL.flatMap((r) => decls(r.body, 'box-shadow').filter(([, v]) => !splitTop(v).every((p) => RING.test(p))).map(([, v]) => where(r, v)));
+  // The two resting shadows, each by exact selector: --shadow-raised on the raised chat card's shell (`.rpc-card`) and
+  // --shadow-widget on the cards beside a chat (`.chat-widget`, `.chat-run-card`; the owner's call, 2026-12-10).
+  const raised = (r, v) => v === 'var(--shadow-raised)' && splitTop(r.sel).every((s) => s === '.rpc-card');
+  const widget = (r, v) => v === 'var(--shadow-widget)' && splitTop(r.sel).every((s) => s === '.chat-widget' || s === '.chat-run-card');
+  const bad = ALL.flatMap((r) => decls(r.body, 'box-shadow').filter(([, v]) => !raised(r, v) && !widget(r, v) && !splitTop(v).every((p) => RING.test(p))).map(([, v]) => where(r, v)));
   assert.deepEqual(bad, []);
+  assert.deepEqual(ALL.filter((r) => /var\(--shadow-raised\)/.test(r.body)).map((r) => r.sel), ['.rpc-card'], '--shadow-raised on the raised card only');
+  assert.deepEqual(ALL.filter((r) => /var\(--shadow-widget\)/.test(r.body)).map((r) => r.sel).sort(), ['.chat-run-card', '.chat-widget'], '--shadow-widget on the two cards beside a chat only');
+  // A card that is a run's anchor gives the shadow up: one flat line in the conversation.
+  const flat = ALL.find((r) => r.sel === ANCHOR_CARD);
+  assert.match(flat ? flat.body : '', /(?:^|;)box-shadow:none;/, 'the card of a run\'s anchor has no shadow');
   const lift = ALL.filter((r) => /:hover/.test(r.sel) && /transform:\s*translateY\(-/.test(r.body)).map((r) => where(r, 'translateY'));
   assert.deepEqual(lift, []);
 });
@@ -183,6 +218,7 @@ test('no resting drop shadows: rings, insets and the floating tokens only (spec 
 const GRADIENT_OK = new Set(['.wf-pop-canvas', '.run-flow-wrap', '.ask-wfcard-graph', '.ask-rc-graph', '.gv-canvas',
   '.skel', '.ws-sum-pending', '.shipit-desc-field.is-generating .shipit-desc-busy::before',
   '.shipit-desc-busy-label', '.ask-thinking-label', '.ask-wfcard-step.is-live .st-label', '.wfc-act-l', '.pp-shimmer',
+  '.chat-agents-main', '.chat-agents-does',   // the chat's agents line: its count and what an agent does now, the same sweep
   '.ask-ctx-bar-buffer', '.ask-ctx-stat[data-stat="buffer"] .ask-ctx-swatch', '.chat-dock::before',
   '.plan-md.collapsed::after', '.sn-adorn.sn-loading .input', '.rs-hand', '.dz-trail',
   // The Live workflow card's step view: the dotted ground under its host, faded as drawn (run page restyle 12).
@@ -203,7 +239,7 @@ test('no coloured left-border accent cards (D16)', () => {
   assert.deepEqual(bad, []);
 });
 
-const KIND_CHIPS = ['.badge', '.flag-chip', '.issue-sev', '.artifact-kind', '.tp-kind', '.sk-kind', '.team-chip .kind',
+const KIND_CHIPS = ['.badge', '.flag-chip', '.issue-sev', '.tp-kind', '.sk-kind', '.team-chip .kind',
   '.hd-ov-file-kind', '.ask-mcard-kind', '.wf-log-live', '.kind-chip', '.tag-chip', '.ps-pill', '.ask-cmd-pill', '.tp-tab-badge'];
 test('kind and state chips are one 11px sans chip with 4px corners (D13)', () => {
   const group = ALL.find((r) => r.sel.startsWith(':is(.badge,'));
@@ -388,20 +424,61 @@ test('switch: one 32x18 pill track and a round knob (B6)', () => {
 });
 
 // One border level per card (B2). Inputs, buttons and segments keep theirs.
-const CARD_HOSTS = /\.(?:ask-card|chat-rc|shape-feature)(?![\w-])/;
+const CARD_HOSTS = /\.(?:ask-card|chat-rc|chat-widget)(?![\w-])/;
 const OWN_BORDER = /\b(?:btn|seg|textarea|input|select|field|switch|kbd)\b|input|textarea|select|:focus/;
-const IN_CARD = ['.qpanel', '.qblock', '.af-choice', '.af-form', '.issue-detail', '.opt-row', '.shape-plan-notes',
-  '.outline-slice', '.shape-plan-outline-change', '.chat-rc-result', '.shape-card'];
+// M5: the old Shaper's nested boxes (.shape-plan-notes, .outline-slice, .shape-plan-outline-change, .shape-card) left.
+const IN_CARD = ['.qpanel', '.qblock', '.af-choice', '.af-form', '.issue-detail', '.opt-row', '.chat-rc-result'];
 test('no bordered box inside a bordered card (B2)', () => {
   const bad = ALL.filter((r) => splitTop(r.sel).some((s) => CARD_HOSTS.test(s) && s.trim().split(/\s+/).length > 1
       && !OWN_BORDER.test(s.trim().split(/\s+/).at(-1))))
     .flatMap((r) => decls(r.body, 'border').filter(([, v]) => !/^(?:0|none)\b/.test(v)).map(([, v]) => where(r, v)));
   assert.deepEqual(bad, []);
   // The one in-card override (D16) names every nested box and drops its border.
-  const ov = ALL.find((r) => r.sel.startsWith(':is(.ask-card,.chat-rc,.shape-feature) :is('));
+  const ov = ALL.find((r) => r.sel.startsWith(':is(.ask-card,.chat-rc) :is('));
   assert.ok(ov, 'the in-card override rule exists');
   for (const c of IN_CARD) assert.ok(ov.sel.includes(`${c},`) || ov.sel.includes(`${c})`), `${c} is in the override`);
   assert.match(ov.body, /border:0;/);
+});
+
+test('chat widgets: square cards (redesign 2026-12-09, tighter 2026-12-11) — one soft shadow on the two card rules (--shadow-widget), a 1px line, the 28px corner, as tall as what they hold, --panel on a --panel column, quiet 13px titles', () => {
+  // docs/design-system.md › Chat widgets: the cards beside a chat have a look of their own, stated there and pinned here.
+  const widget = ALL.filter((r) => splitTop(r.sel).some((s) => /\.chat-widgets?(?![\w-])|\.chat-widget-|\.chat-run-|\.chat-cells?(?![\w-])|\.chat-piece-/.test(s)));
+  assert.ok(widget.length > 40, 'the part is in style.css');
+  // One drop shadow, the cards' own (--shadow-widget, the owner's call, 2026-12-10), on the two card rules. Any other
+  // shadow is `none`, or a ring (the status line's knob wears a ring of the card's own colour).
+  const own = (r, v) => v === 'var(--shadow-widget)' && (r.sel === '.chat-widget' || r.sel === '.chat-run-card') && !r.media;
+  const drop = widget.flatMap((r) => decls(r.body, 'box-shadow').filter(([, v]) => !own(r, v) && !/^(?:none|0 0 0 [\d.]+px var\(--panel\))$/.test(v)).map(([, v]) => where(r, v)));
+  assert.deepEqual(drop, []);
+  for (const sel of ['.chat-widget', '.chat-run-card']) {
+    const card = ALL.find((r) => r.sel === sel && !r.media);
+    assert.match(card.body, /border-radius:var\(--r-widget\);/, sel);
+    assert.match(card.body, /background:var\(--panel\);/, sel);
+    assert.doesNotMatch(card.body, /(?:^|;)(?:min-height|height):/, `${sel}: no floor, as tall as what it holds`);
+    assert.match(card.body, sel === '.chat-widget' ? /(?:^|;)padding:14px 18px;/ : /(?:^|;)padding:16px 18px;/, sel);
+    assert.match(card.body, /(?:^|;)border:1px solid var\(--line-2\);/, `${sel} is drawn by its line`);
+    assert.match(card.body, /(?:^|;)box-shadow:var\(--shadow-widget\);/, `${sel} casts the cards' shadow`);
+  }
+  // No heights (the tighter cards, D2): no height token, and no rule keys a card on a size.
+  const rootTokens = ALL.find((r) => r.sel === ':root').body;
+  assert.doesNotMatch(rootTokens, /--h-widget-/);
+  assert.deepEqual(widget.filter((r) => r.sel.includes('[data-size=')).map((r) => r.sel), []);
+  assert.match(ALL.find((r) => r.sel === '.chat-widgets' && !r.media).body, /background:var\(--panel\);/, 'no ground of another colour behind the cards (the owner\'s call)');
+  for (const sel of ['.chat-widget-title', '.chat-run-title']) {
+    const title = ALL.find((r) => r.sel === sel && !r.media);
+    assert.match(title.body, /font-size:var\(--fs-body\);/, sel);
+    assert.match(title.body, /font-weight:500;/, sel);
+  }
+  // One accent, and the grey scale: no green, amber, red, blue or peach in a card.
+  const hue = widget.filter((r) => !/\.chat-run-ava/.test(r.sel) && /var\(--(?:green|amber|red|blue|peach|violet)(?:-[\w-]+)?\)/.test(r.body)).map((r) => where(r, 'a status hue'));
+  assert.deepEqual(hue, []);
+  const root = ALL.find((r) => r.sel === ':root').body;
+  for (const t of ['cwg-accent', 'cwg-on-accent', 'cwg-accent-ink', 'cwg-accent-text', 'cwg-accent-bg', 'cwg-fill', 'cwg-mid', 'cwg-ink-3']) {
+    assert.match(root, new RegExp(`--${t}:light-dark\\(#[0-9A-Fa-f]{6},#[0-9A-Fa-f]{6}\\);`), t);
+  }
+  // The accent tokens stay in the cards beside a chat (and the run line inside a card): nowhere else in style.css.
+  const out = ALL.filter((r) => r.sel !== ':root' && /var\(--cwg-(?:accent|on-accent|fill|mid|ink-3)/.test(r.body) && !splitTop(r.sel).every((s) => /\.chat-widgets?(?![\w-])|\.chat-widget-|\.chat-widgets-chip|\.chat-run-|\.chat-cells?(?![\w-])|\.chat-piece-/.test(s)))
+    .map((r) => where(r, '--cwg-*'));
+  assert.deepEqual(out, []);
 });
 
 test('run 4 D6: a question\'s options are divided rows, not boxes', () => {
@@ -466,23 +543,17 @@ test('status lines: no state word in a colon form in run-model or run-progress (
   assert.deepEqual(bad, []);
 });
 
-// Fix 1: a member-row title is never link-styled — the one table rule sets ink and no underline, and no other rule
-// colours or underlines it; the chat card's member host is a container that drops the cost under 480px.
+// Fix 1: a member-row title is never link-styled: the one rail rule sets ink and no underline at rest, and no other rule
+// colours or underlines it (hover underlines the row's title, which is the row's whole target).
 test('member rows: the title is ink with no underline at rest, on every surface (fix 1, spec §3.4)', () => {
-  const own = ALL.filter((r) => splitTop(r.sel).some((s) => /\.run-member-title(?![\w-])/.test(s.split(/\s+/).at(-1))));
-  const base = own.find((r) => r.sel === '.run-members.is-table .run-member-title');
-  assert.ok(base, 'the table title rule exists');
+  const own = ALL.filter((r) => splitTop(r.sel).some((s) => /\.gruns-title(?![\w-])/.test(s.split(/\s+/).at(-1))));
+  const base = own.find((r) => r.sel === '.gruns-title');
+  assert.ok(base, 'the rail title rule exists');
   assert.match(base.body, /color:var\(--ink\)/);
   assert.match(base.body, /text-decoration:none/);
-  const other = own.filter((r) => r !== base && !/:hover/.test(r.sel))
+  const other = own.filter((r) => r !== base && !/:hover/.test(r.sel) && !/\.is-muted/.test(r.sel))
     .flatMap((r) => decls(r.body, '(?:color|text-decoration(?:-line)?)').map(([p, v]) => where(r, `${p}:${v}`)));
   assert.deepEqual(other, []);
-  assert.ok(ALL.some((r) => r.sel === '.chat-rc-members' && /container:chat-rc-members \/ inline-size/.test(r.body)), 'the chat member host is a container');
-  const narrow = css.slice(css.indexOf('@container chat-rc-members (max-width:480px)'));
-  assert.ok(css.includes('@container chat-rc-members (max-width:480px)'), 'the card drops the cost under 480px');
-  assert.match(narrow.slice(0, 400), /\.run-members\.is-table \.run-member-cost\{display:none;?\}/);
-  assert.ok(css.indexOf('@container chat-rc-members') < css.indexOf('@media (max-width:600px){\n  .run-members.is-table'),
-    'the phone layout comes later, so it wins on a narrow viewport');
 });
 
 // QA 1: a badge is one word that is never cut. .auto-badge is a free-text workflow-name label (out of scope, plan §Open questions).
@@ -495,42 +566,20 @@ test('badges never truncate: no text-overflow on a badge class', () => {
 });
 
 // QA 8: narrow layouts follow their own container: the Progress card's numerals (the run card under 760px, run page
-// restyle run 06), the group page's table (.gpage-runs), and the facts block (.rd-kv, run 3 D8) in a narrow card.
-test('narrow layouts: the Progress numerals take the stat size, the facts block stacks label over value, group page rows put chip and cost under the title', () => {
+// restyle run 06), the group rail (.gruns), and the facts block (.rd-kv, run 3 D8) in a narrow card.
+test('narrow layouts: the Progress numerals take the stat size, the facts block stacks label over value, the group rail drops the mini line, then the time', () => {
   assert.ok(ALL.some((r) => r.sel === '.rov-num-v' && r.media === '@container rd (max-width: 759.98px)'
     && /(^|;)\s*font-size:var\(--fs-stat\)\s*(;|$)/.test(r.body)), 'the narrow numerals are --fs-stat');
   assert.ok(ALL.some((r) => r.sel === '.rd-kv' && /container:rd-kv \/ inline-size/.test(r.body)), 'the facts block is a container');
   const kv = css.match(/@container rd-kv \(max-width:420px\)\{([^\n]*)\}/);
   assert.ok(kv, 'the narrow facts block exists');
   assert.match(kv[1], /\.rd-kv-row\{grid-template-columns:minmax\(0,1fr\);/);
-  assert.ok(ALL.some((r) => r.sel === '.gpage-runs' && /container:gpage-runs \/ inline-size/.test(r.body)), 'the group table host is a container');
-  const at = css.indexOf('@container gpage-runs (max-width:480px)');
-  assert.ok(at > 0, 'the narrow group table block exists');
-  const block = css.slice(at, css.indexOf('\n}', at));
-  // Web UI review: "dot num main go" left the title ~96px and pushed rows past a 290px pane. Bundle QA 2: the number
-  // stays with the title on line 1 (the title spans both right columns); the chip and the cost share line 2.
-  assert.match(block, /\.run-members\.is-table\{grid-template-columns:12px 20px minmax\(0,1fr\) max-content;column-gap:8px;\}/);
-  assert.match(block, /\.run-members\.is-table > \.run-member\{[^}]*grid-template-areas:"dot num main main" "\. \. pr cost";/,
-    'bundle QA 2: the number stays with the title on line 1; chip and cost share line 2');
-  assert.match(block, /\.run-members\.is-table \.run-member-go\{display:none;?\}/);
-  assert.match(block, /\.run-members\.is-table \.run-member-title\{[^}]*-webkit-line-clamp:2;/);
-  assert.doesNotMatch(block, /flex-wrap:wrap/, 'the chip never wraps its icon away from its word');
-  // The chip's cell is capped at its column, so the chip's max-width:100% bites and a long word ends in an ellipsis
-  // (with justify-self:start alone the cell grows to the nowrap chip and the word runs over the cost).
-  assert.match(block, /\.run-members\.is-table \.run-member-pr\{min-width:0;max-width:100%;justify-self:start;\}/);
-  // Bundle QA 2: a chat card in a ~290px side pane stacks the same way (after its 480px block, which drops the cost).
-  const chatAt = css.indexOf('@container chat-rc-members (max-width:360px)');
-  assert.ok(chatAt > css.indexOf('@container chat-rc-members (max-width:480px)'), 'the 360px block follows the 480px one');
-  const chat = css.slice(chatAt, css.indexOf('\n}', chatAt));
-  assert.match(chat, /\.run-members\.is-table > \.run-member\{[^}]*grid-template-areas:"dot num main main" "\. \. pr cost";/);
-  assert.match(chat, /\.run-members\.is-table \.run-member-cost\{display:block;?\}/, 'the cost is back, on line 2');
-  assert.match(chat, /\.run-members\.is-table \.run-member-pr\{min-width:0;max-width:100%;justify-self:start;\}/);
-  // The chip keeps icon and word on one line at every width; a too-narrow cell cuts the word with an ellipsis.
-  const chip = ALL.find((r) => r.sel === '.run-members.is-table .runs-pr');
-  assert.ok(chip, 'the member-row chip rule exists');
-  assert.match(chip.body, /flex-wrap:nowrap/);
-  assert.match(chip.body, /white-space:nowrap/);
-  assert.ok(ALL.some((r) => r.sel === '.run-members.is-table .runs-pr-word' && /text-overflow:ellipsis/.test(r.body)));
+  assert.ok(ALL.some((r) => r.sel === '.gruns' && /container:gruns \/ inline-size/.test(r.body)), 'the group rail host is a container');
+  assert.ok(css.includes('@container gruns (max-width:720px){.gruns-mini{display:none;}}'), 'the mini line gives way first');
+  assert.ok(css.includes('@container gruns (max-width:480px){.gruns-time,.gruns-mini{display:none;}}'), 'then the time');
+  // The title is the row's flexible part and is cut with an ellipsis, so cost and chip keep their columns.
+  assert.match(ALL.find((r) => r.sel === '.gruns-title').body, /text-overflow:ellipsis/);
+  assert.match(ALL.find((r) => r.sel === '.gruns-main').body, /min-width:0/);
 });
 
 // Design system (docs/design-system.md): the guide's tables match style.css, and drift only shrinks.
@@ -557,15 +606,15 @@ test('the guide exists with Foundations, Components, Patterns and Do and don\'t'
   for (const h of ['## Foundations', '## Components', '## Patterns', '## Do and don\'t']) assert.ok(g.includes(`\n${h}\n`), h);
 });
 
-test('the guide\'s corner table is the :root radius set, 4/6/8/12 and nothing else', () => {
+test('the guide\'s corner table is the :root radius set, 4/6/8/12, the chat widget card\'s 28, and nothing else', () => {
   const g = readFileSync(GUIDE, 'utf8');
   const root = ALL.find((r) => r.sel === ':root').body;
-  const rows = guideRows(g, /^\| `(--r-(?:xs|sm|md|lg))` \| (\d+px) \|/gm);
-  assert.deepEqual(rows.map(([, v]) => v), ['4px', '6px', '8px', '12px']);
+  const rows = guideRows(g, /^\| `(--r-(?:xs|sm|md|lg|xl|widget))` \| (\d+px) \|/gm);
+  assert.deepEqual(rows.map(([, v]) => v), ['4px', '6px', '8px', '12px', '28px']);
   for (const [tok, v] of rows) assert.match(root, new RegExp(`${tok}:${v};`), `${tok} is ${v} in style.css`);
   // No other radius token anywhere in style.css (--r-pill is the switch track; --r-card / --r-ctrl are aliases).
   const own = ALL.flatMap((r) => decls(r.body, '--r-[\\w-]+').map(([p, v]) => [p, v, r]))
-    .filter(([p]) => !['--r-xs', '--r-sm', '--r-md', '--r-lg', '--r-pill', '--r-card', '--r-ctrl'].includes(p));
+    .filter(([p]) => !['--r-xs', '--r-sm', '--r-md', '--r-lg', '--r-pill', '--r-card', '--r-ctrl', '--r-widget'].includes(p));
   assert.deepEqual(own.map(([p, v, r]) => where(r, `${p}:${v}`)), []);
 });
 
@@ -756,11 +805,33 @@ test('#955 Runs list: rows inside a group are one 26px line (40px on touch); a g
   assert.match(bodyOf('.runs-members .runs-row-title'), /font-weight:400/);
   assert.match(bodyOf('.runs-members .runs-row-sub'), /text-overflow:ellipsis/);
   assert.match(bodyOf('.runs-members .runs-row-sub'), /flex:0 1000 auto/, 'the status gives way before the title');
+  // No bar under a row, in a group or out of it: the status ring says how far a run is.
+  assert.equal(ALL.some((r) => /\.runs-stage|\.runs-row-prog|\.runs-row-runs/.test(r.sel)), false);
   assert.match(bodyOf('.runs-members .runs-pick'), /height:26px/);
   assert.match(bodyOf('.runs-members .runs-row-tail'), /height:26px/);
   assert.match(css, /@media \(pointer: coarse\)\{\.runs-members \.runs-pick,\.runs-members \.runs-row-tail\{height:40px;\}/);
-  assert.match(bodyOf('.runs-row-chain > .runs-row-title'), /font-weight:600/);
   assert.match(bodyOf('.runs-row-chat-group > .runs-row-title'), /font-weight:600/);
+  // The group row reads as any top-level row (13px / 500 title, 12px status line, 36px slots): no font, colour or
+  // height of its own. A chain mark before its title is what tells it apart.
+  assert.doesNotMatch(bodyOf('.runs-row-chain > .runs-row-title'), /font/);
+  assert.equal(bodyOf('.runs-row-lead'), '', 'the lead words are plain status line text');
+  assert.doesNotMatch(bodyOf('.runs-item.is-group .runs-row-sub'), /font-size|line-height/);
+  assert.match(bodyOf('.runs-item.is-group .runs-row-sub'), /text-overflow:ellipsis/);
+  assert.equal(bodyOf('.runs-item.is-group > .runs-pick'), '');
+  assert.equal(bodyOf('.runs-item.is-group > .runs-row-tail'), '');
+  assert.doesNotMatch(bodyOf('.runs-item.is-group > a.runs-row'), /padding/);
+  assert.match(bodyOf('.runs-chain-mark'), /display:inline-block;line-height:0;vertical-align:-2px;margin-right:5px;color:var\(--ink-2\)/);
+  // Nested runs (a group's in the Runs list, a chat's in the Chats list): 28px rows (40px on touch) on one connector
+  // (a 1px --ink-3 trunk with a rounded branch to each run), a 14px mark 8px before the name; the rail is gone.
+  assert.match(bodyOf('.runs-members-tree .runs-pick'), /height:28px/);
+  assert.match(bodyOf('.runs-members-tree .runs-row'), /padding:5px 0/);
+  assert.match(css, /@media \(pointer: coarse\)\{\s*\.runs-members-tree \.runs-pick,\.runs-members-tree \.runs-row-tail\{height:40px;\}/);
+  assert.match(bodyOf('.runs-members-tree > .runs-item::before'), /left:13px;top:0;width:10px;height:13px;border-left:1px solid var\(--ink-3\);border-bottom:1px solid var\(--ink-3\);border-bottom-left-radius:var\(--r-sm\)/);
+  assert.match(bodyOf('.runs-members-tree > .runs-item:not(:last-child)::after'), /left:13px;top:0;bottom:0;border-left:1px solid var\(--ink-3\)/);
+  assert.match(bodyOf('.runs-members-tree > .runs-item > .runs-pick'), /padding-left:22px/, 'the 14px mark sits 30px in: 8px before the name at 52px');
+  assert.match(bodyOf('.runs-members-tree > .runs-item > .runs-row .runs-row-title'), /padding-left:0/);
+  assert.match(bodyOf('.runs-members-tree .status-ring'), /width:14px;height:14px/);
+  assert.equal(ALL.some((r) => /\.runs-rail/.test(r.sel)), false);
   // Top-level rows unchanged.
   assert.match(bodyOf('.runs-row-title'), /font-weight:500/);
   assert.match(bodyOf('.runs-pick'), /height:36px/);
@@ -782,10 +853,10 @@ test('Runs list: a member\'s PR icon never shrinks and its right column gives wa
 test('Runs list: a member list with no ⌄ keeps one action column (40px on touch), its rows end 8px before it', () => {
   const nf = ':not(:has(> .runs-item > .runs-row-tail > .runs-expand))';
   const group = `.runs-members${nf} > .runs-item`;
-  const chat = `.runs-members-chat${nf} > .runs-item`;
+  const chat = `.runs-members-tree${nf} > .runs-item`;
   const rules = (sel) => ALL.filter((r) => splitTop(r.sel).includes(sel));
   const bodyOf = (sel) => rules(sel).map((r) => r.body).join(';');
-  for (const [sel, mark] of [[group, 28], [chat, 44]]) {
+  for (const [sel, mark] of [[group, 28], [chat, 52]]) {
     const widths = rules(sel).map((r) => r.body.match(/grid-template-columns:(\d+)px minmax\(0,1fr\) (\d+)px/).slice(1).join('/'));
     assert.deepEqual(widths, [`${mark}/28`, `${mark}/40`], `${sel}: fine pointer, then touch`);
   }
@@ -795,7 +866,6 @@ test('Runs list: a member list with no ⌄ keeps one action column (40px on touc
   const css = readFileSync(join(ROOT, 'ui/public/runs/running-redesign.css'), 'utf8');
   assert.match(css, /@media \(pointer: coarse\)\{\s*\.runs-members:not[^{]+\{grid-template-columns:28px minmax\(0,1fr\) 40px;\}/);
   assert.match(bodyOf(`${group} > a.runs-row`), /padding-right:8px/);
-  assert.match(bodyOf(`${group} > a.runs-row > .runs-row-prog`), /right:8px/, 'the live line ends where the row does');
   // The chat twin has the same specificity as the group rule, so it must come after it.
   const at = (sel) => ALL.findIndex((r) => splitTop(r.sel).includes(sel));
   assert.ok(at(chat) > at(group), 'the chat column wins over the group one');
@@ -888,12 +958,17 @@ test('type: pxOf reads font-size and the font shorthand; relative sizes are not 
 test('type: the guide\'s Type table is the :root --fs-* set; titles 1.25, the rest 1.5; body is 13 / 1.5', () => {
   const g = readFileSync(GUIDE, 'utf8');
   const rows = [...g.matchAll(/^\| `(--fs-[a-z]+)` \| (\d+)px \| ([\d.]+) \|/gm)].map((m) => [m[1], Number(m[2]), m[3]]);
-  assert.deepEqual(rows.map(([, px]) => px), [11, 12, 13, 15, 18, 22, 22, 28, 32]);
+  assert.deepEqual(rows.map(([, px]) => px), [11, 12, 13, 15, 18, 22, 22, 28, 32, 44, 64]);
   const root = ALL.find((r) => r.sel === ':root').body;
   for (const [tok, px, lh] of rows) {
     assert.match(root, new RegExp(`${tok}:${px}px;`), `${tok} is ${px}px in style.css`);
-    assert.equal(lh, px <= 13 ? '1.5' : '1.25', `${tok} line height in the guide`);
+    // The two figure sizes of a chat widget card (44, 64) are single lines of numerals, set tight.
+    assert.equal(lh, px <= 13 ? '1.5' : px >= 44 ? '1.1' : '1.25', `${tok} line height in the guide`);
   }
+  // The figure sizes stay in the cards beside a chat.
+  const figures = ALL.filter((r) => /var\(--fs-(?:figure|clock)\)/.test(r.body) && !splitTop(r.sel).every((s) => /^\.chat-(?:widget|piece)-/.test(s.trim())))
+    .map((r) => where(r, 'a figure size'));
+  assert.deepEqual(figures, [], '--fs-figure and --fs-clock on a chat widget card only');
   assert.match(root, /--lh-body:1\.5;/);
   assert.match(root, /--lh-title:1\.25;/);
   const own = ALL.flatMap((r) => decls(r.body, '--fs-[\\w-]+').map(([p]) => p)).filter((p) => !rows.some(([t]) => t === p));
@@ -968,7 +1043,8 @@ test('no glyph at the edge of a visible string; use icon(doc, …) (F-12)', () =
 const VIOLET_OK = new Set(['.badge.flag-stage-experimental', '.status-dot.is-violet', '.rg-orb-merged .rg-orb-bg', '.rg-orb-merged .rg-orb-line',
   '.sn-chip', '.sn-adorn.sn-loading .input', '.mk-t-chat', '.mk-dot-chat', '.rd-route-dot.is-merged',
   '.rd-fact-tx.is-merged', '.wft-crit-meta.is-exact', '.wft-sugg', '.wft-sugg-tag', '.wft-exact',   // workflow tests Part 4 (board 2): violet = an exact check, without AI
-  '.rl[data-tone="merged"] .rl-ink']);   // the run status line's merged fill (its only violet)
+  '.rl[data-tone="merged"] .rl-ink', '.rl-runs[data-tone="merged"] .rl-runs-fill', '.rl-runs[data-tone="merged"] .rl-runs-dot.is-cur',   // the run status line's merged fill (its only violet)
+  '.status-ring.is-merged .ring-glyph', '.runs-pr.is-word.is-merged']);   // a list row's merged glyph (the ring's form of the merged dot) and the word beside it
 test('violet only inside Labs selectors and the merged dot and orb (F-13)', () => {
   const bad = ALL.filter((r) => r.sel !== ':root' && /var\(--violet/.test(r.body) && !splitTop(r.sel).every((s) => VIOLET_OK.has(s.trim())))
     .map((r) => where(r, 'violet'));
@@ -1023,14 +1099,15 @@ test('card head: the state word is a 15px/600 headline that never truncates; the
   // The old 13px one-line status head must not come back under any name.
   assert.ok(!ALL.some((r) => /\.run-status-(?:head|word|text)\b/.test(r.sel) && /white-space:nowrap/.test(r.body) && /text-overflow:ellipsis/.test(r.body)),
     'no status head is a nowrap ellipsis line');
-  assert.match(body('.chat-rc-status .run-status-word'), /font-size:var\(--fs-body\)/, 'beside a card title the state is 13px');
+  // The chat's large run card (its title beside a 13px state) left in chat flow plan C18: no rule is left for it.
+  assert.equal(ALL.some((r) => /\.chat-rc-status\b/.test(r.sel)), false, 'no rule for the large card\'s status');
 });
 
 // #959: chat cards follow one width rule. The column caps every card; no card kind sets a width in the conversation,
 // and no part of a card leaves the column: a graph well is as wide as its card, like the card's other content.
 const CHAT_SCOPE = /\.chat-(?:convo|page)\b/;
-const CHAT_PART = /\.(?:ask-(?:card|card-stub|ccard|rp|cmd|rc|mcard|wfcard)|chat-rc)(?![\w])/;      // a card root or its family's parts
-const CARD_ROOT = /\.(?:ask-card|ask-card-stub|ask-ccard)(?![\w-])/;                                // in the last compound: the card itself (also inside :is(…))
+const CHAT_PART = /\.(?:ask-(?:card|card-stub|ccard|rp|cmd|rc|mcard|wfcard)|chat-rc|rpc-[\w-]+)(?![\w])/;      // a card root or its family's parts
+const CARD_ROOT = /\.(?:ask-card|ask-card-stub|ask-ccard|rpc-card)(?![\w-])/;                                // in the last compound: the card itself (also inside :is(…))
 const cardLast = (s) => s.trim().split(/\s*[\s>+~]\s*/).at(-1);
 const isCardRoot = (s) => CARD_ROOT.test(cardLast(s));
 test('chat cards: one width rule — no card kind sets a width in the conversation; no part of a card leaves the column (#959)', () => {
@@ -1038,16 +1115,25 @@ test('chat cards: one width rule — no card kind sets a width in the conversati
     .flatMap((r) => decls(r.body, '(?:min-|max-)?width|margin-(?:left|right|inline)').map(([p, v]) => where(r, `${p}:${v}`)));
   assert.deepEqual(sized, []);
   // A card part sized off the transcript (cqi, vw) or pulled out by a negative or computed margin would break out.
-  const out = ALL.filter((r) => splitTop(r.sel).some((s) => /\.chat-convo\b|\.ask-msg\b/.test(s)))
+  // The scrollport itself is no card part: beside the widgets column it reaches past the conversation, so its scrollbar
+  // sits right of the widgets, and pads the same width back (test/ui-chat-widgets-css.test.mjs pins the pair).
+  const PORT = '.chat-page[data-widgets="column"] .chat-convo > .ask-transcript';
+  const out = ALL.filter((r) => r.sel !== PORT && splitTop(r.sel).some((s) => /\.chat-convo\b|\.ask-msg\b/.test(s)))
     .flatMap((r) => decls(r.body, '(?:min-)?width|margin(?:-(?:left|right|inline(?:-start|-end)?))?')
       .filter(([, v]) => /cqi|cqw|vw|--chat-card-max|calc\(|(?:^|\s)-/.test(v)).map(([p, v]) => where(r, `${p}:${v}`)));
   assert.deepEqual(out, [], 'no breakout rule: a graph well is as wide as its card');
   assert.ok(!/--chat-card-max/.test(css), 'one chat width: --chat-text-max');
+  // The raised chat card stops at 560px (design-system › Raised chat cards): exactly `.rpc-card{max-width:560px}`, the
+  // one card root narrower than the column; any other card root with a width is as wide as the column (760px).
+  const rootWidths = ALL.filter((r) => splitTop(r.sel).some(isCardRoot))
+    .flatMap((r) => decls(r.body, '(?:min-|max-)?width').map(([p, v]) => [r.sel, p, v]));
+  assert.deepEqual(rootWidths.filter(([sel]) => /\.rpc-card/.test(sel)), [['.rpc-card', 'max-width', '560px']]);
+  assert.deepEqual(rootWidths.filter(([sel, , v]) => !/\.rpc-card/.test(sel) && v !== '760px' && v !== 'var(--chat-text-max)'), []);
 });
 
 // #959: a chat graph well that clips its graph (overflow:hidden) is fitted by its host, so no node is cut at an edge.
+// (The large run card's well, .chat-rc-well, left with the card in chat flow plan C18.)
 const WELL_HOSTS = {
-  'chat-rc-well': ['ui/public/chat/run-card.mjs', /mountRunGraph\(graphHost, \{ mode: 'card'/],
   'ask-wfcard-graph': ['ui/public/auto-proposal.mjs', /mountProposalGraph\(graphHost,/],
 };
 test('chat graph wells: every well that clips its graph is fitted by its host (#959)', () => {
@@ -1055,7 +1141,7 @@ test('chat graph wells: every well that clips its graph is fitted by its host (#
     .flatMap((r) => [...r.sel.matchAll(/\.((?:chat|ask)-[\w-]*-well|ask-wfcard-graph)(?![\w-])/g)].map((m) => m[1])));
   assert.deepEqual([...clipped].filter((c) => !WELL_HOSTS[c]), [], 'a new clipped well names its host here');
   for (const [cls, [file, re]] of Object.entries(WELL_HOSTS)) assert.match(readFileSync(join(ROOT, file), 'utf8'), re, `${cls}: ${file}`);
-  assert.match(readFileSync(join(ROOT, 'ui/public/chat/run-card.mjs'), 'utf8'), /'run-flow-wrap chat-rc-well gv-well'/, 'the run card well is the shared .gv-well');
+  assert.equal(ALL.some((r) => /\.chat-rc-well\b/.test(r.sel)), false, 'no rule for the large card\'s well');
 });
 
 // #959: tight radii in chat cards (design-system › Corners): no pill, no corner past the card's own 8px anywhere in a
@@ -1067,24 +1153,13 @@ test('chat cards: tight radii — no pill, nothing past the card corner, the run
   const bad = ALL.flatMap((r) => splitTop(r.sel).filter((s) => CHAT_PART.test(s)).flatMap((s) => decls(r.body, 'border(?:-(?:top|bottom)-(?:left|right))?-radius')
     .filter(([, v]) => !(TIGHT.test(v)
       || (v === '50%' && ROUND.test(s))
-      || (CARD_R.test(v) && (isCardRoot(s) || !/\.ask-rp/.test(s)))))
+      || (v === 'var(--r-lg)' && s === '.rpc-card')                        // the raised card's shell: 12px
+      || (CARD_R.test(v) && ((isCardRoot(s) && !/\.rpc-/.test(s)) || !/\.(?:ask-rp|rpc-)/.test(s)))))
     .map(([, v]) => where(r, v))));
   assert.deepEqual(bad, []);
 });
 
-test('run proposal: the shared field and one form grid (#959)', () => {
-  const body = (sel) => (ALL.find((r) => r.sel === sel && !r.media) || {}).body || '';
-  assert.equal(ALL.some((r) => r.sel === '.ask-rp :is(select,input[type="text"])'), false, 'no card-own control skin');
-  assert.match(body('.ask-rp-grid'), /grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,200px\),1fr\)\)/);
-  assert.equal(ALL.some((r) => /\.ask-rp-grid\.(?:two|wf-row)/.test(r.sel) && /grid-template-columns/.test(r.body)), false, 'no per-row grid');
-  assert.equal(ALL.some((r) => r.media && /\.ask-rp-grid/.test(r.sel) && /grid-template-columns/.test(r.body)), false, 'no media override: auto-fit stacks');
-  assert.match(body('.ask-rp-field:has(> .switch-row)'), /grid-column:1 \/ -1;/);
-  assert.match(body('.ask-rp-label'), /white-space:nowrap;/);
-  assert.match(body('.ask-rp-ctl > span:first-child'), /white-space:nowrap;/);
-  assert.equal(ALL.some((r) => r.sel === '.ask-rp-tags' && /nowrap|overflow-x/.test(r.body)), false, 'the tags wrap');
-});
-
-// ---- Shaper small runs s4 (R-ux-1, R-ux-5): the status dot guide is checked against the CSS; the dashed ring and the ink ring ----
+// ---- Shaper small runs s4 (R-ux-1): the status dot guide is checked against the CSS ----
 const dotModifiers = () => [...new Set([...css.matchAll(/\.status-dot\.is-([a-z][a-z-]*)/g)].map((m) => m[1]))].sort();
 const guideDots = () => {
   const guide = readFileSync(join(ROOT, 'docs/design-system.md'), 'utf8');
@@ -1094,363 +1169,37 @@ const guideDots = () => {
   assert.match(section, /\|\s*Dot\s*\|\s*Class\s*\|\s*Means\s*\|/, 'the table header is | Dot | Class | Means |');
   return [...section.matchAll(/^\|[^|\n]*\|\s*`\.status-dot\.is-([a-z-]+)`\s*\|/gm)].map((m) => m[1]).sort();
 };
-test('the guide\'s status dot table lists exactly the .status-dot.is-* modifiers of the served CSS, the dashed ring and the ink ring included', () => {
-  assert.ok(dotModifiers().includes('dashed-ring'));
-  assert.ok(dotModifiers().includes('ink-ring'));
+test('the guide\'s status dot table lists exactly the .status-dot.is-* modifiers of the served CSS', () => {
+  // M5: the dashed ring and the ink ring were the old Shaper's run status marks (status-dot.mjs markDot): gone with it.
+  assert.equal(dotModifiers().includes('dashed-ring'), false);
+  assert.equal(dotModifiers().includes('ink-ring'), false);
   assert.ok(dotModifiers().includes('pulse'));
   assert.deepEqual(guideDots(), dotModifiers());
 });
-test('every dot value of RUN_STATES and RUN_MARK_DOTS has a .status-dot.is-* rule', async () => {
+test('every dot value of RUN_STATES and DONE_CHECK has a .status-dot.is-* rule', async () => {
   const { RUN_STATES } = await import('../src/shared/run-model.mjs');
-  const { RUN_MARK_DOTS } = await import('../ui/public/status-dot.mjs');
+  const { DONE_CHECK } = await import('../ui/public/status-dot.mjs');
   const have = new Set(dotModifiers());
-  const want = [...Object.values(RUN_STATES).map((v) => v.dot), ...Object.values(RUN_MARK_DOTS).map((v) => v.dot)];
+  const want = [...Object.values(RUN_STATES).map((v) => v.dot), DONE_CHECK.dot];
   assert.deepEqual([...new Set(want)].filter((d) => !have.has(d)), []);
 });
-test('the dashed ring: 12px, tokens only (--ink-3), cut by a mask, no shadow, no animation', () => {
-  const r = ALL.find((x) => x.sel === '.status-dot.is-dashed-ring' && !x.media);
+test('the green check: 16px, --green, the glyph in --on-signal, no animation', () => {
+  const r = ALL.find((x) => x.sel === '.status-dot.is-done-check' && !x.media);
   assert.ok(r, 'the rule exists');
-  assert.match(r.body, /width:\s*12px/);
-  assert.match(r.body, /height:\s*12px/);
-  assert.match(r.body, /color:\s*var\(--ink-3\)/);
-  assert.match(r.body, /mask/);
-  assert.doesNotMatch(r.body, /box-shadow|animation|#[0-9a-f]{3,8}\b|rgb\(/i);
-});
-test('the ink ring (the run with the turn): the --ink token, 8px dot scale like the grey ring, no animation', () => {
-  const r = ALL.find((x) => x.sel === '.status-dot.is-ink-ring' && !x.media);
-  assert.ok(r, 'the rule exists');
-  assert.match(r.body, /color:\s*var\(--ink\)/);
-  assert.match(r.body, /box-shadow:\s*inset 0 0 0 2px currentColor/);
-  assert.doesNotMatch(r.body, /animation|#[0-9a-f]{3,8}\b|rgb\(/i);
-});
-test('one-line rows: the dashed ring lines up like the 12px symbol dots on the Chat card and the feature page', () => {
-  const shape = readFileSync(join(ROOT, 'ui/public/shape/shape-it.css'), 'utf8');
-  assert.match(shape, /\.chat-rc-members \.run-members\.is-one-line > \.run-member > \.status-dot\.is-dashed-ring[^{]*\{margin-top:4px;\}/);
-  assert.match(shape, /div\.gpage-runs \.run-members\.is-one-line > \.run-member > \.status-dot\.is-dashed-ring[^{]*\{margin-top:4px;\}/);
+  assert.match(r.body, /width:\s*16px/);
+  assert.match(r.body, /height:\s*16px/);
+  assert.match(r.body, /color:\s*var\(--green\)/);
+  assert.doesNotMatch(r.body, /animation|box-shadow|#[0-9a-f]{3,8}\b|rgb\(/i);
+  const svg = ALL.find((x) => x.sel === '.status-dot.is-done-check > svg' && !x.media);
+  assert.ok(svg, 'the glyph rule exists');
+  assert.match(svg.body, /width:\s*16px/);
+  assert.match(svg.body, /height:\s*16px/);
+  const glyph = ALL.find((x) => x.sel === '.status-sym > g' && !x.media);
+  assert.match(glyph.body, /stroke:\s*var\(--on-signal\)/, 'the check is dark on --green (D5)');
+  assert.equal(ALL.some((x) => /is-done-check/.test(x.sel) && /animation/.test(x.body)), false, 'no animation');
 });
 
-// ---- Shaper small runs s8 (R-ux-2): the run row link marks: the guide, the bar, the kept row and the focus ring ----
-const LINK_HOSTS = ['.chat-rc-members', 'div.gpage-runs'];
-/** Every single selector of the served CSS that names `host`, with its rule. */
-const linkSelectors = (host) => ALL.flatMap((r) => splitTop(r.sel).filter((s) => s.includes(host)).map((s) => ({ s, r })));
-/** One host's bar rules: the ::before of a link row, matched by `match`. */
-const barRules = (host, match = /\.run-member\[data-(?:run|link)[^\]]*\][^\s]*::before$/) => linkSelectors(host).filter(({ s }) => match.test(s));
-const bodies = (list) => list.map(({ r }) => r.body).join(';');
-const has = (body, prop, value) => decls(body, prop).some(([, v]) => value.test(v));
-
-test('s8: the guide\'s "Run row link marks (checked)" table lists exactly the [data-link…] attributes of the served CSS', () => {
-  const inCss = [...new Set([...css.matchAll(/\[(data-link(?:-kept)?(?:="[a-z]+")?)\]/g)].map((m) => m[1]))]
-    .filter((a) => a !== 'data-link').sort();   // a bare [data-link] is "any mark", not one of them
-  assert.deepEqual(inCss, ['data-link-kept', 'data-link="by"', 'data-link="on"']);
-  const guide = readFileSync(join(ROOT, 'docs/design-system.md'), 'utf8');
-  const at = guide.indexOf('### Run row link marks (checked)');
-  assert.ok(at >= 0, 'the guide heading is "### Run row link marks (checked)"');
-  const section = guide.slice(at).split(/\n### /)[0];
-  assert.match(section, /\|\s*Mark\s*\|\s*Attribute\s*\|\s*Means\s*\|/, 'the table header is | Mark | Attribute | Means |');
-  assert.deepEqual([...section.matchAll(/^\|[^|\n]*\|\s*`(data-link[^`]*)`[^|\n]*\|/gm)].map((m) => m[1]).sort(), inCss);
-});
-
-test('s8 bar: a 3px ink ::before left of the row, out of the layout, under both hosts', () => {
-  for (const host of LINK_HOSTS) {
-    const body = bodies(barRules(host));
-    assert.ok(body, `${host}: the bar rule exists`);
-    for (const [prop, value] of [['position', /^absolute$/], ['pointer-events', /^none$/], ['width', /^3px$/], ['color', /^var\(--ink\)$/],
-      ['left', /^-8px$/], ['top', /^8px$/], ['bottom', /^8px$/], ['opacity', /^0$/]]) assert.ok(has(body, prop, value), `${host}: ${prop} ${value}`);
-    assert.doesNotMatch(body, /gradient\(|border-left|(?:^|;)\s*(?:transition|animation)[a-z-]*\s*:/i, `${host}: no gradient, left border or motion`);
-    assert.doesNotMatch(body.replace(/url\("[^"]*"\)/g, ''), /#[0-9a-f]{3,8}\b|rgba?\(/i, `${host}: no colour literal outside the mask`);
-  }
-});
-
-test('s8 bar: data-link="on" is solid and data-link="by" is dashed through a mask, both shown', () => {
-  for (const host of LINK_HOSTS) {
-    const on = bodies(barRules(host, /\[data-link="on"\][^\s]*::before$/));
-    const by = bodies(barRules(host, /\[data-link="by"\][^\s]*::before$/));
-    const any = bodies(barRules(host));
-    assert.ok(on, `${host}: the solid rule`);
-    assert.ok(by, `${host}: the dashed rule`);
-    assert.ok(has(any, 'background(?:-color)?', /^currentColor$/i), `${host}: painted in currentColor`);
-    assert.ok(barRules(host, /\[data-link(?:="on")?\][^\s]*::before$/).some(({ r }) => has(r.body, 'opacity', /^1$/)), `${host}: solid shown`);
-    assert.ok(barRules(host, /\[data-link(?:="by")?\][^\s]*::before$/).some(({ r }) => has(r.body, 'opacity', /^1$/)), `${host}: dashed shown`);
-    assert.match(by, /(?:^|;)\s*(?:-webkit-)?mask(?:-image)?\s*:\s*url\(\s*["']?data:image\/svg\+xml/, `${host}: dashed by an SVG mask`);
-    assert.doesNotMatch(on, /mask/, `${host}: the solid bar has no mask`);
-  }
-});
-
-test('s8: a marked or kept row sets no layout property and nothing dims; the kept row takes --row-selected', () => {
-  const LAYOUT = /(?:^|;)\s*(?:padding|margin|border(?!-radius)|(?:min-|max-)?(?:height|width)|font|line-height|opacity|transition|animation)(?:-[a-z-]+)?\s*:/;
-  for (const host of LINK_HOSTS) {
-    const rows = linkSelectors(host).filter(({ s }) => !s.includes('::') && /\[data-link/.test(s.split(/\s*>\s*|\s+/).at(-1)));
-    const keptRows = rows.filter(({ s }) => s.includes('[data-link-kept]'));
-    assert.ok(keptRows.some(({ r }) => has(r.body, 'background(?:-color)?', /^var\(--row-selected\)$/)), `${host}: the kept row's fill`);
-    for (const { s, r } of rows) assert.doesNotMatch(r.body, LAYOUT, s);
-  }
-});
-
-test('s8: a link row has the inset ink focus ring and the default cursor under both hosts', () => {
-  for (const host of LINK_HOSTS) {
-    const ring = bodies(linkSelectors(host).filter(({ s }) => /\.run-member\[data-run\]:focus-visible$/.test(s)));
-    assert.ok(has(ring, 'outline', /^2px solid var\(--ink\)$/), `${host}: outline`);
-    assert.ok(has(ring, 'outline-offset', /^-2px$/), `${host}: inset`);
-    const row = bodies(linkSelectors(host).filter(({ s }) => /\.run-member\[data-run\]$/.test(s)));
-    assert.ok(has(row, 'cursor', /^default$/), `${host}: cursor`);
-  }
-});
-
-test('s8: on a link row the title overlay is off, and the underline and chevron answer the title\'s own hover or focus', () => {
-  const TITLE_ON = /\.run-member-title(?::is\(:hover,\s*:focus-visible\)|:hover|:focus-visible)/;
-  for (const host of LINK_HOSTS) {
-    const link = linkSelectors(host).filter(({ s }) => s.includes('[data-run]'));
-    assert.ok(link.some(({ s, r }) => /\.run-member-title::after$/.test(s) && has(r.body, 'content', /^none$/)), `${host}: no stretched overlay`);
-    assert.ok(link.some(({ s, r }) => TITLE_ON.test(s) && /\.run-member-title(?::is\([^)]*\)|:[a-z-]+)+$/.test(s) && has(r.body, 'text-decoration(?:-line)?', /^underline$/)),
-      `${host}: the title underlines on its own hover or focus`);
-    assert.ok(link.some(({ s, r }) => TITLE_ON.test(s) && /\.run-member-go$/.test(s) && has(r.body, 'opacity', /^1$/)),
-      `${host}: the chevron shows on the title's hover or focus`);
-  }
-});
-
-// ---- Shaper small runs s9 (R-qa-4, R-ux-4): the run order map has its guide entry; it is still, tokens only ----
-test('gallery: run-order-map.mjs has its guide entry', async () => {
-  const MODULE = 'ui/public/shape/run-order-map.mjs';
-  const missing = [];
-  const guide = readFileSync(GUIDE, 'utf8');
-  const at = guide.indexOf('\n### Run order map (checked)\n');
-  const section = at < 0 ? '' : guide.slice(at + 1).split(/\n##+ /)[0];
-  if (at < 0) missing.push('guide: the section "### Run order map (checked)"');
-  for (const file of [MODULE, 'test/ui-shape-run-order-map.test.mjs']) if (!section.includes(file)) missing.push(`guide: ${file} named in the section`);
-  if (!/\|\s*Part\s*\|\s*Class\s*\|\s*Means\s*\|/.test(section)) missing.push('guide: the table header | Part | Class | Means |');
-  if (!/legend/i.test(section)) missing.push('guide: the legend sentence (the rows beside the map are its legend)');
-  // The classes the painter emits on the busy 16-run state, the shared status dot's own left out.
-  const emitted = new Set();
-  try {
-    const { renderRunOrderMap } = await import(`../${MODULE}`);
-    const { sixteenSlices } = await import('./helpers/shape-order-slices.mjs');
-    const root = renderRunOrderMap(new JSDOM('<!doctype html><body></body>').window.document, sixteenSlices('busy'));
-    for (const el of [root, ...root.querySelectorAll('*')]) {
-      if (el.parentElement?.closest('.status-dot')) continue;
-      for (const c of (el.getAttribute('class') || '').split(/\s+/)) if (c && !/^(?:status-dot|num|is-[\w-]+|has-sym)$/.test(c)) emitted.add(c);
-    }
-  } catch (e) { missing.push(`module: ${MODULE} does not paint (${e.message.split('\n')[0]})`); }
-  for (const c of ['rom', 'rom-plot', 'rom-links', 'rom-link', 'rom-run', 'rom-n']) if (!emitted.has(c)) missing.push(`painter: .${c} not emitted`);
-  for (const c of emitted) {
-    if (!new RegExp(`^\\|[^|\\n]*\\|\\s*\`\\.${c}\`\\s*\\|`, 'm').test(section)) missing.push(`guide: a table row for .${c}`);
-    if (!ALL.some((r) => new RegExp(`\\.${c}(?![-\\w])`).test(r.sel))) missing.push(`css: a rule for .${c}`);
-  }
-  assert.deepEqual(missing, []);
-});
-test('the .rom* rules carry no animation, transition or shadow, and use only tokens and 11px type', () => {
-  const ROM = /\.rom(?:-[a-z]+)?(?![-\w])/;
-  const own = ALL.filter((r) => ROM.test(r.sel));
-  assert.ok(own.length > 0, 'the .rom rules exist');
-  const bad = own.flatMap((r) => decls(r.body, 'animation[\\w-]*|transition[\\w-]*|box-shadow|text-shadow|filter').map(([p, v]) => where(r, `${p}:${v}`)));
-  assert.deepEqual(bad, [], 'a still drawing');
-  assert.deepEqual(own.filter((r) => /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|:\s*(?:white|black)\b/i.test(r.body)).map((r) => where(r, 'raw colour')), []);
-  assert.deepEqual(own.filter((r) => /data-theme|prefers-color-scheme/.test(`${r.sel} ${r.media}`)).map((r) => where(r, 'theme rule')), [], 'the tokens switch the theme');
-  const sizes = own.flatMap((r) => decls(r.body, 'font|font-size').filter(([, v]) => !/var\(--fs-caption\)/.test(v)).map(([p, v]) => where(r, `${p}:${v}`)));
-  assert.deepEqual(sizes, [], 'the only type is the 11px caption');
-  // A map dot is the shared status dot: no .rom rule colours it.
-  assert.deepEqual(own.filter((r) => /status-dot|\.rom-run(?![-\w])/.test(r.sel))
-    .flatMap((r) => decls(r.body, 'color|background[\\w-]*|border-color').map(([p, v]) => where(r, `${p}:${v}`))), []);
-  const body = (sel) => own.filter((r) => splitTop(r.sel).includes(sel) && !r.media).map((r) => r.body).join(';');
-  for (const [sel, ...want] of [
-    ['.rom', /overflow-x:\s*auto/],
-    ['.rom-plot', /position:\s*relative/],
-    ['.rom-links', /position:\s*absolute/, /inset:\s*0/, /overflow:\s*visible/, /pointer-events:\s*none/],
-    ['.rom-link', /fill:\s*none/, /stroke:\s*var\(--ink-3\)/, /stroke-width:\s*1\.5px/],
-    ['.rom-link.is-faint', /stroke:\s*var\(--line-2\)/],
-    ['.rom-run', /position:\s*absolute/],
-    ['.rom-n', /var\(--fs-caption\)/, /line-height:\s*1(?![.\d])|var\(--fs-caption\)\/1(?![.\d])/, /(?:^|;)\s*color:\s*var\(--ink-2\)/,
-      /(?:^|;)\s*background(?:-color)?:\s*var\(--bg\)/],
-    // R-ux-6: the marks of a pointed or kept run.
-    ['.rom-link.is-lit', /(?:^|;)\s*stroke:\s*var\(--ink\)/, /stroke-width:\s*2px/],
-    ['.rom-link.is-dim', /(?:^|;)\s*opacity:\s*0?\.18(?!\d)/],
-    ['.rom-run.is-lit::before', /(?:^|;)\s*border:\s*2px solid var\(--ink\)/],
-  ]) for (const re of want) assert.match(body(sel), re, `${sel} ${re}`);
-  // The ring sits on the still run box, never on the dot, whose pulse scales and fades it.
-  assert.deepEqual(own.filter((r) => /is-lit/.test(r.sel) && /status-dot/.test(r.sel)).map((r) => where(r, r.sel)), []);
-  // Same specificity: the lit rule comes after the faint one, so a lit faint link reads --ink.
-  const at = (sel) => own.findIndex((r) => splitTop(r.sel).includes(sel) && !r.media);
-  assert.ok(at('.rom-link.is-lit') > at('.rom-link.is-faint'), '.rom-link.is-lit follows .rom-link.is-faint');
-  // The number stands above its dot, centred, its bottom 11px over the centre (no longer above right).
-  assert.match(body('.rom-n'), /(?:^|;)\s*(?:bottom:\s*(?:11px|calc\(100% \+ 11px\))|top:\s*-22px)/, '.rom-n above its dot');
-  assert.doesNotMatch(body('.rom-n'), /(?:^|;)\s*left:\s*7px/, '.rom-n is not right of its dot');
-});
-
-// ---- Shaper small runs s14 (R-qa-4): the open stop list has its guide entry; tokens only, still ----
-const STOP_MODULE = 'ui/public/shape/stop-list.mjs';
-const STOP_HEADING = '### Open stop list (checked)';
-/** The stop list's own classes. A new painter class is added here and gets a guide row. */
-const STOP_OWN = ['chat-rc-stops', 'chat-rc-stop', 'chat-rc-stop-line', 'chat-rc-stop-text', 'chat-rc-stop-body',
-  'chat-rc-stop-q', 'chat-rc-stop-resume', 'chat-rc-stop-err', 'chat-rc-stop-chev'];
-/** A hook has a guide row and no rule of its own: Resume is the shared .btn.btn-sm. */
-const STOP_HOOKS = ['chat-rc-stop-resume'];
-/** Classes the painter also puts down; their own sections own them. */
-const STOP_SHARED = /^(?:status-dot|is-[\w-]+|has-sym|btn|btn-sm|row-btn|chat-rc-q|qpanel|hidden|num)$/;
-const STOP_CLASS = /\.chat-rc-stop(?:s|-[\w-]+)?(?![-\w])/;
-/** The guide's stop list section, up to the next heading; '' when it is absent. */
-const stopSection = () => {
-  const guide = readFileSync(GUIDE, 'utf8');
-  const at = guide.indexOf(`\n${STOP_HEADING}\n`);
-  return at < 0 ? '' : guide.slice(at + 1).split(/\n##+ /)[0];
-};
-
-test('gallery: stop-list.mjs has its guide entry', async () => {
-  const missing = [];
-  const section = stopSection();
-  if (!section) missing.push(`guide: the section "${STOP_HEADING}"`);
-  for (const file of [STOP_MODULE, 'test/ui-shape-stop-list.test.mjs', 'ui/public/chat/run-card.mjs', 'ui/public/group-page.mjs']) {
-    if (!section.includes(file)) missing.push(`guide: ${file} named in the section`);
-  }
-  if (!/\|\s*Part\s*\|\s*Class\s*\|\s*Means\s*\|/.test(section)) missing.push('guide: the table header | Part | Class | Means |');
-  // The classes the real painter emits for one open stop (run 2) and one failed run (run 5).
-  const emitted = new Set();
-  try {
-    const { paintStopList, stopLinesOf } = await import(`../${STOP_MODULE}`);
-    const doc = new JSDOM('<!doctype html><body></body>').window.document;
-    const host = doc.body.appendChild(doc.createElement('ol'));
-    host.className = 'chat-rc-stops';
-    const view = {
-      asks: [
-        { index: 2, runId: 'r2', pipelineId: 'p2', id: 'q2', kind: 'plan', reason: 'requirement', failed: false, holdsUp: [7, 8] },
-        { index: 5, runId: null, pipelineId: 'p5', id: null, kind: null, reason: null, failed: true, holdsUp: [7] },
-      ],
-      slices: [
-        { index: 2, title: 'Run 2', state: 'approval', kind: null, pipelineId: 'p2', runId: null, buildsOn: [], stop: { reason: 'requirement', held: false } },
-        { index: 5, title: 'Run 5', state: 'error', kind: null, pipelineId: 'p5', runId: null, buildsOn: [] },
-      ],
-    };
-    paintStopList(doc, host, stopLinesOf(view), {
-      paintQuestion: () => {}, releaseQuestion: () => {}, bindQuestion: () => () => {}, resume: () => new Promise(() => {}),
-    });
-    // Slice 12: a line's step card host exists only while its line is open.
-    const line = host.querySelector('li[data-run="2"] button.chat-rc-stop-line');
-    if (line) line.click(); else missing.push('painter: run 2\'s line is not a button');
-    for (const el of [host, ...host.querySelectorAll('*')]) {
-      // A glyph inside the status dot or the chevron belongs to the icon set.
-      if (el.parentElement?.closest('.status-dot, .chat-rc-stop-chev')) continue;
-      for (const c of (el.getAttribute('class') || '').split(/\s+/)) if (c && !STOP_SHARED.test(c)) emitted.add(c);
-    }
-  } catch (e) { missing.push(`module: ${STOP_MODULE} does not paint (${e.message.split('\n')[0]})`); }
-  for (const c of STOP_OWN) if (!emitted.has(c)) missing.push(`painter: .${c} not emitted`);
-  for (const c of emitted) {
-    if (!STOP_OWN.includes(c)) missing.push(`painter: .${c} is not in the stop list's own set`);
-    if (!new RegExp(`^\\|[^|\\n]*\\|\\s*\`\\.${c}\`\\s*\\|`, 'm').test(section)) missing.push(`guide: a table row for .${c}`);
-    const ruled = ALL.some((r) => new RegExp(`\\.${c}(?![-\\w])`).test(r.sel));
-    if (STOP_HOOKS.includes(c)) { if (ruled) missing.push(`css: no own rule for the hook .${c}`); } else if (!ruled) missing.push(`css: a rule for .${c}`);
-  }
-  assert.deepEqual(missing, []);
-});
-
-test('the guide\'s stop list table lists exactly the .chat-rc-stop* classes of the served CSS and the hook', () => {
-  const inCss = [...css.matchAll(new RegExp(STOP_CLASS.source, 'g'))].map((m) => m[0].slice(1));
-  const rows = [...stopSection().matchAll(/^\|[^|\n]*\|\s*`\.([\w-]+)`\s*\|/gm)].map((m) => m[1]);
-  assert.deepEqual(rows.sort(), [...new Set([...inCss, ...STOP_HOOKS])].sort());
-});
-
-test('the .chat-rc-stop* rules: tokens only, no motion, no pill', () => {
-  const own = ALL.filter((r) => STOP_CLASS.test(r.sel));
-  assert.ok(own.length > 0, 'the .chat-rc-stop* rules exist');
-  const motion = own.flatMap((r) => decls(r.body, 'animation[\\w-]*|transition[\\w-]*').map(([p, v]) => where(r, `${p}:${v}`)));
-  assert.deepEqual(motion, [], 'a still list');
-  const colours = own.flatMap((r) => decls(r.body, '[\\w-]+')
-    .filter(([, v]) => /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(|(?<![-\w])(?:white|black)(?![-\w])/i.test(v)).map(([p, v]) => where(r, `${p}:${v}`)));
-  assert.deepEqual(colours, [], 'no raw colour');
-  const small = (p) => /^(?:0|inherit|var\(--r-(?:xs|sm|md|card|ctrl)\))$/.test(p) || (/^\d+(?:\.\d+)?px$/.test(p) && Number.parseFloat(p) <= 8);
-  const pills = own.flatMap((r) => decls(r.body, 'border(?:-(?:top|bottom)-(?:left|right))?-radius')
-    .filter(([, v]) => !v.split(/\s+/).every(small)).map(([p, v]) => where(r, `${p}:${v}`)));
-  assert.deepEqual(pills, [], 'no radius above 8px, no pill, no circle');
-});
-
-// ---- Shaper slice 16 (R-qa-5): the coloured run row words use the stronger ink, so they read 4.5:1 on the light page ----
-test('s16: the six "waiting for you" and "failed" row word selectors use --amber-ink-strong / --red-ink-strong', () => {
-  const shape = readFileSync(join(ROOT, 'ui/public/shape/shape-it.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const hosts = [
-    (m) => `.chat-rc-members .run-member[data-mark="${m}"] .run-member-state`,
-    (m) => `div.gpage-runs .run-member[data-mark="${m}"] .run-member-state`,
-    (m) => `.srows.runs-members .runs-item[data-mark="${m}"] .runs-row-sub`,
-  ];
-  const shapeRules = rules(shape);
-  const got = hosts.flatMap((sel) => ['ask', 'failed'].map((mark) => [sel(mark),
-    shapeRules.filter((r) => splitTop(r.sel).some((x) => x.trim() === sel(mark)))
-      .flatMap((r) => decls(r.body, 'color').map(([, v]) => v.trim()))]));
-  const want = hosts.flatMap((sel) => [[sel('ask'), ['var(--amber-ink-strong)']], [sel('failed'), ['var(--red-ink-strong)']]]);
-  assert.deepEqual(got, want);
-});
-
-// ---- The Effort line (R-ux-1): its guide entry; the four ink tokens only, 4px bars, 2px gaps, still ----
-const EFFORT_MODULE = 'ui/public/shape/effort-line.mjs';
-const EFFORT_HEADING = '### Effort line (checked)';
-const EFFORT_OWN = ['effort-line', 'effort-end', 'effort-body', 'effort-upper', 'effort-arrow', 'effort-label', 'effort-track',
-  'effort-stretch', 'effort-stop-dot', 'effort-lower', 'effort-word'];
-
-test('gallery: effort-line.mjs has its guide entry', async () => {
-  const missing = [];
-  const guide = readFileSync(GUIDE, 'utf8');
-  const at = guide.indexOf(`\n${EFFORT_HEADING}\n`);
-  const section = at < 0 ? '' : guide.slice(at + 1).split(/\n##+ /)[0];
-  if (at < 0) missing.push(`guide: the section "${EFFORT_HEADING}"`);
-  else if (at < guide.indexOf('\n### Open stop list (checked)\n')) missing.push('guide: the section comes after "Open stop list (checked)"');
-  for (const file of [EFFORT_MODULE, 'test/ui-shape-effort-line.test.mjs', 'ui/public/shape/proposal.mjs']) {
-    if (!section.includes(file)) missing.push(`guide: ${file} named in the section`);
-  }
-  if (!/\|\s*Part\s*\|\s*Class\s*\|\s*Means\s*\|/.test(section)) missing.push('guide: the table header | Part | Class | Means |');
-  for (const [what, re] of [['the fill', /\bfill/i], ['the arrows', /\barrow/i], ['--ink', /--ink(?![-\w])/], ['--ink-2', /--ink-2(?![-\w])/],
-    ['--line-2', /--line-2(?![-\w])/], ['role=img', /role="?img|\brole\b[^.\n]*\bimg\b/], ['the radiogroup', /radiogroup/],
-    ['the busy state', /\bbusy\b/i], ['the 360px rule', /360/]]) {
-    if (!re.test(section)) missing.push(`guide: the section covers ${what}`);
-  }
-  // The classes the real painters emit: the read-only line and the picker.
-  const emitted = new Set();
-  try {
-    const { effortLineModel, renderEffortLine, renderEffortPicker } = await import(`../${EFFORT_MODULE}`);
-    const doc = new JSDOM('<!doctype html><body></body>').window.document;
-    const model = effortLineModel({ chosen: 'balanced', pick: 'thorough', runs: 3 });
-    for (const root of [renderEffortLine(doc, model), renderEffortPicker(doc, model, { labelledBy: 'k', onPick: () => {} }).el]) {
-      for (const el of [root, ...root.querySelectorAll('*')]) {
-        for (const c of (el.getAttribute('class') || '').split(/\s+/)) if (c && !/^is-[\w-]+$/.test(c)) emitted.add(c);
-      }
-    }
-  } catch (e) { missing.push(`module: ${EFFORT_MODULE} does not paint (${e.message.split('\n')[0]})`); }
-  for (const c of EFFORT_OWN) if (!emitted.has(c)) missing.push(`painter: .${c} not emitted`);
-  for (const c of emitted) {
-    if (!new RegExp(`^\\|[^|\\n]*\\|\\s*\`\\.${c}\`\\s*\\|`, 'm').test(section)) missing.push(`guide: a table row for .${c}`);
-    if (!ALL.some((r) => new RegExp(`\\.${c}(?![-\\w])`).test(r.sel))) missing.push(`css: a rule for .${c}`);
-  }
-  assert.deepEqual(missing, []);
-});
-
-test('.effort-* rules: tokens --ink, --ink-2, --line-2, --panel only, 4px bars, 2px gaps, no motion or shadow', () => {
-  const own = ALL.filter((r) => /\.effort-/.test(r.sel));
-  assert.ok(own.length > 0, 'the .effort-* rules exist');
-  const paint = own.flatMap((r) => decls(r.body, 'color|background(?:-color|-image)?|border(?:-(?:top|bottom|left|right))?(?:-color)?|outline(?:-color)?|fill|stroke')
-    .map(([p, v]) => ({ r, p, v })));
-  const other = paint.flatMap(({ r, p, v }) => [...v.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1])
-    .filter((t) => !['--ink', '--ink-2', '--line-2', '--panel'].includes(t)).map((t) => where(r, `${p}:${t}`)));
-  assert.deepEqual(other, [], 'no other colour token, so no state colour');
-  assert.deepEqual(paint.filter(({ v }) => /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(|(?<![-\w])(?:white|black)(?![-\w])/i.test(v))
-    .map(({ r, p, v }) => where(r, `${p}:${v}`)), [], 'no raw colour');
-  const motion = own.flatMap((r) => decls(r.body, 'animation[\\w-]*|transition[\\w-]*|box-shadow|text-shadow|filter').map(([p, v]) => where(r, `${p}:${v}`)));
-  assert.deepEqual(motion, [], 'a still line');
-  assert.deepEqual(own.filter((r) => /data-theme|prefers-color-scheme/.test(`${r.sel} ${r.media}`)).map((r) => where(r, 'theme rule')), [], 'the tokens switch the theme');
-  assert.deepEqual(own.flatMap((r) => decls(r.body, 'font|font-size')
-    .filter(([, v]) => !/var\(--fs-meta\)|^inherit$/.test(v)).map(([p, v]) => where(r, `${p}:${v}`))), [], 'the only type size is --fs-meta');
-  // Per selector part, outside any media block.
-  const of = (test) => own.filter((r) => !r.media && splitTop(r.sel).some((s) => test(s.trim())));
-  const val = (test, prop) => of(test).flatMap((r) => decls(r.body, prop).map(([, v]) => v));
-  const bar = (s) => /\.effort-stretch(?![-\w])[^ ]*::before$/.test(s) && !s.includes('.is-filled');
-  assert.ok(val(bar, 'height').includes('4px'), 'the bars are 4px');
-  assert.ok(val(bar, 'background(?:-color)?').includes('var(--line-2)'), 'the track is --line-2');
-  assert.ok(val((s) => s.includes('.is-filled') && s.endsWith('::before'), 'background(?:-color)?').includes('var(--ink)'), 'the fill is --ink');
-  assert.ok(val((s) => /\.effort-track(?![-\w])/.test(s), 'gap|column-gap|grid-column-gap').includes('2px'), 'the stretches stand 2px apart');
-  assert.ok(val((s) => /\.effort-stretch(?:\[[^\]]*\])?$/.test(s), 'height').includes('28px'), 'a 28px hit box');
-  assert.ok(val((s) => /\.effort-stop-dot$/.test(s), 'background(?:-color)?').includes('var(--panel)'), 'the stop dot\'s centre is --panel');
-  assert.ok(val((s) => /\.effort-stretch(?![-\w]).*:focus-visible$/.test(s), 'outline').includes('2px solid var(--ink)'), 'the app\'s focus ring');
-  const disabled = of((s) => s.includes('[aria-disabled'));
-  assert.ok(disabled.flatMap((r) => decls(r.body, 'cursor')).some(([, v]) => v === 'default'), 'a busy radio takes cursor:default');
-  assert.deepEqual(disabled.flatMap((r) => decls(r.body, 'color|background[\\w-]*|border[\\w-]*|opacity').map(([p, v]) => where(r, `${p}:${v}`))), [],
-    'busy changes no colour');
-});
-
-// ---- Stat tiles (R-arch-3): the shared builder's guide entry, and the feature card's narrow layout ------------------
+// ---- Stat tiles (R-arch-3): the shared builder's guide entry ----------------------------------------------------------
 const TILES_MODULE = 'ui/public/stat-tiles.mjs';
 const TILES_HEADING = '### Stat tiles (checked)';
 const TILES_OWN = ['rd-stats', 'rd-stat-link'];
@@ -1462,13 +1211,16 @@ test('gallery: Stat tiles: stat-tiles.mjs has its guide entry', async () => {
   const section = at < 0 ? '' : guide.slice(at + 1).split(/\n##+ /)[0];
   if (at < 0) missing.push(`guide: the section "${TILES_HEADING}"`);
   else if (at < guide.indexOf('\n### Effort line (checked)\n')) missing.push('guide: the section comes after "Effort line (checked)"');
-  for (const file of [TILES_MODULE, 'test/ui-stat-tiles.test.mjs', 'test/ui-shape-overview-card.test.mjs',
-    'ui/public/shape/overview-card.mjs']) {
+  for (const file of [TILES_MODULE, 'test/ui-stat-tiles.test.mjs']) {
     if (!section.includes(file)) missing.push(`guide: ${file} named in the section`);
+  }
+  // M5: every file the section names exists (the feature page's Overview card left with the old Shaper).
+  for (const [, file] of section.matchAll(/`((?:ui|src|test)\/[\w./-]+\.mjs)`/g)) {
+    if (!existsSync(join(ROOT, file))) missing.push(`guide: ${file} is named but does not exist`);
   }
   if (!/\|\s*Part\s*\|\s*Class\s*\|\s*Means\s*\|/.test(section)) missing.push('guide: the table header | Part | Class | Means |');
   for (const [what, re] of [['numbers only', /numbers only/i], ['the label under the value', /label[^.]*under[^.]*value/i],
-    ['2 × 2', /2\s*(?:×|x|by)\s*2|two by two/i], ['the 520px card', /520/], ['no cost tile before there is a cost', /no cost tile/i]]) {
+    ['2 × 2', /2\s*(?:×|x|by)\s*2|two by two/i], ['no cost tile before there is a cost', /no cost tile/i]]) {
     if (!re.test(section)) missing.push(`guide: the section covers ${what}`);
   }
   // The classes the real builder emits: a plain tile and a tile wrapped as a link (no page passes one since run 06).
@@ -1482,213 +1234,10 @@ test('gallery: Stat tiles: stat-tiles.mjs has its guide entry', async () => {
     }
   } catch (e) { missing.push(`module: ${TILES_MODULE} does not paint (${e.message.split('\n')[0]})`); }
   for (const c of TILES_OWN) if (!emitted.has(c)) missing.push(`painter: .${c} not emitted`);
-  // .gpage-tiles is the feature card's host, drawn by group-page.mjs.
-  for (const c of new Set([...TILES_OWN, ...emitted, 'gpage-tiles'])) {
+  // (.gpage-tiles, the feature card's host, left with the feature page in plan 08, slice 08-7a.)
+  for (const c of new Set([...TILES_OWN, ...emitted])) {
     if (!new RegExp(`^\\|[^|\\n]*\\|\\s*\`\\.${c}\`\\s*\\|`, 'm').test(section)) missing.push(`guide: a table row for .${c}`);
     if (!ALL.some((r) => new RegExp(`\\.${c}(?![-\\w])`).test(r.sel))) missing.push(`css: a rule for .${c}`);
-  }
-  assert.deepEqual(missing, []);
-});
-
-test('feature card tiles: only the card with tiles is a container; at 520px they stand two by two, a third spanning; tokens only', () => {
-  const tight = (sel) => sel.replace(/\s*>\s*/g, '>');
-  const own = ALL.filter((r) => /\.gpage-tiles(?![-\w])|@container gpage-card(?![-\w])/.test(`${r.sel} ${r.media}`));
-  assert.ok(own.length > 0, 'the .gpage-tiles rules exist');
-  const containers = ALL.filter((r) => /(?:^|;)\s*container(?:-name)?:\s*gpage-card(?![-\w])/.test(r.body));
-  assert.deepEqual(containers.map((r) => [tight(r.sel), r.media]), [['.gpage-card:has(>.gpage-tiles)', '']], 'no other card is the container');
-  assert.match(containers[0].body, /container:\s*gpage-card\s*\/\s*inline-size/);
-  const narrow = own.filter((r) => /@container gpage-card \(max-width:\s*520px\)/.test(r.media));
-  const bodyOf = (sel) => narrow.filter((r) => splitTop(r.sel).some((s) => tight(s) === sel)).map((r) => r.body).join(';');
-  assert.match(bodyOf('.gpage-tiles>.rd-stats'), /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/, 'two by two');
-  assert.match(bodyOf('.gpage-tiles>.rd-stats[data-n="3"]>div:last-child'), /grid-column:\s*1\s*\/\s*-1/, 'a lone third tile spans the row');
-  const values = [...own, ...containers].flatMap((r) => decls(r.body, '[\\w-]+').map(([p, v]) => ({ r, p, v })));
-  assert.deepEqual(values.filter(({ v }) => /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(|(?<![-\w])(?:white|black)(?![-\w])/i.test(v))
-    .map(({ r, p, v }) => where(r, `${p}:${v}`)), [], 'no raw colour');
-  assert.deepEqual(values.filter(({ p }) => /^(?:animation|transition|box-shadow|text-shadow|filter)/.test(p)).map(({ r, p, v }) => where(r, `${p}:${v}`)), [], 'still');
-  assert.deepEqual(own.filter((r) => /data-theme|prefers-color-scheme/.test(`${r.sel} ${r.media}`)).map((r) => where(r, 'theme rule')), [], 'the tokens switch the theme');
-});
-
-// ---- Stop anatomy (R-arch-1): its guide entry; the stopa- classes live in shape-it.css only, tokens only, still ----
-const STOPA_MODULE = 'ui/public/shape/stop-anatomy.mjs';
-const STOPA_HEADING = '### Stop anatomy (checked)';
-const STOPA_OWN = ['stopa-actions', 'stopa-then', 'stopa-main', 'stopa-other'];
-// The two buttons are hooks on the shared .btn: a guide row each, no rule of their own.
-const STOPA_HOOKS = ['stopa-main', 'stopa-other'];
-const STOPA_SHARED = ['plan-actions', 'btn', 'btn-primary', 'btn-quiet'];
-const cssFiles = () => walk(join(ROOT, 'ui/public')).filter((f) => f.endsWith('.css'));
-
-test('gallery: Stop anatomy: stop-anatomy.mjs has its guide entry', async () => {
-  const missing = [];
-  const guide = readFileSync(GUIDE, 'utf8');
-  const at = guide.indexOf(`\n${STOPA_HEADING}\n`);
-  const section = at < 0 ? '' : guide.slice(at + 1).split(/\n##+ /)[0];
-  if (at < 0) missing.push(`guide: the section "${STOPA_HEADING}"`);
-  else if (at < guide.indexOf('\n### Role row (checked)\n')) missing.push('guide: the section comes after "Role row (checked)"');
-  for (const file of [STOPA_MODULE, 'test/ui-shape-stop-anatomy.test.mjs', 'ui/public/shape/step-card.mjs', 'src/shared/shape/stop-description.mjs']) {
-    if (!section.includes(file)) missing.push(`guide: ${file} named in the section`);
-  }
-  if (!/\|\s*Part\s*\|\s*Class\s*\|\s*Means\s*\|/.test(section)) missing.push('guide: the table header | Part | Class | Means |');
-  for (const [what, re] of [['"Then:"', /Then:/], ['aria-disabled', /aria-disabled/], ['aria-description', /aria-description/],
-    ['at most one other button', /at most one/i], ['the 360px rule', /360/], ['--ink-2', /--ink-2(?![-\w])/]]) {
-    if (!re.test(section)) missing.push(`guide: the section covers ${what}`);
-  }
-  // The classes the real painter emits.
-  const emitted = new Set();
-  try {
-    const { renderStopActions } = await import(`../${STOPA_MODULE}`);
-    const doc = new JSDOM('<!doctype html><body></body>').window.document;
-    const desc = { main: { label: 'Main', value: 'a' }, then: 'it goes on.', other: { label: 'Other', value: 'b' }, offReason: null };
-    for (const d of [desc, { ...desc, offReason: 'Blocked' }]) {
-      const row = renderStopActions(doc, d, { onMain: () => {}, onOther: () => {} });
-      for (const el of [row, ...row.querySelectorAll('*')]) {
-        if (el.tagName === 'STRONG' && el.hasAttribute('class')) missing.push('painter: the "Then:" <strong> has no class');
-        for (const c of (el.getAttribute('class') || '').split(/\s+/)) if (c) emitted.add(c);
-      }
-    }
-  } catch (e) { missing.push(`module: ${STOPA_MODULE} does not paint (${e.message.split('\n')[0]})`); }
-  for (const c of STOPA_OWN) if (!emitted.has(c)) missing.push(`painter: .${c} not emitted`);
-  for (const c of new Set([...STOPA_OWN, ...[...emitted].filter((x) => !STOPA_SHARED.includes(x))])) {
-    if (!new RegExp(`^\\|[^|\\n]*\\|\\s*\`\\.${c}\`\\s*\\|`, 'm').test(section)) missing.push(`guide: a table row for .${c}`);
-    if (!STOPA_HOOKS.includes(c) && !ALL.some((r) => new RegExp(`\\.${c}(?![-\\w])`).test(r.sel))) missing.push(`css: a rule for .${c}`);
-  }
-  assert.deepEqual(missing, []);
-});
-
-test('gallery: Stop anatomy names the step descriptions, the four step hosts, the off other button and where the ⋯ sits', () => {
-  const guide = readFileSync(GUIDE, 'utf8');
-  const at = guide.indexOf(`\n${STOPA_HEADING}\n`);
-  assert.ok(at >= 0, `the section "${STOPA_HEADING}"`);
-  const section = guide.slice(at + 1).split(/\n##+ /)[0];
-  const missing = ['src/shared/shape/step-stops.mjs', 'ui/public/shape/proposal.mjs', 'ui/public/shape/requirements-body.mjs',
-    'ui/public/shape/prototype-body.mjs', 'ui/public/shape/outline-body.mjs', 'test/ui-shape-step-stops-anatomy.test.mjs']
-    .filter((file) => !section.includes(file));
-  if (!/off other|other button[^.]{0,80}?\boff\b/i.test(section)) missing.push('the off other button');
-  if (!/⋯[^.]{0,120}?after[^.]{0,80}?main|after[^.]{0,80}?main[^.]{0,120}?⋯/i.test(section)) missing.push('the ⋯ after the main button');
-  assert.deepEqual(missing, []);
-});
-
-test('.stopa-* rules: a row that ends in the card\'s ⋯ puts its Then line above, so the ⋯ stays beside the main button', () => {
-  const css = readFileSync(new URL('../ui/public/shape/shape-it.css', import.meta.url), 'utf8');
-  const body = (sel) => rules(css).filter((r) => !r.media && r.sel.split(',').map((x) => x.trim()).includes(sel)).map((r) => r.body).join(';');
-  assert.match(body('.stopa-actions:has(> .plan-more) > .stopa-then'), /flex-basis:\s*100%/);
-  assert.match(body('.plan-actions.stopa-actions > .plan-more'), /margin-left:\s*0\b/);
-});
-
-test('.stopa-* rules: in shape-it.css only, tokens only, still; .stop-actions keeps its one rule', () => {
-  const found = cssFiles().flatMap((f) => rules(readFileSync(f, 'utf8')).map((r) => ({ ...r, file: rel(f) })));
-  const own = found.filter((r) => /\.stopa-/.test(r.sel));
-  assert.ok(own.length > 0, 'the .stopa-* rules exist');
-  assert.deepEqual([...new Set(own.map((r) => r.file))], ['ui/public/shape/shape-it.css']);
-  assert.deepEqual(found.filter((r) => /\.stop-actions(?![-\w])/.test(r.sel)).map((r) => r.file), ['ui/public/runs/running-detail-tab.css']);
-  const values = own.flatMap((r) => decls(r.body, '[\\w-]+').map(([p, v]) => ({ r, p, v })));
-  assert.deepEqual(values.filter(({ v }) => /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(|(?<![-\w])(?:white|black)(?![-\w])/i.test(v))
-    .map(({ r, p, v }) => `${r.file} ${r.sel} ${p}:${v}`), [], 'no raw colour');
-  assert.deepEqual(values.filter(({ p }) => /^(?:animation|transition|box-shadow|text-shadow|filter)/.test(p))
-    .map(({ r, p, v }) => `${r.file} ${r.sel} ${p}:${v}`), [], 'still');
-  assert.deepEqual(own.filter((r) => /data-theme|prefers-color-scheme|data-rail|stillhet/i.test(`${r.sel} ${r.media}`)).map((r) => r.sel), [], 'classic tokens, no theme rule');
-});
-
-// ---- The Ship row grid (R-ux-3, R-ux-5): its guide entry; every class it adds has a table row and a CSS rule ----
-const SHIPGRID_HEADING = '### Ship row grid (checked)';
-// The classes the grid adds (the state ones, is-open, shows only after a press).
-const SHIPGRID_OWN = ['ask-shipcard-gridcard', 'ask-shipcard-grid', 'ask-shipcard-count', 'ask-shipcard-sect', 'ask-shipcard-sect-head', 'ask-shipcard-sect-count',
-  'ask-shipcard-ctl', 'ask-shipcard-by', 'plan-check-icon', 'is-plain', 'is-note'];
-// The Ship card's classes from before the grid: any other `ask-shipcard-*` the painter emits is the grid's.
-const SHIPGRID_EARLIER = ['ask-shipcard-stats', 'ask-shipcard-carried', 'ask-shipcard-mark', 'ask-shipcard-gap', 'ask-shipcard-care',
-  'ask-shipcard-confirmed', 'ask-shipcard-owned', 'ask-shipcard-notes', 'ask-shipcard-prs', 'ask-shipcard-unmet', 'ask-shipcard-reason',
-  'ask-shipcard-id', 'ask-shipcard-done'];
-
-test('gallery: Ship row grid (checked): the small-runs Ship card has its guide entry', async () => {
-  const missing = [];
-  const guide = readFileSync(GUIDE, 'utf8');
-  const at = guide.indexOf(`\n${SHIPGRID_HEADING}\n`);
-  const section = at < 0 ? '' : guide.slice(at + 1).split(/\n##+ /)[0];
-  if (at < 0) missing.push(`guide: the section "${SHIPGRID_HEADING}"`);
-  else if (at < guide.indexOf(`\n${STOPA_HEADING}\n`)) missing.push(`guide: the section comes after "${STOPA_HEADING.slice(4)}"`);
-  for (const file of ['ui/public/shape/ship-card.mjs', 'ui/public/shape/check-row.mjs', 'src/shared/shape/ship-stops.mjs', 'test/ui-ship-card.test.mjs']) {
-    if (!section.includes(file)) missing.push(`guide: ${file} named in the section`);
-  }
-  if (!/\|\s*Part\s*\|\s*Class\s*\|\s*Means\s*\|/.test(section)) missing.push('guide: the table header | Part | Class | Means |');
-  for (const [what, re] of [['aria-disabled', /aria-disabled/], ['aria-description', /aria-description/], ['the 520px card', /520/], ['the 360px rule', /360/]]) {
-    if (!re.test(section)) missing.push(`guide: the section covers ${what}`);
-  }
-  // The classes the real painter emits.
-  const emitted = new Set();
-  try {
-    const { renderShipCard } = await import('../ui/public/shape/ship-card.mjs');
-    const doc = new JSDOM('<!doctype html><html data-flags="shaperSmallRuns"><body></body></html>').window.document;
-    const row = (id, state, mark = null, reason = null) => ({ id, text: `Text of ${id}`, role: 'design', roleLabel: 'Design', state, mark, reason, at: null });
-    const smallRuns = { confirmed: [row('R-ux-1', 'waiting'), row('R-ux-2', 'confirmed', 'not-met', 'later')], waiting: ['R-ux-1'], blocked: true, reason: 'x',
-      owned: [{ id: 'R-po-1', text: 'Owned', run: 1, status: 'holds' }], shippedGaps: [{ id: 'R-po-2', reason: 'later' }],
-      carried: [{ index: 2, by: 3, line: 'carried' }], care: { choice: 'Balanced', outcome: null }, base: 'main',
-      findings: { items: [{ id: 'note-1', text: 'a note', ack: null }], checkAt: '2026-11-27T10:00:00.000Z', open: 1 },
-      order: [{ index: 1, pipelineId: 'p1', title: 'A', pr: { number: 1, url: 'https://x/pull/1' }, onto: null }],
-      unmet: [{ id: 'R-ux-2', text: 'Text', mark: 'not-met', reason: 'later' }] };
-    for (const [phase, plain] of [['ready', false], ['ready', true], ['applied', false]]) {
-      const card = renderShipCard(doc, { phase, plain, featureId: `feat_grid_${phase}_${plain}`, title: 'T', runs: 2, smallRuns }, {});
-      for (const el of [card, ...card.querySelectorAll('*')]) for (const c of (el.getAttribute('class') || '').split(/\s+/)) if (c) emitted.add(c);
-    }
-  } catch (e) { missing.push(`module: ui/public/shape/ship-card.mjs does not paint (${e.message.split('\n')[0]})`); }
-  for (const c of SHIPGRID_OWN) if (!emitted.has(c)) missing.push(`painter: .${c} not emitted`);
-  const added = [...emitted].filter((c) => c.startsWith('ask-shipcard-') && !SHIPGRID_EARLIER.includes(c));
-  for (const c of new Set([...SHIPGRID_OWN, ...added])) {
-    if (!new RegExp(`^\\|[^|\\n]*\\|[^|\\n]*\\.${c}(?![-\\w])[^|\\n]*\\|`, 'm').test(section)) missing.push(`guide: a table row for .${c}`);
-    if (!ALL.some((r) => new RegExp(`\\.${c}(?![-\\w])`).test(r.sel))) missing.push(`css: a rule for .${c}`);
-  }
-  assert.deepEqual(missing, []);
-});
-
-// ---- The Verifier mark (R-ux-4, R-rel-2): its guide entry; its class has a table row and a CSS rule, tokens only ----
-const VMARK_HEADING = '### Verifier mark (checked)';
-const VMARK_TONES = [['done', '--green'], ['checking', '--peach'], ['waiting', '--amber'], ['failed', '--red'], ['other', '--ink-3']];
-
-test('gallery: Verifier mark (checked): verifier-mark.mjs has its guide entry', async () => {
-  const missing = [];
-  const guide = readFileSync(GUIDE, 'utf8');
-  const at = guide.indexOf(`\n${VMARK_HEADING}\n`);
-  const section = at < 0 ? '' : guide.slice(at + 1).split(/\n##+ /)[0];
-  if (at < 0) missing.push(`guide: the section "${VMARK_HEADING}"`);
-  else {
-    if (at < guide.indexOf(`\n${SHIPGRID_HEADING}\n`)) missing.push(`guide: the section comes after "${SHIPGRID_HEADING.slice(4)}"`);
-    if (at > guide.indexOf('\n### Gap question\n')) missing.push('guide: the section comes before "Gap question"');
-  }
-  for (const file of ['ui/public/shape/verifier-mark.mjs', 'test/ui-shape-verifier-mark.test.mjs', 'ui/public/runs-list.mjs',
-    'ui/public/group-page.mjs', 'ui/public/chat/run-card.mjs']) {
-    if (!section.includes(file)) missing.push(`guide: ${file} named in the section`);
-  }
-  if (!/\|\s*Part\s*\|\s*Class\s*\|\s*Means\s*\|/.test(section)) missing.push('guide: the table header | Part | Class | Means |');
-  for (const [tone, token] of VMARK_TONES) {
-    if (!new RegExp(`${token}(?![-\\w])`).test(section)) missing.push(`guide: the token ${token}`);
-    const row = section.split('\n').some((l) => l.startsWith('|') && l.includes('.vmark[data-tone') && new RegExp(`\\b${tone}\\b`).test(l));
-    if (!row) missing.push(`guide: a table row for .vmark[data-tone] ${tone}`);
-  }
-  for (const [what, re] of [['never colour alone', /colou?r alone/i], ['aria-hidden', /aria-hidden/], ['select mode', /select/i],
-    ['the 360px rule', /360/], ['the flag', /shaperSmallRuns|\bflag\b/], ['a gaps round', /gaps/i]]) {
-    if (!re.test(section)) missing.push(`guide: the section covers ${what}`);
-  }
-  // The classes the real painter emits (`ic` is the shared icon cell).
-  const emitted = new Set();
-  try {
-    const { verifierMark } = await import('../ui/public/shape/verifier-mark.mjs');
-    const doc = new JSDOM('<!doctype html><body></body>').window.document;
-    for (const [tone] of VMARK_TONES) {
-      const mark = verifierMark(doc, tone);
-      for (const el of [mark, ...mark.querySelectorAll('*')]) for (const c of (el.getAttribute('class') || '').split(/\s+/)) if (c && c !== 'ic') emitted.add(c);
-    }
-  } catch (e) { missing.push(`module: ui/public/shape/verifier-mark.mjs does not paint (${e.message.split('\n')[0]})`); }
-  if (!emitted.has('vmark')) missing.push('painter: .vmark not emitted');
-  for (const c of new Set(['vmark', ...emitted])) {
-    if (!new RegExp(`^\\|[^|\\n]*\\|[^|\\n]*\\.${c}(?![-\\w])[^|\\n]*\\|`, 'm').test(section)) missing.push(`guide: a table row for .${c}`);
-    if (!ALL.some((r) => new RegExp(`\\.${c}(?![-\\w])`).test(r.sel))) missing.push(`css: a rule for .${c}`);
-  }
-  // Tokens only, no motion, no theme rule.
-  for (const r of ALL.filter((x) => /\.vmark(?![-\w])/.test(x.sel))) {
-    if (/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|light-dark)\(/i.test(r.body)) missing.push(`css: a raw colour in ${r.sel}`);
-    // Small runs slice 9 (G9, D10): the one motion is the checking shield's pulse, `.vmark.is-pulse` (the status dot's
-    // wr-pulse); no other .vmark rule animates, and none has a transition.
-    const motion = r.sel.trim() === '.vmark.is-pulse' ? /(?:^|;)\s*transition[-\w]*\s*:/ : /(?:^|;)\s*(?:animation|transition)[-\w]*\s*:/;
-    if (motion.test(r.body)) missing.push(`css: motion in ${r.sel}`);
-    if (/data-theme|prefers-color-scheme|data-rail|stillhet/i.test(`${r.sel} ${r.media}`)) missing.push(`css: a theme rule ${r.sel}`);
   }
   assert.deepEqual(missing, []);
 });

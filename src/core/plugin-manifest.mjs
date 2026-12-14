@@ -7,7 +7,7 @@ import { readFileSync, readdirSync, readlinkSync, existsSync, statSync } from 'n
 import { join, resolve, dirname, sep, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WORCA_PLUGIN_API, WORCA_PLUGIN_APIS, WORCA_AGENT_DATA_API, WORCA_ASK_FORMS_API, WORCA_MCP_API } from './plugin-api.mjs';
-import { EFFORTS, MODEL_ENGINES, OWN_SIGNIN_ENGINES, aModelOf, ownSignInNote, modelIdProblem, effortsForEngine, isReservedModelEnvKey, isMcpRegistryEnvKey, assertModelCost, assertModelUpstream, upstreamEnvConflict, codexUpstreamProblem } from './model-env.mjs';
+import { EFFORTS, MODEL_ENGINES, OWN_SIGNIN_ENGINES, aModelOf, ownSignInNote, modelIdProblem, effortsForEngine, defaultEffortsFor, isReservedModelEnvKey, isMcpRegistryEnvKey, assertModelCost, assertModelUpstream, upstreamEnvConflict, codexUpstreamProblem } from './model-env.mjs';
 import { validateMetaV2, normalizeAgentMeta, indexByKey } from '../shared/graph/agent-meta.mjs';
 import { engineList } from '../shared/engine-switch.mjs';
 import { portsFnFor } from '../shared/graph/ports.mjs';
@@ -600,7 +600,7 @@ export function normalizeManifest(raw, { dir = '' } = {}) {
       models.push({
         id, label: str(m.label) || id,
         ...(engine !== 'claude' ? { engine } : {}),
-        efforts: efforts.length ? efforts : [...allowedEfforts],
+        efforts: efforts.length ? efforts : [...defaultEffortsFor(engine)],   // absent: Codex's four defaults, else every effort
         ...(Object.keys(env).length ? { env } : {}),
         ...(cost ? { cost } : {}),
         ...(upstream ? { upstream } : {}),

@@ -3,7 +3,7 @@
 // (GET /api/pipelines/:id/rerun, POST .../rerun/check).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { rm, writeFile, unlink } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
@@ -342,3 +342,85 @@ test('workflow tests: a test try is not rerun as a run, on the read routes or at
   assert.equal(count(), n, 'no run was started from it');
 });
 
+
+// Plan 03 C11: GET /rerun carries the plan the run was given.
+const sha256 = async (text) => (await import('node:crypto')).createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex');
+/** A run given `ref` (its PlanRef, less name/bytes/sha256), its copy written as a start writes it, then ended. */
+async function seedPlanRun(text, ref, { prompt = '', extras = [] } = {}) {
+  const { createPipeline } = await import('../src/core/artifacts.mjs');
+  const { planCopyName } = await import('../src/shared/plan-input.mjs');
+  const sha = await sha256(text);
+  const copy = join(await mkdtemp(join(scratch, 'copy-')), planCopyName(sha));
+  await writeFile(copy, text);
+  const files = [copy];
+  for (const [name, body] of extras) { const f = join(scratch, name); await writeFile(f, body); files.push(f); }
+  const planRef = { ...ref, bytes: Buffer.byteLength(text), sha256: sha };
+  const { id } = await createPipeline(projectDir, { prompt, title: 'Billing page', extras: files, planRef });
+  db.prepare('UPDATE pipelines SET status = ? WHERE id = ?').run('done', id);
+  return { id, sha, copyName: planCopyName(sha) };
+}
+const CHANGED_NOTE = 'The plan\'s source has changed or is gone: this run gets the copy the earlier run was given.';
+const GONE_NOTE = 'The earlier run\'s plan is gone. Choose a plan before you start.';
+
+test('GET /rerun carries the plan: the reference when its sha256 still matches, else the copy as text; the copy is not among the extras', async () => {
+  const { mkdir } = await import('node:fs/promises');
+  await mkdir(join(projectDir, 'plans'), { recursive: true });
+  const text = '# Billing page\n\nBuild the billing page.\n';
+  await writeFile(join(projectDir, 'plans', 'billing.md'), text);
+  const run = await seedPlanRun(text, { from: 'file', path: 'plans/billing.md', name: 'billing.md' }, { extras: [['spec.md', 'spec']] });
+
+  // The file still reads the same bytes: the original reference goes back, and nothing is noted.
+  let body = await (await get(`/api/pipelines/${run.id}/rerun`)).json();
+  assert.deepEqual(body.plan, { send: { file: 'plans/billing.md' }, show: { name: 'billing.md' } });
+  assert.deepEqual(body.extras, [{ name: 'spec.md', available: true }], `the copy ${run.copyName} is not an extra`);
+  assert.equal(body.prompt, '', 'a plan-only run: no request');
+
+  // The file changed: the copy as text, with the note.
+  await writeFile(join(projectDir, 'plans', 'billing.md'), '# Billing page\n\nSomething else.\n');
+  body = await (await get(`/api/pipelines/${run.id}/rerun`)).json();
+  assert.deepEqual(body.plan, { send: { text }, show: { name: 'billing.md', note: CHANGED_NOTE } });
+
+  // The file is gone: the copy still stands in.
+  await unlink(join(projectDir, 'plans', 'billing.md'));
+  body = await (await get(`/api/pipelines/${run.id}/rerun`)).json();
+  assert.deepEqual(body.plan.send, { text });
+  assert.equal(body.plan.show.note, CHANGED_NOTE);
+
+  // The copy is gone too: nothing to send, and the form asks for a plan.
+  const { resolveIndexedArtifactFileForRow } = await import('../src/core/artifacts.mjs');
+  const hit = await resolveIndexedArtifactFileForRow(rowOf(run.id), `extras/${run.copyName}`);
+  await unlink(hit.file);
+  body = await (await get(`/api/pipelines/${run.id}/rerun`)).json();
+  assert.deepEqual(body.plan, { send: null, show: { name: 'billing.md', note: GONE_NOTE } });
+});
+
+test('GET /rerun: a plan from another run comes back as that run\'s file (no files key) with its title; a pasted plan as its text', async () => {
+  const text = '# Invites\n\nSend invites.\n';
+  const source = await seed({ title: 'Plan the invites', extras: [['invites-plan.md', text], ['mock.fig', 'fig']] });
+  const run = await seedPlanRun(text, { from: 'run', run: source, path: 'extras/invites-plan.md', name: 'invites-plan.md' }, { prompt: 'Leave out the emails.' });
+  let body = await (await get(`/api/pipelines/${run.id}/rerun`)).json();
+  assert.deepEqual(body.plan, { send: { artifact: { run: source, path: 'extras/invites-plan.md' } }, show: { name: 'invites-plan.md', runTitle: 'Plan the invites' } });
+  assert.equal(body.prompt, 'Leave out the emails.', 'the request beside the plan');
+
+  // The source run is archived: its file is gone, the copy stands in.
+  db.prepare('UPDATE pipelines SET archived_at = ? WHERE id = ?').run(new Date().toISOString(), source);
+  body = await (await get(`/api/pipelines/${run.id}/rerun`)).json();
+  assert.deepEqual(body.plan.send, { text });
+  assert.equal(body.plan.show.note, CHANGED_NOTE);
+  assert.equal(body.plan.show.runTitle, 'Plan the invites');
+
+  const pasted = await seedPlanRun('# Pasted plan', { from: 'text', name: 'plan.md' });
+  body = await (await get(`/api/pipelines/${pasted.id}/rerun`)).json();
+  assert.deepEqual(body.plan, { send: { text: '# Pasted plan' }, show: { name: 'plan.md' } }, 'a pasted plan is its own reference: no note');
+
+  const plain = await seed();
+  assert.equal('plan' in (await (await get(`/api/pipelines/${plain}/rerun`)).json()), false, 'a run with no plan has no plan key');
+
+  // A No-project run (its target is none) carries its plan too.
+  const { NO_PROJECT_KEY } = await import('../src/core/store.mjs');
+  const none = await seedPlanRun('# No-project plan', { from: 'text', name: 'plan.md' });
+  db.prepare('UPDATE pipelines SET project_key = ? WHERE id = ?').run(NO_PROJECT_KEY, none.id);
+  body = await (await get(`/api/pipelines/${none.id}/rerun`)).json();
+  assert.equal(body.target.kind, 'none');
+  assert.equal(body.plan.show.name, 'plan.md');
+});

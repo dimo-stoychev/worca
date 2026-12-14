@@ -44,7 +44,7 @@ import { createFormAsker } from './forms.mjs';
 import { kindLabel } from '../shared/away-mode/labels.mjs';
 import { pauseExitCode, describePauseReason, promptOptions, REASON } from '../core/failure-policy.mjs';
 import { sigtermGraceMs } from '../core/drain.mjs';
-import { effectiveDebugSpawn, migrateCorporateProxyFlag, primeSettingsVaultIfEnabled, readinessIgnore, tightenSettingsFileMode } from '../core/settings.mjs';
+import { effectiveDebugSpawn, migrateCorporateProxyFlag, migrateSecretVaultFlag, readinessIgnore, tightenSettingsFileMode } from '../core/settings.mjs';
 import { SCHEDULE_VALUE_FLAGS, wantsSchedule, readScheduleFlags, createFromFlags, waitAndRun, cmdSchedule, resolveAfterId } from './schedule.mjs';
 import { applyTagRules } from '../core/tag-dimensions.mjs';
 import { inheritedTagsAtCreation } from '../core/scheduler.mjs';
@@ -61,6 +61,7 @@ import { cmdSetup } from './setup.mjs';
 import { cmdE2b } from './e2b.mjs';
 import { cmdExecEnv } from './exec-env.mjs';
 import { cmdRun } from './run-preset.mjs';
+import { planFromFlags } from './run-plan-flags.mjs';
 import {
   DEFAULT_UI_HOST, DEFAULT_UI_PORT, probeUi, stopUi, readUiInstance, uiUrl, waitForUiState,
 } from '../core/ui-instance.mjs';
@@ -69,6 +70,7 @@ import { startLiveEgress, egressNotice } from '../core/egress-policy.mjs';
 import { gitState, GIT_MISSING } from '../core/git-available.mjs';
 import { workModeOfRow, workModeForStart, effectiveWorkMode } from '../core/project-kind.mjs';
 // Static on purpose (issue #841): after `npm i -g` the files on disk are the new version's.
+import { compactLogText } from '../../ui/public/log-line.mjs';
 import { superviseUi } from '../core/ui-supervisor.mjs';
 import { SUPERVISOR_ENV, DRY_RUN_ENV, runNpmInstall, readUpdateRecord, writeUpdateRecord } from '../core/ui-update.mjs';
 
@@ -174,6 +176,8 @@ function parseArgs(argv) {
     '--branch',
     '--memory-scope',
     '--reason',
+    '--plan',
+    '--plan-run',
     ...Object.keys(SCHEDULE_VALUE_FLAGS),
   ]);
   const map = {
@@ -195,6 +199,8 @@ function parseArgs(argv) {
     '--branch': 'featureBranch',
     '--memory-scope': 'memoryScope',
     '--reason': 'reason',
+    '--plan': 'plan',          // plan 03 C12: one of the two at most (planFromFlags)
+    '--plan-run': 'planRun',
   };
 
   for (let i = 0; i < argv.length; i++) {
@@ -325,7 +331,7 @@ Subcommands:
   resume <pipelineId>         Continue a paused pipeline (re-attaches Claude sessions).
     [--ignore-cost-cap]       Resume past this pipeline's cost cap (persists on the run).
     [--past-team-cap]         Continue past a TEAM cap (soft; recorded to team metrics). Add --reason "<why>".
-  run --preset <name> --prompt "…"
+  run --preset <name> --prompt "…" | --plan PATH
                               Start a run from a run preset, through the running server
                               (needs: worca ui). See: worca run help
   runs [list|show|<id>]       List pipeline runs across projects, or show one in detail
@@ -362,7 +368,7 @@ Subcommands:
                               See: worca extension help (docs/browser-extension.md)
   proxy <cmd> [...]           Corporate proxy login: status|login|logout|test.
                               See: worca proxy help (docs/network-proxy.md)
-  secrets <cmd> [...]         The secret vault's OS key store (secretVault flag): status|export|ack|reset.
+  secrets <cmd> [...]         The secret vault's OS key store: status|export|ack|reset.
                               See: worca secrets help
   setup --from FILE [--yes]   Apply a team setup file; asks only for what it leaves out.
                               See: docs/setup-assistant.md
@@ -382,6 +388,8 @@ Options:
   --project <dir>          Target project directory (default: cwd)
   --prompt <text>          Task prompt text
   --file <md>              Markdown file used as the prompt (alternative to --prompt)
+  --plan PATH              build this file of the project as written (with --workflow auto, or a workflow that takes a plan)
+  --plan-run ID:PATH       build this file of an ended run as written
   --title <text>           Human-readable run title
   --tag <tag>              tag the run for cost allocation, e.g. --tag client:acme (repeatable)
   --extras <paths>         Extra files copied into the pipeline's extras/ folder
@@ -736,10 +744,10 @@ async function attachAndDrive(orch, flags, start) {
     if (line) out(line);
   });
 
-  orch.on('log', ({ source, level, text }) => {
+  orch.on('log', ({ source, level, text, kind }) => {
     if (answering) return; // avoid interleaving with an open question prompt
     const color = LEVEL_COLOR[level] || 'reset';
-    out(c('gray', `  [${source}] `) + c(color, text));
+    out(c('gray', `  [${source}] `) + c(color, compactLogText({ text, kind, level })));   // a reasoning entry is one line here
   });
 
   orch.on('artifact', ({ kind, path }) => {
@@ -1411,6 +1419,28 @@ async function cmdDoctor() {
     process.stderr.write(`worca doctor: v1-run sweep failed: ${err?.message || err}\n`);
   }
   try {
+    // Plan 08, C7: the ladder's step, run here too (a database stamped past 116 by another checkout never ran it), then
+    // the staged files of the features it closed. One transaction: a failure leaves nothing half closed. The folders go
+    // only after the COMMIT: a rolled-back step must not lose them.
+    const { getDb, closeOldShaperWork, removeClosedFeatureFiles, oldShaperClosedText } = await import('../core/db.mjs');
+    const db = getDb();
+    let rec = null;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      rec = closeOldShaperWork(db);
+      db.exec('COMMIT');
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch { /* the throw below is the report */ }
+      throw err;
+    }
+    const removed = removeClosedFeatureFiles(db);
+    const pieces = rec ? rec.features.length + rec.runs.length + rec.tickets.length + rec.schedules.length : 0;
+    out(!rec ? 'old Shaper work: none' : pieces ? `closed ${pieces} piece(s) of old Shaper work` : oldShaperClosedText(rec));
+    if (removed) out(`removed ${removed} folder(s) of staged files`);
+  } catch (err) {
+    process.stderr.write(`worca doctor: old Shaper check failed: ${err?.message || err}\n`);
+  }
+  try {
     // The injected callbacks THROW on a DB failure instead of reporting "no row"
     // (artifacts.mjs#runRootSweepLookups); the sweep records each throw in `failed`
     // and leaves that run root untouched, so a broken sqlite file can never be read
@@ -1462,17 +1492,19 @@ async function cmdDoctor() {
   } catch (err) {
     process.stderr.write(`worca doctor: terminal shell check failed: ${err?.message || err}\n`);
   }
-  // The secret vault's OS key store: nothing (and no vault or store module) while the vault is not in use (the flag
-  // off and no vault file left). Read-only, and a warning never changes the exit code.
+  // The secret vault's OS key store: no vault or store module while the vault is not in use (the setting off and no
+  // vault file left). Read-only, and a warning never changes the exit code.
   try {
-    const { secretVaultEnabled, vaultInUse, vaultNotAvailableHere } = await import('../core/secrets/flag.mjs');
-    if (vaultNotAvailableHere()) out((await import('../core/secrets/place.mjs')).DOCTOR_CONTAINER_LINE);
-    else if (vaultInUse()) {
-      const { secretsStatus, doctorLine, FLAG_OFF_VAULT_LINE } = await import('../core/secrets/status.mjs');
+    const { secretVaultEnabled, vaultInUse } = await import('../core/secrets/flag.mjs');
+    const { vaultUnavailableHere, DOCTOR_CONTAINER_LINE } = await import('../core/secrets/place.mjs');
+    if (vaultUnavailableHere()) out(DOCTOR_CONTAINER_LINE);
+    else if (!vaultInUse()) out('secrets: config files (the secret vault is off)');
+    else {
+      const { secretsStatus, doctorLine, VAULT_OFF_LINE } = await import('../core/secrets/status.mjs');
       const st = await secretsStatus();
       const { text, warn } = doctorLine(st);
       out(warn ? c('yellow', text) : text);
-      if (!secretVaultEnabled() && st.vault !== 'none') out(FLAG_OFF_VAULT_LINE);
+      if (!secretVaultEnabled() && st.vault !== 'none') out(VAULT_OFF_LINE);
     }
   } catch {
     process.stderr.write('worca doctor: secrets check failed\n');
@@ -2748,7 +2780,7 @@ async function cmdWorkflow(argv) {
       case 'list': {
         // The built-ins (Default, Lean, Memory defragment) are not in the user store, so
         // prepend them — mirrors the server/UI, which always show them first.
-        const items = [wf.GRAPH_DEFAULT_WORKFLOW, wf.GRAPH_LEAN_WORKFLOW, wf.GRAPH_MEMORY_DEFRAG_WORKFLOW, wf.GRAPH_SHAPE_WORKFLOW, ...(await wf.listWorkflows())];
+        const items = [wf.GRAPH_DEFAULT_WORKFLOW, wf.GRAPH_LEAN_WORKFLOW, wf.GRAPH_MEMORY_DEFRAG_WORKFLOW, ...(await wf.listWorkflows())];
         for (const w of items) out(`${w.id}\t${w.name}\t${(w.domain || 'general')}`);
         return 0;
       }
@@ -3791,10 +3823,10 @@ function mistypedCommand(tokens) {
 
 /**
  * The commands that resolve a vaulted provider or model key in this process, so main() primes the settings vault
- * (secretVault flag on) before them: the bare pipeline run (''), `resume` (it drives the orchestrator in-process),
+ * (the vault in use) before them: the bare pipeline run (''), `resume` (it drives the orchestrator in-process),
  * `models`, and `proxy` and `container` (they read the vaulted proxy login). Every other command goes through the server
- * or resolves no key, and never waits on the OS key store. With the flag on, these commands also move file-stored
- * secrets into the vault after the prime (secrets/flag.mjs migrateSecretsIfEnabled); every other command never does.
+ * or resolves no key, and never waits on the OS key store. With the vault on, these commands also move file-stored
+ * secrets into the vault after the prime (secrets/flag.mjs startSecretVault); every other command never does.
  */
 export const CLI_PRIME_COMMANDS = Object.freeze(['', 'resume', 'models', 'proxy', 'container']);
 
@@ -3804,27 +3836,28 @@ async function main() {
   // The sidecar's shared secret leaves the environment before anything is spawned (src/core/egress-sidecar-client.mjs).
   sealEgressSecret();
   tightenSettingsFileMode();   // settings.json holds provider keys: owner-only (0600) on POSIX, never fatal
-  // The settings vault's key, loaded once off the sync path (bounded by the OS store's 10 s limit; never rejects).
+  // The graduated flags become settings, once, before anything reads them (the proxy, the secret migration).
+  await migrateCorporateProxyFlag();
+  await migrateSecretVaultFlag();
   const primeName = process.argv[2] === 'help' || SUBCOMMANDS.has(process.argv[2]) ? process.argv[2] : '';
-  if (CLI_PRIME_COMMANDS.includes(primeName)) {
-    // Flag on (the prime answered): then the one-time move of file-stored secrets into the vault, on a local install only.
-    if (await primeSettingsVaultIfEnabled()) {
-      const { migrateSecretsIfEnabled } = await import('../core/secrets/flag.mjs');
-      const { detectDeployment } = await import('../core/deployment.mjs');
-      const { isRemoteMode, readRemoteAccessConfig } = await import('../core/remote-access.mjs');
-      await migrateSecretsIfEnabled({ reason: 'cli', deployment: detectDeployment(process.env, { remoteMode: isRemoteMode(readRemoteAccessConfig(process.env)) }) });
+  const startsVault = CLI_PRIME_COMMANDS.includes(primeName);
+  if (startsVault) {
+    // The vault key's load and the one-time move of file-stored secrets (local install only), under one deadline;
+    // never rejects.
+    const { startSecretVault, vaultFilePresent } = await import('../core/secrets/flag.mjs');
+    const { detectDeployment } = await import('../core/deployment.mjs');
+    const { isRemoteMode, readRemoteAccessConfig } = await import('../core/remote-access.mjs');
+    const started = await startSecretVault({ reason: 'cli', deployment: detectDeployment(process.env, { remoteMode: isRemoteMode(readRemoteAccessConfig(process.env)) }) });
+    if (started.state !== 'off' || vaultFilePresent()) {
       // D12: the pending message about moved secrets, on stderr only (scripts reading stdout see no change), until acknowledged.
       const { readNotice } = await import('../core/secrets/notice.mjs');
       const notice = readNotice();
       if (notice) {
         const { noticeLines } = await import('../shared/secrets-notice.mjs');
-        const { secretVaultEnabled } = await import('../core/secrets/flag.mjs');
-        process.stderr.write(noticeLines(notice, { surface: 'cli', settingsReachable: secretVaultEnabled() }).join('\n') + '\n');
+        process.stderr.write(noticeLines(notice, { surface: 'cli' }).join('\n') + '\n');
       }
     }
   }
-  // D6: the old Labs flag becomes networkProxy.enabled, once, before the proxy reads it.
-  await migrateCorporateProxyFlag();
   // A hosting platform's outbound network policy (src/core/egress-policy.mjs). `worca ui` leaves
   // it to the server it starts; any other command (a pipeline started by hand in the container)
   // runs its own policy proxy, or reuses the one a parent worca put in the environment.
@@ -3834,7 +3867,7 @@ async function main() {
   let fetchProxy = null;
   if (process.argv[2] !== 'ui' && process.argv[2] !== 'proxy' && process.argv[2] !== 'setup') {
     try {
-      const egress = await startLiveEgress({ unref: true, log: (l) => process.stderr.write(`worca: egress: ${l}\n`),
+      const egress = await startLiveEgress({ unref: true, vaultSettled: startsVault, log: (l) => process.stderr.write(`worca: egress: ${l}\n`),
         // D8: a proxy turned on at runtime: this process's own fetch follows the new HTTPS_PROXY.
         onEnvChange: () => { fetchProxy = reinstallEnvProxy(fetchProxy); } });
       const egressLine = egressNotice(egress.current());
@@ -3929,6 +3962,8 @@ async function main() {
   if (flags.memoryScope && !flags.prompt && !flags.file && !flags._.length) {
     flags.prompt = flags.memoryScope === 'global' ? 'Defragment global memory.' : 'Defragment the memory of this project.';
   }
+  // A plan alone is a task: the agents build it as written (plan 03 C12); with --prompt or --file, that is the request.
+  const givesPlan = flags.plan !== undefined || flags.planRun !== undefined;
   if (!flags.prompt && !flags.file) {
     // Allow a bare positional prompt: `worca "do the thing"`. A lone token that
     // near-misses a subcommand, or a group word before a verb (`projects list`), is a
@@ -3938,7 +3973,7 @@ async function main() {
       const mistyped = mistypedCommand(flags._);
       if (mistyped) fail(mistyped);
       flags.prompt = flags._.join(' ');
-    } else {
+    } else if (!givesPlan) {
       fail('Provide a task with --prompt "<text>" or --file <markdown>. See --help.');
     }
   }
@@ -3962,6 +3997,10 @@ async function main() {
       fail(err && err.message ? err.message : String(err));
     }
   }
+  // --plan / --plan-run (plan 03 C12): the shape now; the file is read below, after the workflow check.
+  const planIn = planFromFlags(flags, { projectDir, cwd: process.cwd() });
+  if (planIn.error) fail(planIn.error);
+  const planKey = cliMode.projectKey ?? projectKey(projectDir);
   // Resolve extras against the shell cwd so relative paths are unambiguous.
   const extras = (flags.extras || []).map((p) => resolve(process.cwd(), p));
 
@@ -4011,11 +4050,17 @@ async function main() {
     try { row = await assertRunnableWorkflow(flags.workflow); }
     catch (err) { fail(`${err && err.message ? err.message : String(err)}`); }
   }
-  if (flags.workflow) {
-    const { isShapeWorkflowId } = await import('../core/shape/run.mjs');
-    if (isShapeWorkflowId(flags.workflow)) {
-      fail(`workflow "${flags.workflow}" is started from the worca app (POST /api/run with shape), not the CLI`);
+  // A plan needs a workflow that takes one (C12, 03-6 Δ3): no --workflow means Default, which writes its own plan.
+  let planRow = row;
+  if (planIn.plan) {
+    const { workflowPlanRefusal } = await import('../shared/plan-input.mjs');
+    if (!planRow) {
+      const { assertRunnableWorkflow } = await import('../core/workflows.mjs');
+      try { planRow = await assertRunnableWorkflow(undefined); }
+      catch (err) { fail(`${err && err.message ? err.message : String(err)}`); }
     }
+    const refusal = workflowPlanRefusal(planRow);
+    if (refusal) fail(refusal);
   }
   // --guardrails: an unknown set would silently run on Permissive (_resolveGuardrails' fallback).
   if (flags.guardrailsId) {
@@ -4045,23 +4090,44 @@ async function main() {
       const { readPromptFile } = await import('../core/artifacts.mjs');
       promptText = await readPromptFile(projectDir, flags.file);
     }
-    const made = await createFromFlags(flags, { projectDir, extras, promptText, spec, out, c });
+    const made = await createFromFlags(flags, { projectDir, extras, promptText, spec, out, c, fail, planKey });
     if (!flags.wait) return 0;
     waitTicketId = made.ticket.id;
+  }
+  // A bare run's plan (C12): read once, safely, and copied into a folder of its own, removed after the run. A --wait
+  // run never reads the project's file again: it runs from the copy its ticket staged (03-6 Δ2, in drive below).
+  let planRun = null;   // { dir, extras, ref, title }
+  if (planIn.plan && !scheduling) {
+    const { readRunPlan, stageRunPlan, planRefOf } = await import('../core/run-plan.mjs');
+    const { planTitle } = await import('../shared/plan-input.mjs');
+    const { mkdtemp, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    let read;
+    try { read = await readRunPlan(planIn.plan, { projectDir, projectKey: planKey }); }
+    catch (err) { fail(err && err.message ? err.message : String(err)); }
+    const dir = await mkdtemp(join(tmpdir(), 'worca-plan-'));
+    try {
+      const { planPath, filePaths } = await stageRunPlan(read, dir);
+      planRun = { dir, extras: [...extras, ...filePaths, planPath], ref: planRefOf(read), title: planTitle(read.text, read.name) };   // the copy last
+    } catch (err) {
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      fail(err && err.message ? err.message : String(err));
+    }
   }
   const runEngine = resolveRunEngine({ explicit: flags.engine || null, projectDir }).engine;
   // Where agent and script steps execute (docs/e2b.md); local adds nothing to the orchestrator options.
   const execResolved = resolveRunExecEnv({ explicit: flags.execEnv || null, projectDir, engine: runEngine, workMode: cliMode.workMode });
   if (execResolved.fallback) process.stderr.write(`worca: ${execResolved.fallback}.\n`);
   const execEnv = selectExecEnv(execResolved.execEnv);
-  const buildOrch = async () => (await import('../core/engine-select.mjs')).createOrchestratorFor({
+  const buildOrch = async (plan = planRun) => (await import('../core/engine-select.mjs')).createOrchestratorFor({
     projectDir,
     workMode: cliMode.workMode,
     ...(cliMode.projectKey ? { projectKey: cliMode.projectKey } : {}),
     prompt: flags.prompt || undefined,
     promptFile: flags.file || undefined,
-    title: flags.title || undefined,
-    extras,
+    title: flags.title || plan?.title || undefined,
+    extras: plan ? plan.extras : extras,
+    ...(plan ? { planRef: plan.ref, titleLocked: true } : {}),   // D9: a plan's title is kept
     workflowId: flags.workflow || undefined,
     template: row,
     memoryScope: flags.memoryScope || undefined,
@@ -4088,7 +4154,22 @@ async function main() {
       ticketId: waitTicketId, tz: spec.tz, out, c,
       retag: (tags) => { flags.tags = tags; },
       drive: async (onPipelineId) => {
-        const o = await buildOrch();
+        let plan = null;
+        if (planIn.plan) {
+          // The fired ticket's copy, as the server reads one: its own stage folder, named for its planRef (C7).
+          const { getTicket } = await import('../core/scheduler.mjs');
+          const { planAtStart } = await import('../core/run-plan-start.mjs');
+          const t = getTicket(waitTicketId, { withRequest: true });
+          const stored = (t && t.request && t.request.internal) || {};
+          const got = await planAtStart(t.request, { internal: { ticket: t }, stored, runId: t.id, workflow: planRow,
+            target: { noProject: false, projectDir, projectKey: planKey, workspaceId: null } });
+          if (got.refusal) {
+            process.stderr.write(`worca: ${got.refusal}\n`);
+            return { code: 2, status: 'error', pipelineId: null, detail: got.refusal };
+          }
+          plan = { extras: [...(Array.isArray(stored.extrasPaths) ? stored.extrasPaths : []), ...got.plan.extras], ref: got.plan.ref, title: got.plan.title };
+        }
+        const o = await buildOrch(plan);
         o.on('state', (st) => { if (st && typeof st.id === 'string' && st.id) onPipelineId(st.id); });
         out(c('bold', `orchestrator, project: ${projectDir}`));
         if (flags.mock) out(c('yellow', 'mock mode: no claude will be spawned'));
@@ -4100,12 +4181,18 @@ async function main() {
     await drainTeamPushes();
     return code;
   }
-  const orch = await buildOrch();
+  let code;
+  try {
+    const orch = await buildOrch();
 
-  out(c('bold', `orchestrator, project: ${projectDir}`));
-  if (flags.mock) out(c('yellow', 'mock mode: no claude will be spawned'));
+    out(c('bold', `orchestrator, project: ${projectDir}`));
+    if (flags.mock) out(c('yellow', 'mock mode: no claude will be spawned'));
 
-  const code = await attachAndDrive(orch, flags, () => orch.run());
+    code = await attachAndDrive(orch, flags, () => orch.run());
+  } finally {
+    // The run copied the plan into its own folder when it started; resume reads that copy, never this one.
+    if (planRun) await (await import('node:fs/promises')).rm(planRun.dir, { recursive: true, force: true }).catch(() => {});
+  }
   await drainTeamPushes();
   return code;
 }

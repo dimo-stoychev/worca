@@ -1,6 +1,6 @@
 // ui/public/design/view.mjs — the Design page (behind the design flag): the view app.js routes to. `#design` draws
-// nothing here: app.js sends it to the design start with every design shown (#chat/new/design/all, studio.mjs
-// createDesignStartPage). A design opens as its chat on the Chat page (studio.mjs, docs/design.md "In the chat"):
+// nothing here: app.js sends it to the Chat home (#chat) with the Design tab in front and Your designs open
+// (chat/home-features.mjs). A design opens as its chat on the Chat page (studio.mjs, docs/design.md "In the chat"):
 // `#design/<id>` hands the id to `openDesign`, which routes there. Nothing here runs at load time: no window,
 // document or timers until mountDesignView is called, and mount and leave start none.
 
@@ -18,7 +18,7 @@ export function mountDesignView(deps = {}) {
   let shown = false;
 
   const view = {
-    /** `''` draws and fetches nothing (app.js shows the design start); a design id opens its chat; anything else goes
+    /** `''` draws and fetches nothing (app.js shows the Chat home's Your designs); a design id opens its chat; anything else goes
      *  back to `#design`. */
     async show(param = '') {
       const id = typeof param === 'string' ? param : '';

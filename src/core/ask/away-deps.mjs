@@ -4,7 +4,7 @@
 // card's validator/apply from here. All the plain-English text comes from src/shared/away-mode/describe.mjs.
 import { effectiveNightConfig, nightLayers } from '../night/effective.mjs';
 import { resolveNightConfig, NIGHT_TOGGLES } from '../night/config.mjs';
-import { nightModeSettings, nightModeToggle, nightModeHereSince, setNightModeToggle, setNightMode, assertNightModeToggleInput } from '../settings.mjs';
+import { nightModeSettings, nightModeToggle, nightModeHereSince, nightModeToggleFor, nightModeHereSinceFor, setNightModeToggle, setNightMode, assertNightModeToggleInput } from '../settings.mjs';
 import { writeNightModePrefs } from '../config.mjs';
 import { listProjects } from '../projects.mjs';
 import { projectKey as storeKey } from '../store.mjs';          // the key PATCH /api/config, effective.mjs and pipeline rows use
@@ -28,6 +28,21 @@ function runLine({ config, toggle, hereSince, now, row, live }) {
     return { state: r.state, pill: r.pill, reason: r.reason, ...(r.minutes != null ? { answersAfterMin: r.minutes } : {}) };
   }
   return { state: 'unknown', pill: '', reason: 'worca cannot see this run from here; its run page shows whether worca answers its waiting question.' };
+}
+
+/** Plan 06 C15 (D8): whether Away mode owns a live run's open question, now or after its delay. The chat is not woken
+ *  for such a question. `entry` is a runs-Map entry; its owner (`awayOwner`, run-harness) picks whose Away switch
+ *  counts. False when the run has no night state (nothing to answer it). */
+export function awayAnswersQuestion(entry, { now = Date.now(), effective = effectiveNightConfig,
+  toggleFor = nightModeToggleFor, hereSinceFor = nightModeHereSinceFor } = {}) {
+  const night = entry && entry.orch && entry.orch.state ? entry.orch.state.night : null;
+  if (!night || typeof night !== 'object') return false;
+  try {
+    const owner = (typeof entry.orch.awayOwner === 'function' ? entry.orch.awayOwner() : null) ?? null;
+    const state = describeRun({ config: effective(entry.projectDir).config, toggle: toggleFor(owner), hereSince: hereSinceFor(owner), now,
+      run: { ...night, waiting: true, done: false } }).state;
+    return state === 'now' || state === 'after';
+  } catch { return false; }
 }
 
 /** get_away_mode's core, readers injected (tests pass fakes). `keyOf(path)` = the store key of a project path:

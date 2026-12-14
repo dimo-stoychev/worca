@@ -55,6 +55,7 @@
 
 import { isAnswererLead, answererLeadKeys } from '../shared/answerer.mjs';
 import { CHAT_SOURCE_BRANCH_MODES, SOURCE_BRANCH_TEXT, isFixedBranchName } from '../shared/chat-source-branch.mjs';
+import { RUN_START_MODES } from '../shared/chat-run-start.mjs';
 import { mkdir, writeFile, rename } from 'node:fs/promises';
 import { suggestModelHandle, runsOn, effortsOn } from '../shared/connections.mjs';
 export { suggestModelHandle };
@@ -64,8 +65,8 @@ import { join, resolve, dirname } from 'node:path';
 import { homedir, availableParallelism } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import {
-  EFFORTS, CODEX_EFFORTS, effortsForEngine, MODEL_ENGINES, RUN_ENGINES, ASK_ENGINES, HELPER_ENGINES, OWN_SIGNIN_ENGINES, aModelOf, ownSignInNote, modelIdProblem, SUBAGENT_MODELS, isReservedModelEnvKey, assertModelCost, envFlag,
-  OPENCODE_ZEN_RE,
+  EFFORTS, effortsForEngine, defaultEffortsFor, MODEL_ENGINES, RUN_ENGINES, ASK_ENGINES, HELPER_ENGINES, OWN_SIGNIN_ENGINES, aModelOf, ownSignInNote, modelIdProblem, SUBAGENT_MODELS, isReservedModelEnvKey, assertModelCost, envFlag,
+  OPENCODE_ZEN_RE, AGY_FIXED_EFFORT_RE,
   assertModelUpstream, upstreamEnvConflict, modelEnvRef, codexUpstreamProblem,
   UPSTREAM_PROVIDERS, COPILOT_ACCOUNT_TYPES, DEFAULT_PROVIDER_CONCURRENCY, MAX_PROVIDER_CONCURRENCY,
   isUpstreamBaseUrl, REASONING_EFFORT_LEVELS, OPENROUTER_SORTS, isReadableModelEnvKey, maskModelEnvValue,
@@ -74,7 +75,8 @@ import { isVaultRef } from './secrets/refs.mjs';
 import { refsDropped, resolveSettingsSecretSync, settingsSecretField, settingsSecretRefs, settingsSecretSlots } from './secrets/settings-resolver.mjs';
 import { MODEL_ROLES } from '../shared/model-roles.mjs';
 import { GHE_COM_ACCOUNT_TYPE, normalizeGheHost, copilotBlockHost } from './ghe-host.mjs';
-import { CODEX_PRICES, listPriceFor } from './list-prices.mjs';
+import { listPriceFor } from './list-prices.mjs';
+import { isCodexBuiltinId } from './codex-catalog.mjs';
 import { engineLabel, ENGINE_NAMES, pinsSubagentModel } from '../shared/engine-switch.mjs';
 import { validateNightPatch, NIGHT_TOGGLES } from './night/config.mjs';
 import { normalizeDomainList, normalizeDomainPattern, domainError, DOMAIN_LIST_MAX, RESERVED_KEY_VAR } from './web-allowlist.mjs';
@@ -166,7 +168,7 @@ async function persistSettings(settings, { beforeRename, release = true } = {}) 
 
 /**
  * After a settings write landed: release the vault entries of the references it dropped (a cleared key, a deleted
- * model, a key replaced by `${VAR}`), while the vault is in use (flag on, or a vault file left). Never rejects: a setter's write stands, and a
+ * model, a key replaced by `${VAR}`), while the vault is in use (on, or a vault file left). Never rejects: a setter's write stands, and a
  * failed release leaves an orphan entry (store-vault.mjs logs it).
  */
 async function releaseDroppedSettingsRefs(dropped) {
@@ -235,30 +237,56 @@ export async function writeSettingsKeys(values) {
  * to default). A non-empty value is resolved to an absolute path and validated:
  * it must not be an existing non-directory, and <base>/.worca-cc must be
  * creatable (this both validates writability and pre-creates the dir). Atomic
- * temp+rename. Returns { root, default } describing the resulting state.
+ * temp+rename. Returns { root, default } describing the resulting state. A change of folder is refused (code
+ * VAULT_ROOT_KEYS) while the current folder's vault holds a key settings.json names, or cannot be opened to tell.
  * @throws {Error} when the path cannot be used as a root.
  */
 export async function setWorcaRoot(input) {
   const raw = typeof input === 'string' ? input.trim() : '';
-  const settings = readSettings();
+  const base = raw ? resolve(expandTilde(raw)) : '';   // '' resets to the default
 
-  if (!raw) {
-    delete settings.root; // reset to default
-  } else {
-    const base = resolve(expandTilde(raw));
+  if (base) {
     if (existsSync(base) && !statSync(base).isDirectory()) {
       throw new Error('path is not a directory');
     }
+  }
+  (await rootGuard(base))(readSettings());   // before the mkdir: a refusal leaves no folder behind
+
+  if (base) {
     try {
       await mkdir(join(base, '.worca-cc'), { recursive: true });
     } catch (err) {
       throw new Error(`cannot use this folder as the Worca CC root: ${err.message}`);
     }
-    settings.root = base;
   }
 
+  const assertKept = await rootGuard(base);
+  // Read after the last await: the check and the write see the same file.
+  const settings = readSettings();
+  assertKept(settings);
+  if (base) settings.root = base; else delete settings.root;
   await persistSettings(settings);
   return { root: settings.root || '', default: defaultRoot() };
+}
+
+const ROOT_REFUSALS = Object.freeze({
+  held: 'saved keys are in the secret vault of the current folder. Stop Worca, run `worca secrets export` in a terminal, '
+    + 'start Worca, change the folder, then turn the vault on again.',
+  unknown: 'Worca cannot open the secret vault of the current folder to check whether saved keys are in it. Unlock the '
+    + 'OS key store (`worca secrets status` says why), then try again.',
+});
+
+// setWorcaRoot's refusal as a sync check of a settings object (settings-vault.mjs rootChangeCheck). A file with no
+// reference never loads the vault modules.
+async function rootGuard(base) {
+  if (!settingsSecretRefs(readSettings()).length) return () => {};
+  const { rootChangeCheck } = await import('./secrets/settings-vault.mjs');
+  const check = await rootChangeCheck(getWorcaRoot(), base);
+  return (settings) => {
+    let why;
+    try { why = check.strands(settings); } finally { check.done(); }
+    if (why) throw Object.assign(new Error(`The Worca root was not changed: ${ROOT_REFUSALS[why]}`), { code: 'VAULT_ROOT_KEYS' });
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1209,8 +1237,11 @@ const CHAT_NOTIFY_EVENTS = ['done', 'error', 'question', 'paused', 'away', 'prWa
  * chat's "Create and run scripts" switch and defaults ON, so only a stored false ever
  * takes save_script / test_script away. `suggestions` is Ask Worca's next-prompt ghost text after
  * each reply (one cheap model call per reply), default ON as well. `summariseCommands` (#911, flag
- * commandSummaries) shows chat commands as one-line rows, default ON too.
- * @returns {{notify: Record<string, boolean>, channels: Record<string, {enabled: boolean}>, scriptTools: boolean, suggestions: boolean, summariseCommands: boolean}}
+ * commandSummaries) shows chat commands as one-line rows, default ON too. `replyToRuns` (plan 06 C16) lets the chat
+ * reply by itself when a run it started asks or ends, default ON; only a stored false turns the whole wake off.
+ * `runStart` (chat flow C1, "Start runs without asking") is 'auto' unless 'ask' is stored: Worca starts a proposal the
+ * chat made in the person's own turn by itself; 'ask' always posts its card.
+ * @returns {{notify: Record<string, boolean>, channels: Record<string, {enabled: boolean}>, scriptTools: boolean, suggestions: boolean, summariseCommands: boolean, replyToRuns: boolean, runStart: 'auto'|'ask'}}
  */
 export function chatPrefs() {
   const raw = readSettings().chat;
@@ -1224,7 +1255,8 @@ export function chatPrefs() {
   // `suggestions`: Ask Worca's next-prompt ghost text after each reply — default ON, only a stored false stops it.
   // `summariseCommands` (#911, flag commandSummaries): chat commands as one-line rows — default ON.
   return { notify, channels, scriptTools: chat.scriptTools !== false, suggestions: chat.suggestions !== false,
-    summariseCommands: chat.summariseCommands !== false };
+    summariseCommands: chat.summariseCommands !== false, replyToRuns: chat.replyToRuns !== false,
+    runStart: chat.runStart === 'ask' ? 'ask' : 'auto' };
 }
 
 /** "Chat runs: source branch" input for a project: one of the modes, or null (no own value). Throws the shared sentence. */
@@ -1240,8 +1272,9 @@ export function assertChatSourceBranchInput(value, fixedName = undefined) {
 /**
  * Merge-patch the chat prefs: {notify?: {done?, error?, question?, paused?, away?},
  * channels?: {"<plugin>/<id>"?: {enabled: boolean}}, scriptTools?: boolean, suggestions?: boolean,
- * summariseCommands?: boolean}.
- * Unknown notify keys and a non-boolean scriptTools / suggestions / summariseCommands are rejected (400 at the API layer);
+ * summariseCommands?: boolean, replyToRuns?: boolean, runStart?: 'auto' | 'ask'}.
+ * Unknown notify keys and a non-boolean scriptTools / suggestions / summariseCommands / replyToRuns are rejected (400 at the API layer),
+ * and so is a runStart other than "auto" or "ask" (the first string key);
  * channels merge per key. A sourceBranch key is refused whatever its value: that setting is per project.
  */
 export async function setChatPrefs(patch = {}) {
@@ -1255,6 +1288,10 @@ export async function setChatPrefs(patch = {}) {
   if (hasSuggestions && typeof patch.suggestions !== 'boolean') throw new Error('chat suggestions must be true or false');
   const hasSummaries = Object.prototype.hasOwnProperty.call(patch, 'summariseCommands');
   if (hasSummaries && typeof patch.summariseCommands !== 'boolean') throw new Error('chat summariseCommands must be true or false');
+  const hasReplyToRuns = Object.prototype.hasOwnProperty.call(patch, 'replyToRuns');
+  if (hasReplyToRuns && typeof patch.replyToRuns !== 'boolean') throw new Error('chat replyToRuns must be true or false');
+  const hasRunStart = Object.prototype.hasOwnProperty.call(patch, 'runStart');
+  if (hasRunStart && !RUN_START_MODES.includes(patch.runStart)) throw new Error('chat runStart must be "auto" or "ask"');
   if (Object.prototype.hasOwnProperty.call(patch, 'sourceBranch') || Object.prototype.hasOwnProperty.call(patch, 'sourceBranchFixed')) throw new Error(SOURCE_BRANCH_TEXT.perProject);
   const settings = readSettings();
   const cur = settings.chat && typeof settings.chat === 'object' ? settings.chat : {};
@@ -1270,6 +1307,8 @@ export async function setChatPrefs(patch = {}) {
     ...(hasScriptTools ? { scriptTools: patch.scriptTools } : {}),
     ...(hasSuggestions ? { suggestions: patch.suggestions } : {}),
     ...(hasSummaries ? { summariseCommands: patch.summariseCommands } : {}),
+    ...(hasReplyToRuns ? { replyToRuns: patch.replyToRuns } : {}),
+    ...(hasRunStart ? { runStart: patch.runStart } : {}),
   };
   await persistSettings(settings);
   return chatPrefs();
@@ -1414,7 +1453,6 @@ export const SETTINGS_POST_KEYS = Object.freeze([
   'agentGenModel',                           // the agent wizard's Generate: model + effort (Claude, user-level)
   'namingModel',                             // Smart run naming's model + effort (Models › Jobs › Helper jobs, Claude, user-level)
   'commandSummaryModel',                     // Command summaries' model + effort (Models › Jobs › Helper jobs, Claude, user-level)
-  'guideModel',                              // Guide's model + effort (Models › Jobs › Helper jobs, Claude, user-level; shaperSmallRuns)
   'secondOpinionModel',                      // Second-opinion reviewer's model + effort (Models › Jobs › Helper jobs, Claude, user-level)
   'workspaceScan',                           // Settings › Runs › Workspaces: the scan's models
   'schedule',                                // scheduled-run defaults { graceMin, ifMissed, maxFailures }
@@ -1434,6 +1472,11 @@ export const SETTINGS_POST_KEYS = Object.freeze([
   'tagDimensions',                           // Settings › Tags › Tag dimensions [{ key, label, values, required, default? }]
   'enforceTags',                             // Settings › Tags › Require mandatory tags to start a run
 ]);
+
+// Keys a stale tab or an older client may still POST, read by nothing now. The route counts them as known, so a body
+// naming only one is ignored instead of becoming the legacy root-clearing body (plan 08: `guideModel`, the old Shaper's
+// Guide). A key is moved here, never just dropped from SETTINGS_POST_KEYS.
+export const RETIRED_SETTINGS_KEYS = Object.freeze(['guideModel']);
 
 let projectLayerReader = null;
 export function setProjectLayerReader(fn) { projectLayerReader = typeof fn === 'function' ? fn : null; }
@@ -1460,11 +1503,19 @@ export function utilityModelsSetting() {
   const value = readSettings().utilityModels;
   return isObj(value) ? value : {};
 }
-/** Ask Worca's engine for NEW chats (cascading-settings-design.md D17): user-only; a chat can move to another engine later (#943, POST /api/ask/threads/:id/engine). */
+/** Ask Worca's engine for NEW chats (cascading-settings-design.md D17): user-only; a chat can move to another engine later (#943, POST /api/ask/threads/:id/engine).
+ *  Drops any stored engine that is no longer a Chat engine (e.g. a leftover `gemini` from Gemini CLI) so new chats fall back cleanly to Claude. */
 export function askEngineSetting() {
   if (homeGuarded()) return undefined;
   const value = readSettings().askEngine;
-  return value === null ? undefined : value;
+  return ASK_ENGINES.includes(value) ? value : undefined;
+}
+/** A saved `askEngine` that is a known run engine no longer available for Chat (e.g. `gemini` after replacing Gemini CLI with Antigravity), or null.
+ *  Surfaced in Settings › Chat so the user sees it as unavailable and picks a replacement instead of it disappearing silently. */
+export function askEngineUnavailableSetting() {
+  if (homeGuarded()) return null;
+  const value = readSettings().askEngine;
+  return typeof value === 'string' && RUN_ENGINES.includes(value) && !ASK_ENGINES.includes(value) ? value : null;
 }
 /** The Ask model slot per engine, { claude?: {model, effort}, codex?: {model, effort} } (D17). */
 export function askModelsSetting() {
@@ -2234,49 +2285,9 @@ export async function setCommandSummaryModel(input, { models = null } = {}) {
   return { commandSummaryModel: commandSummaryModel() };
 }
 
-// ── Guide model (Models › Jobs › Helper jobs › Guide, flag shaperSmallRuns) ───
-// `guideModel`: the { model, effort } pair of the composer's quick check of a Shaper prompt (guide-model.mjs).
-// User-level and Claude-only like commandSummaryModel. Unset = the cheapest ready Claude model at its lowest effort
-// (naming.mjs#resolveNamingModel).
-const warnedGuideModel = new Set();
-
-/** The STORED pair: `{ model, effort }`, both null when unset. Sync and never throws (namingModel's rules). */
-export function guideModel() {
-  if (homeGuarded()) return { model: null, effort: null };
-  const v = readSettings().guideModel;
-  if (v === undefined || v === null) return { model: null, effort: null };
-  const warnOnce = (what, tail) => {
-    const id = JSON.stringify(what);
-    if (warnedGuideModel.has(id)) return;
-    warnedGuideModel.add(id);
-    console.warn(`[worca] invalid guideModel ${id}; ${tail}`);
-  };
-  const m = isObj(v) ? v.model : undefined;
-  if (typeof m !== 'string' || !m.trim() || m.length > DEFRAG_MODEL_MAX_LEN) {
-    warnOnce(v, 'Refiner uses the cheapest ready Claude model');
-    return { model: null, effort: null };
-  }
-  const effort = typeof v.effort === 'string' && EFFORTS.includes(v.effort) ? v.effort : null;
-  if (v.effort !== undefined && v.effort !== null && effort === null) warnOnce(v, 'Refiner uses the model\'s default effort');
-  return { model: m.trim(), effort };
-}
-
-export function assertGuideModelInput(input, models = null) {
-  return assertModelPairInput('guideModel', input, models);
-}
-
-export async function setGuideModel(input, { models = null } = {}) {
-  const pair = assertGuideModelInput(input, models);
-  const settings = readSettings();
-  if (pair === null) delete settings.guideModel;
-  else settings.guideModel = pair.effort ? pair : { model: pair.model };
-  await persistSettings(settings);
-  return { guideModel: guideModel() };
-}
-
 // ── Second-opinion reviewer (Models › Jobs › Helper jobs › Second-opinion reviewer) ───
-// `secondOpinionModel`: the { model, effort } pair of the one role a role review names as `secondOpinion` (Shaper's
-// Product reviewer), so it judges on another model than its step. User-level only and no model role: mapped to a
+// `secondOpinionModel`: the { model, effort } pair of the one role a role review names as `secondOpinion`, so
+// it judges on another model than its step. User-level only and no model role: mapped to a
 // role it would land on its step's model again. Codex's is `utilityModels.codex.secondOpinion`. Unset = Worca's factory
 // default (factory-models.mjs).
 
@@ -2403,6 +2414,60 @@ export async function migrateKeepAwakeFlag() {
   const r = migrateLegacyKeepAwakeFlag(readSettings());
   if (!r.changed) return false;
   try { await persistSettings(r.settings); return true; } catch { return false; }   // keepAwakeEnabled still reads the flag
+}
+
+// ── The secret vault (docs/secrets.md) ──────────────────────────────────────
+// Default ON; only `secretVault.enabled: false` is stored (`worca secrets export` sets it; the Settings card's Turn on
+// removes it). It used to be the flag secretVault: migrateSecretVaultFlag moves a stored off here. Whether the vault
+// works also depends on where Worca runs (secrets/flag.mjs).
+const plainObject = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+
+/** True unless secretVault.enabled is stored false. A leftover flags.secretVault false (a home the start migration
+ *  could not write) still counts while the setting is unset. */
+export function secretVaultSettingOn(settings = readSettings()) {
+  const s = plainObject(settings) ?? {};
+  const enabled = plainObject(s.secretVault)?.enabled;
+  if (isBool(enabled)) return enabled;
+  return !(s.flags && s.flags.secretVault === false);
+}
+
+/** `flags` without secretVault, removing an emptied `flags`. Changes `settings` in place. */
+function dropSecretVaultFlag(settings) {
+  const flags = plainObject(settings.flags);
+  if (!flags || !Object.prototype.hasOwnProperty.call(flags, 'secretVault')) return false;
+  const { secretVault: _was, ...rest } = flags;
+  if (Object.keys(rest).length) settings.flags = rest; else delete settings.flags;
+  return true;
+}
+
+/** @throws {Error} unless `input` is a boolean. */
+export async function setSecretVaultEnabled(input) {
+  if (!isBool(input)) throw new Error('secretVault.enabled must be true or false');
+  const settings = readSettings();
+  const { enabled: _enabled, ...rest } = plainObject(settings.secretVault) ?? {};
+  const next = input ? rest : { ...rest, enabled: false };
+  if (Object.keys(next).length) settings.secretVault = next; else delete settings.secretVault;
+  dropSecretVaultFlag(settings);   // an old false must not answer again after Turn on
+  await persistSettings(settings);
+  return { secretVaultEnabled: secretVaultSettingOn() };
+}
+
+/** The graduated flag secretVault becomes the secretVault.enabled setting. Pure: {changed, settings}. */
+export function migrateLegacySecretVaultFlag(settings) {
+  const s = plainObject(settings) ?? {};
+  const was = plainObject(s.flags)?.secretVault;
+  const next = { ...s };
+  if (!dropSecretVaultFlag(next)) return { changed: false, settings: s };
+  const own = plainObject(next.secretVault) ?? {};
+  if (was === false && !isBool(own.enabled)) next.secretVault = { ...own, enabled: false };
+  return { changed: true, settings: next };
+}
+
+/** Run once per process start (server boot, CLI main), before the secret migration. @returns {Promise<boolean>} wrote */
+export async function migrateSecretVaultFlag() {
+  const r = migrateLegacySecretVaultFlag(readSettings());
+  if (!r.changed) return false;
+  try { await persistSettings(r.settings); return true; } catch { return false; }   // secretVaultSettingOn still reads the flag
 }
 
 // ── Open chat links in the panel (issue 1064 §4) ──────────────────────────────
@@ -2578,10 +2643,11 @@ function sanitizeGlobalModel(raw) {
   // OpenCode Zen's free models (`opencode/…`) take no reasoning variant — OpenCode 2.3.1+ refuses a `#variant`
   // outright — so a Zen entry advertises no efforts (pickers offer none, and a pick's effort never spawns).
   const zen = engine === 'opencode' && OPENCODE_ZEN_RE.test(id);
+  const agyFixed = engine === 'gemini' && AGY_FIXED_EFFORT_RE.test(id);
   return {
     id,
     label,
-    efforts: zen ? [] : (effortsForEngine(engine).length ? (efforts.length ? efforts : [...effortsForEngine(engine)]) : []),
+    efforts: (zen || agyFixed) ? [] : (effortsForEngine(engine).length ? (efforts.length ? efforts : [...defaultEffortsFor(engine)]) : []),
     ...(engine !== 'claude' ? { engine } : {}),
     ...(Object.keys(env).length ? { env } : {}),
     ...(cost ? { cost } : {}),
@@ -2659,7 +2725,7 @@ function assertModelId(id) {
   return v;
 }
 
-/** @throws {Error} unless every member is a known effort; returns EFFORTS-ordered subset ([] = default/full). */
+/** @throws {Error} unless every member is a known effort; returns the engine-ordered subset ([] = the engine's defaults, defaultEffortsFor). */
 function assertEfforts(input, engine = 'claude') {
   const allowed = effortsForEngine(engine);
   if (isClearInput(input) || (Array.isArray(input) && input.length === 0)) return [];
@@ -2706,10 +2772,10 @@ function assertIdForEngine(id, engine, conn = {}) {
   if (engine === 'codex' && CLAUDE_MODEL_ID_RE.test(id)) throw new Error(`"${id}" is a Claude model id${conn.upstream ? `; ${handleHint(id, conn)}` : ''}`);
   // A built-in id names a harness's own sign-in (ChatGPT for Codex's): an entry on another connection — a gateway, a
   // provider — that serves the same model takes an id of its own; the endpoint still gets the model's own id.
-  if (engine === 'claude' && CODEX_PRICES[id.toLowerCase()]) throw new Error(`"${id}" is the id of Codex's built-in ${id} (ChatGPT sign-in); ${handleHint(id, conn)}`);
+  if (engine === 'claude' && isCodexBuiltinId(id)) throw new Error(`"${id}" is the id of Codex's built-in ${id} (ChatGPT sign-in); ${handleHint(id, conn)}`);
   // A sign-in engine's own ids may look like Claude's (Cursor's sonnet-4.5): the catalog row decides the owner. Only a
   // built-in id is taken (a Claude built-in has a list price; settings.mjs cannot import config.mjs's PREDEFINED_MODELS).
-  if ((OWN_SIGNIN_ENGINES.includes(engine) || engine === 'copilot') && (CODEX_PRICES[id.toLowerCase()] || listPriceFor(id))) throw new Error(`"${id}" is a built-in model id${engine === 'copilot' ? `. Copilot's own models are copilot/<id>, such as "copilot/${id}"` : ''}`);
+  if ((OWN_SIGNIN_ENGINES.includes(engine) || engine === 'copilot') && (isCodexBuiltinId(id) || listPriceFor(id))) throw new Error(`"${id}" is a built-in model id${engine === 'copilot' ? `. Copilot's own models are copilot/<id>, such as "copilot/${id}"` : ''}`);
   // copilot/<id> names a Copilot built-in (model-env.mjs COPILOT_MODEL_PREFIX): only a Copilot row may take one.
   if (engine !== 'copilot' && id.toLowerCase().startsWith('copilot/')) throw new Error(`"${id}" names a Copilot model; a copilot/ id is for the Copilot engine`);
   const why = modelIdProblem(engine, id);   // a Goose or OpenCode id is provider/model, so it never collides with a built-in
@@ -2746,7 +2812,8 @@ function storedModelShape(id, label, efforts, env, cost, upstream, engine = 'cla
     id,
     ...(label && label !== id ? { label } : {}),
     ...(engine !== 'claude' ? { engine } : {}),
-    ...(efforts.length && efforts.length !== effortsForEngine(engine).length ? { efforts } : {}),
+    // No key = the engine's default efforts (defaultEffortsFor; Codex's four): only a list that differs from them is stored.
+    ...(efforts.length && efforts.join() !== defaultEffortsFor(engine).join() ? { efforts } : {}),
     ...(Object.keys(env).length ? { env } : {}),
     ...(cost ? { cost } : {}),
     ...(upstream ? { upstream } : {}),
@@ -2776,7 +2843,7 @@ function rawModels(settings) {
 
 /**
  * Add a global catalog entry. `label` defaults to the id; `efforts` must be a
- * subset of EFFORTS (empty/absent = all); `env` keys must not be reserved;
+ * subset of the engine's efforts (empty/absent = its defaults, defaultEffortsFor); `env` keys must not be reserved;
  * `cost` is an optional per-model override ({free} | {perMtok}, see assertModelCost).
  * `dryRun` validates exactly as a write would and returns the would-be entry
  * without persisting (Ask Worca's model card validates with it). `copied` (the server's copy path only) names the
@@ -2820,7 +2887,7 @@ export async function addGlobalModel({ id, label, efforts, env, cost, upstream, 
 
 /**
  * Patch a global catalog entry. Omitted fields are kept. `label`: ''/null
- * resets to the id. `efforts`: []/null resets to all. `env`: null clears the
+ * resets to the id. `efforts`: []/null resets to the engine's defaults (defaultEffortsFor). `env`: null clears the
  * whole map; an object merges per key, where a null value DELETES that key and
  * a string sets it (write-only PATCH semantics, design §4.10). `cost`: null/''
  * removes the override; an object replaces it wholesale. `dryRun` as addGlobalModel.
@@ -3034,10 +3101,11 @@ const NO_RECHECK = () => {};
 
 /**
  * Seal a setter's string leaves before its sync read-modify-write (src/core/secrets/settings-vault.mjs
- * sealSettingsSecrets). With the secretVault flag off (or nothing to seal) the values come back unchanged and the
- * settings vault is never imported. `before()` runs only with the flag on, before anything is vaulted (a setter's
+ * sealSettingsSecrets). With the vault off (or nothing to seal) the values come back unchanged and the
+ * settings vault is never imported. `before()` runs only with the vault on, before anything is vaulted (a setter's
  * own validation that needs a fresh read). `recheck(settings)` runs inside the setter's sync section: after a plain
- * fallback it refuses the write when a vault or a reference appeared meanwhile.
+ * fallback it refuses the write when a vault or a reference appeared meanwhile; after a seal, when the root changed so
+ * that the sealing folder no longer owns settings.json.
  * @returns {Promise<{ values: any[], recheck: (settings: object) => void }>}
  */
 export async function sealSecrets(items, { before } = {}) {
@@ -3048,18 +3116,25 @@ export async function sealSecrets(items, { before } = {}) {
   if (before) await before();
   const m = await import('./secrets/settings-vault.mjs');
   const r = await m.sealSettingsSecrets(items);
-  return { values: r.values, recheck: r.plainFallback ? (settings) => m.assertNothingVaulted(settings, r.reason) : NO_RECHECK };
+  let recheck = NO_RECHECK;
+  if (r.plainFallback) recheck = (settings) => m.assertNothingVaulted(settings, r.reason);
+  else if (r.sealed) recheck = () => m.assertSealedHomeOwnsSettings(r.home);
+  return { values: r.values, recheck };
 }
 
 /**
- * Prime the settings vault (settings-vault.mjs) while the vault is in use (flag on, or a vault file a migration left);
- * null otherwise (nothing imported).
+ * Prime the settings vault (settings-vault.mjs) while the home's vault file exists: without one no reference can
+ * resolve, and saves and the migration prime for themselves. null otherwise (no store call; the file is watched, so a
+ * key vaulted later is still read).
  * `settle: true` bounds the wait (settleSettingsVaultPrime): the store time limit plus 250 ms, then `locked`. A ready
  * prime then settles the vault's dropped entries once per home (store-vault.mjs settleDroppedOnPrime).
  */
 export async function primeSettingsVaultIfEnabled({ settle = false, ...rest } = {}) {
-  const { vaultInUse } = await import('./secrets/flag.mjs');
-  if (!vaultInUse({ home: rest.home })) return null;
+  const { vaultFilePresent, watchForVault } = await import('./secrets/flag.mjs');
+  if (!vaultFilePresent({ home: rest.home })) {
+    watchForVault(rest);
+    return null;
+  }
   const m = await import('./secrets/settings-vault.mjs');
   const r = await (settle ? m.settleSettingsVaultPrime(rest) : m.primeSettingsVault(rest));
   // Once per home: remove the dropped entries past their grace that no owner file holds (an owner deleted for good).
@@ -3283,19 +3358,34 @@ export function nextProviders(currentProviders, name, patch) {
 }
 
 /**
+ * A Copilot write may drop only the sign-in its caller was told about: `agreed` is {host, login}, or null for none.
+ * Throws (code COPILOT_SIGN_IN_CHANGED) when `patch` would drop another one than that.
+ */
+function assertAgreedSignOut(providers, patch, agreed) {
+  const raw = isObj(providers) && isObj(providers.copilot) ? providers.copilot : {};
+  const seen = sanitizeProvider('copilot', raw);                                                  // as the caller was told it
+  if (!resolveProviderSecret(seen.githubToken, process.env, 'providers.copilot.githubToken')) return;   // signed out
+  if (mergeProviderBlock(providers, 'copilot', patch).githubToken === raw.githubToken) return;          // it stays
+  if (agreed && agreed.host === copilotBlockHost(seen) && agreed.login === (seen.login || '')) return;
+  throw Object.assign(new Error('GitHub Copilot is signed in with another account or host than the one you agreed to sign out. Nothing was changed.'), { code: 'COPILOT_SIGN_IN_CHANGED' });
+}
+
+/**
  * Patch a provider's stored block. Omitted keys are kept; null/'' deletes a
  * key. Validates the whole patch before writing. `dryRun` returns the
  * would-be effective config without persisting. `expectCopilotHost` (null =
  * github.com, else the tenant) refuses the write with code HOST_CHANGED when the
- * stored GitHub host differs.
+ * stored GitHub host differs. `agreedSignOut` (copilot; undefined = unguarded) is
+ * checked the same way, where the write is made (assertAgreedSignOut).
  * @returns {Promise<object>} the effective config
  * @throws {Error}
  */
-export async function updateProvider(name, patch = {}, { dryRun = false, expectCopilotHost } = {}) {
+export async function updateProvider(name, patch = {}, { dryRun = false, expectCopilotHost, agreedSignOut } = {}) {
   if (!UPSTREAM_PROVIDERS.includes(name)) throw new Error(`unknown provider ${JSON.stringify(name)}`);
   assertTestSettingsAccess();
   assertProviderPatch(name, patch);
-  const hostCheck = (settings) => {
+  const commitCheck = (settings) => {
+    if (name === 'copilot' && agreedSignOut !== undefined) assertAgreedSignOut(settings.providers, patch, agreedSignOut);
     if (expectCopilotHost === undefined) return;
     // A device-flow sign-in commits its token here: refuse when the GitHub host moved since it began.
     const stored = isObj(settings.providers) && isObj(settings.providers.copilot) ? settings.providers.copilot : {};
@@ -3306,11 +3396,11 @@ export async function updateProvider(name, patch = {}, { dryRun = false, expectC
     const block = valueAt(readSettings(), ['providers', name]);
     ({ patch, recheck } = await sealPatch(patch, ([k]) => ({
       field: PROVIDER_SECRET_KEYS[name].includes(k) ? settingsSecretField('providers', name, k) : null, current: valueAt(block, [k]),
-    }), { before: () => hostCheck(readSettings()) }));
+    }), { before: () => commitCheck(readSettings()) }));
   }
   const settings = readSettings();
   recheck(settings);
-  hostCheck(settings);
+  commitCheck(settings);
   if (dryRun) return { ...providerDefaults(name), ...sanitizeProvider(name, mergeProviderBlock(settings.providers, name, patch)) };
   const v = nextProviders(settings.providers, name, patch);
   if (v === undefined) delete settings.providers; else settings.providers = v;
@@ -3683,8 +3773,8 @@ export async function updateOpenRouter(patch = {}, { dryRun = false } = {}) {
 }
 
 /** Forget the Copilot sign-in (token + login). */
-export async function clearCopilotSignIn() {
-  return updateProvider('copilot', { githubToken: null, login: null });
+export async function clearCopilotSignIn({ agreedSignOut } = {}) {
+  return updateProvider('copilot', { githubToken: null, login: null }, { agreedSignOut });
 }
 
 // ── Interface mode (docs/ui-levels.md) ───────────────────────────────────────
@@ -3917,7 +4007,7 @@ function pinsMap(settings) {
   return Object.assign(Object.create(null), m && typeof m === 'object' && !Array.isArray(m) ? m : {});
 }
 
-/** The person's pinned workflow ids (Chat home quick actions), in pin order. Never set = ['wf_shape']. Never throws. */
+/** The person's pinned workflow ids (Chat home quick actions), in pin order. Never set = [] (nothing pinned). Never throws. */
 export function chatHomePinsFor(person) {
   if (homeGuarded()) return storedPins(undefined);
   return storedPins(pinsMap(readSettings())[pinsPersonKey(person)]);
@@ -3942,96 +4032,27 @@ function answererMap(settings) {
   return Object.assign(Object.create(null), m && typeof m === 'object' && !Array.isArray(m) ? m : {});
 }
 
-/** The person's profile, `{ lead }` (null when never set or unknown). `smallRuns` (the live flag) admits a Compliance
- *  lead; off, a stored one reads null. Never throws. */
-export function answererProfileFor(person, { smallRuns = false } = {}) {
+/** The person's profile, `{ lead }` (null when never set or unknown; a stored lead that is no lead any more reads
+ *  null). Never throws. */
+export function answererProfileFor(person) {
   if (homeGuarded()) return { lead: null };
   const lead = answererMap(readSettings())[pinsPersonKey(person)]?.lead;
-  return { lead: isAnswererLead(lead, { smallRuns }) ? lead : null };
+  return { lead: isAnswererLead(lead) ? lead : null };
 }
 
-/** Set the person's lead, keeping the record's other keys. Under `smallRuns` an explicit `null` ("No role") removes
- *  the lead. Throws { code: 'BAD_LEAD' } before any write, naming the leads `smallRuns` allows. */
-export async function setAnswererProfileFor(person, { lead } = {}, { smallRuns = false } = {}) {
-  const clear = lead === null && smallRuns === true;
-  if (!clear && !isAnswererLead(lead, { smallRuns })) throw Object.assign(new Error(`Pick one of: ${answererLeadKeys({ smallRuns }).join(', ')}`), { code: 'BAD_LEAD' });
+/** Set the person's lead, keeping the record's other keys. Throws { code: 'BAD_LEAD' } before any write, naming the
+ *  leads. */
+export async function setAnswererProfileFor(person, { lead } = {}) {
+  if (!isAnswererLead(lead)) throw Object.assign(new Error(`Pick one of: ${answererLeadKeys().join(', ')}`), { code: 'BAD_LEAD' });
   const settings = readSettings();
   const map = answererMap(settings);
   const key = pinsPersonKey(person);
   const record = map[key] && typeof map[key] === 'object' && !Array.isArray(map[key]) ? { ...map[key] } : {};
-  if (clear) delete record.lead;
-  else record.lead = lead;
+  record.lead = lead;
   map[key] = record;
   settings.answererProfiles = map;
   await persistSettings(settings);
-  return answererProfileFor(person, { smallRuns });
-}
-
-// Guide prefs (Shaper ask screens, flag shaperSmallRuns): in the person's answerer record, stored only away from their
-// defaults — `guideOn` only when false, `guideOfferSeen` and `guideRowsOpen` only when true.
-const GUIDE_PREF_KEYS = Object.freeze({ on: 'guideOn', offerSeen: 'guideOfferSeen', rowsOpen: 'guideRowsOpen' });
-
-/** The person's Guide prefs, `{ on, offerSeen, rowsOpen }` (the defaults when never set). Never throws. */
-export function guidePrefsFor(person) {
-  if (homeGuarded()) return { on: true, offerSeen: false, rowsOpen: false };
-  const record = answererMap(readSettings())[pinsPersonKey(person)];
-  const r = record && typeof record === 'object' && !Array.isArray(record) ? record : {};
-  return { on: r.guideOn !== false, offerSeen: r.guideOfferSeen === true, rowsOpen: r.guideRowsOpen === true };
-}
-
-/** A prefs patch: an object of one or more of on, offerSeen, rowsOpen, each a boolean. Throws { code: 'BAD_GUIDE_PREFS' }. */
-export function assertGuidePrefsInput(patch) {
-  const bad = () => Object.assign(new Error('Refiner preferences take on, offerSeen and rowsOpen, each true or false'), { code: 'BAD_GUIDE_PREFS' });
-  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw bad();
-  const keys = Object.keys(patch);
-  if (!keys.length) throw bad();
-  for (const k of keys) if (!Object.hasOwn(GUIDE_PREF_KEYS, k) || typeof patch[k] !== 'boolean') throw bad();
-  return Object.fromEntries(keys.map((k) => [k, patch[k]]));
-}
-
-/** Merge a prefs patch into the person's record, keeping the lead and every other key. A refusal writes nothing. */
-export async function setGuidePrefsFor(person, patch) {
-  const next = assertGuidePrefsInput(patch);
-  const settings = readSettings();
-  const map = answererMap(settings);
-  const key = pinsPersonKey(person);
-  const record = map[key] && typeof map[key] === 'object' && !Array.isArray(map[key]) ? { ...map[key] } : {};
-  for (const [k, v] of Object.entries(next)) {
-    const field = GUIDE_PREF_KEYS[k];
-    const atDefault = k === 'on' ? v === true : v === false;
-    if (atDefault) delete record[field]; else record[field] = v;
-  }
-  map[key] = record;
-  settings.answererProfiles = map;
-  await persistSettings(settings);
-  return guidePrefsFor(person);
-}
-
-// The Story's once-only sentence (flag shaperSmallRuns): `storyIntroSeen` in the person's answerer record, outside the
-// Guide prefs. Person keys claimed in this process, set before any write so two stories stored at once get one sentence.
-const storyIntroClaimed = new Set();
-
-/** True exactly once per person: when their first story is stored. Marks the record (keeping every other key). False
- *  when already marked or claimed, under the test home guard, or when the write fails (the claim is kept: at worst one
- *  sentence missed, never two). Never throws. */
-export async function claimStoryIntro(person) {
-  try {
-    if (homeGuarded()) return false;
-    const key = pinsPersonKey(person);
-    if (storyIntroClaimed.has(key)) return false;
-    storyIntroClaimed.add(key);
-    const settings = readSettings();
-    const map = answererMap(settings);
-    const record = map[key] && typeof map[key] === 'object' && !Array.isArray(map[key]) ? { ...map[key] } : {};
-    if (record.storyIntroSeen === true) return false;
-    record.storyIntroSeen = true;
-    map[key] = record;
-    settings.answererProfiles = map;
-    await persistSettings(settings);
-    return true;
-  } catch {
-    return false;
-  }
+  return answererProfileFor(person);
 }
 
 /** Local tag dimensions (Settings › Tags): used when the run target's team policy sets none. Never throws. */

@@ -20,7 +20,7 @@ const post = async (p, b) => { const r = await fetch(`${base}${p}`, { method: 'P
 const get = async (p) => { const r = await fetch(`${base}${p}`); return { status: r.status, body: await r.json() }; };
 const saveUser = async (obj) => {
   await mkdir(join(sandboxHome, '.worca-cc'), { recursive: true });
-  await writeFile(join(sandboxHome, '.worca-cc', 'settings.json'), JSON.stringify(obj));
+  await writeFile(join(sandboxHome, '.worca-cc', 'settings.json'), JSON.stringify({ chat: { replyToRuns: false }, ...obj }));   // the reply stays off
 };
 async function until(pred, ms = 60_000) {
   const t0 = Date.now();
@@ -35,6 +35,7 @@ before(async () => {
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   process.env.WORCA_MOCK = '1';
   const mod = await import('../ui/server.mjs');
+  await (await import('../src/core/settings.mjs')).setChatPrefs({ replyToRuns: false });   // no flag gates the chat's reply to a card's run: off in this HOME
   ({ runs } = mod);
   srv = mod.server;
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));

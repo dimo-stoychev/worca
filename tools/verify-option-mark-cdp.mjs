@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // tools/verify-option-mark-cdp.mjs — headless-Chrome proof of the pick-one option mark (`.qopt::before`), seeded data
 // only on the mock engine. In light and dark at 1280px it opens one card of every tile user: the chat question card (a
-// marked run's stop on the Chat feature card), the Runs page's Clarify questions (a mock run waiting at Clarify), a
-// Requirements question round, the Shaper role rows' conflict card (a plan ask) and the Design sound card. Each card is
+// mock run waiting at Clarify, its question as its own card in the chat that tracks it), the Runs page's Clarify questions (another
+// mock run waiting at Clarify), a Requirements question round and the Design sound card. Each card is
 // captured as it opens and after a pick: every mark is a 16×16 circle, a picked one is an ink ring with an ink fill
 // inside its padding, an unpicked one has no fill, no row changes height and exactly the clicked tile of its group is
 // picked. PNGs and a JSON log go to SHOTS_DIR.
@@ -51,7 +51,7 @@ process.env.HOME = home; process.env.USERPROFILE = home;
 process.env.WORCA_HOME = path.join(home, '.worca-cc');
 process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
 process.env.WORCA_MOCK = '1';
-process.env.WORCA_FLAGS = 'shaperSmallRuns,requirements,design';
+process.env.WORCA_FLAGS = 'requirements,design';
 for (const k of ['WORCA_HOST_PID', 'WORCA_HOST', 'WORCA_AGENT_USER', 'WORCA_AGENT_HOME', 'WORCA_ALLOWED_HOSTS']) delete process.env[k];
 const SHOTS = process.env.SHOTS_DIR || await mkdtemp(path.join(tmpdir(), 'worca-mark-shots-'));
 await mkdir(SHOTS, { recursive: true });
@@ -64,16 +64,9 @@ process.chdir(proj);
 const imp = (rel) => import(new URL(rel, import.meta.url).href);
 mod = await imp('../ui/server.mjs');
 const { server, runs } = mod;
-const { getDb } = await imp('../src/core/db.mjs');
 const { projectKey } = await imp('../src/core/store.mjs');
 const { addProject } = await imp('../src/core/projects.mjs');
-const { createSliceFeature, recordShapePlan } = await imp('../src/core/shape/features.mjs');
 const askStore = await imp('../src/core/ask/store.mjs');
-const { resolveGraph } = await imp('../src/core/workflows.mjs');
-const { loadAgentRegistry } = await imp('../src/core/agent-registry.mjs');
-const { buildGraphManifest } = await imp('../src/shared/graph/manifest.mjs');
-const { normalizeOutline } = await imp('../src/shared/shape/slices.mjs');
-const { gateStop } = await imp('../src/shared/shape/run-stops.mjs');
 srv = server;
 await new Promise((r, rej) => { srv.once('error', (err) => rej(new Error(`cannot listen on VERIFY_PORT ${process.env.VERIFY_PORT}: ${err.message}`))); srv.listen(Number(process.env.VERIFY_PORT || 0), '127.0.0.1', r); });
 const base = `http://127.0.0.1:${srv.address().port}`;
@@ -81,61 +74,38 @@ const post = (url, body) => fetch(`${base}${url}`, { method: 'POST', headers: { 
 const posted = async (res, what) => { const r = await res; if (!r.ok) throw new Error(`${what}: HTTP ${r.status} ${await r.text()}`); return r.json(); };
 await posted(post('/api/settings', { uiLevel: 'expert' }), 'pin the interface mode');
 await posted(post('/api/onboarding', { welcomeSeen: true, roleDefaultsNoticeSeen: true }), 'skip onboarding');
-await posted(post('/api/worca-level/ack', { what: 'welcome' }), 'acknowledge the worca level welcome');
 await addProject({ name: 'Proof', path: proj });
 const key = projectKey(proj);
-const now = new Date().toISOString();
 
-// 1. The chat question card: a feature of 2 runs whose run 2 waits on a stop, on the card of the thread that started it.
-const pipeline = (id, status, title, stats = null) => getDb().prepare(`INSERT INTO pipelines (id, project_key, target, title, status, phase,
-  cycle, started_at, updated_at, total_cost_usd, total_active_ms, branch, shape_stats) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-  .run(id, key, 'project', title, status, status, 0, now, now, 0, 0, JSON.stringify({ source: 'main', feature: `feat/${id}` }), stats ? JSON.stringify(stats) : null);
-const TITLES = ['Store saved charts', 'Check who may open a chart link'];
-const outline = normalizeOutline({ why: 'proof', leftOut: [], slices: TITLES.map((title, i) => ({ id: `s${i + 1}`, title, goal: 'g', inScope: [], outOfScope: [],
-  acceptance: ['ok'], dependsOn: i ? ['s1'] : [], estimate: 'medium', requirements: [`R-po-${i + 1}`] })) },
-{ agreed: TITLES.map((text, i) => ({ id: `R-po-${i + 1}`, text })) }).outline;
-const care = { position: 'balanced', chosenBy: 'person', worcaPick: 'balanced' };
-pipeline('ab000001', 'done', 'Charts', { smallRuns: true });
-const feature = createSliceFeature({ pipelineId: 'ab000001', projectDir: proj, title: 'Charts', outline, perspectives: ['product'], workflowId: 'wf_shape', smallRuns: true, care });
-pipeline('ab000002', 'running', 'Run 2 · Chart access');
-const ticket = getDb().prepare('SELECT ticket_id FROM shape_feature_slices WHERE feature_id = ? AND idx = 2').get(feature.id).ticket_id;
-getDb().prepare("UPDATE scheduled_runs SET status = 'fired', pipeline_id = 'ab000002' WHERE id = ?").run(ticket);
-getDb().prepare('UPDATE shape_feature_slices SET pipeline_id = ? WHERE feature_id = ? AND idx = 2').run('ab000002', feature.id);
-
-const reg = loadAgentRegistry();
-const resolved = await resolveGraph(proj, 'wf_default', reg);
-const stepper = buildGraphManifest(resolved.template, resolved.agentsByKey, { overlays: { nodes: resolved.nodes, wires: resolved.wires } });
-const { EventEmitter } = await import('node:events');
-/** A run held live in the server's runs map, waiting on `pendingQuestion`. */
-function liveRun(pipelineId, title, pendingQuestion, runShape = null) {
-  const orch = new EventEmitter();
-  orch.state = { id: pipelineId, status: 'running', title, projectDir: proj, stepper, steps: [], active: [], tokens: {}, wireDeliveries: {},
-    warnings: [], endReached: false, shaping: {} };
-  orch.getState = () => orch.state;
-  if (runShape) orch.runShape = runShape;
-  for (const m of ['answer', 'pause', 'stop']) orch[m] = () => true;
-  const id = `run-${pipelineId}`;
-  runs.set(id, { id, kind: 'run', pipelineId, status: 'running', events: [], pendingQuestion, projectDir: proj, startedAt: Date.now(), orch, title, tags: [] });
-  return id;
+/** A real mock run, which waits at Clarify. */
+async function clarifyRun(prompt) {
+  const r = await posted(post('/api/run', { projectDir: proj, prompt, workflowId: 'wf_default' }), 'start the mock run');
+  const end = Date.now() + 60_000;
+  while (runs.get(r.runId)?.pendingQuestion?.questions === undefined) {
+    if (Date.now() > end) throw new Error(`the mock run never reached Clarify (${JSON.stringify(runs.get(r.runId)?.pendingQuestion)})`);
+    await sleep(200);
+  }
+  return r;
 }
-const ISSUES = [{ severity: 'major', title: 'A chart link opens for a visitor who is not a member' }];
-liveRun('ab000002', 'Run 2 · Chart access', { id: 'gate-w9-3', kind: 'gate', nodeId: 'n_review', executionId: 'x:n_review:3', issues: ISSUES,
-  stop: gateStop({ run: 2, issues: ISSUES, fixCycles: 3, nodeId: 'n_review' }) }, { slice: { feature: feature.id, index: 2 } });
+
+// 1. The chat question card: a mock run waiting at Clarify, tracked by a chat, and its question as its own card there
+// (the row the server posts when a followed run asks, ui/routes/chat/run-events.mjs postQuestionCard).
+const tracked = await clarifyRun('Add a saved charts list');
+const trackedPipeline = runs.get(tracked.runId).pipelineId;
+const trackedQuestion = runs.get(tracked.runId).pendingQuestion;
 const thread = askStore.createThread({ title: 'Charts' });
 const cardId = askStore.newAskId('card');
-askStore.appendMessage(thread.id, { role: 'user', text: 'Plan charts in small runs' });
-askStore.appendMessage(thread.id, { role: 'assistant', status: 'done', text: 'Here is the feature:',
-  blocks: [{ kind: 'card', id: cardId, state: 'tracked', card: { type: 'progress', pipelineId: 'ab000001', runId: 'run-ab000001', projectKey: key, title: 'Charts', status: 'done' } }] });
-askStore.linkRun(thread.id, { runId: 'run-ab000001', cardId, pipelineId: 'ab000001', status: 'done' });
-recordShapePlan({ threadId: thread.id, cardId, title: 'Charts' });
+askStore.appendMessage(thread.id, { role: 'user', text: 'Add a saved charts list' });
+askStore.appendMessage(thread.id, { role: 'assistant', status: 'done', text: 'Here is the run:',
+  blocks: [{ kind: 'card', id: cardId, state: 'tracked', card: { type: 'progress', pipelineId: trackedPipeline, runId: tracked.runId, projectKey: key, title: 'Charts', status: 'running' } }] });
+askStore.linkRun(thread.id, { runId: tracked.runId, cardId, pipelineId: trackedPipeline, status: 'running' });
+askStore.appendMessage(thread.id, { role: 'assistant', status: 'done', text: '',
+  blocks: [{ kind: 'card', id: askStore.newAskId('card'), state: 'proposed',
+    card: { type: 'run-question', run: trackedPipeline, runId: tracked.runId, questionId: String(trackedQuestion.id ?? ''), step: 'Clarify',
+      questionKind: 'question', summary: 'Clarify asks' } }] });
 
 // 2. The Runs page's Clarify questions: a real mock run, which waits at Clarify.
-const started = await posted(post('/api/run', { projectDir: proj, prompt: 'Add a saved charts page', workflowId: 'wf_default' }), 'start the mock run');
-{ const end = Date.now() + 60_000;
-  while (runs.get(started.runId)?.pendingQuestion?.questions === undefined) {
-    if (Date.now() > end) throw new Error(`the mock run never reached Clarify (${JSON.stringify(runs.get(started.runId)?.pendingQuestion)})`);
-    await sleep(200);
-  } }
+const started = await clarifyRun('Add a saved charts page');
 
 // 3. A Requirements question round: a new feature, whose first mock round asks two questions.
 const req = await posted(post('/api/requirements', { scopeType: 'project', scopeKey: key, title: 'Cancel an order', description: 'Customers cancel before it ships' }), 'start the requirements feature');
@@ -145,25 +115,14 @@ const req = await posted(post('/api/requirements', { scopeType: 'project', scope
     await sleep(300);
   } }
 
-// 4. The Shaper role rows: a plan ask whose last review round holds a conflict.
-const finding = (id) => ({ id, severity: 'major', title: id, section: 'Rollout', fix: `fix ${id}`, status: 'disputed', reason: 'conflict, left to the person' });
-const role = (k, label, findings) => ({ key: k, label, skipped: false, checklist: [], findings });
-const roleReviews = { rounds: [{ pass: 1, round: 1, plan: 'p', roles: [role('security', 'Security', [finding('security-1-1')]), role('ux', 'UX', [finding('ux-1-1')])],
-  conflicts: [{ id: 'conflict-1', findings: ['security-1-1', 'ux-1-1'], roles: ['security', 'ux'], section: 'Rollout',
-    question: 'Roll out behind a flag, or to everyone?', options: ['Behind a flag', 'To everyone'] }] }] };
-pipeline('ac000001', 'running', 'Saved charts rollout');
-const PLAN_RUN = liveRun('ac000001', 'Saved charts rollout', { id: 'plan-n_refine-1', kind: 'plan', nodeId: 'n_refine', executionId: 'x:n_refine:1',
-  plan: { nodeId: 'n_refine', port: 'plan', file: 'plan.md', round: 1, revisable: true, check: null, perspectives: ['security', 'ux'], roleReviews } });
-
-// 5. The Design sound card, opened by the video design's gear (no model turn).
+// 4. The Design sound card, opened by the video design's gear (no model turn).
 const design = await posted(post('/api/design', { kind: 'video', title: 'Kiln' }), 'create the video design');
 const sound = await posted(post(`/api/design/${design.design.id}/sound/ask`, {}), 'open the sound card');
 
 const CARDS = [
-  { user: 'chat-question', hash: `#chat/${thread.id}`, tiles: '.chat-rc .qpanel .qopt' },
+  { user: 'chat-question', hash: `#chat/${thread.id}`, tiles: '.chat-run-q .qpanel .qopt' },
   { user: 'runs-clarify', hash: `#running/${started.runId}`, tiles: '#run-detail .qpanel .qopt' },
   { user: 'requirements-round', hash: `#requirements/feature/${req.feature.seq}`, tiles: '#requirements-host .qpanel .qopt' },
-  { user: 'shaper-role-rows', hash: `#running/${PLAN_RUN}`, tiles: '#run-detail .qpanel .plan-decision button.qopt' },
   { user: 'design-sound', hash: `#chat/${design.threadId}`, tiles: `.dsc-card-host[data-design-card="${sound.cardId}"] section.chat-q:not(.is-answered) .qopt` },
 ];
 log(`server ${base} · ${CARDS.length} cards seeded`);

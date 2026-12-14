@@ -9,7 +9,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { checkRows } from './helpers/rows.mjs';
-import { seedPipeline, seedWorkspacePipeline } from './helpers/db-seed.mjs';
+import { seedPipeline, seedWorkspacePipeline, seedPipelineRow } from './helpers/db-seed.mjs';
 import { createAskTools, AskToolError, splitUnifiedDiff, sliceBytes, isByteArtifact } from '../src/core/ask/tools.mjs';
 import { isSecretPath as isProtectedBasename } from '../src/core/secret-paths.mjs';
 import { viewerKindFor, BINARY_KINDS } from '../src/shared/artifact-kinds.mjs';
@@ -390,6 +390,11 @@ const fake = {
 };
 const tools = createAskTools(fake);
 
+test('propose_run asks for a run title of at most 5 words', () => {
+  const title = tools.list().find((d) => d.name === 'propose_run').inputSchema.properties.title.description;
+  assert.match(title, /at most 5 words/);
+});
+
 test('propose_run explains the "Chat runs: source branch" modes and says to ask the user for the branch', () => {
   const def = tools.list().find((d) => d.name === 'propose_run');
   const text = `${def.description} ${def.inputSchema.properties.sourceBranch.description}`;
@@ -397,6 +402,18 @@ test('propose_run explains the "Chat runs: source branch" modes and says to ask 
   assert.match(text, /ask the user which branch/i);
   assert.match(text, /Chat decides = you may choose a branch/);
   assert.match(def.description, /only when the source branch line of the context says Chat decides/);
+});
+
+test('propose_run lists plan with its description', () => {
+  const schema = tools.list().find((d) => d.name === 'propose_run').inputSchema;
+  assert.deepEqual(schema.properties.plan, { type: 'object', additionalProperties: true,
+    description: 'a plan to build as written, instead of planning again: {artifact: {run, path}, files?} is a file another run left '
+      + '(list_run_artifacts names its path; files are names of that run\'s attached files that go with it, at most 8), {file} is a path '
+      + 'inside the project, {text} is the plan itself (at most 32000 characters). Give brief only as a short request beside it, or \'\'. '
+      + 'The workflow must take a plan (its catalog line says "takes a plan") or be wf_auto.' });
+  const keys = Object.keys(schema.properties);
+  assert.equal(keys[keys.indexOf('source') + 1], 'plan', 'beside source, the other task that is not a brief');
+  assert.deepEqual(schema.required, ['brief'], 'brief may be \'\' beside a plan; it stays required');
 });
 
 test('propose_run says the source-branch setting is the project\'s, set in its Settings › Chat', () => {
@@ -427,22 +444,43 @@ test('list(): forty-five tools with JSON-Schema inputs', () => {
   assert.deepEqual(tools.list().find((d) => d.name === 'propose_run').inputSchema.required, ['brief']);
 });
 
-test('Shaper tools: listed only with chatActions and a followed thread; the child\'s refusal is the model\'s result', async () => {
-  const { PERSPECTIVE_KEYS } = await import('../src/shared/shape/perspectives.mjs');
+test('call() reads deps.turnOrigin: run-event checks the allow list, any other origin does not', async () => {
+  const { runEventToolDeps, RUN_EVENT_NOT_APPLIED } = await import('../src/core/ask/run-events.mjs');
+  const UUID = '0b3c1a2e-4f5d-4e6a-8b7c-9d0e1f2a3b4c';
+  const woken = createAskTools({ ...fake, turnOrigin: 'run-event', ...runEventToolDeps() });
+  assert.deepEqual(woken.list(), tools.list(), 'the tool list does not change, so the cached prompt does not');
+  assert.deepEqual(await woken.call('list_projects', {}), await tools.call('list_projects', {}), 'an allowed tool answers as today');
+  await assert.rejects(woken.call('track_run', { id: UUID }), (err) => err instanceof AskToolError && err.message === RUN_EVENT_NOT_APPLIED);
+  await assert.rejects(woken.call('track_run', 'not an object'), (err) => err.message === RUN_EVENT_NOT_APPLIED, 'refused before the input is read');
+  for (const turnOrigin of ['person', 'event']) {
+    const t = createAskTools({ ...fake, turnOrigin, ...runEventToolDeps() });
+    assert.deepEqual(await t.call('track_run', { id: UUID }), { ok: true, tracked: { id: UUID, resolved: false } }, `${turnOrigin}: as today`);
+  }
+});
+
+test('propose_changes is listed when the chat follows a run, with no perspectiveKeys, and not when it follows none; route_message and change_requirement are in no tool list', async () => {
   const seen = [];
-  const shapeTools = (follows, verdict) => ({ follows: () => follows, check: (kind, input) => { seen.push([kind, input]); return verdict; } });
-  const on = { perspectiveKeys: PERSPECTIVE_KEYS, chatActions: {} };
-  const names = (deps) => createAskTools({ ...fake, ...deps }).list().map((d) => d.name).filter((n) => n === 'propose_changes' || n === 'route_message');
-  assert.deepEqual(names({ ...on, shapeTools: shapeTools(true, { ok: true }) }), ['propose_changes', 'route_message']);
-  assert.deepEqual(names({ ...on, shapeTools: shapeTools(false, { ok: true }) }), [], 'a thread that follows nothing');
-  assert.deepEqual(names({ perspectiveKeys: PERSPECTIVE_KEYS, shapeTools: shapeTools(true, { ok: true }) }), [], 'no chatActions bundle');
+  // The plain bundle (run-changes-deps.mjs, plan 08 D18): its check takes the input alone.
+  const runChanges = (follows, verdict) => ({ follows: () => follows, check: (...args) => { seen.push(args); return verdict; } });
+  const on = { chatActions: {} };
+  const names = (deps) => createAskTools({ ...fake, ...deps }).list().map((d) => d.name).filter((n) => ['propose_changes', 'route_message', 'change_requirement'].includes(n));
+  assert.deepEqual(names({ ...on, runChanges: runChanges(true, { ok: true }) }), ['propose_changes']);
+  assert.deepEqual(names({ ...on, runChanges: { ...runChanges(true, { ok: true }), smallRuns: true } }), ['propose_changes'], 'no change_requirement, whatever the bundle says');
+  assert.deepEqual(names({ ...on, runChanges: runChanges(false, { ok: true }) }), [], 'a thread that follows nothing');
+  assert.deepEqual(names({ runChanges: runChanges(true, { ok: true }) }), [], 'no chatActions bundle');
+  const def = createAskTools({ ...fake, ...on, runChanges: runChanges(true, { ok: true }) }).list().find((d) => d.name === 'propose_changes');
+  assert.equal(def.description, 'When the user asks to change the work of a finished run this chat follows, put a Changes card in the chat. worca picks where it lands: a new round on the same branch (and the same pull request), or a follow-up run from the base once merged. Nothing starts until the user presses the card\'s button. Never for a question, a summary or thanks. Returns {ok:true} or {ok:false, error} saying why not. Only from your own turn.');
+  assert.equal(def.inputSchema.properties.pipelineId.description, 'the run (8-hex id) this chat follows');
   await assert.rejects(createAskTools({ ...fake, ...on }).call('propose_changes', { pipelineId: 'aaaa0001', request: 'x' }), /propose_changes: unavailable/);
-  const ok = await createAskTools({ ...fake, ...on, shapeTools: shapeTools(true, { ok: true }) }).call('propose_changes', { pipelineId: 'aaaa0001', request: 'make it blue' });
+  for (const n of ['route_message', 'change_requirement']) {
+    await assert.rejects(createAskTools({ ...fake, ...on, runChanges: { ...runChanges(true, { ok: true }), smallRuns: true } }).call(n, {}), new RegExp(`unknown tool: ${n}`));
+  }
+  const ok = await createAskTools({ ...fake, ...on, runChanges: runChanges(true, { ok: true }) }).call('propose_changes', { pipelineId: 'aaaa0001', request: 'make it blue' });
   assert.deepEqual([ok.ok, ok.requested], [true, { kind: 'changes', pipelineId: 'aaaa0001', request: 'make it blue' }]);
-  const no = await createAskTools({ ...fake, ...on, shapeTools: shapeTools(true, { ok: false, error: 'the run is still going' }) })
-    .call('route_message', { featureId: 'f1', text: 'x', guess: 'add', reason: 'r' });
+  const no = await createAskTools({ ...fake, ...on, runChanges: runChanges(true, { ok: false, error: 'the run is still going' }) })
+    .call('propose_changes', { pipelineId: 'aaaa0001', request: 'x' });
   assert.deepEqual(no, { ok: false, error: 'the run is still going' });
-  assert.deepEqual(seen.at(-1), ['route', { featureId: 'f1', text: 'x', guess: 'add', reason: 'r' }]);
+  assert.deepEqual(seen.at(-1), [{ pipelineId: 'aaaa0001', request: 'x' }]);
 });
 
 test('list_projects / list_workflows come from the shared catalog', async () => {
@@ -529,6 +567,8 @@ test('track_run: resolves an 8-hex id like get_run (pinned scope first), passes 
   const uuid = await tools.call('track_run', { id: '0f6e5d4c-1b2a-4c3d-8e9f-0a1b2c3d4e5f' });
   assert.deepEqual(uuid, { ok: true, tracked: { id: '0f6e5d4c-1b2a-4c3d-8e9f-0a1b2c3d4e5f', resolved: false } });
   assert.deepEqual(tools.list().find((d) => d.name === 'track_run').inputSchema.required, ['id']);
+  // Chat flow C18: the run's line and its card beside the chat, not the large live card.
+  assert.equal(tools.list().find((d) => d.name === 'track_run').description, 'Follow a run in this chat: puts the run\'s line into your reply and its card beside the chat (where it is, who works and on what, what it waits for), kept current while the user watches. Works for running, paused and finished runs. id is the run\'s 8-hex id; the app\'s live run id also works. Call it once per run per reply, only from your own turn.');
 });
 
 test('get_run_diff: protected basenames dropped, redaction, path filter, paging, archived/missing', async () => {
@@ -842,6 +882,26 @@ test('defaultToolDeps.listAttachments: thread-scoped, empty without a thread, []
       }
     } },
   ]);
+});
+
+test('chat flow C3: defaultToolDeps fails closed: an unreadable chat-app binding counts as bound, an unreadable chat as outside', async () => {
+  const card = { target: 'project', projectKey: 'demo-00000001', projectDir: '/p/demo', workflowId: 'wf_default' };
+  const t = createThread();
+  const prev = process.env.WORCA_HOME;
+  const blocked = join(tmpDir('worca-ask-verdict-'), 'not-a-dir');
+  writeFileSync(blocked, 'x');   // getDb() mkdirSync's the home first: a FILE there throws
+  const broken = (fn) => {
+    closeDb();
+    process.env.WORCA_HOME = blocked;
+    try { return fn(); } finally { process.env.WORCA_HOME = prev; closeDb(); }
+  };
+  const bound = broken(() => defaultToolDeps({ threadId: t.id }));
+  assert.equal(bound.channelBound, true);
+  assert.deepEqual(bound.startVerdict({ card, input: {}, origin: 'person' }), { start: 'card', code: 'channel', why: '' });
+  const deps = defaultToolDeps({ threadId: t.id });
+  assert.equal(deps.channelBound, false, 'precondition: read while the store opens');
+  assert.deepEqual(broken(() => deps.startVerdict({ card, input: {}, origin: 'person' })),
+    { start: 'card', code: 'outside', why: 'This chat read a web page or another outside source, so it asks first.' });
 });
 
 test('propose_run refuses commentIds from another project and says so', async () => {
@@ -1372,47 +1432,33 @@ test('isByteArtifact agrees with the shared artifact-kind table', () => {
   assert.equal(isByteArtifact('shots/S01.PNG'), true, 'the extension match is case-insensitive');
 });
 
-// ── Shape it first (spec D9, D12): propose_run's shape/assess fields ride the injected gate ──
-
-test('propose_run: shape and assess exist only with the perspective keys', async () => {
-  const { PERSPECTIVE_KEYS } = await import('../src/shared/shape/perspectives.mjs');
+test('propose_run has no shape and no assess, and pr describes no slices', async () => {
+  const { PERSPECTIVES } = await import('../src/shared/review/perspectives.mjs');
+  const PERSPECTIVE_KEYS = PERSPECTIVES.map((p) => p.key);
   const schemaOf = (deps) => createAskTools({ ...fake, ...deps }).list().find((d) => d.name === 'propose_run').inputSchema;
   const today = schemaOf({});
-  assert.deepEqual(Object.keys(today.properties), ['projectKey', 'workspaceId', 'noProject', 'workflowId', 'presetId', 'brief', 'source', 'title', 'guardrailsId', 'tags', 'memoryScope',
+  assert.deepEqual(Object.keys(today.properties), ['projectKey', 'workspaceId', 'noProject', 'workflowId', 'presetId', 'brief', 'source', 'plan', 'title', 'guardrailsId', 'tags', 'memoryScope',
     'engine', 'execEnv', 'sourceBranch', 'featureBranch', 'sameAsSource', 'note', 'nodes', 'attachmentIds', 'sourceBranchByKey', 'commentIds', 'pr',
-    'when', 'every', 'until', 'count', 'overlap', 'maxFailures', 'after', 'afterPolicy', 'sourceFromPrevious'], 'no deps: today\'s schema');
+    'when', 'every', 'until', 'count', 'overlap', 'maxFailures', 'after', 'afterPolicy', 'sourceFromPrevious', 'replaces', 'size', 'confirm'], 'the schema');
   assert.deepEqual(today.required, ['brief']);
-  await checkRows([
-    { name: 'empty perspectiveKeys: no shape fields', run: () => {
-      assert.deepEqual(schemaOf({ perspectiveKeys: [] }), today);
-    } },
-    { name: 'with perspectiveKeys: shape and assess, required unchanged', run: () => {
-      const s = schemaOf({ perspectiveKeys: PERSPECTIVE_KEYS });
-      assert.deepEqual(s.required, ['brief']);
-      assert.equal(s.additionalProperties, false);
-      const keys = Object.keys(s.properties);
-      assert.deepEqual(keys.slice(keys.indexOf('commentIds'), keys.indexOf('commentIds') + 3), ['commentIds', 'shape', 'assess'], 'right after commentIds');
-      assert.equal(s.properties.shape.additionalProperties, false);
-      assert.deepEqual(s.properties.shape.properties.perspectives.items.enum, [...PERSPECTIVE_KEYS]);
-      assert.deepEqual(s.properties.shape.properties.slices.enum, ['auto', 'off']);
-      assert.match(s.properties.shape.properties.slices.description, /2–5 sequential slices/);
-      assert.doesNotMatch(s.properties.shape.properties.slices.description, /not available yet/);
-      assert.match(s.properties.assess.description, /on every coding run; on a shaped run only `size` is read/);
-      assert.equal(s.properties.assess.additionalProperties, false);
-      assert.deepEqual(s.properties.assess.required, ['size', 'openDecisions']);
-      assert.deepEqual(s.properties.assess.properties.size.enum, ['small', 'medium', 'large']);
-      assert.equal(s.properties.assess.properties.openDecisions.maxItems, 6);
-      assert.deepEqual(s.properties.assess.properties.perspectives.items.enum, [...PERSPECTIVE_KEYS]);
-      assert.equal(s.properties.assess.properties.runAsIs.type, 'boolean');
-      assert.match(s.properties.assess.properties.runAsIs.description, /just run it/);
-    } },
-    { name: 'defaultToolDeps carries the perspective keys', run: () => {
-      const d = defaultToolDeps({ threadId: null });
-      assert.ok(Array.isArray(d.perspectiveKeys) && d.perspectiveKeys.length > 0);
-          assert.ok(Array.isArray(d.perspectiveKeys) && d.perspectiveKeys.length > 0);
-      assert.deepEqual([...d.perspectiveKeys], [...PERSPECTIVE_KEYS]);
-    } },
-  ]);
+  assert.equal(today.additionalProperties, false);
+  // Chat flow C13: the counts, refused past their limits (the tool child imports nothing: the numbers are pinned here).
+  const { TASK_SIZE_LIMITS } = await import('../src/shared/task-size.mjs');
+  const size = today.properties.size;
+  assert.deepEqual([size.type, size.additionalProperties, size.required], ['object', false, ['parts', 'areas', 'unknowns', 'risk']]);
+  assert.deepEqual(Object.keys(size.properties), ['parts', 'areas', 'unknowns', 'risk', 'person']);
+  assert.deepEqual([size.properties.parts.minimum, size.properties.parts.maximum, size.properties.areas.minimum, size.properties.areas.maximum],
+    [1, TASK_SIZE_LIMITS.parts, 1, TASK_SIZE_LIMITS.areas]);
+  assert.deepEqual([size.properties.unknowns.enum, size.properties.risk.enum, size.properties.person.enum], [['none', 'some', 'many'], ['low', 'high'], ['plan', 'run']]);
+  for (const deps of [{}, { perspectiveKeys: PERSPECTIVE_KEYS }, { perspectiveKeys: [] }]) {
+    const s = schemaOf(deps);
+    assert.equal('shape' in s.properties, false);
+    assert.equal('assess' in s.properties, false);
+    assert.deepEqual(s, today, 'perspective keys change nothing');
+  }
+  assert.deepEqual(Object.keys(today.properties.pr.properties), ['open']);
+  assert.doesNotMatch(today.properties.pr.description, /slices|Shaper/);
+  assert.equal('perspectiveKeys' in defaultToolDeps({ threadId: null }), false, 'defaultToolDeps adds no perspective keys');
 });
 
 test('an Ask chat with a composer bundle lists the drafts and the graph proposal right after its other tools — never the canvas tools', () => {
@@ -1532,34 +1578,139 @@ test('read_attachment: a generic binary returns a path on Claude, and neither a 
   assert.match(l.note, /not an image or a PDF/);
 });
 
-test('Small runs C4: change_requirement is listed only with the small-runs bundle key; the flag-off list is unchanged', async () => {
-  const { PERSPECTIVE_KEYS } = await import('../src/shared/shape/perspectives.mjs');
-  const seen = [];
-  const st = (extra) => ({ follows: () => true, check: (kind, input) => { seen.push([kind, input]); return { ok: true }; }, ...extra });
-  const on = { perspectiveKeys: PERSPECTIVE_KEYS, chatActions: {} };
-  const names = (deps) => createAskTools({ ...fake, ...deps }).list().map((d) => d.name).filter((n) => ['propose_changes', 'route_message', 'change_requirement'].includes(n));
-  assert.deepEqual(names({ ...on, shapeTools: st({}) }), ['propose_changes', 'route_message'], 'flag off: as before');
-  assert.deepEqual(names({ ...on, shapeTools: st({ smallRuns: true }) }), ['propose_changes', 'route_message', 'change_requirement']);
-  await assert.rejects(createAskTools({ ...fake, ...on, shapeTools: st({}) }).call('change_requirement', { featureId: 'f1', requirement: 'R-po-1', text: 'x', reason: 'r' }),
-    /change_requirement: unavailable/);
-  const ok = await createAskTools({ ...fake, ...on, shapeTools: st({ smallRuns: true }) })
-    .call('change_requirement', { featureId: 'f1', requirement: 'R-po-1', text: 'retry once', reason: 'r' });
-  assert.deepEqual([ok.ok, ok.requested], [true, { kind: 'requirement', featureId: 'f1', requirement: 'R-po-1', text: 'retry once', reason: 'r' }]);
-  assert.deepEqual(seen.at(-1), ['requirement', { featureId: 'f1', requirement: 'R-po-1', text: 'retry once', reason: 'r' }]);
+test('05-1 propose_run: replaces is checked in the child with C3\'s words; guardrailsId and note say when to give them', async () => {
+  const { REPLACES_ERRORS } = await import('../src/core/ask/proposal-check.mjs');
+  const def = createAskTools(fake).list().find((d) => d.name === 'propose_run');
+  assert.equal(def.inputSchema.properties.replaces.description, 'the card id (card_…) of your own open proposal in this chat that this one revises: that card steps back');
+  assert.equal(def.inputSchema.properties.guardrailsId.description, 'guardrail set id, only when the user names one; omitted, the run takes the install\'s default');
+  assert.equal(def.inputSchema.properties.note.description, 'one line shown on the card, only when it adds what the card does not already show (≤ 200 chars)');
+  assert.match(def.description, /Leave guardrailsId out unless the user names a set; "permissive" is not allowed\./);
+  assert.doesNotMatch(def.description, /defaults to "normal"/);
+  await checkRows([
+    { name: 'a refused replaces answers {ok:false} with the dep\'s words and never reaches the validator', run: async () => {
+      const seen = [];
+      let validated = 0;
+      const t = createAskTools({ ...fake, validateProposal: async (i) => { validated += 1; return { ok: true, card: { echoed: i } }; },
+        replacesCheck: async (input) => { seen.push(input.replaces); return REPLACES_ERRORS.state(input.replaces, 'started'); } });
+      assert.deepEqual(await t.call('propose_run', { brief: 'x', replaces: 'card_0000beef' }),
+        { ok: false, errors: ['replaces: card_0000beef is started; propose without replaces'] });
+      assert.deepEqual([seen, validated], [['card_0000beef'], 0]);
+      assert.equal((await t.call('propose_run', { brief: 'x' })).ok, true, 'no replaces: the dep is not asked');
+      assert.deepEqual(seen, ['card_0000beef']);
+    } },
+    { name: 'a replaces the dep accepts goes on to the validator', run: async () => {
+      const t = createAskTools({ ...fake, replacesCheck: async () => null });
+      assert.equal((await t.call('propose_run', { brief: 'x', replaces: 'card_0000beef' })).ok, true);
+    } },
+    { name: 'the scope is checked first', run: async () => {
+      let asked = 0;
+      const t = createAskTools({ ...fake, pinnedScope: () => ({ projectKey: 'demo-00000001' }), replacesCheck: async () => { asked += 1; return null; } });
+      assert.equal((await t.call('propose_run', { brief: 'x', projectKey: 'other-00000003', replaces: 'card_0000beef' })).ok, false);
+      assert.equal(asked, 0);
+    } },
+    { name: 'defaultToolDeps.replacesCheck reads this thread\'s cards', run: async () => {
+      assert.equal(typeof defaultToolDeps({ threadId: null }).replacesCheck, 'function');
+      const th = createThread();
+      appendMessage(th.id, { role: 'assistant', text: 'here', status: 'done', blocks: [
+        { kind: 'card', id: 'card_0000beef', state: 'proposed', card: { target: 'project', projectKey: 'demo-00000001', brief: 'x' } },
+        { kind: 'card', id: 'card_00057a27', state: 'started', runId: 'r', card: { target: 'project', projectKey: 'demo-00000001', brief: 'x' } }] });
+      const check = defaultToolDeps({ threadId: th.id }).replacesCheck;
+      assert.equal(await check({ replaces: 'card_0000beef' }), null);
+      assert.equal(await check({ replaces: 'card_00057a27' }), REPLACES_ERRORS.state('card_00057a27', 'started'));
+      assert.equal(await check({ replaces: 'card_0000f00d' }), REPLACES_ERRORS.notYours('card_0000f00d'));
+      assert.equal(await check({ replaces: 'nope' }), REPLACES_ERRORS.badId);
+      assert.equal(await defaultToolDeps({ threadId: createThread().id }).replacesCheck({ replaces: 'card_0000beef' }), REPLACES_ERRORS.notYours('card_0000beef'), 'another chat\'s card');
+    } },
+  ]);
 });
 
-// "Plan it first?" (shape-choice.mjs): ask_question in a browser chat is a second listing variant.
-test('ask_question: browser variant only with shapeChoice plus shape fields and no composer; the channel variant is untouched', async () => {
-  const { PERSPECTIVE_KEYS } = await import('../src/shared/shape/perspectives.mjs');
-  const names = (deps) => createAskTools({ limits: ASK_LIMITS, ...deps }).list().filter((d) => d.name === 'ask_question');
-  const gate = { gate: () => ({ kind: 'mint' }), validateQuestion: () => ({ ok: true, card: {} }) };
-  assert.equal(names({}).length, 0);
-  assert.equal(names({ shapeChoice: gate }).length, 0, 'no shape fields: not listed');
-  assert.equal(names({ shapeChoice: gate, perspectiveKeys: [...PERSPECTIVE_KEYS], askMode: 'composer' }).length, 0, 'not on a composer');
-  const [browser] = names({ shapeChoice: gate, perspectiveKeys: [...PERSPECTIVE_KEYS] });
-  assert.match(browser.description, /"plan it first\?" question/);
-  assert.deepEqual(Object.keys(browser.inputSchema.properties), ['answer', 'question', 'heading', 'why', 'options']);
-  const [channel] = names({ chatQuestions: { validate: () => ({ ok: true }) }, shapeChoice: gate, perspectiveKeys: [...PERSPECTIVE_KEYS] });
-  assert.match(channel.description, /chat-channel conversation/);
-  assert.deepEqual(Object.keys(channel.inputSchema.properties), ['answer', 'question', 'options', 'placeholder']);
+test('get_schedule: a run sequence member shows after.policy hold, and the tool says what hold means (04-1a Δ6)', async () => {
+  const held = { id: '22222222-3333-4444-5555-666666666666', kind: 'once', scheduleId: null, title: 'Invites', projectKey: 'demo-00000001', workspaceId: null,
+    runAt: '9999-12-31T00:00:00.000Z', status: 'scheduled', after: { kind: 'ticket', id: '11111111-2222-3333-4444-555555555555', policy: 'hold' },
+    sourceFromPrevious: true, failReason: null, pipelineId: null, attempts: 0, ifMissed: 'run', graceMin: 360, summary: null };
+  const t = createAskTools({ ...fake, schedules: { get: (id) => (id === held.id ? { kind: 'once', item: held, history: [], notifications: [] } : null), timeZone: () => 'UTC', when: (iso) => iso } });
+  const got = await t.call('get_schedule', { id: held.id });
+  assert.deepEqual(got.after, { kind: 'ticket', id: held.after.id, policy: 'hold' });
+  assert.equal(got.when, 'after another run');
+  const def = t.list().find((d) => d.name === 'get_schedule');
+  assert.match(def.description, /hold \(a run of a run sequence: it waits while the run before it failed or stopped, and only its sequence changes it\)/);
+});
+
+test('chat flow C3: propose_run says Worca starts it by itself or makes a card, takes confirm, and its answer carries start', async () => {
+  const asked = [];
+  let verdict = { start: 'now' };
+  const deps = { ...fake, turnOrigin: 'person', startVerdict: (a) => { asked.push(a); return verdict; },
+    validateProposal: async (input) => (input.brief === 'bad' ? { ok: false, errors: ['nope'] } : { ok: true, card: { brief: input.brief } }) };
+  const t = createAskTools(deps);
+  const def = t.list().find((d) => d.name === 'propose_run');
+  assert.ok(def.description.startsWith('Propose a pipeline run. Worca starts it by itself when the person asked for the work in their message (the answer says start "now"); otherwise it becomes a card the person starts (start "card", with why). Exactly one of projectKey'), def.description);
+  assert.ok(!def.description.includes('for the user to confirm'), 'no click is assumed');
+  assert.ok(def.description.includes('Returns {ok:true, card, start} or {ok:false, errors}'));
+  assert.equal(def.inputSchema.properties.confirm.type, 'string');
+  // C3's sentence, then the form and where the cases live: no narrower list of its own (rule 3 holds the whole list).
+  assert.equal(def.inputSchema.properties.confirm.description,
+    'Say why the person must see the card before anything runs. One line, at most 120 characters, shown on the card; rule 3 says when to pass it');
+  assert.ok(def.inputSchema.properties.commentIds.description.includes('once the run actually starts'));
+  assert.ok(!def.inputSchema.properties.commentIds.description.includes('confirms the card'));
+  assert.ok(def.inputSchema.properties.attachmentIds.description.includes('when it starts'));
+  assert.ok(!def.inputSchema.properties.attachmentIds.description.includes('when the user starts it'));
+  assert.deepEqual(await t.call('propose_run', { projectKey: 'demo-00000001', brief: 'b' }), { ok: true, card: { brief: 'b' }, start: 'now' });
+  assert.deepEqual(asked[0], { card: { brief: 'b' }, input: { projectKey: 'demo-00000001', brief: 'b' }, origin: 'person' });
+  verdict = { start: 'card', code: 'outside', why: 'This chat read a web page or another outside source, so it asks first.' };
+  deps.turnOrigin = 'event';   // read at the call: mcp-stdio.mjs sets it after the tools are built
+  assert.deepEqual(await t.call('propose_run', { projectKey: 'demo-00000001', brief: 'b' }),
+    { ok: true, card: { brief: 'b' }, start: 'card', why: 'This chat read a web page or another outside source, so it asks first.' });
+  assert.equal(asked[1].origin, 'event');
+  verdict = { start: 'card', code: 'setting', why: '' };
+  assert.deepEqual(await t.call('propose_run', { projectKey: 'demo-00000001', brief: 'b' }), { ok: true, card: { brief: 'b' }, start: 'card', why: '' });
+  assert.deepEqual(await t.call('propose_run', { projectKey: 'demo-00000001', brief: 'bad' }), { ok: false, errors: ['nope'] });
+  assert.equal(asked.length, 3, 'a refusal asks no verdict');
+  // A verdict that throws keeps the plain answer: the parent decides anyway.
+  const t2 = createAskTools({ ...deps, startVerdict: () => { throw new Error('db gone'); } });
+  assert.deepEqual(await t2.call('propose_run', { projectKey: 'demo-00000001', brief: 'b' }), { ok: true, card: { brief: 'b' } });
+});
+
+test('chat flow C3: defaultToolDeps builds startVerdict from the setting, the channel and the chat\'s mark', async () => {
+  const settings = await import('../src/core/settings.mjs');
+  const store = await import('../src/core/ask/store.mjs');
+  const card = { target: 'project', projectKey: 'demo-00000001', projectDir: '/p/demo', workflowId: 'wf_default' };
+  const t = createThread();
+  const deps = defaultToolDeps({ threadId: t.id });
+  assert.equal(typeof deps.startVerdict, 'function');
+  assert.equal(deps.channelBound, false);
+  assert.deepEqual(deps.startVerdict({ card, input: {}, origin: 'person' }), { start: 'now' });
+  assert.deepEqual(deps.startVerdict({ card, input: {}, origin: 'run-event' }), { start: 'card', code: 'event', why: '' });
+  assert.deepEqual(deps.startVerdict({ card, input: { confirm: 'drops a table' }, origin: 'person' }), { start: 'card', code: 'confirm', why: 'drops a table' });
+  store.markReadOutside(t.id);
+  assert.equal(deps.startVerdict({ card, input: {}, origin: 'person' }).code, 'outside', 'the mark is read at the call');
+  const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const home = mkdtempSync(join(tmpdir(), 'worca-cc-tooldeps-home-'));
+  try {
+    process.env.HOME = home; process.env.USERPROFILE = home;
+    settings.setChatPrefs({ runStart: 'ask' });
+    const t2 = createThread();
+    assert.deepEqual(defaultToolDeps({ threadId: t2.id }).startVerdict({ card, input: {}, origin: 'person' }), { start: 'card', code: 'setting', why: '' });
+  } finally {
+    for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    const { rmSync } = await import('node:fs');
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('chat flow C2: the child\'s verdict counts a stored read of a tracker run; a prompt run starts', () => {
+  const card = { target: 'project', projectKey: 'demo-00000001', projectDir: '/p/demo', workflowId: 'wf_default' };
+  const verdictAfterRead = (source, n) => {
+    const id = `${String(n).padStart(8, '0')}-2222-4000-8000-000000000000`;
+    seedPipelineRow({ id, title: 'Fix #7', prompt: 'the issue text', startedAt: '2026-12-10T10:00:00.000Z' });
+    getDb().prepare('UPDATE pipelines SET source_type = ? WHERE id = ?').run(source, id);
+    const t = createThread();
+    appendMessage(t.id, { role: 'user', text: 'what did that run do?' });
+    appendMessage(t.id, { role: 'assistant', text: 'it…', status: 'done',
+      blocks: [{ kind: 'tool', id: 'toolu_1', name: 'mcp__worca__get_run', input: { id }, status: 'done' }] });
+    return defaultToolDeps({ threadId: t.id }).startVerdict({ card, input: {}, origin: 'person' });
+  };
+  assert.deepEqual(verdictAfterRead('plugin', 1), { start: 'card', code: 'outside', why: 'This chat read a web page or another outside source, so it asks first.' });
+  assert.deepEqual(verdictAfterRead('prompt', 2), { start: 'now' });
 });

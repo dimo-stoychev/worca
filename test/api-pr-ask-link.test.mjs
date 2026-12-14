@@ -12,7 +12,9 @@ import { createThread, appendMessage, findCard } from '../src/core/ask/store.mjs
 import { seedPipeline, seedWorkspacePipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
+import { useSandboxHome } from './helpers/source-branch-current.mjs';
 
+useSandboxHome(after);   // settings.json (the chat's reply to runs) resolves under HOME
 let srv, base, home, prevHome, repo, runId, key;
 let n = 0;
 
@@ -20,6 +22,7 @@ before(async () => {
   home = tmpDir('worca-cc-prlink-');
   prevHome = process.env.WORCA_HOME; process.env.WORCA_HOME = home;
   _resetForTests();
+  await (await import('../src/core/settings.mjs')).setChatPrefs({ replyToRuns: false });   // no flag gates the chat's reply to a card's run: off in this HOME
   repo = tmpDir('worca-cc-prlink-repo-');
   const seeded = await seedPipeline(repo, { title: 'My feature', status: 'done',
     branch: { source: 'main', feature: 'worca-cc/my-feature-pp', branchKept: true, commit: 'abc' } });

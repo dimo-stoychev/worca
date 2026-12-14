@@ -64,15 +64,8 @@ test('the server lists every recorded run: active in History, archived in the ar
   const ids = (list) => new Set(list.pipelines.map((p) => p.id));
   assert.deepEqual(recorded(false).filter((id) => !ids(payloads.history).has(id)), []);
   assert.deepEqual(recorded(true).filter((id) => !ids(payloads.archived).has(id)), []);
-  // listRunGroups leaves out replanned features and groups with no listable member: compare against the features
-  // that still have a non-deleted recorded run (origin or slice).
-  const feats = new Set(payloads.groups.groups.filter((g) => g.kind === 'feature').map((g) => g.id));
-  const runIds = new Set(SNAPSHOT.tables.pipelines.filter((p) => !p.deleted_at).map((p) => p.id));
-  const sliceRuns = (f) => SNAPSHOT.tables.shape_feature_slices.filter((sl) => sl.feature_id === f.id).map((sl) => sl.pipeline_id);
-  const listable = SNAPSHOT.tables.shape_features.filter((f) => f.status !== 'replanned'
-    && [f.origin_pipeline_id, ...sliceRuns(f)].some((id) => id && runIds.has(id)));
-  assert.ok(listable.length >= 1, 'the fixture has a listable feature');
-  assert.deepEqual(listable.filter((f) => !feats.has(f.id)).map((f) => f.id), [], 'every listable feature is a group');
+  // The old Shaper's features are no run group any more (plan 08, slice 08-8b): their runs list as plain runs above.
+  assert.deepEqual(payloads.groups.groups.filter((g) => g.kind === 'feature').map((g) => g.id), [], 'no feature is a group');
 });
 
 async function bootList(view) {

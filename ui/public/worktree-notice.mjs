@@ -49,8 +49,9 @@ export function worktreeNoticeModel({ retained = null, checkout = null, workspac
   if (rm.length) {
     return {
       kind: 'retained', workspace: !!workspace, provisional: !!provisional, recoveryPatch: recoveryPatch || null,
+      // `code` (07-3 C18.11): why the work is kept — commit_failed, or not_written for a run whose steps do not change the project.
       members: rm.map((m) => ({ projectKey: m.projectKey || null, label: label(m.projectKey), branch: m.branch || null,
-        dir: m.worktreeDir || '', step: m.step || 'commit', message: m.message || '', at: m.at || null })),
+        dir: m.worktreeDir || '', code: m.code || null, step: m.step || 'commit', message: m.message || '', at: m.at || null })),
     };
   }
   const cm = Array.isArray(checkout?.members) ? checkout.members : [];
@@ -105,7 +106,8 @@ export function applyOutcome(report = {}) {
  *  git failure, then the commands the notice's <details> showed. Paths are data, quoted for a POSIX shell. */
 export function retainedCommands(model) {
   if (!model || model.kind !== 'retained') return '';
-  const why = model.members.map((m) => `${m.label ? `${m.label} · ` : ''}git ${m.step}: ${m.message || 'failed'}`).join('\n');
+  // Δ7: a not_written member failed no git step; its line is its message alone.
+  const why = model.members.map((m) => `${m.label ? `${m.label} · ` : ''}${m.code === 'not_written' ? m.message : `git ${m.step}: ${m.message || 'failed'}`}`).join('\n');
   const cmds = model.members.map((m) => `git -C ${sq(m.dir)} status\ngit -C ${sq(m.dir)} add -A\ngit -C ${sq(m.dir)} commit`).join('\n\n');
   return `${why}\n\n${cmds}\n\nThe changes are already staged, so git status lists them under "Changes to be committed". After committing, Discard removes the leftover copy. A patch of anything still uncommitted is saved first.`;
 }

@@ -79,7 +79,7 @@ export const CHAT_KINDS = Object.freeze({
 });
 const KIND_ORDER = Object.keys(CHAT_KINDS);
 
-/** An API list item's kind: `waiting` (a followed run asks), `startedRuns` (links made by this chat's run cards),
+/** An API list item's kind: `waiting` (a followed run asks), `startedRuns` (links of runs this chat started: its run cards', its sequences' members'),
  *  `trackedRuns` (track_run links it did not start), `hasWorkflowCard` (propose_workflow / build_workflow). */
 function chatKind(t) {
   if (t.waiting) return 'needs-you';

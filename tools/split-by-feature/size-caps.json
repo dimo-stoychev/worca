@@ -30,7 +30,6 @@
   "ui/public/app.js": 41915,
   "ui/public/ask-panel.mjs": 7622,
   "ui/public/bridge-view.mjs": 1205,
-  "ui/public/chat/run-card.mjs": 1261,
   "ui/public/graph/composer.mjs": 1373,
   "ui/public/graph/view.mjs": 1283,
   "ui/public/mcp-view.mjs": 1253,

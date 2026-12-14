@@ -77,8 +77,6 @@ body.term-open .topnav-ask-dot{top:4px;right:4px;}
 .chat-convo .ask-msg .ask-card{animation:none;}
 .ask-user-bubble{align-self:flex-end;max-width:78%;padding:10px 14px;border-radius:var(--r-card) var(--r-card) var(--r-sm) var(--r-card);
   background:var(--field);color:var(--ink);font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;}
-/* Shaper (D21): the intent chip above the person's bubble — the lead itself went to the model only. */
-.ask-user-intent{align-self:flex-end;display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:var(--r-xs);background:var(--slate-bg);color:var(--slate-ink);font:500 11px/1 var(--sans);}
 .ask-user-pills{justify-content:flex-end;margin-top:0;}
 .ask-user-where{align-self:flex-end;display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-caption);color:var(--ink-3);}
 .ask-attachment-pill{padding-right:12px;}

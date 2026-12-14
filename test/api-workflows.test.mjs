@@ -77,6 +77,16 @@ test('GET /api/workflows lists the built-in default first (7-node graph, then wf
   ]);
 });
 
+test('GET /api/workflows lists exactly one workflow named Shaper, id wf_plans, and not wf_shape; it carries needsRepo true', async () => {
+  const r = await fetch(`${base}/api/workflows`);
+  assert.equal(r.status, 200);
+  const { workflows } = await r.json();
+  const shapers = workflows.filter((w) => w.name === 'Shaper');
+  assert.deepEqual(shapers.map((w) => w.id), ['wf_plans'], 'one Shaper, the seeded row');
+  assert.equal(shapers[0].needsRepo, true);
+  assert.ok(!workflows.some((w) => w.id === 'wf_shape'), 'the old Shaper is not listed');
+});
+
 test('POST /api/workflows creates a valid template -> 201, then it lists', async () => {
   const r = await fetch(`${base}/api/workflows`, {
     method: 'POST', headers: JSONH,

@@ -44,6 +44,7 @@ export const VAULT_MESSAGES = Object.freeze({
   'aside-exists': 'a moved-aside vault of that name already exists; try again',
   'store-check': 'the OS key store did not pass its write and read check; nothing was moved',
   'changed': 'a secret changed while exporting; nothing was removed',
+  'root-changed': 'the Worca root folder changed while it was being saved',
 });
 
 /**
@@ -75,6 +76,7 @@ export const UNLOCK_LINE = 'Unlock the OS key store, then run `worca secrets sta
 
 /** The action text appended to a vault refusal (with its leading space): unlock for a locked store, else status. */
 export function vaultActionLine(reason) {
+  if (reason === 'root-changed') return ' Save it again.';
   return reason === 'store-locked' ? ` ${UNLOCK_LINE}` : ' Run `worca secrets status` to see why.';
 }
 

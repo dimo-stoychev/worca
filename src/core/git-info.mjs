@@ -62,6 +62,12 @@ async function defaultRun(cmd, args, { cwd, timeout = 0, env = null } = {}) {
   });
 }
 
+/** `git args` in `cwd` through the guarded runner: stdout, or null when git fails or does not finish in `timeout` ms. */
+export async function gitOutput(cwd, args, { timeout = 10_000 } = {}) {
+  const r = await _run('git', args, { cwd, timeout });
+  return r.ok ? r.stdout : null;
+}
+
 /** Bound for the diff helpers below (persisted-diff generation on every terminal path). */
 export const DIFF_TIMEOUT_MS = 120_000;
 
@@ -831,6 +837,43 @@ async function ghPrMergeable({ projectDir, head, repo = null, headOwner = null, 
 
 const CHECK_FAILED = new Set(['FAILURE', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'ERROR']);
 
+const workflowOf = (c) => c?.workflowName || c?.checkSuite?.workflowRun?.workflow?.name || '';
+const cancelled = (c) => String(c?.conclusion || '').toUpperCase() === 'CANCELLED';
+const checkStamp = (c) => Date.parse(c.startedAt || c.completedAt || c.createdAt || '');
+
+/**
+ * Drops the CANCELLED runs a later run of the same check superseded, as GitHub's merge box hides them. A check's
+ * identity is its workflow and name for a CheckRun (the name alone when the item names no workflow) and its context
+ * for a StatusContext. A CANCELLED entry is dropped when another entry of the identity is not CANCELLED and did not
+ * start before it; when either lacks a timestamp (a queued run has none yet), any such entry is enough. Nothing
+ * else is ever dropped, so a failure always counts, even when another run of the same name passed (a workflow run
+ * for both `push` and `pull_request`, or two apps posting one name). A lone CANCELLED run stays. Entries without a
+ * name pass through; order is kept.
+ */
+export function latestChecks(items) {
+  const list = Array.isArray(items) ? items : [];
+  const groups = new Map();
+  for (const c of list) {
+    const status = c?.__typename === 'StatusContext' || c?.type === 'status';
+    const name = status ? c?.context : c?.name;
+    if (!name) continue;
+    const key = status ? `s:${name}` : `c:${workflowOf(c)}\u0000${name}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
+  }
+  const drop = new Set();
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    for (const c of g) {
+      if (!cancelled(c)) continue;
+      const at = checkStamp(c);
+      const later = (o) => !cancelled(o) && (!Number.isFinite(at) || !Number.isFinite(checkStamp(o)) || checkStamp(o) >= at);
+      if (g.some(later)) drop.add(c);
+    }
+  }
+  return list.filter((c) => !drop.has(c));
+}
+
 /**
  * Fold gh's `statusCheckRollup` (CheckRun and StatusContext items) into one PR-level answer:
  * `failing` when any check failed, else `pending` while any still runs, else `passing`;
@@ -841,7 +884,7 @@ const CHECK_FAILED = new Set(['FAILURE', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUI
 export function rollupChecks(items, { baseFailing = [] } = {}) {
   const out = { state: 'none', total: 0, failed: 0, pending: 0, skipped: 0, inherited: 0 };
   const inherited = new Set(baseFailing);
-  for (const c of Array.isArray(items) ? items : []) {
+  for (const c of latestChecks(items)) {
     const status = c?.__typename === 'StatusContext'
       ? String(c.state || '').toUpperCase()                     // SUCCESS | PENDING | EXPECTED | FAILURE | ERROR
       : String(c?.status || '').toUpperCase() === 'COMPLETED' ? String(c.conclusion || '').toUpperCase() : 'PENDING';
@@ -1424,6 +1467,28 @@ export async function prLifecycleState({ projectDir, prUrl }) {
   return ghPrLifecycleState({ projectDir, prUrl });
 }
 
+/**
+ * The branch a PR merges into, by the PR URL's forge. Never throws:
+ * { ok:true, base } | { ok:false, reason, retryAt? } (`rate-limited` with `retryAt`, `gh-unavailable`, `failed`).
+ * One narrow read: gh's baseRefName on github.com, the Watch snapshot's `base` on Azure DevOps and Bitbucket.
+ */
+export async function prBaseOf({ projectDir = null, prUrl } = {}) {
+  if (!prUrl) return { ok: false, reason: 'failed' };
+  const rest = restFor(forgeOfPrUrl(prUrl))?.pr || null;
+  if (rest) {
+    let snap = null;
+    try { snap = await rest.prWatchSnapshot({ projectDir, prUrl }); } catch { snap = null; }
+    const base = snap && snap.ok && snap.pr ? snap.pr.base : null;
+    return typeof base === 'string' && base ? { ok: true, base } : { ok: false, reason: 'failed' };
+  }
+  if (!(await ghUsable())) return { ok: false, reason: 'gh-unavailable' };
+  const r = await ghRead('graphql', ['pr', 'view', prUrl, '--json', 'baseRefName', '-q', '.baseRefName'],
+    { cwd: projectDir || undefined, env: (await githubEnv('read', { repo: ownerRepoOfPrUrl(prUrl) })).env });
+  if (r.rateLimited) return { ok: false, reason: 'rate-limited', retryAt: r.rateLimited.until };
+  const base = r.ok ? String(r.stdout || '').trim() : '';
+  return base ? { ok: true, base } : { ok: false, reason: 'failed' };
+}
+
 // Shaper s4: ownerRepoOfPrUrl is module-private, which is why createDraftRelease lives here.
 /** Shaper s4: the newest tag reachable from HEAD, or null (no tags, not a repo, any failure). Never throws. */
 export async function latestTag(projectDir) {
@@ -1546,10 +1611,10 @@ async function watchGraphql(query, vars, { projectDir, repo, role = 'read' }) {
 
 // The base branch head's checks: shared by the watch snapshot and the PR card's checks line (ghPrChecks),
 // so both tell the PR's own failures from the base's with the same fields.
-const BASE_TARGET = 'target{oid ... on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}';
+const BASE_TARGET = 'target{oid ... on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion startedAt completedAt checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state createdAt}}}}}}';
 // `compare` against refs/pull/<n>/head (it lives in the base repository, fork or not): behindBy is how
 // many base commits the PR lacks.
-const WATCH_QUERY = `query PrWatch($owner:String!,$repo:String!,$number:Int!,$headRef:String!,$contextsCursor:String,$threadsCursor:String,$commentsCursor:String,$reviewsCursor:String,$withContexts:Boolean!,$withThreads:Boolean!,$withComments:Boolean!,$withReviews:Boolean!,$withBase:Boolean!){repository(owner:$owner,name:$repo){pullRequest(number:$number){url state headRefName headRefOid baseRefName baseRefOid mergeable author{login} statusCheckRollup{contexts(first:100,after:$contextsCursor) @include(if:$withContexts){nodes{__typename ... on CheckRun{databaseId name status conclusion detailsUrl isRequired(pullRequestNumber:$number) checkSuite{workflowRun{event}}} ... on StatusContext{context state targetUrl isRequired(pullRequestNumber:$number)}} pageInfo{hasNextPage endCursor}}} reviewThreads(first:100,after:$threadsCursor) @include(if:$withThreads){nodes{id isResolved comments(first:100){nodes{databaseId body author{login} authorAssociation} pageInfo{hasNextPage endCursor}}} pageInfo{hasNextPage endCursor}} issueComments:comments(first:100,after:$commentsCursor) @include(if:$withComments){nodes{databaseId body createdAt lastEditedAt updatedAt isMinimized author{login} authorAssociation} pageInfo{hasNextPage endCursor}} reviews(first:100,after:$reviewsCursor) @include(if:$withReviews){nodes{databaseId body state author{login} authorAssociation} pageInfo{hasNextPage endCursor}} baseRef @include(if:$withBase){compare(headRef:$headRef){behindBy} ${BASE_TARGET}}}}}`;
+const WATCH_QUERY = `query PrWatch($owner:String!,$repo:String!,$number:Int!,$headRef:String!,$contextsCursor:String,$threadsCursor:String,$commentsCursor:String,$reviewsCursor:String,$withContexts:Boolean!,$withThreads:Boolean!,$withComments:Boolean!,$withReviews:Boolean!,$withBase:Boolean!){repository(owner:$owner,name:$repo){pullRequest(number:$number){url state headRefName headRefOid baseRefName baseRefOid mergeable author{login} statusCheckRollup{contexts(first:100,after:$contextsCursor) @include(if:$withContexts){nodes{__typename ... on CheckRun{databaseId name status conclusion startedAt completedAt detailsUrl isRequired(pullRequestNumber:$number) checkSuite{workflowRun{event workflow{name}}}} ... on StatusContext{context state createdAt targetUrl isRequired(pullRequestNumber:$number)}} pageInfo{hasNextPage endCursor}}} reviewThreads(first:100,after:$threadsCursor) @include(if:$withThreads){nodes{id isResolved comments(first:100){nodes{databaseId body author{login} authorAssociation} pageInfo{hasNextPage endCursor}}} pageInfo{hasNextPage endCursor}} issueComments:comments(first:100,after:$commentsCursor) @include(if:$withComments){nodes{databaseId body createdAt lastEditedAt updatedAt isMinimized author{login} authorAssociation} pageInfo{hasNextPage endCursor}} reviews(first:100,after:$reviewsCursor) @include(if:$withReviews){nodes{databaseId body state author{login} authorAssociation} pageInfo{hasNextPage endCursor}} baseRef @include(if:$withBase){compare(headRef:$headRef){behindBy} ${BASE_TARGET}}}}}`;
 const BASE_CHECKS_QUERY = `query PrBaseChecks($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){baseRefName baseRef{${BASE_TARGET}}}}}`;
 const COMMENTS_QUERY = `query PrWatchComments($threadId:ID!,$commentsCursor:String){node(id:$threadId){... on PullRequestReviewThread{comments(first:100,after:$commentsCursor){nodes{databaseId body author{login} authorAssociation} pageInfo{hasNextPage endCursor}}}}}`;
 
@@ -1561,7 +1626,7 @@ export function baseChecks(baseRef) {
   const out = { failing: [], passing: [], pending: [], settled: true };
   if (!Array.isArray(nodes)) return out;
   const sets = { failing: new Set(), passing: new Set(), pending: new Set() };
-  for (const c of nodes) {
+  for (const c of latestChecks(nodes)) {
     const name = c?.name || c?.context;
     if (!name) continue;
     const state = c.__typename === 'StatusContext'
@@ -1609,7 +1674,7 @@ export async function ghPrWatchSnapshot({ projectDir, prUrl } = {}) {
       // The event that ran a check run's Actions workflow: pull_request_target runs the base branch's code, which no
       // commit on the PR changes. null for other apps.
       const { checkSuite, ...run } = c;
-      contexts.push({ ...run, type: 'check', runEvent: checkSuite?.workflowRun?.event || null });
+      contexts.push({ ...run, type: 'check', runEvent: checkSuite?.workflowRun?.event || null, workflowName: checkSuite?.workflowRun?.workflow?.name || null });
     }
     for (const t of tt.nodes) {
       if (!t?.id || !t.comments || !Array.isArray(t.comments.nodes) || !pageOk(t.comments.pageInfo)) return { ok: false, class: 'failed', error: 'malformed review thread' };
@@ -1741,6 +1806,21 @@ export async function prChecks({ projectDir, prUrl } = {}) {
   const checks = rollupChecks(f.items, { baseFailing: f.baseFailing });
   return { checks, mergeable: f.mergeable, base: f.base,
     status: prMergeStatus({ checks, mergeable: f.mergeable, mergeState: f.mergeState, reviewDecision: f.reviewDecision, draft: f.draft, base: f.base }) };
+}
+
+/**
+ * The commits `to` has and `from` does not, oldest first and without merges, as [{ subject, body }]: what a pull
+ * request of `to` into `from` carries. The newest `max` when there are more. [] on a git failure.
+ */
+export async function commitMessages(projectDir, from, to, { max = 200 } = {}) {
+  if (!projectDir || !from || !to) return [];
+  const r = await _run('git', ['log', '--no-merges', '--reverse', `--max-count=${max}`, '--format=%x1e%s%x1f%b', `${from}..${to}`, '--'],
+    { cwd: projectDir, timeout: DIFF_TIMEOUT_MS });
+  if (!r.ok) return [];
+  return String(r.stdout || '').split('\x1e').slice(1).map((rec) => {
+    const [subject = '', body = ''] = rec.split('\x1f');
+    return { subject: subject.trim(), body: body.trim() };
+  }).filter((c) => c.subject);
 }
 
 export async function commitSubjects(projectDir, from, to) {

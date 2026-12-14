@@ -19,6 +19,7 @@ import { extensionForAttachment } from './attachment-kind.mjs';
 import { mergeContexts } from './contexts.mjs';
 import { isSurfaceMode } from './thread-modes.mjs';
 import { supersedeSafeBlock } from '../../shared/ask-merge-safe.mjs';
+import { RUN_QUESTION_TYPE } from '../../shared/run-question.mjs';
 
 export const ASK_ID_RE = /^[a-z]+_[0-9a-f]{8}$/;
 const ROLES = new Set(['user', 'assistant', 'system']);
@@ -102,6 +103,8 @@ function rowToThread(r) {
     // v110: the chat's active design as stored (designs.id). The RAW pick, possibly stale (a deleted design, another
     // chat's): readers use design/chat-thread.mjs designIdForThread, which falls back to the chat's newest design.
     activeDesignId: r.active_design_id ?? null,
+    // v117 (chat flow C4): when the chat first read outside content; null = never. Its proposals then ask first.
+    readOutside: r.read_outside ?? null,
     // Workflows view (v54): a composer chat's mode and the canvas its last message carried. Absent on Ask chats.
     ...(r.mode ? { mode: r.mode } : {}),
     ...(r.composer ? { composer: parse(r.composer, null) } : {}),
@@ -132,6 +135,7 @@ function rowToRunLink(r) {
     threadId: r.thread_id, runId: r.run_id, pipelineId: r.pipeline_id ?? null, cardId: r.card_id ?? null,
     status: r.status ?? null, phase: r.phase ?? null,
     commentIds: parse(r.comment_ids, null) || [],     // v22: diff comments this run addresses
+    origin: r.origin ?? 'track',                      // v111: NULL (an older row) reads as track
     createdAt: r.created_at,
   };
 }
@@ -209,19 +213,27 @@ function excerptAround(text, q) {
   return `${from > 0 ? '…' : ''}${flat.slice(from, to)}${to < flat.length ? '…' : ''}`;
 }
 
+/** Whether the chat itself started a link's run: a run card's Start (the link carries its card id) or a member of a
+ *  sequence the chat started (run-sequences.mjs linkMemberRun writes those with no card id). A track_run link is neither. */
+export const linkStartedByChat = (l) => !!l && (!!l.cardId || l.origin === 'sequence');
+/** linkStartedByChat over an ask_run_links row `l`, for SQL. `IS`, never `=`: an older row's origin is NULL, and
+ *  NOT (… OR NULL) would be NULL, so that row would count as neither started nor tracked. */
+const STARTED_LINK_SQL = "(l.card_id IS NOT NULL OR l.origin IS 'sequence')";
+
 /** The runs a list row names as started by its chat (the Chats column draws them under it), oldest first. */
 const STARTED_REFS_MAX = 50;
 
-/** A list row's link counts and what the chat did (the Chats column's kind icon), over `t`. A run card's launch links its
- *  run WITH the card id and a track_run without one; a later track of a run the chat started only patches the row, so
- *  its card id stays. A workflow card is a propose_workflow (`workflow`) or build_workflow (`workflow-build`) card in
+/** A list row's link counts and what the chat did (the Chats column's kind icon), over `t`. A run the chat started
+ *  (STARTED_LINK_SQL) is a run card's launch, linked WITH the card id, or a member of a sequence it started, linked
+ *  without one; a track_run link has neither. A later track of a run the chat started only patches the row, so it stays
+ *  started. A workflow card is a propose_workflow (`workflow`) or build_workflow (`workflow-build`) card in
  *  any state. The LIKE skips messages that cannot hold one before json_each parses any. `design_id` is the chat's active
  *  design, by the rule of design/chat-thread.mjs designIdForThread (the stored pick while it is the chat's, else its newest). */
 const LIST_FACTS_SQL = `(SELECT count(*) FROM ask_run_links l WHERE l.thread_id = t.id) AS run_links,
-           (SELECT count(*) FROM ask_run_links l WHERE l.thread_id = t.id AND l.card_id IS NOT NULL) AS started_runs,
-           (SELECT count(*) FROM ask_run_links l WHERE l.thread_id = t.id AND l.card_id IS NULL) AS tracked_runs,
+           (SELECT count(*) FROM ask_run_links l WHERE l.thread_id = t.id AND ${STARTED_LINK_SQL}) AS started_runs,
+           (SELECT count(*) FROM ask_run_links l WHERE l.thread_id = t.id AND NOT ${STARTED_LINK_SQL}) AS tracked_runs,
            (SELECT json_group_array(json_array(s.run_id, s.pipeline_id)) FROM (SELECT l.run_id, l.pipeline_id FROM ask_run_links l
-              WHERE l.thread_id = t.id AND l.card_id IS NOT NULL ORDER BY l.created_at, l.run_id LIMIT ${STARTED_REFS_MAX}) s) AS started_refs,
+              WHERE l.thread_id = t.id AND ${STARTED_LINK_SQL} ORDER BY l.created_at, l.run_id LIMIT ${STARTED_REFS_MAX}) s) AS started_refs,
            EXISTS (SELECT 1 FROM ask_messages m, json_each(CASE WHEN json_valid(m.blocks) THEN m.blocks END) b
                    WHERE m.thread_id = t.id AND m.blocks LIKE '%"type":"workflow%' AND json_extract(b.value, '$.kind') = 'card'
                      AND json_extract(b.value, '$.card.type') IN ('workflow', 'workflow-build')) AS workflow_card,
@@ -229,16 +241,23 @@ const LIST_FACTS_SQL = `(SELECT count(*) FROM ask_run_links l WHERE l.thread_id 
            COALESCE((SELECT d.id FROM designs d WHERE d.id = t.active_design_id AND d.thread_id = t.id),
                     (SELECT d.id FROM designs d WHERE d.thread_id = t.id ORDER BY d.created_at DESC, d.id DESC LIMIT 1)) AS design_id`;
 
-/** A list row: the thread without its composer canvas, its link counts and, for a message hit, the excerpt. */
+/** A thread as the browser gets it (chat flow C4): `readOutside` stays on the server, where the start verdict reads it. */
+export function browserThread(t) {
+  if (!t || typeof t !== 'object') return t;
+  const { readOutside: _outside, ...rest } = t;
+  return rest;
+}
+
+/** A list row: the thread without its composer canvas (nor `readOutside`, C4), its link counts and, for a message hit, the excerpt. */
 function toListRow(r, q) {
-  const { composer: _canvas, ...t } = rowToThread(r);
+  const { composer: _canvas, readOutside: _outside, ...t } = rowToThread(r);
   // #948 s3: a group-name hit says so (the top-bar search prints "Group · NAME"); a title hit says nothing.
   const match = !q || r.title_hit ? {}
     : r.group_hit != null ? { match: { group: r.group_hit } }
     : r.hit_text != null ? { match: { snippet: excerptAround(r.hit_text, q) } } : {};
   const refs = parse(r.started_refs, []);
   return { ...t, runLinks: r.run_links, startedRuns: r.started_runs, trackedRuns: r.tracked_runs, hasWorkflowCard: !!r.workflow_card,
-    // Each run this chat's run cards launched: { runId, pipelineId } (pipelineId null until the run's first state).
+    // Each run this chat started (a run card's, a sequence member's): { runId, pipelineId } (pipelineId null until the run's first state).
     startedRunRefs: Array.isArray(refs) ? refs.map(([runId, pipelineId]) => ({ runId, pipelineId: pipelineId ?? null })) : [],
     worktrees: r.worktrees, ...(r.design_id ? { designId: r.design_id } : {}), ...match };
 }
@@ -323,6 +342,15 @@ export function setArchived(id, on) {
     ? prepare('UPDATE ask_threads SET archived_at = COALESCE(archived_at, ?) WHERE id = ?').run(now(), id)
     : prepare('UPDATE ask_threads SET archived_at = NULL WHERE id = ?').run(id);
   return info.changes ? getThread(id) : null;
+}
+
+/** Chat flow C4: the chat read outside content (a web page, a tracker's issue, a command's output, a page the browser
+ *  extension sent, a quoted file). Keeps the first time, as setArchived does; never bumps updated_at and is never
+ *  cleared. The thread, or null when it does not exist. */
+export function markReadOutside(threadId) {
+  getDb();
+  const info = prepare('UPDATE ask_threads SET read_outside = COALESCE(read_outside, ?) WHERE id = ?').run(now(), threadId);
+  return info.changes ? getThread(threadId) : null;
 }
 
 /** #948 s2: pin (on) or unpin, the same rules as setArchived. */
@@ -716,9 +744,9 @@ function supersedeCheck(threadId, userMessageId, nowMs) {
   if (Array.isArray(m.blocks) && m.blocks.some((b) => b && b.kind === 'notice' && b.synthetic === true)) return refuse('it is an event, not a message');
   if (m.supersededBy) return refuse('it was already replaced');
   // Hiding the fragment must not hide what it carried: the merged message holds the words only. A voice fragment has at
-  // most its page's where block and the Refiner switch's story-switch stamp (the merged row gets its own from its draft);
-  // an attachment, a chat-context block or a leading quote (Pinpoint) keeps the row.
-  if ((Array.isArray(m.blocks) && m.blocks.some((b) => !b || (b.kind !== 'where' && b.kind !== 'story-switch'))) || /^>( |$)/.test(m.text || '')) return refuse('it carried a file or a quote');
+  // most its page's where block (the merged row gets its own from its draft); an attachment, a chat-context block or a
+  // leading quote (Pinpoint) keeps the row.
+  if ((Array.isArray(m.blocks) && m.blocks.some((b) => !b || b.kind !== 'where')) || /^>( |$)/.test(m.text || '')) return refuse('it carried a file or a quote');
   const at = Date.parse(m.createdAt);
   if (!Number.isFinite(at) || nowMs - at > SUPERSEDE_MAX_AGE_MS) return refuse('it is too old');
   const later = prepare('SELECT * FROM ask_messages WHERE thread_id = ? AND seq > ? AND superseded_by IS NULL ORDER BY seq')
@@ -818,24 +846,6 @@ function cardsMentioning(needle) {
   return out;
 }
 
-/** The newest card block of the thread whose `card.flow` is `flow`, or null: the instr() prefilter returns only messages
- *  whose JSON mentions the flow, newest first, and only those are parsed. Throws on a DB error. */
-export function lastCardOfFlow(threadId, flow) {
-  if (!threadId || !flow) return null;
-  getDb();
-  const needle = `"flow":${JSON.stringify(flow)}`;
-  const rows = prepare('SELECT blocks FROM ask_messages WHERE thread_id = ? AND blocks IS NOT NULL AND instr(blocks, ?) > 0 ORDER BY seq DESC').all(threadId, needle);
-  for (const r of rows) {
-    const blocks = parse(r.blocks, null);
-    if (!Array.isArray(blocks)) continue;
-    for (let i = blocks.length - 1; i >= 0; i--) {
-      const b = blocks[i];
-      if (b && b.kind === 'card' && b.card && typeof b.card === 'object' && b.card.flow === flow) return structuredClone(b);
-    }
-  }
-  return null;
-}
-
 /** The applied pull-request cards that opened this PR — its url, or one workspace member's (receipt.mjs prCardResult):
  *  how PR watch reaches their chats without a turn. → [{ threadId, cardId, pipelineId, projectKey, workspaceId, memberKey }] */
 export function findPullRequestCards(prUrl) {
@@ -856,13 +866,24 @@ export function findFixRunCards(runId) {
   return cardsMentioning(runId).filter(({ block }) => block.card.type === 'progress' && !!block.card.fix && block.card.runId === runId);
 }
 
+/** A run's question cards (plan 06, C4): every `run-question` card, any state, for question `questionId` of pipeline
+ *  `pipelineId`. → [{ threadId, block }] */
+export function findRunQuestionCards(pipelineId, questionId) {
+  return cardsMentioning(pipelineId).filter(({ block }) => block.card.type === RUN_QUESTION_TYPE
+    && block.card.run === pipelineId && block.card.questionId === String(questionId ?? ''));
+}
+
 // scheduledFor: a run card the user scheduled (state 'scheduled'); scheduleId + sentence: one that became a
 // repeating schedule (docs/scheduled-runs.md "Chat").
-const CARD_PATCH_KEYS = ['state', 'runId', 'error', 'workflowId', 'scheduledFor', 'scheduleId', 'sentence', 'after'];
+// supersededBy: the newer card a revised (superseded) proposal names; sequenceId: a card for several runs' sequence (05-1).
+// starting: Worca is starting the card by itself; held: { code, why }, why the person must start it (chat flow C4). A
+// patch only overwrites, so each is cleared with null and stays in the block as null: readers test them for truth.
+const CARD_PATCH_KEYS = ['state', 'runId', 'error', 'workflowId', 'scheduledFor', 'scheduleId', 'sentence', 'after', 'supersededBy', 'sequenceId',
+  'starting', 'held'];
 
 /** Patch ⊆ {state, runId, error, workflowId} on one card block. A WORKFLOW card (card.type === 'workflow') and a
  *  METRICS, POLICY, SCHEDULE, MODEL or MCP card (card.type 'metrics' | 'policy' | 'schedule' | 'model' | 'mcp', whose `result` lands at Apply),
- *  a COMMAND card (its helper-job `summary`, #911 slice 2), a QUESTION card (its `choice` / `answerText`), a PR fix-run `progress` card, whose outcome lands later,
+ *  a COMMAND card (its helper-job `summary`, #911 slice 2), a QUESTION card (its `choice` / `answerText`), a RUN QUESTION card (its `by` / `reason`, plan 06), a PR fix-run `progress` card, whose outcome lands later,
  *  and a Design chat card (`design-round`: its build's outcome; `design-questions`: its answers; `design-sound`: its answers, its kept
  *  brief cleared, `keyNeeded`; `design-gate`: the gate fields and `designId`) also take a SHALLOW `card` sub-patch; a run
  *  card's `card` is never touched (its key set is pinned). The 'proposed' precondition is the caller's (route) business. */
@@ -878,12 +899,13 @@ export function updateCardBlock(threadId, cardId, patch = {}) {
       const subPatchable = !!(b.card && (b.card.type === 'workflow' || b.card.type === 'metrics'
         || b.card.type === 'policy' || b.card.type === 'schedule' || b.card.type === 'model' || b.card.type === 'clone' || b.card.type === 'web'
         || b.card.type === 'workspace' || b.card.type === 'actions' || b.card.type === 'mcp' || b.card.type === 'away' || b.card.type === 'proxy' || b.card.type === 'environment'
-        || b.card.type === 'receipt' || b.card.type === 'run-stop' || b.card.type === 'pull-request' || b.card.type === 'ship'
-        || b.card.type === 'changes' || b.card.type === 'route' || b.card.type === 'req-change'
+        || b.card.type === 'receipt' || b.card.type === 'run-stop' || b.card.type === 'pull-request'
+        || b.card.type === 'changes' || b.card.type === 'sequence-stop'
         || b.card.type === 'canvas-edit' || b.card.type === 'workflow-build' || b.card.type === 'agent-draft' || b.card.type === 'script-draft'
         || b.card.type === 'scope-switch' || b.card.type === 'project' || b.card.type === 'command' || b.card.type === 'script-approval'
         || (b.card.type === 'progress' && !!b.card.fix) || b.card.type === 'question'
-        || b.card.type === 'design-round' || b.card.type === 'design-questions' || b.card.type === 'design-sound' || b.card.type === 'design-gate'));
+        || b.card.type === 'design-round' || b.card.type === 'design-questions' || b.card.type === 'design-sound' || b.card.type === 'design-gate'
+        || b.card.type === 'run-question'));
       return { ...b, ...allowed, ...(sub && subPatchable ? { card: { ...(b.card || {}), ...sub } } : {}) };
     });
     prepare('UPDATE ask_messages SET blocks = ? WHERE id = ?').run(JSON.stringify(blocks), found.message.id);
@@ -906,6 +928,55 @@ export function sweepCloningCards({ text = 'interrupted by a restart; the clone 
         if (!(b && b.kind === 'card' && b.state === 'cloning' && b.card && b.card.type === 'clone')) return b;
         changed = true; n += 1;
         return { ...b, state: 'failed', error: text, card: { ...b.card, result: { ok: false, code: 'failed', error: text } } };
+      });
+      if (changed) prepare('UPDATE ask_messages SET blocks = ? WHERE id = ?').run(JSON.stringify(blocks), r.id);
+    }
+    return n;
+  });
+}
+
+/** Chat flow C4: the line a card Worca was starting gets when the server restarted in the middle of the start. */
+const RESTARTED_HELD = Object.freeze({ code: 'refused', why: 'Not started by itself: Worca restarted. Look at Runs before you press Start.' });
+
+/** Boot sweep for cards Worca was starting (chat flow C4): the starter lives in the server process, so a stored
+ *  `starting` after a restart is never cleared by it. A card still `proposed` is held with RESTARTED_HELD (the door may
+ *  have started its run before the restart); any other card only loses the key. Returns the number of cards swept;
+ *  `swept`, when given, gets `{ threadId, block }` for each swept card (the boot hands a widget button's hold back). */
+export function sweepStartingCards({ swept = null } = {}) {
+  return tx(() => {
+    let n = 0;
+    const rows = prepare("SELECT id, thread_id, blocks FROM ask_messages WHERE blocks LIKE '%\"starting\":true%'").all();
+    for (const r of rows) {
+      const prev = parse(r.blocks, []);
+      if (!Array.isArray(prev)) continue;
+      let changed = false;
+      const blocks = prev.map((b) => {
+        if (!(b && b.kind === 'card' && b.starting)) return b;
+        changed = true; n += 1;
+        const block = b.state === 'proposed' ? { ...b, starting: null, held: { ...RESTARTED_HELD } } : { ...b, starting: null };
+        if (Array.isArray(swept)) swept.push({ threadId: r.thread_id, block });
+        return block;
+      });
+      if (changed) prepare('UPDATE ask_messages SET blocks = ? WHERE id = ?').run(JSON.stringify(blocks), r.id);
+    }
+    return n;
+  });
+}
+
+/** Boot sweep for run question cards (plan 06, C4): a question is open only while its run is live, and no run is live
+ *  after a restart, so every card still `proposed` closes with reason `restart`. Returns the number of cards closed. */
+export function sweepRunQuestionCards() {
+  return tx(() => {
+    let n = 0;
+    const rows = prepare(`SELECT id, blocks FROM ask_messages WHERE blocks LIKE '%"type":"${RUN_QUESTION_TYPE}"%'`).all();
+    for (const r of rows) {
+      const prev = parse(r.blocks, []);
+      if (!Array.isArray(prev)) continue;
+      let changed = false;
+      const blocks = prev.map((b) => {
+        if (!(b && b.kind === 'card' && b.state === 'proposed' && b.card && b.card.type === RUN_QUESTION_TYPE)) return b;
+        changed = true; n += 1;
+        return { ...b, state: 'closed', card: { ...b.card, reason: 'restart' } };
       });
       if (changed) prepare('UPDATE ask_messages SET blocks = ? WHERE id = ?').run(JSON.stringify(blocks), r.id);
     }
@@ -1073,14 +1144,19 @@ export function readAttachmentRaw(threadId, id) {
 
 // ── run links ───────────────────────────────────────────────────────────────
 
-export function linkRun(threadId, { runId, cardId = null, pipelineId = null, status = null, phase = null } = {}) {
+/** Where a run link came from (S20): a run proposal card's Start, a sequence's member, track_run (the default), and two
+ *  with no writer yet. Every link gets question cards (chat flow D16); only card and sequence links wake the chat. */
+export const RUN_LINK_ORIGINS = Object.freeze(['card', 'sequence', 'track', 'feature', 'fix']);
+
+export function linkRun(threadId, { runId, cardId = null, pipelineId = null, status = null, phase = null, origin = 'track' } = {}) {
+  if (!RUN_LINK_ORIGINS.includes(origin)) throw new TypeError(`linkRun: unknown origin "${origin}"`);
   getDb();
-  prepare('INSERT INTO ask_run_links (thread_id, run_id, pipeline_id, card_id, status, phase, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(threadId, runId, pipelineId, cardId, status, phase, now());
+  prepare('INSERT INTO ask_run_links (thread_id, run_id, pipeline_id, card_id, status, phase, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(threadId, runId, pipelineId, cardId, status, phase, now(), origin);
   return getRunLink(threadId, runId);
 }
 
-function getRunLink(threadId, runId) {
+export function getRunLink(threadId, runId) {
   const r = prepare('SELECT * FROM ask_run_links WHERE thread_id = ? AND run_id = ?').get(threadId, runId);
   return r ? rowToRunLink(r) : null;
 }

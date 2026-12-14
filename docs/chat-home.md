@@ -16,13 +16,12 @@ tab. Each tab shows its cards (a name and a one-line hint):
 
 | Tab | Cards |
 |---|---|
-| Build | **New run**, **Shape a plan**, **Build workflow**, **Fix an issue**, **Research** |
+| Build | **New run**, **Build workflow**, **Fix an issue**, **Research** |
 | Review | **Review a PR**, **Security review**, **Review a document**, **Explain a diff** |
 | Design | **Page**, **Presentation**, **Pitch deck**, **Video**, **Document** |
 | Automate | **Schedule**, **Chain runs**, **Watch PRs**, **Track a run**, **Away mode** |
 
-- **New run, Shape a plan, Build workflow, Schedule** arm their chip in the composer
-  ([Shape it first](shape-it-first.md) explains Shape a plan).
+- **New run, Build workflow, Schedule** arm their chip in the composer.
 - **Track a run** and **Explain a diff** arm their chip and open a run picker (Live runs, Finished runs); the run you pick
   is mentioned in the composer.
 - **Away mode** arms the chip with "I'm away now".
@@ -30,20 +29,30 @@ tab. Each tab shows its cards (a name and a one-line hint):
   prompt in the composer and focus it, so you can finish the sentence. A draft you already typed is kept.
 - **A Design card** adds a removable format chip to the composer (the ✕ or Backspace in an empty field removes it), turns
   the heading's verb into "design" and changes the placeholder to a question for that format. When you send, Worca starts
-  a design through the Design start and opens it (`#design/<id>`); no chat message is posted. The design start's gear
-  (Lead and Builders models, Build fast, Pictures) shows beside the chip while it is armed, and its picks go to the
-  start. Files you attached go into the new design with the message, and leave the composer once it starts. **Your
-  designs** under the Design cards opens the list of designs. A format chip and an intent chip never show together.
+  a design and opens it (`#design/<id>`); no chat message is posted. While the chip is armed, the design's gear (Lead
+  and Builders models, Build fast, Pictures) sits in the composer's bottom row beside the model button, its panel
+  opening upward, and its picks go to the new design; a plain chat never shows it. Files you attached go into the new
+  design with the message, and leave the composer once it starts. A format chip and an intent chip never show together.
+- **Your designs** sits in the middle of the Design tab's foot, under the cards. It opens your designs under them, on
+  the same page: the newest ten as tiles, five to a row, and **More designs** under the tiles adds ten more until every
+  design shows. A second click closes them. Open or closed is remembered in this browser; the first time, they are
+  closed. With more than ten designs, **Search designs** sits at the right end of the foot while the list is open, and
+  a search shows every match. With none, the list reads "No designs yet. Pick a format above to start one." `#design`
+  and `#chat/new/design/all` open the home on the Design tab with the list open, and `#chat/new/design` with it closed;
+  the address then reads `#chat`. See [Design](design.md#how-it-works).
 - **Levels.** Schedule, Chain runs, Watch PRs and Explain a diff are Advanced; Explain a diff also needs git.
 
-**More actions** under the cards opens a menu: **Write a script**, **Add project** ([Projects](projects.md)),
+**More actions** is the ⋯ button at the right end of the tab row (hidden on Design, which shows **Your designs** under the cards)
+and opens a menu: **Write a script** (left out on Build while the **Write a script** card shows), **Add project** ([Projects](projects.md)),
 **Readiness check** (the readiness card of the chat's project, else of your most recent project, else Projects),
 **Tidy memory** (arms New run with "Run Memory defragment on <project>"), then the Advanced and Expert items (Team metrics,
 Add a model, New workspace, Remember something, Find tasks), then your **Pinned** workflows.
 
 Under the block, **Start from a preset** shows your run presets when you have any.
 
-On a narrow page, and in the side column, the tabs scroll sideways and the cards sit two to a row.
+Each card takes a fifth of the row. A tab with fewer than five cards (Build and Review, or any tab whose cards the
+level or git hides) shows them in the middle of the row; five fill it. On a narrow page (the block under 600px wide)
+the tabs scroll sideways and the cards sit two to a row, from the left. The side column beside a page shows no home.
 
 ## Pinned workflows
 
@@ -57,7 +66,7 @@ Pins no longer show in a row. Every pinned workflow is listed in **More actions*
   the composer chip shows the workflow's name, and your message asks Chat to propose a run of that
   workflow. Nothing is sent until you send.
 - **Unpin** from the Library's ⋯ menu or the Workflows menu, as above.
-- **Shape a plan is a card.** The default Shaper pin is not repeated in the Pinned list.
+- **Nothing is pinned by default.** Someone who never pinned anything has no Pinned section.
 - **Per person.** Pins are kept for each signed-in person (one list on a local install), in
   `settings.json` under `chatHomePins`, through `GET` / `PUT /api/chat-home/pins`.
 - **Deleted or hidden workflows.** A pinned workflow that the workflow list no longer holds (deleted,
@@ -78,7 +87,7 @@ it once; a load that failed is tried again on the next show. Below 1100px the co
 menu, picker or dialog opened from it keeps it open, and picking a chat closes it and focuses the composer. While
 View › Show is Designs (a filter that shows only while the design flag is on), the list holds only chats
 with a design (`GET /api/ask/threads?show=designs`, its total and counts too), and its New is "New design": it opens
-`#chat/new/design`, the design start, instead of a new chat; see [Design](design.md#in-the-chat).
+the Chat home with a new chat and the Design tab in front (`#chat/new/design`); see [Design](design.md#in-the-chat).
 
 Topic groups: Select › Group N or a chat's ⋯ › Add to group… puts chats in a group (one group per chat; adding a
 grouped chat moves it; ⋯ on a selected chat adds the whole selection). A group row shows its count and expands with ⌄; View › Group by › Topic lists one section per
@@ -112,10 +121,6 @@ back. Workflows has its own chat and no button.
   takes this chat to the Chat page, and **Hide chat** closes the column. Open or hidden is
   remembered across pages and reloads. A dot on the **Ask worca** button means a new reply: the
   button opens that chat, as the Chat row does.
-- **Refiner.** The docked composer follows the same rule as Chat's: its lead row carries the same role picker
-  ("Your role"), and with the Shaper pin set its bar carries the same Refiner switch right before the model picker,
-  with the same tip. Before you press Send it shows nothing from Refiner and makes no call. With no Shaper pin there is
-  no switch and it asks nothing.
 
 ## Scope from a pasted link
 

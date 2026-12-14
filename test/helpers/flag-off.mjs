@@ -1,11 +1,11 @@
-// test/helpers/flag-off.mjs — the secret vault's flag-off harness, reused by every vault slice. It runs the same
-// child steps twice, in two fresh homes under one temp root: a baseline with no WORCA_FLAGS and no OS-store switch,
-// and a flag-off run with WORCA_FLAGS=-secretVault and the switch pointing at a fake state file outside both homes.
+// test/helpers/flag-off.mjs — the secret vault's off harness, reused by every vault slice. It runs the same child
+// steps twice, in two fresh homes under one temp root, both with `secretVault.enabled: false` in settings.json: a
+// baseline with no OS-store switch, and an off run with the switch pointing at a fake state file outside both homes.
 // It then reports every byte or mode difference between the two trees, every vault file, the fake's call count and
-// every forbidden module the flag-off run imported. stdout is compared; stderr is not.
+// every forbidden module the off run imported. stdout is compared; stderr is not.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { VAULT_NAME_PREFIX } from '../../src/core/secrets/files.mjs';
@@ -56,6 +56,8 @@ function runSide(root, name, steps, extraEnv) {
   const worca = join(dir, 'worca');
   mkdirSync(home, { recursive: true });
   mkdirSync(worca, { recursive: true });
+  mkdirSync(join(home, '.worca-cc'), { recursive: true, mode: 0o700 });
+  writeFileSync(join(home, '.worca-cc', 'settings.json'), JSON.stringify({ secretVault: { enabled: false } }), { mode: 0o600 });
   const importLog = join(root, `${name}.imports.log`);
   const env = { ...process.env };
   for (const k of ['WORCA_FLAGS', 'WORCA_TEST_OS_STORE', 'WORCA_TEST_IMPORT_LOG']) delete env[k];
@@ -74,7 +76,7 @@ function runSide(root, name, steps, extraEnv) {
 }
 
 /**
- * Run `steps` (`[{ args }]`, node args after the recorder preload, cwd the repo) as baseline and as flag-off.
+ * Run `steps` (`[{ args }]`, node args after the recorder preload, cwd the repo) as baseline and as the off run.
  * Returns `{ root, baseline, flagOff, diff, vaultFiles, fakeCalls, forbiddenHits }`. The caller removes `root`
  * (`rmSync(root, { recursive: true, force: true, maxRetries: 5 })`) in `after`, once every child has exited.
  */
@@ -83,7 +85,7 @@ export function runFlagOffPair({ steps, forbidModules = [] }) {
   const state = join(root, 'fake', 'state.json');
   writeFakeState(state, { state: 'available' });
   const baseline = runSide(root, 'baseline', steps, {});
-  const flagOff = runSide(root, 'flag-off', steps, { WORCA_FLAGS: '-secretVault', WORCA_TEST_OS_STORE: state });
+  const flagOff = runSide(root, 'flag-off', steps, { WORCA_TEST_OS_STORE: state });
   const vaultFiles = [];
   for (const side of [baseline, flagOff]) {
     for (const p of side.tree.keys()) {

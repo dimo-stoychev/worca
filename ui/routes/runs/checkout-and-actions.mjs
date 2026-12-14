@@ -18,7 +18,7 @@ import { INTERACTIVE_TTL_MS, branchCheckouts, checkBaseMerge, startConflictMerge
 import { actorOf, byActor } from '../../../src/core/identity.mjs';
 import { FIX_WORKFLOW_ID, getWatch, watchActive } from '../../../src/core/pr-watch.mjs';
 import { createPresetFromRun, readRunSetup } from '../../../src/core/run-presets-store.mjs';
-import { nextRound, releaseRound, roundOrigin } from '../../../src/core/shape/rounds.mjs';
+import { nextRound, releaseRound, roundOrigin } from '../../../src/core/run-rounds.mjs';
 import { readRunTags } from '../../../src/core/run-tags-store.mjs';
 import { readRunLabels } from '../../../src/core/run-labels-store.mjs';
 import { inheritFromRun } from '../../../src/core/run-inherit.mjs';

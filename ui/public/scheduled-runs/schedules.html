@@ -1,29 +1,24 @@
-        <!-- ===== VIEW: STATISTICS ===== -->
+        <!-- ===== VIEW: SCHEDULES ===== -->
         <section class="view hidden" data-view="schedules">
           <div class="topbar">
-            <div>
-              <div class="sub" id="schedules-sub">Runs that start later, once or on a repeat</div>
+            <div class="sx-head">
+              <h2 class="sx-headline" id="schedules-headline" tabindex="-1"></h2>
             </div>
             <div class="topbar-actions">
-            <a class="btn btn-primary" href="#new/schedule" id="schedules-new" style="text-decoration:none">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
-              Schedule a run
+            <button type="button" class="btn btn-lg sx-pill sx-day-btn" id="schedules-day" aria-expanded="false" aria-controls="schedules-cal">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path></svg>
+              <span class="sx-day-label">Any day</span>
+            </button>
+            <a class="btn btn-lg btn-primary sx-pill sx-new" href="#new/schedule" id="schedules-new">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+              <span>New schedule</span>
             </a>
             <span class="howto-slot" data-howto-slot="schedules" data-howto-size="md"></span>
             </div>
           </div>
-          <p id="schedules-msg" class="form-msg" aria-live="polite"></p>
-          <!-- Tabs, the Statistics .seg idiom: #schedules/<tab> routes them (activity | once | repeating). -->
-          <div class="sched-tabs">
-            <div class="tabs" id="schedules-tabs" role="group" aria-label="Schedules">
-              <button type="button" class="tab" data-tab="activity">Activity</button>
-              <button type="button" class="tab" data-tab="once">Once</button>
-              <button type="button" class="tab" data-tab="repeating">Repeating</button>
-            </div>
-          </div>
-          <section class="card sched-feed sched-pane" id="schedules-feed" data-pane="activity" aria-label="Activity"></section>
-          <div class="sched-list drows sched-pane" id="schedules-once" data-pane="once" hidden><small class="hint">Loading…</small></div>
-          <div class="sched-list drows sched-pane" id="schedules-repeating" data-pane="repeating" hidden><small class="hint">Loading…</small></div>
+          <p id="schedules-msg" class="form-msg" role="status"></p>
+          <!-- The view draws the timetable (section.sx-table) and the day calendar (aside#schedules-cal) in here. -->
+          <div class="sx-body" id="schedules-page"></div>
         </section>
         <!-- /view schedules -->
 

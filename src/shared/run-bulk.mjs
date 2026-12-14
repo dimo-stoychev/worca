@@ -14,9 +14,12 @@ const interrupted = (t) => !!t && t.status === 'interrupted';
  *  never can — a live run in memory carries no flag and stays resumable. */
 const resumableInterrupted = (t) => interrupted(t) && t.resumable !== false;
 
-/** 'apply' | 'cancel' (a waiting run's ticket is cancelled) | 'skip'. */
+/** 'apply' | 'cancel' (a waiting run's ticket is cancelled) | 'skip'. A run sequence's waiting member (`sequence`,
+ *  set by the browser's rowTarget) is never cancelled here: its sequence owns its ticket (plan 04 D17), and the
+ *  server refuses that cancel, so the bar must not count it. */
 export function bulkVerdict(action, t, { inGroup = false } = {}) {
   const s = bulkState(t);
+  if (t && t.sequence && s === 'waiting') return 'skip';
   if (action === 'stop') {
     if (t && t.status === 'interrupted') return 'skip';
     if (STOPPABLE.has(s)) return 'apply';
@@ -33,6 +36,7 @@ export function bulkVerdict(action, t, { inGroup = false } = {}) {
 }
 
 export function skipReason(action, t) {
+  if (t.sequence && t.state === 'waiting') return 'part of a run sequence';
   if (action === 'stop') return t.status === 'interrupted' ? 'interrupted; resume it first' : t.state === 'waiting' ? 'not started yet' : 'already finished';
   // A waiting member carries its ticketId too (rowTarget): say "not started yet" before "never started".
   if (t.state === 'waiting') return 'not started yet';

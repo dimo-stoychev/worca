@@ -3,20 +3,15 @@
    empty, it takes no room. */
 .chat-composer-lead{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:2px 4px 0;}
 .chat-composer-lead:empty{display:none;}
-/* Who is asking (chat/role-picker.mjs): a small quiet button right after the Shaper pin — role icon, name, arrow. When
-   the lead row would wrap it folds to its icon; the name stays in its aria-label and title. */
-.chat-composer-lead > .ask-asker-pick{gap:5px;padding:0 6px;color:var(--ink);}
-.ask-asker-pick.is-folded > .ask-asker-l{display:none;}
-.ask-asker-as{color:var(--ink-3);font-weight:400;white-space:pre;}
 /* The page (worca Chat P1): it fills the content column — .main stops scrolling and gives up its gutter, the section
-   takes the rest, and the page is a row: history column · conversation · run panel slot (P4 sets its width). */
+   takes the rest, and the page is a row: history column · conversation · widgets column. */
 body.view-chat .main{display:flex;flex-direction:column;overflow:hidden;padding:0;}
 .view[data-view="chat"]{flex:1 1 auto;min-height:0;position:relative;}
 .chat-page{position:absolute;inset:0;display:flex;min-width:0;min-height:0;overflow:hidden;background:var(--panel);--chat-text-max:760px;}
 .chat-page[data-history="closed"] .chat-history{display:none;}
 /* The conversation column: the cap tokens the transcript column, the composer box and the jump pill read. */
 .chat-convo{position:relative;flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;--ask-col-max:var(--chat-text-max);--ask-col-inset:max(16px,calc(50% - var(--ask-col-max) / 2));--ask-box-top:103px;--chat-dock-fade:32px;--chat-scrollbar-w:14px;--chat-thumb-min:48px;}
-.chat-head{flex:none;display:flex;align-items:center;gap:8px;height:52px;padding:0 14px;box-sizing:border-box;border-bottom:1px solid var(--line);}
+.chat-head{flex:none;display:flex;align-items:center;gap:8px;height:var(--chat-head-h);padding:0 14px;box-sizing:border-box;border-bottom:1px solid var(--line);}
 .chat-head .ask-title{font-size:var(--fs-body);}
 .chat-head-spacer{flex:1 1 auto;}
 .chat-head-btn{flex:none;}
@@ -24,6 +19,22 @@ body.view-chat .main{display:flex;flex-direction:column;overflow:hidden;padding:
 .chat-head-btn.chat-history-toggle{width:32px;height:32px;border-radius:var(--r-sm);}
 .chat-history-toggle > svg{width:20px;height:20px;flex:none;}
 .chat-history-toggle[aria-pressed="true"]{background:var(--field);color:var(--ink);}
+/* The head's tool icons are one joined group, as on the run page's bar (runs/run-chrome.css C3): Overview, then
+   Terminal, Browser and Files (Design when it shows), made .btn-sm and brought up to the bar's medium size here (32px
+   and body size, the button audit's mediumIn). The icons draw the edge themselves: a 32px bordered box is 30px
+   inside, so neighbours overlap by 1px and one divider shows; only the group's outer corners are rounded. The Widgets
+   button stays on its own, before the group. No `display` on the group here: .tool-icons sets it (terminal-pane.css). */
+.chat-head > .chat-tool-icons{gap:0;}
+.chat-head > .chat-tool-icons > .tool-icon{width:32px;height:32px;font-size:var(--fs-body);background:var(--panel);border-color:var(--line-2);color:var(--ink);
+  border-top-left-radius:0;border-bottom-left-radius:0;border-top-right-radius:0;border-bottom-right-radius:0;}
+.chat-head > .chat-tool-icons > .tool-icon:hover:not(:disabled){background-color:var(--btn-hover);}
+.chat-head > .chat-tool-icons > .tool-icon[aria-pressed="true"]{background:var(--hover);}
+.chat-head > .chat-tool-icons > .tool-icon:not([hidden]){border-top-left-radius:var(--r-sm);border-bottom-left-radius:var(--r-sm);}
+.chat-head > .chat-tool-icons > .tool-icon:not([hidden]) ~ .tool-icon:not([hidden]){margin-left:-1px;
+  border-left-color:var(--line);border-top-left-radius:0;border-bottom-left-radius:0;}
+.chat-head > .chat-tool-icons > .tool-icon:last-child{border-top-right-radius:var(--r-sm);border-bottom-right-radius:var(--r-sm);}
+/* A focused icon is lifted, so its right neighbour does not paint over the ring. */
+.chat-head > .chat-tool-icons > .tool-icon:focus-visible{position:relative;z-index:1;}
 .chat-page[data-view="home"] .chat-head [data-ask-new-btn]{visibility:hidden;}
 /* The home stack starts at the top, under a spacer of 22% of the home's own height (the optical centre, not the true
    centre), 48px at least: a tab change cannot move it. Size containment only: no stacking context, no containing block. */
@@ -83,13 +94,11 @@ body.view-chat .main{display:flex;flex-direction:column;overflow:hidden;padding:
 .chat-page .ask-composer{--ask-box-top:calc(100% - 10px);}
 .chat-page .ask-composer > .ask-pop{max-height:min(420px,calc(100vh - 240px));}
 .chat-page[data-view="home"] .ask-composer > .ask-pop{bottom:auto;top:calc(100% + 6px);max-height:min(420px,calc(78vh - 260px));}
-.chat-panel{flex:none;min-width:0;min-height:0;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--panel);}
-.chat-panel[hidden]{display:none;}
 /* Ask worca beside the page: the same chat page in the side column (app.js moves it, ask-panel.mjs setHost). The Chat
-   page keeps its head, home, History column and run panel; the column shows its own head, an empty state and the
+   page keeps its head, home and History column; the column shows its own head, an empty state and the
    History column as a dropdown under its head. */
 .chat-page:not([data-host="dock"]) :is(.ask-side-thread,.ask-side-btn,.chat-history-foot,.ask-side-empty){display:none;}
-.chat-page[data-host="dock"] :is(.chat-history-toggle,.chat-head > .ask-title,.chat-head-spacer,.chat-new-plus,.chat-head-meter,.chat-home,.chat-panel){display:none;}
+.chat-page[data-host="dock"] :is(.chat-history-toggle,.chat-head > .ask-title,.chat-head-spacer,.chat-new-plus,.chat-head-meter,.chat-home){display:none;}
 .chat-page[data-host="dock"] .chat-head{height:46px;gap:2px;padding:0 8px 0 6px;}
 .chat-page[data-host="dock"] .chat-convo{container:chat-convo / inline-size;}
 .ask-side-thread{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;height:32px;margin-right:auto;padding:0 8px;border:0;
@@ -166,9 +175,9 @@ body.view-chat .toasts{bottom:calc(136px + env(safe-area-inset-bottom,0px));}
 .btn.chat-head-meter{display:block;text-align:left;line-height:26px;margin-left:auto;min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono);font-size:11px;color:var(--ink-3);white-space:nowrap;}
 .chat-page[data-chats="on"] .chat-new-plus{flex:none;}
 /* New chat sits on top of the chats list; the head's own shows only while the list is folded, and never on a new chat
-   or a new design (they are what it would make). */
+   (it is what it would make). */
 .chat-page:is([data-history="open"],[data-fresh="yes"]) .chat-head > .chat-new-plus{display:none;}
-.chat-page[data-fresh="yes"] .runs-head > .chat-list-new{display:none;}   /* the list's too, on a new chat or design */
+.chat-page[data-fresh="yes"] .runs-head > .chat-list-new{display:none;}   /* the list's too (New chat, or New design: both lead to the home) */
 .runs-head > .chat-list-new{flex:none;}
 .chat-page[data-chats="on"] [data-ask-meter]{display:none;}
 @media (max-width:1099px){.chat-page[data-chats="on"] .chat-history{position:absolute;width:min(340px,86vw);}.chat-page[data-chats="on"] .runs-resize{display:none;}}
@@ -179,3 +188,16 @@ body.view-chat .toasts{bottom:calc(136px + env(safe-area-inset-bottom,0px));}
 .chat-page[data-host="dock"] .runs-resize{display:none;}
 .chat-page[data-host="dock"] [data-ask-meter]{display:flex;}
 
+/* The conversation is a container whatever narrows it (the tool panel with the chats list open, the widgets column): at
+   ~385px the composer row drops the same parts P1 drops on a phone, so Send stays in the box and the scope keeps its label. */
+.chat-page .chat-convo{container:chat-convo / inline-size;}
+@container chat-convo (max-width:520px){
+  .chat-page .ask-meter-cost,.chat-page .ask-voice-caret,.chat-page .ask-model-btn-effort{display:none;}
+}
+@container chat-convo (max-width:520px){
+  .chat-page .ask-model-btn-engine{display:none;}
+}
+@container chat-convo (max-width:420px){
+  .chat-page .ask-composer-row{gap:4px;}
+  .chat-page .ask-composer-row > .ask-meter{display:none;}
+}

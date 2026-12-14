@@ -138,3 +138,31 @@ test('schedTime / schedDayGroup stay exported for their own callers', () => {
   assert.equal(schedDayGroup(Date.UTC(2026, 9, 9, 2, 0), NOW, 'UTC'), 'tomorrow');
   assert.equal(schedDayGroup(Date.UTC(2026, 9, 7, 2, 0), NOW, 'UTC'), 'today');
 });
+
+test('Needs you lists a stopped run sequence once: a row that opens its group page, the stop\'s head under it; the count agrees', () => {
+  // Plan 04 Δ1: whatever the small-runs flag (app.js passes the sequences always).
+  const stop = { position: 1, title: 'Invites', reason: 'failed', waiting: 2, alsoSkips: [], ticketId: 't1' };
+  const seq = { id: 'seq_0a1b2c3d', kind: 'sequence', title: 'Onboarding', projectKey: 'worca-2', planning: null, state: 'stopped', stop,
+    members: [{ position: 1, title: 'Invites', pipelineId: 'p8', ticketId: 't1', status: 'error' }] };
+  const src = { ...RUNS, groups: [seq, { ...seq, id: 'seq_2', stop: null }] };
+  const m = activityModel({ ...src, now: NOW, tz: 'UTC' });
+  const rows = m.needs.filter((r) => r.key.startsWith('group:'));
+  assert.deepEqual(rows, [{ kind: 'group', key: 'group:seq_0a1b2c3d', href: '#group/seq_0a1b2c3d', title: 'Onboarding',
+    project: 'worca-2', pill: { text: 'Stopped', tone: 'need' }, meta: '“Invites” failed' }]);
+  assert.equal(m.counts.needs, countNeedsYou(RUNS) + 1);
+  assert.equal(m.counts.needs, countNeedsYou(src), 'the same number as the sidebar Runs badge');
+  assert.deepEqual(activityCounts(src), { needs: countNeedsYou(src), running: 4 });
+  // The stopped member already counted on its own (a live failure): the sequence adds nothing.
+  const counted = { ...src, live: [...RUNS.live, liveIt('fail9', { pipelineId: 'p8', status: 'error', unread: true })] };
+  assert.equal(activityModel({ ...counted, now: NOW, tz: 'UTC' }).needs.filter((r) => r.kind === 'group').length, 0);
+  assert.equal(activityCounts(counted).needs, countNeedsYou(counted));
+});
+
+test('a growing sequence\'s growth stop (chat flow C15) says its one sentence under the row, never "… failed"', () => {
+  const stop = { position: 1, title: 'Plan accounts', reason: 'no-plans', waiting: 0, alsoSkips: [], ticketId: 't1' };
+  const seq = { id: 'seq_0b1c2d3e', kind: 'sequence', title: 'Accounts', projectKey: 'worca-2', planning: null, state: 'stopped', stop,
+    grow: { state: 'failed', reason: 'no-plans', text: 'its plan index is missing.' },
+    members: [{ position: 1, title: 'Plan accounts', pipelineId: 'pg1', ticketId: 't1', status: 'done', plans: true }] };
+  const row = activityModel({ ...RUNS, groups: [seq], now: NOW, tz: 'UTC' }).needs.find((r) => r.key === 'group:seq_0b1c2d3e');
+  assert.equal(row.meta, '“Plan accounts” wrote no plans: its plan index is missing.');
+});

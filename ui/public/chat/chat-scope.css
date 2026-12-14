@@ -13,8 +13,6 @@
 .ask-scope-sub{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:11px;color:var(--ink-2);}
 /* The Workflows composer's scope menu (workflows/menu.mjs) keeps the one kind chip on the right, as the Ask menu does (B8). */
 .wfv-menu-item > .kind-chip{margin-left:auto;}
-/* The run card's `Where it runs` sub-line (ask-panel.mjs updateTargetSub): the kind chip between the name and the branch words (B10). */
-.ask-rp-sec-sub > .kind-chip{margin:0 6px;}
 /* The `Switched to <name>` divider row (canvas Switched): a centered label between two hairlines, no accent. */
 .ask-divider{display:flex;align-items:center;gap:12px;margin:6px 0;font-size:12px;color:var(--ink-2);}
 .ask-divider::before,.ask-divider::after{content:"";flex:1 1 0;min-width:16px;height:1px;background:var(--line-2);}

@@ -59,12 +59,8 @@ export function askWhat(pq) {
   if (pq.kind === 'gate') return 'a decision';
   if (pq.kind === 'form') return 'input needed';
   if (pq.kind === 'recovery') return 'a step failed';
-  // Shaper's plan ask (PLAN_ASK_KIND, src/core/shape/run.mjs — shared/ cannot import core). The slice outline is the
-  // same kind with `plan.outline` set (orchestrator's outline ask; app.js askHeading tells them apart the same way).
-  if (pq.kind === 'plan') {
-    const p = pq.plan || {};
-    return p.outline || p.port === 'outline' ? 'approve the slices' : 'approve the plan';
-  }
+  // A plan ask (a run waiting for the plan to be approved).
+  if (pq.kind === 'plan') return 'approve the plan';
   const n = Array.isArray(pq.questions) ? pq.questions.length : 0;
   return n ? `answer ${plural(n, 'question')}` : 'answer a question';
 }
@@ -318,11 +314,11 @@ export function runProgress(st, memo = null) {
 
 /**
  * The group's continuous bar (spec §2.3): (finished members + the current member's own fill) ÷ members.
- * `members` in order, each `{ state: 'done'|'current'|'waiting'|'failed', progress?: {fraction} }`;
- * `planning` (a Shaper feature's planning run) counts as one more member. `memo` keeps the maximum (P3).
+ * `members` in order, each `{ state: 'done'|'current'|'waiting'|'failed', progress?: {fraction} }`. `memo` keeps the
+ * maximum (P3).
  */
-export function groupProgress(members, { planning = null, memo = null } = {}) {
-  const list = [...(planning ? [planning] : []), ...(Array.isArray(members) ? members : [])].filter(Boolean);
+export function groupProgress(members, { memo = null } = {}) {
+  const list = (Array.isArray(members) ? members : []).filter(Boolean);
   const finished = list.filter((m) => m.state === 'done').length;
   const cur = list.find((m) => m.state === 'current');
   const fill = cur && cur.progress ? clamp01(cur.progress.fraction) : 0;

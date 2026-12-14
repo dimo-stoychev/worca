@@ -1,6 +1,7 @@
 // src/core/chat-source-branch-gate.mjs — "Chat runs: source branch": the ONE gate that decides which git targets of a
 // chat run card have no branch while their mode is `require`, and which ones start from the project's Fixed branch.
-// The proposal check (`require`, `fixed`), the POST /api/run guard and GET /api/run-defaults (through cardBranchGate) all read it, so card, proposal and server cannot disagree.
+// The proposal check (`require`, `fixed`), the POST /api/run guard, the run sequence card's door (POST /api/run-sequences)
+// and GET /api/run-defaults (through cardBranchGate) all read it, so card, proposal and server cannot disagree.
 import { mapWithCap } from './fanout.mjs';
 import { basename } from 'node:path';
 import { existsSync, statSync } from 'node:fs';
@@ -10,6 +11,9 @@ import { gitAvailable } from './git-available.mjs';
 import { isGitRepo as realIsGitRepo, readWorkspace, WORKSPACE_KEY_RE, primeGitRepoFacts } from './workspaces.mjs';
 import { normalizeProjectPath, getProjectByPath } from './projects.mjs';
 import { projectKey } from './store.mjs';
+import { isValidSourceRef } from './worktree.mjs';
+import { resolveSourceRef } from './git-sync.mjs';
+import { effectiveSyncSettings } from './project-sync.mjs';
 import { DEFAULT_CHAT_SOURCE_BRANCH, SOURCE_BRANCH_TEXT, fixedBranchMissing, fixedBranchUnchecked, quoteName } from '../shared/chat-source-branch.mjs';
 
 // A throwing read is the default (Auto (HEAD)): a database failure is not a missing branch.
@@ -116,7 +120,18 @@ export function sourceBranchRefusal(needs, { workspace = false } = {}) {
 }
 
 /**
- * POST /api/run for a chat card with no `after` chain: the 400 body when a git target needs a branch (`require`) or its
+ * The `resolveRef` the Start doors pass to chatCardBranchGate: does a Fixed branch entry ({ path, key, branch }) name
+ * a branch? One git call when it exists locally; only a miss asks the project's sync remote. A tag or commit id of
+ * that name is not a branch ({ ok: false }).
+ */
+export async function fixedBranchRef(e) {
+  if (await isValidSourceRef(e.path, `refs/heads/${e.branch}`)) return { ok: true };
+  const r = await resolveSourceRef(e.path, e.branch, { remote: effectiveSyncSettings(e.key).remote });
+  return r && r.ok && !r.remoteOnly ? { ok: false } : r;
+}
+
+/**
+ * POST /api/run for a chat card with no `after` chain, and the run sequence card's door: the 400 body when a git target needs a branch (`require`) or its
  * Fixed branch is gone, else null. Fixed targets with no branch are FILLED into the body (sourceBranch, or
  * sourceBranchByKey per member), so the stored ticket and the run carry the name; a named branch is never replaced.
  */

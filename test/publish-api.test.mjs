@@ -288,3 +288,29 @@ test('POST publish follows the remembered push remote when the body names none',
   assert.equal(j.remote, 'upstream');
   assert.deepEqual(pushes(seen)[0].argv, ['git', 'push', '-u', 'upstream', FEATURE]);
 });
+
+test('a branch dropped as unchanged (07-3 C14): GET reads none and POST pushes nothing, though a newer run reuses its name', async () => {
+  const seen = [];
+  const gone = 'fix/login-reused';
+  const dropped = { source: 'main', feature: gone, branchKept: false, branchDeleted: { reason: 'unchanged', at: '2026-12-04T00:00:00Z' } };
+  stubRepo(seen, { refs: { [repo]: { [`refs/heads/${gone}`]: 'bbb' }, [webDir]: { [`refs/heads/${gone}`]: 'ccc' } } });
+  const { id: dropId } = await seedPipeline(repo, { title: 'Dropped', status: 'error', startedAt: '2026-06-03T00:00:00Z', branch: dropped });
+  let members = (await (await status(dropId, { projectKey: key })).json()).members;
+  assert.deepEqual(members.map((m) => [m.branch, m.state]), [[null, 'none']]);
+  let r = await publish(dropId, { projectKey: key, pushRemote: 'origin' });
+  assert.equal(r.status, 400);
+  // A workspace member dropped the same way.
+  const wm = JSON.parse(findPipelineRowById(wsId).workspace_meta);
+  const before = JSON.stringify(wm);
+  wm.branches['web-00000002'] = { ...dropped };
+  getDb().prepare('UPDATE pipelines SET workspace_meta = ? WHERE id = ?').run(JSON.stringify(wm), wsId);
+  try {
+    members = (await (await status(wsId, { projectKey: WS_KEY })).json()).members;
+    assert.deepEqual(members.find((m) => m.memberKey === 'web-00000002') && [members[1].branch, members[1].state], [null, 'none']);
+    r = await publish(wsId, { projectKey: WS_KEY, memberKey: 'web-00000002', pushRemote: 'origin' });
+    assert.equal(r.status, 400);
+    assert.equal(pushes(seen).length, 0, 'nothing pushed');
+  } finally {
+    getDb().prepare('UPDATE pipelines SET workspace_meta = ? WHERE id = ?').run(before, wsId);
+  }
+});

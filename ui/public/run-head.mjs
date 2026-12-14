@@ -4,9 +4,10 @@
 // fetch.
 import { icon, runIcon, RUN_ICON } from './icons.mjs';
 import { copyButton } from './copy-button.mjs';
-import { CREATE_PR_LABEL, createPrLabel, VIEW_PRS_LABEL, viewPrLabel } from './ship-words.mjs';
+import { CREATE_PR_LABEL, VIEW_PRS_LABEL, viewPrLabel } from './ship-words.mjs';
 import { isSafeHref } from './actions-view.mjs';
-import { prExemptText, prSourceText } from '../../src/shared/pr-auto.mjs';
+import { PR_SEQUENCE_WAITING, prExemptText, prSourceText } from '../../src/shared/pr-auto.mjs';
+import { isGrowStop, sequenceStopAlso } from '../../src/shared/run-sequence-words.mjs';
 import { prWatchWaiting } from './chat/pr-watch-words.mjs';
 
 // Watch PR (#619), moved from app.js: the route and the Overview's PR rows read one wording.
@@ -215,8 +216,11 @@ function runHead(f) {
   const failed = m.state === 'failed' ? failedLine(m.line) : '';
   if (f.kept) {
     // A failed run keeps its failure line (the bigger news) and its Report; any other run reads the amber kept line.
-    // Discard and Apply to branch are the row that needs you's (run 07, S16, case 2).
-    const status = m.state === 'failed' ? (failed ? { line: failed } : null) : { ...AMBER, line: 'Needs you · the changes could not be committed' };
+    // Discard and Apply to branch are the row that needs you's (run 07, S16, case 2). 07-3 C18.11: a run whose steps do
+    // not change the project left its files uncommitted on purpose.
+    const keptLine = f.kept.notWritten ? 'Needs you · the changes were left uncommitted: this run\'s steps do not change the project'
+      : 'Needs you · the changes could not be committed';
+    const status = m.state === 'failed' ? (failed ? { line: failed } : null) : { ...AMBER, line: keptLine };
     return { ...NONE, key: 'kept', status, after: report };
   }
   if (f.folder && f.folder.state === 'pending') {
@@ -282,23 +286,39 @@ function workspaceHead(f) {
     after: f.canCreatePr ? [btn('ship', CREATE_PR_LABEL, { primary: true, icon: 'pr-create' })] : [] };
 }
 
-/** One ship flow (slice 2): a feature's or a chain's head, in workspaceHead's shape. `state`: groupModel's; `prs`:
- *  groupPrList(row). Create PR while no run has a PR; View PR ▾ for one PR, View PRs ▾ for several; while the group
- *  is still ready (a partly shipped chain) Create PR stays as a head button beside them. Shaper requirements s3:
- *  `unmarked` (a feature's unmarked agreed requirements) locks every Create PR, as the Ship card's ledger does. `ship`
- *  (a small-runs feature: {n, blocked, reason} of its ledger) names the N PRs and locks with the ledger's reason instead. */
-export function groupHead({ state, prs, unmarked = 0, ship = null }) {
-  const ready = state === 'ready';
-  const label = ship ? createPrLabel(ship.n) : CREATE_PR_LABEL;
-  const lock = ship ? (ship.blocked ? ship.reason || '' : '') : unmarked > 0 ? `Mark every requirement before you create the PR · ${unmarked} left` : '';
-  // Shaper slice 7 (D8): a small-runs lock travels as `tip` (a styled tip, drawn above the button), never a native title.
-  const how = ship ? 'tip' : 'title';
-  if (!prs.length) return { ...NONE, key: 'group', cta: ready ? { state: 'create', ...(ship ? { label } : {}), ...(lock ? { disabled: true, quiet: true, [how]: lock } : {}) } : null };
+/** One ship flow (slice 2): a chain's or a user group's head, in workspaceHead's shape. `state`: groupModel's;
+ *  `prs`: groupPrList(row). Create PR while no run has a PR; View PR ▾ for one PR, View PRs ▾ for several; while the
+ *  group is still ready (a partly shipped chain) Create PR stays as a head button beside them.
+ *  Plan 04 C10: `owned` (a run sequence, whose pull request the sequence opens) draws no Create PR; View PR still shows
+ *  when a member has one. `stop` (the sequence's stop: { alsoSkips }) adds its three answers after the PR control:
+ *  Cancel the rest (quiet), Skip (titled with what it also leaves out), Retry (the primary). `words` (optional
+ *  { cancel, skip, retry, endHere }, the group card's board words) renames them; the verbs never change.
+ *  Chat flow C15: `planning` (the stop is a growing sequence's planning run) draws no Skip: nothing waits after it yet. A
+ *  growth stop (its four reasons) answers Cancel the rest, Plan again (a Retry of the planning run) and, for open plans,
+ *  Build anyway (the primary there). */
+export function groupHead({ state, prs, stop = null, owned = false, planning = false, words = null }) {
+  const ready = state === 'ready' && !owned;
+  const answers = !stop ? [] : stopAnswers(stop, planning, words);
+  if (!prs.length) return { ...NONE, key: 'group', cta: ready ? { state: 'create' } : null, ...(answers.length ? { after: answers } : {}) };
   const cta = prs.length === 1
     ? { state: prs[0].merged ? 'merged' : 'view', href: prs[0].url, menu: true }
     : { state: 'view', label: VIEW_PRS_LABEL, menu: true, ws: true };
-  return { ...NONE, key: 'group', cta,
-    after: ready ? [btn('ship', label, lock ? { disabled: true, [how]: lock, icon: 'pr-create' } : { primary: true, icon: 'pr-create' })] : [] };
+  return { ...NONE, key: 'group', cta, after: [...answers, ...(ready ? [btn('ship', CREATE_PR_LABEL, { primary: true, icon: 'pr-create' })] : [])] };
+}
+
+/** A stopped run sequence's answers in the head: see groupHead. */
+function stopAnswers(stop, planning, words = null) {
+  const w = words || {};
+  const cancel = btn('seq-cancel', w.cancel || 'Cancel the rest', { quiet: true });
+  if (isGrowStop(stop)) {
+    const open = stop.reason === 'open-plans';
+    return [cancel, btn('seq-retry', 'Plan again', open ? {} : { primary: true }), ...(open ? [btn('seq-build', 'Build anyway', { primary: true })] : [])];
+  }
+  if (planning) return [cancel, btn('seq-retry', 'Retry', { primary: true })];
+  const also = sequenceStopAlso(stop.alsoSkips);
+  // The group card's words (words.endHere): with nothing waiting the answers are End here (a Skip) and Retry run k.
+  if (w.endHere && stop.waiting === 0) return [btn('seq-skip', w.endHere, { quiet: true }), btn('seq-retry', w.retry || 'Retry', { primary: true })];
+  return [cancel, btn('seq-skip', w.skip || 'Skip', also ? { title: also } : {}), btn('seq-retry', w.retry || 'Retry', { primary: true })];
 }
 
 /** The route's Watch words (D16): status only; the ▾ menu edits Watch. */
@@ -364,20 +384,22 @@ export function landingOf(f) {
 }
 
 /**
- * The run's place in its feature or chain (D3), from app.js groupHomeOf(pid) and the History rows (`histOf`), or
+ * The run's place in its chain or run sequence (D3), from app.js groupHomeOf(pid) and the History rows (`histOf`), or
  * null outside one (a user group's runs are independent). Pure.
  * @param {{ row:{groupKind:string,members:object[]}, member:object, position:number, total:number }|null} home
  */
 export function routeGroupOf(home, { sourceBranch = '', histOf = () => null } = {}) {
   const grp = home && home.row;
-  if (!grp || !home.member || (grp.groupKind !== 'feature' && grp.groupKind !== 'chain')) return null;
-  const members = grp.members;
+  // A run sequence's member 2+ starts from the run before it, as a chain's stacked run does (plan 04).
+  if (!grp || !home.member || !['chain', 'sequence'].includes(grp.groupKind)) return null;
+  // Chat flow C15: a growing sequence's planning run is no run its build runs start from; they number among themselves.
+  const members = grp.grow ? grp.members.filter((x) => !x.plans) : grp.members;
   const i = members.indexOf(home.member);
   const prev = i > 0 ? members[i - 1] : null;
   const ph = prev ? histOf(prev.pipelineId) : null;
   const prevBranch = (ph && ph.branch) || '';
   // Started from the previous run's branch: compare the branches when History knows them, else the chain's own flag;
-  // null (unknown) when neither is there (an archived or not yet loaded previous row, a feature member has no flag).
+  // null (unknown) when neither is there (an archived or not yet loaded previous row, a member with no flag).
   const flag = home.member.stacks;
   const buildsOn = !prev ? false : prevBranch ? prevBranch === sourceBranch : typeof flag === 'boolean' ? flag : null;
   const first = i > 0 ? histOf(members[0].pipelineId) : null;
@@ -387,7 +409,7 @@ export function routeGroupOf(home, { sourceBranch = '', histOf = () => null } = 
   // D4: the one PR is stored on every member; a stacked PR is the member's own.
   const shipMode = !own ? null : members.filter((x) => urlOf(x) === own).length > 1 ? 'one' : 'stacked';
   return { kind: grp.groupKind, position: home.position, total: home.total,
-    prev: prev ? { label: `Run ${prev.position}`, href: prev.href || '' } : null,
+    prev: prev ? { label: `Run ${grp.grow ? i : prev.position}`, href: prev.href || '' } : null,
     buildsOn, root, shipMode, prevPrMerged: !!(ph && ph.pr && upper(ph.pr) === 'MERGED') };
 }
 
@@ -475,7 +497,8 @@ function outcomeWords(o) {
   if (!o) return null;
   if (Object.hasOwn(OUTCOME_TONE, o.status)) return { text: o.reason ? `Not opened: ${o.reason}` : 'Not opened', tone: OUTCOME_TONE[o.status] };
   if (o.status === 'held') return { text: 'Waiting for the requirements to be marked', tone: '' };
-  if (o.status === 'waiting') return { text: 'Waiting for the feature', tone: '' };
+  // Only a run sequence member waits (pr-auto-finish): an old Shaper slice's stored reason names a feature that is gone.
+  if (o.status === 'waiting') return o.reason === PR_SEQUENCE_WAITING ? { text: o.reason, tone: '' } : null;
   return null;
 }
 
@@ -487,20 +510,14 @@ function outcomeWords(o) {
 export function prStopLine(f, ends) {
   const say = (text, tone = '') => ({ text, tone });
   if (ends.ended || ends.merged) return say('Not opened');
+  // A run sequence opens its pull request(s) itself (plan 04 C11): its members never open one, and it has no Ship card.
+  if (f.group && f.group.kind === 'sequence') return say('Opened by the run sequence');
   const a = f.prAuto;
   if (a === undefined) return say(ends.live ? '' : todayStopWords(f, ends));
   if (a === null) return say(todayStopWords(f, ends));
   if (a.exempt) return say(prExemptText(a.exempt));             // every exempt run is open: none
-  const source = a.feature ? `${prSourceText('feature')} (${prSourceText(a.feature.source && a.feature.source.open)})`
-    : prSourceText(a.source && a.source.open);
+  const source = prSourceText(a.source && a.source.open);
   if (a.open === 'none') return say(`Not opened by this run · ${source}`);   // live and finished alike
-  if (a.feature && a.slices === 'one') {
-    // One PR for the whole feature: it opens from the feature's Ship card. A chain member and an `each` slice open their own.
-    const g = f.group;
-    const w = outcomeWords(f.prOutcome)
-      || say(g ? `Opens from the ${g.kind}'s Ship card once all ${g.total} runs are done` : "Opens from the feature's Ship card");
-    return say(`${w.text} · ${source}`, w.tone);
-  }
   if (ends.live) return say(`${a.open === 'draft' ? 'Opens as a draft when the changes are done' : 'Opens when the changes are done'} · ${source}`);
   // The outcome before PENDING: a live run that just ended reads PENDING until its History row lands.
   return outcomeWords(f.prOutcome) || say(todayStopWords(f, ends));
@@ -514,11 +531,12 @@ function prRoute(f) {
   const pr = !live && f.pr && f.pr.url ? f.pr : null;
   const s = upper(pr);
   const landing = landingOf(f);
-  const target = landing ? mono(landing) : txt(g ? `The ${g.kind}'s base branch` : 'The base branch');
+  // A run sequence opens its pull request(s) itself (plan 04 C11): no Ship card, and its name is two words.
+  const seq = !!g && g.kind === 'sequence';
+  const kindWord = seq ? 'run sequence' : g ? g.kind : '';
+  const target = landing ? mono(landing) : txt(g ? `The ${kindWord}'s base branch` : 'The base branch');
   const stackedOn = !!pr && !!g && g.shipMode === 'stacked' && g.buildsOn && !!g.prev && !g.prevPrMerged;
   const rows = [branchRow(f)];
-  // C5: the Verifier opens no PR and lands nothing; its route says why instead of promising a pull request.
-  if (!pr && f.prExempt === 'verify') return finish([...rows, row('pr', 'future', txt('Pull request'), txt(prExemptText(f.prExempt)))]);
   if (pr) {
     const one = !!g && g.shipMode === 'one';
     const note = one ? txt(`carries all ${g.total} runs`) : stackedOn ? txt(`stacked on ${g.prev.label}'s pull request`) : [];
@@ -538,7 +556,8 @@ function prRoute(f) {
   }
   const tLine = merged ? 'Merged here'
     : ended || s === 'CLOSED' ? 'Not merged'
-      : g && !pr ? `Lands here when the ${g.kind} ships`
+      : seq && !pr ? "Lands here when the run sequence's pull request is merged"
+        : g && !pr ? `Lands here when the ${g.kind} ships`
         : stackedOn ? `Lands here after ${g.prev.label}'s pull request merges`
           : pr ? 'Lands here when the pull request is merged' : 'Lands here when a pull request is merged';
   rows.push(row('target', merged ? 'merged' : 'future', target, txt(tLine)));
@@ -870,7 +889,7 @@ export function renderHeadButtons(host, head, slot, h = {}) {
     }
     const el = doc.createElement(b.href ? 'a' : 'button');
     if (b.href) { el.href = b.href; el.target = '_blank'; el.rel = 'noopener noreferrer'; } else el.type = 'button';
-    el.className = b.primary ? 'btn btn-primary rd-head-btn' : 'btn rd-head-btn';
+    el.className = b.primary ? 'btn btn-primary rd-head-btn' : b.quiet ? 'btn btn-quiet rd-head-btn' : 'btn rd-head-btn';
     el.dataset.head = b.id;
     if (b.group) el.dataset.headGroup = b.group;
     if (b.icon) el.append(b.icon === RUN_ICON ? runIcon(doc) : icon(doc, b.icon, 16));

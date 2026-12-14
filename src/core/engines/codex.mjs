@@ -16,7 +16,7 @@
 // - A failed turn ends with `error` + `turn.failed`, and codex may still exit 0. A
 //   top-level `error` alone is not a failure: codex also reports its stream retries
 //   that way ("Reconnecting... 1/5 (…)") and may go on to complete the turn.
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync, symlinkSync, rmSync, renameSync, readdirSync, linkSync, copyFileSync, lstatSync, readlinkSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync, symlinkSync, rmSync, renameSync, readdirSync, linkSync, copyFileSync, lstatSync, readlinkSync, statSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import { execCli, cliRefusal, cliCause } from './exec-cli.mjs';
@@ -31,7 +31,10 @@ import { createRedactor } from '../redact.mjs';
 import { strongestClass } from '../recoverable-error.mjs';
 import { ARGV_INLINE_LIMIT } from './claude.mjs';
 import { CODEX_PRICES, CODEX_DEFAULT_MODEL, codexCachedRate } from '../list-prices.mjs';
-import { codexEndpointSpawn, findCodexEndpointEntry, hasCodexEndpoint } from './codex-endpoint.mjs';
+import { CODEX_DEFAULT_EFFORTS } from '../model-env.mjs';
+import { isCodexBuiltinId } from '../codex-catalog.mjs';
+import { effortWithin } from '../../shared/connections.mjs';
+import { codexEndpointSpawn, codexModelEfforts, findCodexEndpointEntry, hasCodexEndpoint } from './codex-endpoint.mjs';
 import { makeChatDescriptor, openaiListRates } from './chat-descriptor.mjs';
 import { chatEnginesTaking } from '../../shared/engine-switch.mjs';
 import { scopeLauncherEnv } from '../mcp/launch.mjs';
@@ -288,11 +291,27 @@ export function bringCodexThreadHome(home, thread, { homes = knownCodexHomes() }
   return false;
 }
 
+/** The last `maxBytes` of `file` as text, starting at a whole line (the cut first line is dropped); the whole file
+ *  when it is no bigger or `maxBytes` is Infinity. Throws when the file cannot be read. */
+function readTail(file, maxBytes) {
+  if (!Number.isFinite(maxBytes)) return readFileSync(file, 'utf8');
+  const fd = openSync(file, 'r');
+  try {
+    const size = fstatSync(fd).size;
+    const start = Math.max(0, size - maxBytes);
+    const buf = Buffer.alloc(size - start);
+    const text = buf.toString('utf8', 0, readSync(fd, buf, 0, buf.length, start));
+    if (start === 0) return text;
+    const nl = text.indexOf('\n');
+    return nl < 0 ? '' : text.slice(nl + 1);
+  } finally { closeSync(fd); }
+}
+
 /** The parsed last line of a session file whose payload is a `token_count` event (and passes `accept`), skipping torn
- *  or unparsable lines, or null. */
-function lastTokenCountLine(file, accept = () => true) {
+ *  or unparsable lines, or null. `maxBytes` reads only the file's tail (a line further back is not seen). */
+function lastTokenCountLine(file, accept = () => true, { maxBytes = Infinity } = {}) {
   let lines;
-  try { lines = readFileSync(file, 'utf8').split('\n'); } catch { return null; }
+  try { lines = readTail(file, maxBytes).split('\n'); } catch { return null; }
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     if (!lines[i].includes('"token_count"')) continue;
     try {
@@ -317,21 +336,23 @@ export function codexRolloutUsage(home, thread) {
 
 /** codex's rate-limit windows by length: the 5-hour session, the week and the day. */
 const CODEX_WINDOW_KIND = Object.freeze({ 300: 'session', 10080: 'week', 1440: 'day' });
+/** The plan's own limit bucket. codex 0.177+ writes one `token_count` line per bucket (`codex`, then e.g. `premium`, a
+ *  per-model limit); the rings read `codex` only. A line with no `limit_id` (older CLIs) is the plan's. */
+const CODEX_PLAN_LIMIT_ID = 'codex';
+/** How much of a rollout's end is read for a plan-limit reading: at rest the last `token_count` line is a few KB from
+ *  the end, mid-turn a tool output can put megabytes after it (that reading waits for the next read). */
+export const CODEX_TAIL_BYTES = 1024 * 1024;
+/** How many of the newest rollouts (by mtime, across the known homes) the poller reads. */
+const CODEX_POLL_FILES = 8;
 
-/**
- * The plan-limit reading codex last recorded for the thread (`payload.rate_limits` on the last `token_count` line):
- * `{ observedAt, windows: [{ kind, pct, resetsAt }] }`, or null with no file, no line, no `rate_limits` (an API-key
- * sign-in) or no window of a known length. Windows map by `window_minutes` only (primary/secondary are not fixed);
- * two on one kind keep the higher pct. `resets_in_seconds` (older CLIs) counts from `observedAt`.
- */
-export function codexRolloutLimits(home, thread) {
-  const file = findCodexRollout(home, thread);
-  if (!file) return null;
-  const evt = lastTokenCountLine(file);
+/** Parse `payload.rate_limits` from one `token_count` event into `{ observedAt, windows }`, or null when empty/unknown
+ *  or another bucket than the plan's. */
+function rateLimitsFromEvent(evt, fallbackObservedAt) {
   const rl = evt?.payload?.rate_limits;
   if (!rl || typeof rl !== 'object') return null;
+  if (rl.limit_id != null && rl.limit_id !== CODEX_PLAN_LIMIT_ID) return null;
   let observedAt = typeof evt.timestamp === 'string' ? Date.parse(evt.timestamp) : NaN;
-  if (!Number.isFinite(observedAt)) { try { observedAt = statSync(file).mtimeMs; } catch { observedAt = Date.now(); } }
+  if (!Number.isFinite(observedAt)) observedAt = fallbackObservedAt;
   const byKind = new Map();
   for (const w of [rl.primary, rl.secondary]) {
     const kind = w && typeof w === 'object' ? CODEX_WINDOW_KIND[w.window_minutes] : undefined;
@@ -345,11 +366,103 @@ export function codexRolloutLimits(home, thread) {
   return windows.length ? { observedAt, windows } : null;
 }
 
+/** The last plan-bucket reading with a known window in the tail of a Codex rollout file, or null. Lines of other
+ *  buckets and lines with null windows (codex 0.177+'s `premium` with `primary: null, secondary: null`) are passed over. */
+function rolloutLimitsFromFile(file) {
+  let fallback = null;
+  const getFallback = () => {
+    if (fallback === null) {
+      try { fallback = statSync(file).mtimeMs; } catch { fallback = Date.now(); }
+    }
+    return fallback;
+  };
+  let found = null;
+  lastTokenCountLine(file, (evt) => {
+    const parsed = rateLimitsFromEvent(evt, getFallback());
+    if (parsed) { found = parsed; return true; }
+    return false;
+  }, { maxBytes: CODEX_TAIL_BYTES });
+  return found;
+}
+
+/**
+ * The plan-limit reading codex last recorded for the thread (`payload.rate_limits` of the plan's bucket on the last
+ * `token_count` line carrying at least one known window, within the file's last CODEX_TAIL_BYTES):
+ * `{ observedAt, windows: [{ kind, pct, resetsAt }] }`, or null with no file, no line, no `rate_limits` (an API-key
+ * sign-in) or no window of a known length. Windows map by `window_minutes` only (primary/secondary are not fixed);
+ * two on one kind keep the higher pct. `resets_in_seconds` (older CLIs) counts from `observedAt`.
+ */
+export function codexRolloutLimits(home, thread) {
+  const file = findCodexRollout(home, thread);
+  if (!file) return null;
+  return rolloutLimitsFromFile(file);
+}
+
+/** Collect recent Codex rollout files across `homes` (newest mtime first, capped for cheap reads). Only the newest
+ *  date folders are walked (2 years, 2 months each, 3 days each): an older thread resumed today is not seen here, its
+ *  reading comes from its own spawn's settle. */
+function recentCodexRollouts(homes, limit = CODEX_POLL_FILES) {
+  const found = [];
+  const walk = (dir, depth) => {
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    if (depth < 3) {
+      // Sessions live under sessions/YYYY/MM/DD: sort descending so recent dates are visited first.
+      const dirs = entries.filter((e) => e.isDirectory()).sort((a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
+      for (const d of dirs.slice(0, depth === 2 ? 3 : 2)) walk(join(dir, d.name), depth + 1);
+    }
+    for (const e of entries) {
+      if (!e.isFile() || !e.name.startsWith('rollout-') || !e.name.endsWith('.jsonl')) continue;
+      const p = join(dir, e.name);
+      try { found.push({ file: p, mtimeMs: statSync(p).mtimeMs }); } catch { /* vanished */ }
+    }
+  };
+  for (const h of homes) if (h) walk(join(h, 'sessions'), 0);
+  found.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return found.slice(0, limit);
+}
+
+/** The newest plan-limit reading (by `observedAt`, not by file mtime) among the given rollout files, or null. On equal
+ *  `observedAt` the file listed first (the newer mtime) wins. */
+function newestReading(files) {
+  let best = null;
+  for (const { file } of files) {
+    const lim = rolloutLimitsFromFile(file);
+    if (lim && (!best || lim.observedAt > best.observedAt)) best = lim;
+  }
+  return best;
+}
+
+/** The newest plan-limit reading recorded in the CODEX_POLL_FILES newest Codex rollouts across `homes`, or null. */
+export function latestCodexRolloutLimits(homes = knownCodexHomes()) {
+  return newestReading(recentCodexRollouts(homes));
+}
+
+/**
+ * The Codex rollout poller's `run` (usage-limits.mjs `createUsagePoller`): resolves `{ ok: true, reading }` with the
+ * newest reading when one of the CODEX_POLL_FILES newest rollouts moved (path or mtime) since its last call, else null
+ * (nothing moved, no reading: an API-key or endpoint sign-in, or a read error). Without `homes`, under the test runner,
+ * the real codex homes are never read. The store keeps a reading only when it is not older than the kept one.
+ */
+export function codexLimitsPoll({ homes } = {}) {
+  let lastSig = null;
+  return async () => {
+    if (!homes && process.env.NODE_TEST_CONTEXT) return null;
+    try {
+      const files = recentCodexRollouts(homes ?? knownCodexHomes());
+      const sig = files.map((f) => `${f.file}:${f.mtimeMs}`).join('\n');
+      if (!sig || sig === lastSig) return null;
+      lastSig = sig;
+      const reading = newestReading(files);
+      return reading ? { ok: true, reading } : null;
+    } catch { return null; /* a display figure: never into the server */ }
+  };
+}
+
 // ── sub-agents ───────────────────────────────────────────────────────────────
 
 /** The codex agent role worca's fan-out dispatches (`spawn_agent` with this `agent_type`). */
 export const CODEX_INVESTIGATOR_ROLE = 'worca_investigator';
-const CODEX_EFFORTS = Object.freeze(['minimal', 'low', 'medium', 'high', 'xhigh']);
 const DEFAULT_INVESTIGATOR_PROMPT = 'You are a read-only investigator dispatched by a worca pipeline agent. Investigate exactly what you were asked, in the directories you were given. Never edit, write, commit, branch or spawn sub-agents. Report concrete findings with file paths, then stop.';
 
 /**
@@ -359,16 +472,18 @@ const DEFAULT_INVESTIGATOR_PROMPT = 'You are a read-only investigator dispatched
  * so read-only is the role's instruction, as it is for Claude's investigator (which keeps Bash).
  * @returns {{description:string, toml:string, model:string|null}} `model`: the role's own, null when it inherits the parent's
  */
-export function codexInvestigatorRole({ agents, subagentSystemPrompt, inheritModel = false } = {}) {
+export function codexInvestigatorRole({ agents, subagentSystemPrompt, inheritModel = false, parentModel } = {}) {
   const def = agents && typeof agents === 'object' ? Object.values(agents)[0] : null;
   const prompt = [typeof def?.prompt === 'string' && def.prompt.trim() ? def.prompt.trim() : DEFAULT_INVESTIGATOR_PROMPT,
     typeof subagentSystemPrompt === 'string' ? subagentSystemPrompt.trim() : ''].filter(Boolean).join('\n\n');
   const lines = [`developer_instructions = ${tomlString(prompt)}`];
   // On a custom endpoint the role inherits the parent's model with its provider: a built-in id would go to the endpoint.
-  const model = !inheritModel && codexModelPriced(def?.model) && def?.model ? def.model : null;
+  const model = !inheritModel && def?.model && (codexModelPriced(def.model) || isCodexBuiltinId(def.model)) ? def.model : null;
   if (model) lines.push(`model = ${tomlString(model)}`);
-  const effort = def?.effort === 'max' ? 'xhigh' : def?.effort;
-  if (CODEX_EFFORTS.includes(effort)) lines.push(`model_reasoning_effort = ${tomlString(effort)}`);
+  // The role's effort as the model it runs on takes it: its own model, else the parent's (codexEffortFor; neither:
+  // codex's own default, whose efforts are unknown).
+  const effort = codexEffortFor(model || parentModel, def?.effort, { cliDefault: !(model || parentModel) });
+  if (effort) lines.push(`model_reasoning_effort = ${tomlString(effort)}`);
   return { description: typeof def?.description === 'string' && def.description ? def.description : 'Read-only investigator for one area; reports its findings to the agent that dispatched it.',
     toml: `${lines.join('\n')}\n`, model };
 }   // the Ask turn's own 30-minute clock bounds it (propose_workflow classifies, test_script runs)
@@ -468,7 +583,21 @@ export function codexModelPriced(model) {
   const m = model == null || model === '' ? CODEX_DEFAULT_MODEL : model;
   const endpoint = findCodexEndpointEntry(m);
   if (endpoint) return !!endpoint.cost;
-  return typeof m === 'string' && Object.hasOwn(CODEX_PRICES, m);
+  if (typeof m !== 'string') return false;
+  return Object.hasOwn(CODEX_PRICES, m.trim().toLowerCase());
+}
+
+/**
+ * The effort a codex spawn of catalog model `model` sends for `effort`: within the model's own efforts
+ * (codex-endpoint.mjs codexModelEfforts; CODEX_DEFAULT_EFFORTS for a model no catalog layer knows, and for codex's own
+ * default under `cliDefault`), by connections.mjs effortWithin: the effort itself, else the highest one below it the
+ * model takes, else its lowest. null: send no `model_reasoning_effort` (no effort, or a model that takes none).
+ * `model` empty without `cliDefault` is CODEX_DEFAULT_MODEL, as runCodexProcess runs it. Every codex spawn passes here.
+ */
+export function codexEffortFor(model, effort, { cliDefault = false } = {}) {
+  if (!effort) return null;
+  const id = model || (cliDefault ? null : CODEX_DEFAULT_MODEL);
+  return effortWithin(effort, (id && codexModelEfforts(id)) || CODEX_DEFAULT_EFFORTS);
 }
 
 /** codex's answer to `exec resume <unknown thread>` (plans/ask-on-codex-spike.md (g)). */
@@ -548,7 +677,8 @@ export { CODEX_PRICES };
 /** $ estimate for one turn's usage delta, or null for an unknown model. Cached
  *  input is part of `input`; reasoning is part of `output` (never added twice). */
 export function estimateCodexCostUsd(model, usage) {
-  const price = typeof model === 'string' ? CODEX_PRICES[model] : undefined;
+  const lc = typeof model === 'string' ? model.trim().toLowerCase() : '';
+  const price = lc && Object.hasOwn(CODEX_PRICES, lc) ? CODEX_PRICES[lc] : undefined;
   if (!price || !usage) return null;
   const input = Number(usage.input) || 0;
   const cached = Math.min(Number(usage.cached) || 0, input);
@@ -665,11 +795,16 @@ export function createCodexNormalizer({ model, priorUsage = null, unpriced = fal
       }
       case 'web_search':
         return finish(it, searchCall(it), { toolUseId: it.id, isError: false, text: '', content: '' });
+      case 'reasoning': {
+        // The model's reasoning summary ({ id, text }): the run log's Thinking row.
+        const t = text(it.text);
+        return t.trim() ? [{ type: 'thinking', text: t, parentId: null, messageId: it.id }] : [];
+      }
       case 'error':
         // Non-fatal notices (skill budget, model metadata): the run goes on.
         return text(it.message) ? [{ type: 'stderr', stream: 'err', text: `codex: ${it.message}` }] : [];
       default:
-        return []; // reasoning, todo_list: nothing worca reads
+        return []; // todo_list: nothing worca reads
     }
   }
 
@@ -716,15 +851,16 @@ export function createCodexNormalizer({ model, priorUsage = null, unpriced = fal
 
 // ── errors and auth ──────────────────────────────────────────────────────────
 
-/** @returns {'auth'|'usage_limit'|'rate_limit'|'quota'|'network'|null} */
+/** @returns {'auth'|'model'|'usage_limit'|'rate_limit'|'quota'|'network'|null} */
 export function classifyCodexError(err) {
   if (err && typeof err === 'object' && 'errorClass' in err && err.errorClass !== undefined) return err.errorClass;
   const msg = String((err && err.message) || err || '');
+  if (/model[ _]not[ _]found|does not exist or you do not have access|no access to this model/i.test(msg)) return 'model';
   if (/\b40[13]\b|unauthorized|not logged in|please run .*login|codex login|invalid api key|authentication/i.test(msg)) return 'auth';
-  if (/hit your[^.]*\blimit\b|reached your[^.]*\blimit\b|\blimit\b[^.]*\bresets?\b|usage limit[^.]*try again/i.test(msg)) return 'usage_limit';
+  if (/usage_limit_exceeded|hit your[^.]*\blimit\b|reached your[^.]*\blimit\b|\blimit\b[^.]*\bresets?\b|usage limit[\s\S]*?(?:try again|resets?)/i.test(msg)) return 'usage_limit';
   if (/\b429\b|\b529\b|rate.?limit|too many requests|overloaded/i.test(msg)) return 'rate_limit';
   if (/credit balance|insufficient_quota|quota|billing/i.test(msg)) return 'quota';
-  if (/ECONNRESET|ETIMEDOUT|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|EPIPE|socket hang up|fetch failed|stream error|network|connection (refused|reset|closed|error)/i.test(msg)) return 'network';
+  if (/ECONNRESET|ETIMEDOUT|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|EPIPE|socket hang up|fetch failed|stream (?:error|disconnected)|network|connection (refused|reset|closed|error)|unexpected EOF|other side closed|\btimed?[ -]?out\b|\btimeout\b|\b50[0234]\b|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout|BodyTimeoutError|HeadersTimeoutError|UND_ERR_(?:BODY|HEADERS)_TIMEOUT/i.test(msg)) return 'network';
   return null;
 }
 
@@ -901,7 +1037,7 @@ export async function runCodexProcess({
   const ownEnv = { ...serverEnv, ...(askEnv ?? {}) };
   // Fan-out (the runner granted the sub-agent tool): worca's investigator becomes a codex agent role for this call.
   const role = Array.isArray(allowedTools) && allowedTools.some((t) => t === 'Agent' || t === 'Task') && !askLockdown
-    ? codexInvestigatorRole({ agents, subagentSystemPrompt: appendSubagentSystemPrompt, inheritModel: !!endpoint }) : null;
+    ? codexInvestigatorRole({ agents, subagentSystemPrompt: appendSubagentSystemPrompt, inheritModel: !!endpoint, parentModel: model }) : null;
   const normalizer = createCodexNormalizer({ model, priorUsage: thread ? loadUsage(usageDir, thread) : null, unpriced: !!endpoint,
     subagent: role ? { type: CODEX_INVESTIGATOR_ROLE, model: role.model } : null });
   // Workflow tests 3a (D56): a try's outward guard (stand-ins first on PATH, git with no sign-in); absent ⇒ unchanged.
@@ -946,7 +1082,12 @@ export async function runCodexProcess({
     // The endpoint's key and headers join codex's env only now, so no MCP server is handed them.
     Object.assign(env, endpoint.env); extra.push(...endpoint.args);
   }
-  const args = buildCodexArgs({ systemPrompt: sys, model: endpoint ? endpoint.model : model, effort, resumeThreadId: thread, addDirs: dirs, sandbox, mcp: [...mcp.args, ...extra],
+  // The effort the model takes (codexEffortFor): a pick it does not list runs at the nearest one it does, said once.
+  const sentEffort = codexEffortFor(model, effort, { cliDefault: !model });
+  if (effort && sentEffort !== effort) {
+    safeEmit(onEvent, { type: 'stderr', stream: 'err', text: `[worca] codex: ${model || "codex's default model"} does not take effort "${effort}"; ${sentEffort ? `running at "${sentEffort}"` : 'running at its own default'}` });
+  }
+  const args = buildCodexArgs({ systemPrompt: sys, model: endpoint ? endpoint.model : model, effort: sentEffort, resumeThreadId: thread, addDirs: dirs, sandbox, mcp: [...mcp.args, ...extra],
     ...(askLockdown ? { lockdown, images } : {}) });
   // The sandbox env: codex's own allowlist, the relay route's dummy key, and CODEX_HOME in the sandbox HOME holding the
   // rules. The template's codex is looked up before anything goes into that HOME.
@@ -984,7 +1125,9 @@ export async function runCodexProcess({
     const usage = now || f.cumulativeUsage;
     if (usage) storeUsage(usageDir, sawThread, usage);
     // The plan-limit reading (the usage rings), completed turn or not; a display figure never fails the spawn.
-    try { const lim = codexRolloutLimits(home, sawThread); if (lim) recordUsageReading('codex', lim); } catch { /* no reading */ }
+    if (!remote) {
+      try { const lim = codexRolloutLimits(home, sawThread); if (lim) recordUsageReading('codex', lim); } catch { /* no reading */ }
+    }
     return f;
   };
   // maxTurns: the main agent's tool calls (sub-agent calls do not count). An Ask chat's cap is its watchdog's alone

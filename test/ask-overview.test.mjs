@@ -319,6 +319,17 @@ test('mentioned: tracked links, the followed run and the runs replies named (lin
   assert.deepEqual(started.mentioned, [], 'the followed run that was started here is not repeated');
 });
 
+test('a sequence member\'s run (a link with no card id, origin sequence) is a run the chat started, never a mentioned one', async () => {
+  const o = await buildThreadOverview(TID, deps({
+    listRunLinks: () => [{ threadId: TID, runId: 'r-1', pipelineId: 'aaaa0001', cardId: null, origin: 'sequence' },
+      { threadId: TID, runId: 'r-3', pipelineId: 'aaaa0003', cardId: null, origin: 'track' }],
+    isPrFix: () => false, scheduleRunIds: () => [], followedRunOf: () => null, listMessages: () => [],
+  }));
+  assert.deepEqual(o.runs.map((r) => [r.pipelineId, r.runId]), [['aaaa0001', 'r-1']]);
+  assert.deepEqual(o.mentioned.map((m) => [m.pipelineId, m.source]), [['aaaa0003', 'link']], 'the tracked link stays mentioned');
+  assert.deepEqual(o.prs.map((p) => [p.url, p.source]), [['https://github.com/o/r/pull/7', 'run']], 'its PR is a started run\'s PR');
+});
+
 test('mentioned: cap 50, newest first, one row per pipeline id', async () => {
   const ids = Array.from({ length: 60 }, (_, i) => `c${String(i).padStart(7, '0')}`);
   const o = await buildThreadOverview(TID, deps({

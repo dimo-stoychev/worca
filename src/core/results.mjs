@@ -5,7 +5,7 @@
 import { writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { recordArtifact, resolvePipelineId, readPipelineExtras } from './artifacts.mjs';
-import { latestChecklist, checklistTally } from '../shared/shape/review-checklist.mjs';
+import { latestChecklist, checklistTally } from '../shared/review/checklist.mjs';
 import { CHANGES_PATCH_FILE } from './project-kind.mjs';
 import { readRegularText } from './folder-copy.mjs';
 
@@ -159,18 +159,6 @@ export function rollupSummary(perProject) {
   const s = Object.fromEntries(keys.map((k) => [k, 0]));
   for (const r of Object.values(perProject)) for (const k of keys) s[k] += (r.summary?.[k] || 0);
   return s;
-}
-
-/** A finished run's size from its results summary (Shaper D28): null without line counts or with no change. */
-export function sizeOfChange(summary) {
-  const s = summary && typeof summary === 'object' ? summary : null;
-  if (!s || !Number.isFinite(s.linesAdded) || !Number.isFinite(s.linesRemoved)) return null;
-  const lines = s.linesAdded + s.linesRemoved;
-  const files = (Number(s.filesNew) || 0) + (Number(s.filesChanged) || 0) + (Number(s.filesDeleted) || 0);
-  if (!lines && !files) return null;
-  if (lines <= 150 && files <= 5) return 'small';
-  if (lines <= 800 && files <= 20) return 'medium';
-  return 'large';
 }
 
 /** Write results.json into the pipeline dir and index it (best-effort index). */

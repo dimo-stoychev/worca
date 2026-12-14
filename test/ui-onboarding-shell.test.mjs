@@ -40,7 +40,7 @@ const status = (done = [], flags = {}) => ({
   done: done.length, total: 9, claude: { bin: 'claude', hint: null }, hidden: false, welcomeSeen: false, setupFinished: true, ...flags,
 });
 
-async function boot({ onboarding = status(['claude']), projects = [], level = null, settingsError = null, width = null, holdOnboarding = null, settings = null, levelView = null } = {}) {
+async function boot({ onboarding = status(['claude']), projects = [], level = null, settingsError = null, width = null, holdOnboarding = null, settings = null } = {}) {
   // `level`: the server-rendered interface mode (docs/ui-levels.md); null = no attribute (gates nothing).
   const shellHtml = level ? html.replace('<html lang="en" data-theme="system">', `<html lang="en" data-theme="system" data-level="${level}">`) : html;
   const dom = trackDom(new JSDOM(shellHtml, { url: 'http://localhost:4317/', pretendToBeVisual: true }));
@@ -51,13 +51,14 @@ async function boot({ onboarding = status(['claude']), projects = [], level = nu
   }
   window.WebSocket = class { constructor() { this.readyState = 1; } send() {} close() {} addEventListener() {} };
   const posts = [];
-  const levelCalls = [];
+  const urls = [];
   let current = onboarding;
   // ob.hold: a promise a later GET waits on; ob.fail: the next GETs answer 500 with this error;
   // ob.down: the next GETs reject (the server is not answering at all).
   const ob = { hold: null, fail: null, down: null, gets: 0 };
   window.fetch = (u, init = {}) => {
     const url = String(u);
+    urls.push(url);
     const json = (body) => Promise.resolve({ ok: true, status: 200, json: async () => body });
     if (url.includes('/api/onboarding')) {
       if (init.method === 'POST') {
@@ -79,11 +80,6 @@ async function boot({ onboarding = status(['claude']), projects = [], level = nu
     if (settingsError && url.includes('/api/settings') && init.method === 'POST') return Promise.resolve({ ok: false, status: 500, json: async () => ({ error: settingsError }) });
     // settings: what GET /api/settings answers (#1450's one-time notice reads modelRoles and roleDefaults).
     if (settings && url.includes('/api/settings') && init.method !== 'POST') return json(settings);
-    // levelView: a getter for the served WorcaLevelView; every worca-level call (read, ack, events) is logged in `levelCalls`.
-    if (levelView && url.includes('/api/worca-level')) {
-      levelCalls.push({ url, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null });
-      return url.includes('/events') ? Promise.resolve({ ok: true, status: 204, json: async () => ({}) }) : json(levelView());
-    }
     if (url.includes('/api/projects')) return json({ projects });
     // The setup assistant's load (a fresh boot opens it): minimal answers, so it paints its Check step.
     if (url.includes('/api/setup/detect')) return json({ checks: [{ id: 'claude', label: 'Claude Code', state: 'ok', line: 'Signed in.' }] });
@@ -98,7 +94,7 @@ async function boot({ onboarding = status(['claude']), projects = [], level = nu
   window.localStorage.clear();
   await import(pathToFileURL(appPath).href + `?b=${Date.now()}_${Math.random()}`);
   await settle();
-  return { window, doc: window.document, posts, ob, levelCalls, setStatus: (s) => { current = s; } };
+  return { window, doc: window.document, posts, urls, ob, setStatus: (s) => { current = s; } };
 }
 
 // ---- app.js wiring ----
@@ -110,7 +106,8 @@ test('boot: the pill mounts at the top of the sidebar and routes to the page (wh
   const pillHost = doc.querySelector('.nav').firstElementChild;
   assert.ok(pillHost && pillHost.classList.contains('gs-pill-host'), 'the pill host is the first child of the nav (New run has no row)');
   assert.equal(pillHost.nextElementSibling.dataset.nav, 'chat', 'right above Chat');
-  assert.equal(pillHost.querySelector('.gs-pill .nav-count').textContent, '1/9');
+  assert.equal(pillHost.querySelector('.gs-pill').textContent, 'Finish setup');
+  assert.equal(pillHost.querySelector('.gs-pill .nav-count'), null);
   assert.equal(doc.querySelectorAll('.nav button[data-nav]').length, 13, 'the nav census (Chat, Schedules, Team policy, Workflows, Requirements and the three Add-ons pages included; Running and History are one Runs item; Settings is in the account menu; New run is the top bar\'s button)');
   assert.equal(doc.getElementById('welcome-modal').classList.contains('hidden'), false, 'first visit to the home page (Chat): welcome up');
   assert.deepEqual(posts, [], 'showing the welcome writes nothing until a choice');
@@ -467,12 +464,10 @@ test('a step above the interface mode asks to switch first (Not now leaves all a
       assert.equal(doc.querySelector('.guide-layer'), null, 'and starts no tour');
     } },
     { name: 'confirming switches the mode and starts the tour at its first real hop', run: async () => {
-      // Team steps are listed before Runner only in Expert mode (D-18): a Runner on a team sees them in Simple mode, in the folded list.
-      const runner = { top: false, level: { index: 2, name: 'Runner' }, nextLevel: null, ladder: [], runner: { realRuns: 3, of: 3, stepsDone: 6, stepsOf: 6 } };
-      const { doc, window } = await boot({ level: 'simple', levelView: () => runner, onboarding: status(['claude', 'project', 'teamPolicy'], { welcomeSeen: true }), projects: [{ name: 'p', path: '/tmp/p', key: 'p-00000001', exists: true }] });
+      const { doc, window } = await boot({ level: 'simple', onboarding: status(['claude', 'project', 'teamPolicy'], { welcomeSeen: true }), projects: [{ name: 'p', path: '/tmp/p', key: 'p-00000001', exists: true }] });
       click(window, doc.querySelector('.gs-pill'));
       await settle();
-      click(window, doc.querySelector('.gs-later-item[data-step="teamMetrics"]'));
+      click(window, doc.querySelector('.gs-tile[data-step="teamMetrics"]'));
       await settle();
       assert.equal(doc.getElementById('confirm-title').textContent, 'Switch to Expert?');
       click(window, doc.getElementById('confirm-ok'));
@@ -610,19 +605,8 @@ test('role-defaults notice: a warn toast shown once with an empty role (never ov
   assert.equal(noticeToast(welcome.doc), null, 'the welcome is up: no notice over it');
 });
 
-test('fresh install: open -> setup done (earned) -> Start your first run -> at most 2 modal dialogs were ever opened before the first run, and no levels welcome exists (R-po-3)', async () => {
-  // The level the server serves: Curious from the first read (the wiring keeps only a view that holds a level), with its
-  // celebration only once setup is finished (earned on the ready screen).
-  let finished = false;
-  const curious = { index: 1, key: 'curious', name: 'Curious', hue: 235, avatar: '/img/curious.png', tagline: 't', description: 'd', hat: 'h', phrase: 'p', recap: 'r' };
-  const levelView = () => ({
-    count: 5, level: curious, setup: { finished, providerSignedIn: true, missing: finished ? [] : ['setup'] },
-    progress: null, next: [], nextLevel: { index: 2, key: 'runner', name: 'Runner' }, top: false, ladder: [{ index: 2, items: [{ label: '3 real runs', done: false }] }],
-    runner: { realRuns: 0, of: 3, stepsDone: 0, stepsOf: 6 },
-    welcome: { kind: 'new' },                                   // a server that still carries one: nothing may open for it
-    celebration: finished ? { ...curious, nextName: 'Runner' } : null, summary: null, nudge: null, modeSuggestion: null,
-  });
-  const { doc, window, levelCalls } = await boot({ onboarding: status(['claude'], { fresh: true }), levelView });
+test('fresh install: open -> setup done -> Start your first run -> at most 2 modal dialogs were ever opened before the first run (R-po-3)', async () => {
+  const { doc, window } = await boot({ onboarding: status(['claude'], { fresh: true }) });
   const opened = new Set();
   const OPEN = '.viewer-modal:not(.hidden), dialog[open]';
   const watch = () => { for (const n of doc.querySelectorAll(OPEN)) opened.add(n); };
@@ -635,7 +619,6 @@ test('fresh install: open -> setup done (earned) -> Start your first run -> at m
     for (let i = 0; i < 12 && !doc.querySelector('#setup-modal .sa-continue'); i++) {
       const next = await until(() => doc.querySelector('#setup-modal .sa-next:not([disabled])'), 1500);
       if (!next) break;
-      finished = finished || next.textContent === 'Finish';
       click(window, next);
       await settle();
     }
@@ -650,7 +633,39 @@ test('fresh install: open -> setup done (earned) -> Start your first run -> at m
     assert.ok(opened.size <= 2, `${opened.size} modal dialogs were opened: ${[...opened].map((n) => n.id || n.className).join(', ')}`);
     // The ready screen was the welcome: #welcome-modal never opens after it (D-11, R-po-3), not even on the #new route.
     assert.ok(doc.getElementById('welcome-modal')?.classList.contains('hidden') ?? true, 'the first-run welcome stays closed');
-    assert.equal(doc.querySelector('[data-dialog^="welcome"]'), null, 'no levels welcome dialog');
-    assert.deepEqual(levelCalls.filter((c) => c.url.includes('/events')), [], 'no page-view event is posted');
   } finally { observer.disconnect(); }
+});
+
+test('fresh install with no provider signed in: the ready screen names it and Continue stays off #new (finishSetup)', async () => {
+  const { doc, window } = await boot({ onboarding: status(['claude'], { fresh: true, providerSignedIn: false }) });
+  assert.ok(doc.getElementById('setup-modal'), 'the assistant is up');
+  for (let i = 0; i < 12 && !doc.querySelector('#setup-modal .sa-continue'); i++) {
+    const next = await until(() => doc.querySelector('#setup-modal .sa-next:not([disabled])'), 1500);
+    if (!next) break;
+    click(window, next);
+    await settle();
+  }
+  const go = await until(() => doc.querySelector('#setup-modal .sa-continue'));
+  assert.ok(go, 'the ready screen is up');
+  assert.ok(doc.querySelector('#setup-modal p.sa-ready-missing'), 'the sign-in line shows');
+  assert.equal(go.textContent, 'Continue');
+  const before = window.location.hash;
+  click(window, go);
+  await settle(12);
+  assert.equal(doc.getElementById('setup-modal'), null, 'the assistant closed');
+  assert.notEqual(window.location.hash, '#new', 'no hop to the first run');
+  assert.equal(window.location.hash === '#new', false, `hash was ${before}`);
+});
+
+test('boot asks nothing of /api/worca-level and #profile/level lands on Chat', async () => {
+  const { doc, window, urls } = await boot({ onboarding: status(['claude'], { welcomeSeen: true }) });
+  window.location.hash = '#profile/level';
+  window.dispatchEvent(new window.Event('hashchange'));
+  await settle(12);
+  assert.deepEqual(urls.filter((u) => /\/api\/worca-level/.test(u)), []);
+  const shown = [...doc.querySelectorAll('section.view[data-view]')].filter((v) => !v.classList.contains('hidden')).map((v) => v.dataset.view);
+  assert.deepEqual(shown, ['chat']);
+  assert.equal(doc.getElementById('mode-suggest-host'), null);
+  assert.equal(doc.querySelector('.worca-dlg'), null);
+  assert.equal(doc.querySelector('[data-dialog^="welcome-level"]'), null);
 });

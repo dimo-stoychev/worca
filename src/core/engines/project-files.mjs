@@ -15,7 +15,7 @@ import { guardedGitEnvSync } from '../git-guard.mjs';
 /** Per engine: the dir its files sit in, the files (relative to the cwd), and its display name. */
 const ENGINES = Object.freeze({
   cursor: Object.freeze({ dir: '.cursor', files: Object.freeze(['.cursor/cli.json', '.cursor/mcp.json']), label: 'Cursor' }),
-  gemini: Object.freeze({ dir: '.gemini', files: Object.freeze(['.gemini/settings.json']), label: 'Gemini CLI' }),
+  gemini: Object.freeze({ dir: '.agents', files: Object.freeze(['.agents/mcp_config.json']), label: 'Antigravity (AGY)' }),
 });
 
 /** The project files each engine reads from its cwd and worca may write there, relative to it. */

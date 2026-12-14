@@ -12,26 +12,37 @@ import { parseQuotedMessage } from '../pinpoint-model.mjs';
 import { renderStatusDot } from '../status-dot.mjs';
 import { QUESTION_TYPE } from './question-card.mjs';
 import { SCOPE_SWITCH_TYPE } from './scope-switch-card.mjs';
+import { RUN_QUESTION_TYPE } from '../../../src/shared/run-question.mjs';
+import { SEQUENCE_VERB_DONE, sequenceVerbWord } from '../../../src/shared/run-sequence-words.mjs';
+import { oldShaperCard } from '../../../src/shared/old-shaper-card.mjs';
+import { cardAwaitsPerson } from '../../../src/shared/chat-run-start.mjs';
 
 /** Every card type is in one of these two lists, and a test fails for a new type in neither. A card with no type is a
  *  run proposal. These ask for something or stand for work: one colours its turn's tick and adds the card's status line. */
-export const MOMENT_CARD_TYPES = new Set([PROGRESS_CARD_TYPE, QUESTION_TYPE, ...ASK_COMPOSER_CARD_TYPES, SCOPE_SWITCH_TYPE,
-  'ship', 'pull-request', 'run-stop', 'changes', 'route', 'req-change', 'metrics', 'policy', 'proxy', 'away', 'schedule',
-  'model', 'web', 'clone', 'project', 'workspace', 'actions', 'mcp', 'workflow', 'script-approval', 'environment']);
+export const MOMENT_CARD_TYPES = new Set([PROGRESS_CARD_TYPE, QUESTION_TYPE, RUN_QUESTION_TYPE, ...ASK_COMPOSER_CARD_TYPES, SCOPE_SWITCH_TYPE,
+  'pull-request', 'run-stop', 'changes', 'metrics', 'policy', 'proxy', 'away', 'schedule',
+  'model', 'web', 'clone', 'project', 'workspace', 'actions', 'mcp', 'workflow', 'script-approval', 'environment',
+  'sequence-stop', 'run-sequence']);
 /** And these never show on a moment: receipts and file lists only show what happened; commands are too many to say
  *  anything; a canvas edit is the Workflows chat's and a design card a design chat's, and neither chat has the track
- *  (the design-gate card, a start_design the engine gate held, belongs to the design it starts). */
+ *  (the design-gate card, a start_design the engine gate held, belongs to the design it starts); the old Shaper's
+ *  Ship, Route and requirement-change cards are closed lines now (plan 08, 08-6). */
 export const NOT_MOMENT_CARD_TYPES = new Set(['receipt', 'files', 'command', 'canvas-edit', 'design-round', 'design-questions',
-  'design-sound', 'design-gate']);
-const GONE_STATES = new Set(['declined', 'dismissed']);        // "Not now": the card says nothing on its moment
+  'design-sound', 'design-gate', 'ship', 'route', 'req-change']);
+const GONE_STATES = new Set(['declined', 'dismissed', 'superseded']);   // Declined, or a newer proposal replaced it: nothing on its moment
 const DONE_STATES = new Set(['applied', 'saved', 'started', 'scheduled', 'answered']);
 const RUN_DONE = new Set(['ready', 'in-review', 'merged']);
+/** A run sequence's state (plan 04) → the run state its mark takes on a moment (05-5): a stop is on a failure. */
+const SEQUENCE_RUN = Object.freeze({ working: 'working', 'needs-you': 'needs-you', waiting: 'waiting', stopped: 'failed', canceled: 'stopped', done: 'ready' });
 
 const firstLine = (text) => (String(text ?? '').split('\n').find((l) => l.trim()) || '').replace(/\s+/g, ' ').trim();
 const cardTitle = (card, word) => firstLine(card.title || card.summary || card.brief || card.name) || word;
 const markOf = (state) => (Object.hasOwn(RUN_STATES, state) ? { state, ...RUN_STATES[state] } : null);
 const toneMark = (tone) => markOf({ wait: 'needs-you', fail: 'failed', ok: 'ready' }[tone]);
-const toneOf = (state) => (state === 'proposed' ? 'wait' : DONE_STATES.has(state) ? 'ok' : 'other');
+/** A card's tone, read from its block: a proposed card waits for the person unless Worca is starting it (chat flow C4). */
+const toneOf = (block) => (cardAwaitsPerson(block) ? 'wait' : DONE_STATES.has(block.state) ? 'ok' : 'other');
+/** Worca is starting this card by itself (C4): it reads as a started line does. A cleared key stays stored as null. */
+const startingCard = (block) => block.state === 'proposed' && !cardAwaitsPerson(block);
 
 /** A row a person sent: a user row that is not an event turn's (a card button's row nobody typed). */
 const isSent = (row) => !!row && row.role === 'user' && !(Array.isArray(row.blocks) && row.blocks.some((b) => b && b.synthetic));
@@ -102,17 +113,19 @@ export function momentDescription(turn, { live = null, busy = false, last = fals
   return replies.some((r) => r.status === 'stopped') ? 'Stopped.' : '';
 }
 
-/** One card → its status `{ tone, name, line, mark }`, or null for a card that is no moment card, declined or
- *  dismissed. `tone`: 'wait' | 'fail' | 'ok' | 'other'; `line`: the state words; `mark`: the status dot's model or null.
+/** One card → its status `{ tone, name, line, mark }`, or null for a card that is no moment card, declined,
+ *  dismissed or superseded, or an old Shaper card (src/shared/old-shaper-card.mjs). `tone`: 'wait' | 'fail' | 'ok' | 'other'; `line`: the state words; `mark`: the status dot's model or null.
  *  A waiting card always reads "Waiting for you"; a run card keeps its live status text. */
 export function cardStatus({ block, el }) {
   const card = block.card || {};
   const { state } = block;
   if (GONE_STATES.has(state) || (card.type && !MOMENT_CARD_TYPES.has(card.type))) return null;
-  // A run proposal that started (or failed with a run) draws as the live run card.
-  if (card.type === PROGRESS_CARD_TYPE || (!card.type && (state === 'started' || (state === 'failed' && !!block.runId)))) {
+  // A run proposal that started (or failed with a run) is its run: the live run card's status, or the proposal card's
+  // one line after Start (plan 05, C10), which carries the same data-state and data-text. One Worca is starting reads
+  // the same line ("Starting", chat flow C4): it never waits for you.
+  if (card.type === PROGRESS_CARD_TYPE || (!card.type && (state === 'started' || startingCard(block) || (state === 'failed' && !!block.runId)))) {
     const feature = card.feature && typeof card.feature === 'object' ? card.feature : null;
-    const status = el && typeof el.querySelector === 'function' ? el.querySelector('.run-status') : null;
+    const status = el && typeof el.querySelector === 'function' ? el.querySelector('.run-status, .rpc-line[data-line="started"]') : null;
     const run = (status && status.dataset.state) || '';
     const unknown = !!status && status.dataset.prUnknown === 'true';   // never read as ready: neither the tone nor the mark
     const tone = run === 'needs-you' ? 'wait' : run === 'failed' ? 'fail' : RUN_DONE.has(run) && !unknown ? 'ok' : 'other';
@@ -120,18 +133,35 @@ export function cardStatus({ block, el }) {
       line: (status && status.dataset.text) || (feature ? 'Feature' : 'Run'),
       mark: unknown ? { ...markOf(run), ...PR_UNKNOWN_LOOK } : markOf(run) };
   }
+  // An old Shaper proposal or feature Changes card is one closed line with nothing to press (plan 08, D14): no status.
+  // A scheduled one is still its pending run (a nudge card's plain ticket still fires): a status like any scheduled card.
+  if (oldShaperCard(block) && state !== 'scheduled') return null;
+  // Several runs in a row that started (05-5, C15): the card's one line carries the sequence's state and word.
+  if (card.type === 'run-sequence' && (state === 'started' || startingCard(block))) {
+    const status = el && typeof el.querySelector === 'function' ? el.querySelector('.rpc-line[data-line="started"]') : null;
+    const run = (status && Object.hasOwn(SEQUENCE_RUN, status.dataset.state) && SEQUENCE_RUN[status.dataset.state]) || '';
+    const tone = run === 'needs-you' ? 'wait' : run === 'failed' ? 'fail' : run === 'ready' ? 'ok' : 'other';
+    return { tone, name: firstLine(card.title) || 'Runs', line: (status && status.dataset.text) || 'Runs', mark: markOf(run) };
+  }
   const made = (tone, name, line, mark = null) => (tone === 'wait' ? { tone, name, line: 'Waiting for you', mark: toneMark('wait') } : { tone, name, line, mark });
   if (card.type === QUESTION_TYPE) {
-    const tone = toneOf(state);
+    const tone = toneOf(block);
     return made(tone, firstLine(card.question || card.title || card.text) || 'Question', state === 'answered' ? 'Answered' : 'Not answered', toneMark(tone));
   }
-  if (state === 'failed') return made('fail', cardTitle(card, 'Proposal'), 'Failed', markOf('failed'));
-  if (card.type === 'workflow-build') return made(toneOf(state), cardTitle(card, 'Plan'), 'Plan');
-  if (card.type === 'ship') {
-    const tone = toneOf(state);
-    return made(tone, firstLine(card.title || (card.feature && card.feature.title)) || 'Ship', 'Ship', toneMark(tone));
+  if (card.type === RUN_QUESTION_TYPE) {   // a run's question (plan 06): its heading; answered by you or elsewhere, else closed
+    const tone = toneOf(block);
+    return made(tone, firstLine(card.summary) || 'Question', state === 'answered' ? 'Answered' : 'Not answered', toneMark(tone));
   }
-  return made(toneOf(state), cardTitle(card, 'Proposal'), 'Proposal');
+  if (card.type === 'sequence-stop') {   // plan 04 C9: a stopped run sequence waits for you; answered, it says how
+    const name = firstLine(card.title) || 'Run sequence';
+    if (state === 'proposed') return made('wait', name, '');
+    const verb = card.result && Object.hasOwn(SEQUENCE_VERB_DONE, card.result.verb) ? card.result.verb : 'none';
+    // Chat flow C15: a growth stop's Retry reads Planning again.
+    return made(verb === 'none' ? 'other' : 'ok', name, sequenceVerbWord(verb, { grow: !!card.grow }));
+  }
+  if (state === 'failed') return made('fail', cardTitle(card, 'Proposal'), 'Failed', markOf('failed'));
+  if (card.type === 'workflow-build') return made(toneOf(block), cardTitle(card, 'Plan'), 'Plan');
+  return made(toneOf(block), cardTitle(card, 'Proposal'), 'Proposal');
 }
 
 /** The one status a turn shows `{ tone, text, line, mark }`, or null: of its cards (in the order each row draws them:
@@ -490,7 +520,7 @@ export function mountMomentTrack({ doc, win, host, scroller, column, dock, rows,
     nodes.get(to.key).focus({ preventScroll: true });
   });
 
-  // The track follows what no flush of the panel announces: the run panel narrowing the conversation, a card growing,
+  // The track follows what no flush of the panel announces: the widgets column narrowing the conversation, a card growing,
   // a run card's state changing in place.
   const sizes = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(() => refresh()) : null;
   if (sizes) for (const n of [host, scroller, column]) sizes.observe(n);

@@ -101,7 +101,7 @@ const NOTE_TAIL_NO_GIT = 'This machine has no git, so there is no view into a re
 const NOTE_TAIL =
   NOTE_TAIL_REPO +
   'The one other place Read may go is the file path read_attachment returns for an image or PDF attachment of this chat; never read anywhere else on disk. ' +
-  "Never call propose_workflow or propose_run yourself: proposals belong to the assistant's own turn (a sub-agent's call produces no card). " +
+  "Never call propose_workflow, propose_run or propose_run_sequence yourself: proposals belong to the assistant's own turn (a sub-agent's call produces no card). " +
   "Never call propose_scope_switch yourself: asking to switch the chat's scope belongs to the assistant's own turn. " +
   "Never call build_workflow, draft_agent or draft_script yourself: drafts and workflow proposals belong to the assistant's own turn (a sub-agent's call produces no card). " +
   "Never call remember or forget yourself: saving or removing memory belongs to the assistant's own turn (list_memory and read_memory are fine). " +
@@ -291,7 +291,7 @@ function buildLockedAskOptions({ chat, thread, turn, mcpConfigPath, scratchDir, 
 export const MCP_FORWARD_ENV = Object.freeze(['WORCA_CLAUDE_BIN', 'ORCH_CLAUDE_BIN', 'WORCA_AUTO_MODEL', 'WORCA_PROJECTS_ROOT', 'WORCA_CLONE_ALLOW',
   'WORCA_FLAGS',   // a WORCA_FLAGS lock (propose_run's flag checks) reaches the child too
   'WORCA_BOX',     // the hardened box's mode (security-posture.mjs isHardenedBox): its add-project card offers clone only
-  'WORCA_CODEX_BIN', 'WORCA_COPILOT_BIN', 'WORCA_GEMINI_BIN', 'WORCA_GOOSE_BIN', 'WORCA_OPENCODE_BIN', 'WORCA_QWEN_BIN']);
+  'WORCA_CODEX_BIN', 'WORCA_COPILOT_BIN', 'WORCA_GEMINI_BIN', 'WORCA_AGY_BIN', 'WORCA_GOOSE_BIN', 'WORCA_OPENCODE_BIN', 'WORCA_QWEN_BIN']);
 /** The parent turn's Claude Code sign-in for the child's propose_run check (proposal.mjs claudeAuth): the child runs
  *  inside the chat's env, where the chat model's routing (ANTHROPIC_BASE_URL …) reads as a sign-in. Only the probe's
  *  three answers ride. */
@@ -320,7 +320,7 @@ export function webMcpEnv(web) {
  * (path.resolve(process.env.WORCA_HOME) or dirname(worcaHome())) — never
  * worcaHome() itself. The argv twins make the child independent of env forwarding.
  */
-export function buildMcpConfig({ homeBase, threadId, execPath = process.execPath, serverPath, env = process.env, reader = null, relay = null, web = null, extraServers = null, commands = null, proxy = null, tabs = null, engine = 'claude', model = null, skillRoot = null, designRoots = null, claudeAuth = null, git = undefined }) {
+export function buildMcpConfig({ homeBase, threadId, execPath = process.execPath, serverPath, env = process.env, reader = null, relay = null, web = null, extraServers = null, commands = null, proxy = null, tabs = null, engine = 'claude', model = null, skillRoot = null, designRoots = null, claudeAuth = null, git = undefined, widgets = false, turnOrigin = null }) {
   if (!serverPath) throw new Error('buildMcpConfig: serverPath is required');
   if (typeof homeBase !== 'string' || !homeBase.trim()) throw new Error('buildMcpConfig: homeBase is required');
   const base = resolvePath(homeBase);
@@ -364,6 +364,10 @@ export function buildMcpConfig({ homeBase, threadId, execPath = process.execPath
       // Agent mode (#574): the bridge URL only; its token rides spawnEnv (buildAskSpawnOptions), never this file.
       ...(commands && commands.url ? { WORCA_ASK_COMMANDS: JSON.stringify({ url: commands.url }) } : {}),
       ...(proxy && proxy.url ? { WORCA_ASK_PROXY: JSON.stringify({ url: proxy.url }) } : {}),
-      ...(tabs && tabs.url ? { WORCA_ASK_TABS: JSON.stringify({ url: tabs.url, ...(tabs.tabs ? { tabs: true } : {}), ...(tabs.design ? { design: true } : {}) }) } : {}) },
+      ...(tabs && tabs.url ? { WORCA_ASK_TABS: JSON.stringify({ url: tabs.url, ...(tabs.tabs ? { tabs: true } : {}), ...(tabs.design ? { design: true } : {}) }) } : {}),
+      // Chat widgets (plan 01 D3, D4): the server decided once for this turn (every chat but the workflow editor's); the
+      // turn's origin rides every classic turn (set_widgets refuses `show` outside a person's turn). The relay env
+      // carries neither.
+      ...(widgets ? { WORCA_ASK_WIDGETS: '1' } : {}), ...(turnOrigin ? { WORCA_ASK_TURN: turnOrigin } : {}) },
   });
 }

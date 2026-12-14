@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { awayAnswersSummary, KIND_LABELS, METHOD_OPTIONS, CRITERIA_LABELS, FIELD_LABELS, RUN_SWITCH_OPTIONS, STATUS_ACTIONS, statusActions, GRACE_NO_HOURS, kindLabel, pillText, KIND_SHORT, kindShort, askShort, awayAnswerRows, awayAnswerCounts, checksFirst, DECIDER_WORDS, awayAskCaption } from '../src/shared/away-mode/labels.mjs';
 import { floorText } from '../src/shared/cost/breakdown.mjs';
-import { criteriaWords } from '../src/shared/shape/stored-words.mjs';
 import { NIGHT_KINDS, NIGHT_STRATEGIES, NIGHT_CRITERIA, NIGHT_FIELDS } from '../src/core/night/config.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
@@ -211,7 +210,6 @@ test('awayAnswerRows: only an answer the review gave names its model (judged per
 test('s12 askShort(d, {criteria}): ask requirements reads "Story criteria"; without it "Requirements"; "Attached requirements" either way', () => {
   const rec = (ask) => ({ kind: 'plan', choice: 'approve', flagged: true, meta: { ask }, rationale: 'x' });
   assert.equal(askShort(rec('requirements'), { criteria: true }), 'Story criteria');
-  assert.equal(askShort(rec('requirements'), { criteria: true }), criteriaWords(true).name, 'the zero-import literal equals the one word source');
   assert.equal(askShort(rec('requirements')), 'Requirements');
   assert.equal(askShort(rec('requirements'), { criteria: false }), 'Requirements');
   assert.equal(askShort(rec('attached'), { criteria: true }), 'Attached requirements');

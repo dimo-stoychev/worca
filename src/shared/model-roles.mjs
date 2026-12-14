@@ -63,7 +63,7 @@ const CLAUDE_JOB_KEYS = Object.freeze({
 });
 // Jobs with one key whatever the engine (user-only, Claude-only slots).
 const ENGINE_FREE_JOB_KEYS = Object.freeze({
-  agentGen: 'agentGenModel', naming: 'namingModel', commandSummary: 'commandSummaryModel', guide: 'guideModel', requirementsInterview: 'requirementsInterview',
+  agentGen: 'agentGenModel', naming: 'namingModel', commandSummary: 'commandSummaryModel', requirementsInterview: 'requirementsInterview',
 });
 
 /** The settings slot a Models-page helper job reads on `engine` (engine-settings-view.mjs JOB_LABELS keys). */

@@ -329,7 +329,7 @@ test('POST resolve-pipeline starts a mock run on the existing branch and marks t
   // The fix run is round 2 of the run it resolves: the list, the chat card and the Overview group it by this marker.
   assert.deepEqual(own.roundOf, { pipelineId: conflict.id, round: 2, request: 'Resolve conflicts with dev', by: 'resolve' });
   assert.deepEqual(entry.orch.opts.branch.roundOf, own.roundOf);
-  const { roundsOf, nextRound } = await import('../src/core/shape/rounds.mjs');
+  const { roundsOf, nextRound } = await import('../src/core/run-rounds.mjs');
   assert.deepEqual(roundsOf([conflict.id]).get(conflict.id), [{ round: 2, pipelineId: entry.orch.state.id, status: 'running', request: 'Resolve conflicts with dev', by: 'resolve' }]);
   assert.equal(nextRound(conflict.id), 3, 'a Watch PR or Shaper round of the same origin numbers after it');
   assert.equal(entry.orch.opts.prAuto.exempt, 'resolve', 'a resolve run never opens a PR, and says why');

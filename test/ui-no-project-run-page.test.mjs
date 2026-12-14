@@ -143,11 +143,16 @@ test('a resume ticket of a run without a project says No project in Schedules, n
     return arms(u) || ok({});
   } });
   globalThis.DOMParser = ctx.window.DOMParser;   // the rows' icons parse SVG through it (schedules-view.mjs svgIcon)
-  go(ctx.window, 'schedules/once');
+  go(ctx.window, 'schedules');
   await settle(ctx.window, 6);
-  const text = ctx.window.document.getElementById('schedules-once').textContent;
-  assert.match(text, /No project · Default/);
-  assert.doesNotMatch(text, /Project · work/);
+  const doc = ctx.window.document;
+  const row = () => doc.querySelector(`#schedules-page .sx-row[data-key="t:${ticket.id}"]`);
+  assert.ok(row(), doc.getElementById('schedules-page').textContent);
+  assert.equal(row().querySelector('.sx-meta .sx-project').textContent, 'No project', 'the meta names no folder');
+  row().querySelector('.sx-row-btn').click();
+  const kv = Object.fromEntries([...row().querySelectorAll('.sx-kvs .sx-kv')].map((r) => [r.querySelector('.sx-k').textContent, r.querySelector('.sx-v').textContent]));
+  assert.equal(kv.Project, 'No project', 'nor does Details\' Project row');
+  assert.doesNotMatch(row().textContent, /\bwork\b/);
 });
 
 // Workflow tests Task 12 (G6, board 25): the saved run page's ⋯ keeps a finished no-project run of a saved workflow as a test example.

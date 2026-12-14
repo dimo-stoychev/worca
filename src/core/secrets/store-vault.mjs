@@ -1,6 +1,6 @@
 // src/core/secrets/store-vault.mjs — the MCP, plugin and proxy stores' glue to the Worca vault: the seal that turns a
 // store's secret values into fresh vault references before its write, and the release that removes the entries a
-// write dropped, after that write landed. Loaded only through dynamic import() from flag-on paths, so a flag-off
+// write dropped, after that write landed. Loaded only through dynamic import() from vault-in-use paths, so a vault-off
 // process never loads it, settings-vault.mjs, vault.mjs or the OS store.
 //
 // Lock order: a store lock first, the vault lock second (vault.mjs). The MCP store seals and releases inside its own
@@ -186,7 +186,7 @@ async function releaseAfterGrace(store, dropped, { home, env, stillReferenced, g
 const LOCKLESS_STORES = Object.freeze(['settings', 'plugin', 'proxy']);
 
 /**
- * Settle every marked entry of a lockless store in ONE vault transaction, whatever field it is on (the flag-on prime
+ * Settle every marked entry of a lockless store in ONE vault transaction, whatever field it is on (the vault prime
  * at server and CLI start: an owner deleted for good has no later release of its own). `held(store)` returns the Set
  * of references that store's files hold now, or null when they cannot be read (that store is left alone). A held
  * entry is unmarked; one marked `graceMs` ago or more is removed. Never rejects (as releaseStoreRefs).
@@ -225,7 +225,7 @@ export async function settleDroppedRefs(held, { home, env, graceMs = LOCKLESS_GR
 const primeSettle = new Map();
 
 /**
- * At the flag-on prime (server and CLI start), once per home and process once it succeeded: settleDroppedRefs over
+ * At the vault prime (server and CLI start), once per home and process once it succeeded: settleDroppedRefs over
  * the references settings.json, the proxy login file and every installed plugin's secrets.json hold now. A failed
  * attempt is retried by the next seal or release for that home, or the next prime. Done, running or no vault file:
  * null with no call. Never rejects.

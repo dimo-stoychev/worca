@@ -289,7 +289,7 @@ export function createVault({ home = worcaHome(), store, storeTimeoutMs = defaul
 }
 
 /**
- * The production entry: null while the secretVault flag is off (no home resolution, no file or store access),
+ * The production entry: null while the secret vault is off (no home resolution, no file or store access),
  * else a vault on `home` (default the Worca home) with the OS store `selectOsStore({ env, home })` picks.
  */
 export async function openVaultIfEnabled({ home, env } = {}) {

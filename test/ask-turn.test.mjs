@@ -406,6 +406,30 @@ test('R-A: a valid proposal persists a card mid-turn before ask-done; an invalid
   ]);
 });
 
+test('05-5 (C15): a mcp__worca__propose_run_sequence block stores a sequence card, checked by validateRunSequence, never by validateProposal', async () => {
+  const s = seed();
+  const card = { type: 'run-sequence', title: 'Team accounts', projectKey: 'demo-00000001', members: [] };
+  const seen = { seq: [], run: 0 };
+  const { turn, frames } = makeTurn(s, {}, {
+    validateProposal: async () => { seen.run += 1; return { ok: true, card: { target: 'project' } }; },
+    validateRunSequence: async (input, { cardId }) => { seen.seq.push({ input, cardId }); return { ok: true, card }; },
+    runClaudeImpl: async (opts) => {
+      push(opts.onEvent, { type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_1', content: [{ type: 'tool_use', id: 'toolu_1', name: 'mcp__worca__propose_run_sequence', input: { fromRun: 'a1b2c3d4' } }] } });
+      push(opts.onEvent, { type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: '{"ok":true}' }] }, tool_use_result: '{"ok":true}' });
+      await new Promise((r) => setImmediate(r));
+      push(opts.onEvent, RESULT());
+      return { text: '', exitCode: 0 };
+    },
+  });
+  await turn.run();
+  assert.equal(seen.run, 0);
+  assert.equal(seen.seq.length, 1);
+  assert.equal(seen.seq[0].input.fromRun, 'a1b2c3d4');
+  const block = getMessage(s.asst.id).blocks.find((b) => b.kind === 'card');
+  assert.deepEqual(block, { kind: 'card', id: seen.seq[0].cardId, state: 'proposed', card });
+  assert.ok(frames.some((f) => f.type === 'ask-card' && f.block.card.type === 'run-sequence'));
+});
+
 test('card proposals (metrics, workspace, away, web): the parent re-validates the INPUT (pin replayed where it applies) and mints the card; a refusal is a notice; a child error is nothing', async () => {
   await checkRows([
     { name: 'propose_metrics_change: the parent re-validates the INPUT (pinned default replayed) and mints the card; a refusal is a notice; a child error is nothing', run: async () => {
@@ -2615,6 +2639,53 @@ test('P4 propose_scope_switch RESULT: a child ok mints ONE proposed scope-switch
       });
       await turn.run();
       assert.equal(getMessage(s.asst.id).blocks.filter((b) => b.kind === 'card').length, 1);
+    } },
+  ]);
+});
+
+// Chat widgets (plan 01 C9, Δ9 of 01-3): the turn hands the switch and its origin to the tool server, both ways, and
+// a set_widgets that changed the column reaches the server's sink.
+test('widgets: the switch and the origin reach the MCP config and the relay; a change reaches onWidgetMutation', async () => {
+  const fail = async () => { throw Object.assign(new Error('claude exited with code 1: boom'), { errorClass: 'api' }); };
+  await checkRows([
+    { name: 'the MCP config the turn wrote carries WORCA_ASK_WIDGETS and WORCA_ASK_TURN', run: async () => {
+      let cfg = null;
+      const { turn } = makeTurn(seed(), { widgets: true, turnOrigin: 'person' }, {
+        runClaudeImpl: async (opts) => { cfg = JSON.parse(readFileSync(opts.mcpConfigPath, 'utf8')); return fail(); },
+      });
+      await turn.run();
+      assert.equal(cfg.mcpServers.worca.env.WORCA_ASK_WIDGETS, '1');
+      assert.equal(cfg.mcpServers.worca.env.WORCA_ASK_TURN, 'person');
+      let plain = null;
+      const off = makeTurn(seed(), {}, { runClaudeImpl: async (opts) => { plain = JSON.parse(readFileSync(opts.mcpConfigPath, 'utf8')); return fail(); } }).turn;
+      await off.run();
+      assert.ok(!('WORCA_ASK_WIDGETS' in plain.mcpServers.worca.env) && !('WORCA_ASK_TURN' in plain.mcpServers.worca.env), 'nothing without them');
+    } },
+    { name: 'the relay\'s args carry widgets and turnOrigin', run: async () => {
+      let relayArgs = null;
+      const { turn } = makeTurn(seed(), { widgets: true, turnOrigin: 'person' }, {
+        agentRelay: (a) => { relayArgs = a; return { url: 'http://127.0.0.1:1/api/ask/relay', token: 't', dispose: () => {} }; },
+        runClaudeImpl: fail,
+      });
+      await turn.run();
+      assert.equal(relayArgs.widgets, true);
+      assert.equal(relayArgs.turnOrigin, 'person');
+    } },
+    { name: 'a set_widgets result in the stream reaches the injected onWidgetMutation with its rev', run: async () => {
+      const pokes = [];
+      const { turn, frames } = makeTurn(seed(), { widgets: true, turnOrigin: 'person' }, {
+        onWidgetMutation: (e) => { pokes.push(e); throw new Error('sink'); },
+        runClaudeImpl: async ({ onEvent }) => {
+          toolUse(onEvent, 'm1', 'toolu_1', 'mcp__worca__set_widgets', { widgets: [] });
+          toolResult(onEvent, 'toolu_1', JSON.stringify({ ok: true, changed: true, rev: 3, shown: [], hidden: [] }));
+          say(onEvent, 'm2', 'kept');
+          push(onEvent, RESULT());
+          return { text: '', exitCode: 0 };
+        },
+      });
+      await turn.run();
+      assert.deepEqual(pokes, [{ rev: 3 }]);
+      assert.equal(frames.at(-1).status, 'done', 'a broken sink never breaks the turn');
     } },
   ]);
 });

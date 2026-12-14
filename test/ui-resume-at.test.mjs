@@ -43,25 +43,33 @@ async function boot({ fetchHandler, level } = {}) {
     dispatch(type, evt) { for (const fn of this._listeners[type] || []) fn(evt); }
   };
   const fetchCalls = [];
+  // The resume tickets the server has made: the Schedules list answers them, so the page can open the new one's row.
+  const resumed = [];
   window.fetch = (url, opts) => {
     fetchCalls.push({ url: String(url), opts });
     if (fetchHandler) { const r = fetchHandler(String(url), opts || {}); if (r) return r; }
     // most specific FIRST
     if (String(url).includes('/api/schedules/resume')) {
-      return Promise.resolve({ ok: true, status: 202, json: async () => ({ runId: 'ticket-1', status: 'scheduled', scheduledFor: JSON.parse(opts.body).scheduledFor, resumePipelineId: JSON.parse(opts.body).pipelineId }) });
+      const b = JSON.parse(opts.body);
+      const at = b.scheduledFor || '9999-12-31T00:00:00.000Z';
+      resumed.push({ id: 'ticket-1', kind: 'once', scheduleId: null, title: 'Feat', projectDir: PROJECT, workspaceId: null, runAt: at, scheduledFor: at, status: 'scheduled',
+        ifMissed: b.ifMissed || 'run', graceMin: 360, resumePipelineId: b.pipelineId, after: b.after ? { ...b.after, policy: b.afterPolicy || 'done', title: 'Build', status: 'running' } : null,
+        summary: { target: 'project', workflowId: 'wf_default', prompt: 'resume', source: null, mock: false } });
+      return Promise.resolve({ ok: true, status: 202, json: async () => ({ runId: 'ticket-1', status: 'scheduled', scheduledFor: b.scheduledFor, resumePipelineId: b.pipelineId }) });
     }
     if (String(url).includes('/api/resume')) {
       return Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true, runId: 'r-new', pipelineId: 'pl_1' }) });
     }
     if (String(url).includes('/api/schedules')) {
-      return Promise.resolve({ ok: true, status: 200, json: async () => ({ schedules: [], tickets: [], counts: {}, defaults: { ifMissed: 'run', graceMin: 360, maxFailures: 3 } }) });
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ schedules: [], tickets: resumed, counts: {}, defaults: { ifMissed: 'run', graceMin: 360, maxFailures: 3 } }) });
     }
     if (String(url).includes('/api/projects')) {
       return Promise.resolve({ ok: true, status: 200, json: async () => ({ projects: [{ name: 'proj', path: PROJECT, exists: true }] }) });
     }
     return Promise.resolve({ ok: true, status: 200, json: async () => ({ config: { steps: {}, customModels: [] }, models: [], efforts: [] }) });
   };
-  for (const k of ['window', 'document', 'location', 'localStorage', 'WebSocket', 'fetch', 'navigator']) {
+  // DOMParser too: the Schedules page's row icons parse SVG through it (schedules-view.mjs svgIcon).
+  for (const k of ['window', 'document', 'location', 'localStorage', 'WebSocket', 'fetch', 'navigator', 'DOMParser']) {
     try { Object.defineProperty(globalThis, k, { value: window[k], configurable: true, writable: true }); } catch {}
   }
   globalThis.window = window; globalThis.document = window.document;
@@ -112,7 +120,7 @@ async function confirmSheet(ctx) {
   await settle(6);
 }
 
-test('run page: the Pause/Resume toggle grows a caret only while paused; "Resume at…" opens the sheet (Skip preselected), posts {pipelineId, ifMissed, scheduledFor} and lands on #schedules/once', async () => {
+test('run page: the Pause/Resume toggle grows a caret only while paused; "Resume at…" opens the sheet (Skip preselected), posts {pipelineId, ifMissed, scheduledFor} and lands on #schedules/t:<ticketId>', async () => {
   // One boot at advanced level walks the run page from running to paused and through the
   // schedule sheet (confirmSheet asserts Skip is preselected); each step's state is recorded
   // as it happens, and the rows read the records.
@@ -141,7 +149,9 @@ test('run page: the Pause/Resume toggle grows a caret only while paused; "Resume
   const sheetTitle = doc.getElementById('sched-title').textContent;
   await confirmSheet(ctx);                               // unchanged helper
   const posts = ctx.fetchCalls.filter((c) => c.url.includes('/api/schedules/resume'));
+  await settle(8);                                       // the page loads and opens the new ticket's row
   const hash = ctx.window.location.hash;
+  const landed = doc.querySelector('#schedules-page .sx-row[data-key="t:ticket-1"] .sx-row-btn');
   await checkRows([
     { name: 'a paused run page offers Resume + a caret; "Resume at…" opens the sheet and posts', run: () => {
       assert.ok(split, 'the split exists on the run page');
@@ -169,7 +179,8 @@ test('run page: the Pause/Resume toggle grows a caret only while paused; "Resume
       assert.equal(sheetTitle, 'Schedule the resume', 'a new resume is not a "Change time"');
       assert.equal(posts.length, 1);
       assert.equal(JSON.parse(posts[0].opts.body).pipelineId, 'pl_1');
-      assert.equal(hash, '#schedules/once', 'lands where the new ticket lives');
+      assert.equal(hash, '#schedules/t:ticket-1', 'lands on the new ticket\'s row');
+      assert.equal(landed && landed.getAttribute('aria-expanded'), 'true', 'its row is open');
     } },
   ]);
 });
@@ -339,5 +350,6 @@ test('"Resume at…" can wait for another run: the sheet offers After a run with
   assert.equal(body.pipelineId, 'pl_1');
   assert.equal('scheduledFor' in body, false);
   assert.equal('sourceFromPrevious' in body, false);
-  assert.equal(ctx.window.location.hash, '#schedules/once');
+  await ctx.settle(8);
+  assert.equal(ctx.window.location.hash, '#schedules/t:ticket-1', 'lands on the new ticket\'s row');
 });

@@ -1,5 +1,5 @@
 // tools/record-upgrade-snapshot.mjs — record a scrubbed copy of a Worca DB for test/upgrade-snapshot.test.mjs:
-// the rows the Runs list reads (runs, steps, features, slices, schedules, tickets). Only the allowlisted columns are
+// the rows the Runs list reads (runs, steps, schedules, tickets, and an old Shaper database's features and slices). Only the allowlisted columns are
 // copied (KEEP), and every title, path and id among them is replaced.
 // Usage: node tools/record-upgrade-snapshot.mjs --db FILE --out test/fixtures/upgrade-snapshot/dev-v60.json
 import { createRequire } from 'node:module';
@@ -25,6 +25,7 @@ export const KEEP = Object.freeze({
     'source_from_previous', 'resume_pipeline_id', 'created_at', 'updated_at'],
 });
 const TABLES = Object.keys(KEEP);
+const OLD_SHAPER_TABLES = new Set(['shape_features', 'shape_feature_slices']);
 
 export function scrubSnapshot(raw) {
   const maps = new Map();
@@ -57,11 +58,12 @@ export function scrubSnapshot(raw) {
     outcome: r.outcome == null ? null : outcomeOnly(r.outcome),
   }));
   out.tables.pipeline_steps = (T.pipeline_steps || []).map((r) => ({ ...keep('pipeline_steps', r), pipeline_id: pid(r.pipeline_id) }));
-  out.tables.shape_features = (T.shape_features || []).map((r) => ({ ...keep('shape_features', r),
+  // The old Shaper's two tables: only a database from before v116 has them (plan 08, 08-12a), and only then are they read.
+  if (T.shape_features) out.tables.shape_features = T.shape_features.map((r) => ({ ...keep('shape_features', r),
     id: feat(r.id), title: `Feature ${++n.feature}`, project_dir: dirOf(r.project_dir),
     origin_pipeline_id: pid(r.origin_pipeline_id), outline: '{"slices":[]}', request_base: '{}',
     replaces: feat(r.replaces), replaced_by: feat(r.replaced_by) }));
-  out.tables.shape_feature_slices = (T.shape_feature_slices || []).map((r) => ({ ...keep('shape_feature_slices', r),
+  if (T.shape_feature_slices) out.tables.shape_feature_slices = T.shape_feature_slices.map((r) => ({ ...keep('shape_feature_slices', r),
     feature_id: feat(r.feature_id), title: `Slice ${r.idx}`, pipeline_id: pid(r.pipeline_id) }));
   out.tables.schedules = (T.schedules || []).map((r) => ({ ...keep('schedules', r),
     id: sched(r.id), title: `Schedule ${++n.sched}`, project_key: proj(r.project_key), project_dir: dir(proj(r.project_key)), request: '{}' }));
@@ -79,7 +81,8 @@ function readDb(file) {
   const tables = {};
   for (const t of TABLES) {
     const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
-    tables[t] = has ? db.prepare(`SELECT * FROM ${t}`).all().map((r) => ({ ...r })) : [];
+    if (has) tables[t] = db.prepare(`SELECT * FROM ${t}`).all().map((r) => ({ ...r }));
+    else if (!OLD_SHAPER_TABLES.has(t)) tables[t] = [];
   }
   const schemaVersion = db.prepare('PRAGMA user_version').get().user_version;
   db.close();

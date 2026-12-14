@@ -14,11 +14,6 @@
 .run-status-detail{grid-area:2 / 2;min-width:0;margin-top:2px;font-size:var(--fs-meta);line-height:var(--lh-body);color:var(--ink-2);
   overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
 .run-status-detail[hidden]{display:none;}   /* display:-webkit-box beats the UA [hidden] rule */
-/* Shaper slice 7: a reason that leads somewhere (a confirmation hold) is the status itself, a link in the word's place
-   and type; the dot keeps the tone. Tokens only. */
-.run-status-detail:has(> .run-status-link){grid-area:1 / 2;margin-top:0;font-size:var(--fs-section);font-weight:600;line-height:var(--lh-title);color:var(--ink);}
-.run-status-link,.run-status-link:visited{color:inherit;text-decoration:underline;text-underline-offset:3px;}
-.run-status-link:hover{text-decoration-thickness:2px;}
 /* A12: live role-review rows under the status line, divider rows, no box. */
 .run-status-roles{display:flex;flex-direction:column;}
 .run-role-row{display:flex;align-items:center;gap:8px;min-height:24px;font-size:12px;color:var(--ink-2);}
@@ -28,151 +23,64 @@
 .run-role-name{color:var(--ink);font-weight:500;}
 .run-role-refine{min-height:24px;display:flex;align-items:center;font-size:12px;color:var(--ink-2);}
 @media (prefers-reduced-motion: reduce){.run-role-dot.is-live{animation:none;}}
-.chat-rc-status .run-status-head > .status-dot{display:none;}   /* the card's dot is the head's (D10) */
-.chat-rc-status .run-status-head{column-gap:0;}   /* the dot column is empty here: no gap before the word */
-.chat-rc-status .run-status-word{font-size:var(--fs-body);line-height:var(--lh-body);}
-.chat-rc-actions{display:flex;flex-wrap:wrap;gap:8px;}   /* the card's footer buttons (D4): its own and the made ones */
 .rd-actions{display:contents;}   /* the model's made buttons (D4) are bar items, with the bar's own gap */
-/* member rows: dividers, never boxes (§1.4); the page table is one grid, rows are subgrids so columns line up (§3.3a) */
-.run-members{list-style:none;margin:0;padding:0;}
-.run-member{display:grid;grid-template-columns:16px 12px minmax(0,1fr) minmax(0,1.4fr) max-content;align-items:center;gap:8px;
-  padding:6px 0;border-top:1px solid var(--line);}
-.run-members.is-table{display:grid;grid-template-columns:12px 20px minmax(0,1fr) max-content 64px 16px;column-gap:10px;}
-.run-members.is-table > .run-member{position:relative;grid-column:1 / -1;grid-template-columns:subgrid;padding:8px 0;}
-/* A13: title over its status line; the title link stretches over the row, so the whole row opens the run. */
-.run-members.is-table .run-member-main{display:flex;flex-direction:column;gap:2px;min-width:0;}
-.run-members.is-table .run-member-title{color:var(--ink);text-decoration:none;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.run-members.is-table .run-member-title::after{content:"";position:absolute;inset:0;}
-.run-members.is-table .run-member:hover .run-member-title{text-decoration:underline;}
-.run-members.is-table .run-member-line{font-size:12px;}
-.run-members.is-table .run-member-cost{font-variant-numeric:tabular-nums;}
-.run-members.is-table .run-member-go{color:var(--ink-3);opacity:0;}
-.run-members.is-table .run-member:hover .run-member-go{opacity:1;}
-.run-members.is-table .run-member-pr{position:relative;z-index:1;}   /* the PR chip stays its own link */
-/* A slice row's Requirements fold sits above the stretched title link: its line toggles, its rows' text can be selected. */
-.run-members.is-table .run-member-main :is(.plan-check-line, .plan-checks){position:relative;z-index:1;}
-/* QA 7: a member row's chip is its own link to the PR; it keeps the chip's tone colour (.runs-pr.is-*). */
-.run-members.is-table a.runs-pr{text-decoration:none;}
-.run-members.is-table a.runs-pr:hover .runs-pr-word{text-decoration:underline;}
-/* Bundle QA 2: a member row's chip keeps its icon and word on one line at every width; a cell too narrow cuts the
-   word with an ellipsis, it never wraps the icon above it. */
-.run-members.is-table .runs-pr{flex-wrap:nowrap;white-space:nowrap;max-width:100%;}
-.run-members.is-table .runs-pr > .ic{flex:none;}
-.run-members.is-table .runs-pr-word{min-width:0;overflow:hidden;text-overflow:ellipsis;}
-.run-member-num{font-size:12px;font-weight:500;color:var(--ink-2);text-align:right;}
-.run-member-line{color:var(--ink-2);font-size:var(--fs-meta);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.run-member-cost{text-align:right;color:var(--ink-2);}
-/* the group page: one column, so title, card, tabs and table share edges */
-.gpage{display:flex;flex-direction:column;gap:22px;margin:0 auto;padding:28px 32px var(--ask-dock-clearance);box-sizing:border-box;max-width:1216px;}
+/* A member row's PR chip is its own link to the PR; it keeps the chip's tone colour (.runs-pr.is-*) and its icon and word
+   on one line at every width (a cell too narrow cuts the word with an ellipsis). */
+.gruns-pr a.runs-pr{text-decoration:none;}
+.gruns-pr a.runs-pr:hover .runs-pr-word{text-decoration:underline;}
+.gruns-pr .runs-pr{flex-wrap:nowrap;white-space:nowrap;max-width:100%;}
+.gruns-pr .runs-pr > .ic{flex:none;}
+.gruns-pr .runs-pr-word{min-width:0;overflow:hidden;text-overflow:ellipsis;}
+/* The group page (group card plan, Task 7; docs/design-system.md › Group page): one 1040px column — the bar, the title and
+   its status line, the card (group-card.css), the tabs, then the Runs tab's rail of members and the facts footer. */
+.gpage{container:gpage / inline-size;display:flex;flex-direction:column;margin:0 auto;padding:0 48px var(--ask-dock-clearance);box-sizing:border-box;max-width:1040px;}
 .gpage > *{width:100%;box-sizing:border-box;}
-.gpage-bar{display:flex;align-items:center;gap:8px;}
-/* Run 3 (D15): the run page's spacing — the bar spans the pane like the run page's .rd-bar (its height and padding), and
-   the title sits as far under it as the run page's (the glance's 28px top padding, 20px on a phone; the page gap is 22px). */
-.gpage > .gpage-bar.rd-bar{width:auto;margin:-28px -32px 6px;}
-@media (max-width:640px){.gpage{padding:16px 16px var(--ask-dock-clearance);}.gpage > .gpage-bar.rd-bar{margin:-16px -16px -2px;}}
-/* "Mark and ship" lands the Ship card below the sticky bar (57px) with air. */
-.gpage [data-ship-card]{scroll-margin-top:69px;}
+.gpage-bar{display:flex;align-items:center;gap:8px;min-height:64px;padding:12px 0;}
+.gpage-bar .rd-crumbs{min-width:0;font-size:var(--fs-body);color:var(--ink-2);}
+.gpage-bar .rd-crumb[aria-current]{color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .gpage-spacer{flex:1;}
-.gpage-actions{display:inline-flex;gap:6px;}
-.gpage-ship{margin:8px 0 0;font-size:13px;color:var(--ink-2);}
-.gpage-ship[hidden],.gpage-panel[hidden],.gpage-question[hidden]{display:none;}
-/* R-po-1 (A1): in the feature layout the status card opens the Overview panel, with the page's gap under it. */
-.gpage-panel > .gpage-card{margin:0 0 22px;}
-/* Feature page slice 6: the Log tab's step log under the Open logs rows, and the Cost table's run number (the member
-   rows' number style). Only existing tokens. */
-.gpage-steplog{display:grid;gap:8px;margin-top:16px;}
-.gpage-logs[hidden] + .gpage-steplog{margin-top:0;}
-.gpage-cost .row-num{display:inline-block;min-width:20px;margin-right:8px;font-size:12px;font-weight:500;color:var(--ink-2);}
-/* Before the phone block: same specificity, so on a ≤600px viewport its two-line areas win; cost stays hidden there. */
-@container chat-rc-members (max-width:480px){
-  .run-members.is-table{grid-template-columns:12px 20px minmax(0,1fr) max-content 16px;}
-  .run-members.is-table .run-member-cost{display:none;}
+.gpage-stop > svg{flex:none;}
+.gpage-stop-short{display:none;}
+@container gpage (max-width:560px){.gpage-stop-long{display:none;}.gpage-stop-short{display:inline;}}
+.gpage-head{padding:16px 0 22px;min-width:0;}
+.gpage-state{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;margin:6px 0 0;font-size:var(--fs-body);line-height:20px;color:var(--ink-2);}
+.gpage-state-word{font-weight:600;color:var(--ink);margin-right:-2px;}
+.gpage-state > .status-dot{margin-right:0;}
+.gpage-state-rest{white-space:pre-wrap;}
+.gpage-tabs{display:flex;gap:24px;margin:28px 0 16px;border-bottom:1px solid var(--line-2);}
+.gpage-panel[hidden],.gpage-question[hidden]{display:none;}
+@media (max-width:640px){
+  .gpage{padding:0 16px var(--ask-dock-clearance);}
+  .gpage-head{padding:6px 0 16px;}
 }
-@media (max-width:600px){
-  .run-members.is-table{grid-template-columns:12px 20px minmax(0,1fr) max-content;}
-  .run-members.is-table > .run-member{grid-template-columns:subgrid;grid-template-areas:"dot num main go" ". . pr cost";}
-  .run-members.is-table .run-member-num{grid-area:num}
-  .run-members.is-table .run-member > :is(.status-dot, .vmark){grid-area:dot}
-  .run-members.is-table .run-member-main{grid-area:main}
-  .run-members.is-table .run-member-pr{grid-area:pr}
-  .run-members.is-table .run-member-cost{grid-area:cost}
-  .run-members.is-table .run-member-go{grid-area:go}
-}
-/* QA 8 + bundle QA 2: the group page can sit in a ~290px pane on a wide viewport: its table stacks by its own width.
-   Line 1 is the dot, the number and the title (up to 2 lines); the chip and the cost share line 2 under the title, and
-   the hover-only chevron steps aside (the title link already opens the run). */
-.gpage-runs{container:gpage-runs / inline-size;}
-@container gpage-runs (max-width:480px){
-  .run-members.is-table{grid-template-columns:12px 20px minmax(0,1fr) max-content;column-gap:8px;}
-  .run-members.is-table > .run-member{grid-template-columns:subgrid;grid-template-areas:"dot num main main" ". . pr cost";}
-  .run-members.is-table .run-member-num{grid-area:num}
-  .run-members.is-table .run-member > :is(.status-dot, .vmark){grid-area:dot}
-  .run-members.is-table .run-member-main{grid-area:main}
-  .run-members.is-table .run-member-pr{grid-area:pr}
-  .run-members.is-table .run-member-cost{grid-area:cost}
-  .run-members.is-table .run-member-go{display:none;}
-  .run-members.is-table .run-member-title{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;}
-  .run-members.is-table .run-member-pr{min-width:0;max-width:100%;justify-self:start;}
-}
-/* Bundle QA 2: a chat card in a ~290px side pane stacks the same way. Its 480px block drops the cost from the one-line
-   row (§8); on two lines there is room, so the cost comes back beside the chip. */
-@container chat-rc-members (max-width:360px){
-  .run-members.is-table{grid-template-columns:12px 20px minmax(0,1fr) max-content;column-gap:8px;}
-  .run-members.is-table > .run-member{grid-template-columns:subgrid;grid-template-areas:"dot num main main" ". . pr cost";}
-  .run-members.is-table .run-member-num{grid-area:num}
-  .run-members.is-table .run-member > :is(.status-dot, .vmark){grid-area:dot}
-  .run-members.is-table .run-member-main{grid-area:main}
-  .run-members.is-table .run-member-pr{grid-area:pr}
-  .run-members.is-table .run-member-cost{grid-area:cost}
-  .run-members.is-table .run-member-cost{display:block;}
-  .run-members.is-table .run-member-go{display:none;}
-  .run-members.is-table .run-member-title{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;}
-  .run-members.is-table .run-member-pr{min-width:0;max-width:100%;justify-self:start;}
-}
-/* QA 8: the group heading keeps a sane width (one line, cut with "…"); the kind chip wraps under it when there is no room. */
-.gpage .rd-title-row{flex-wrap:wrap;}
-.gpage .gpage-title{flex:1 1 160px;min-width:min(100%,160px);}
-/* Shaper slice 4 (D9): the Overview card's label rows. Goal and Effort read as one block (no line between them); the
-   Requirements row keeps the facts' divider. Only existing tokens. */
-.gpage-card > .gpage-labels > .rd-kv-row[data-fact="effort"]{border-top:0;}
-/* Shaper slice 5 (D14): the Overview card's tiles (stat-tiles.mjs). Only the card that holds them measures itself, so a
-   card 520px wide or narrower stands them two by two, a lone third spanning the row, as the run page's facts do. */
-.gpage-card:has(> .gpage-tiles){container:gpage-card / inline-size;}
-@container gpage-card (max-width:520px){.gpage-tiles > .rd-stats{grid-template-columns:repeat(2,minmax(0,1fr));}.gpage-tiles > .rd-stats[data-n="3"] > div:last-child{grid-column:1 / -1;}}
-/* Shaper slice 6 (R-ux-2): the Requirements row's roles (overview-roles.mjs), a row-first grid of 2 columns, 1 at a card
-   648px wide or narrower (slice 10). Rows are divided by one --line (none above the first row of a column, none on the pressed row);
-   the badge is the neutral .badge chip. The narrowed line takes no space until a role is pressed. Only existing tokens. */
-/* Slice 10 (G1): the name is a fixed column (the .srows --row-id pattern) that never shrinks, so every badge of a column
-   starts at one x; a longer name ellipsizes inside it. */
-.ov-roles{--ov-role-name:6.4em;flex:1 1 100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;}
-/* Each role is the shared Row button (.row-btn: hover fill, corner, focus ring); only its row layout, divider and pressed
-   fill are its own. The badge on the pressed --field row takes --panel, so the chip keeps its edge. */
-.ov-roles > .ov-role{display:flex;align-items:center;gap:6px;width:auto;min-width:0;min-height:32px;padding:4px 6px;border-top:1px solid var(--line);}
-.ov-roles > .ov-role:nth-child(-n+2){border-top-color:transparent;}
-.ov-roles > .ov-role[aria-pressed="true"]{background:var(--field);border-top-color:transparent;}
-.ov-role[aria-pressed="true"] > .badge{background:var(--panel);}
-.ov-role > .ic{flex:0 0 auto;color:var(--ink-2);}
-.ov-role-name{flex:0 0 var(--ov-role-name);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-/* Slice 10 (D13, D14): one column up to a 648px card (648 - 2 x 1px border - 2 x --pad-card 24px = 598px of content): the
-   widest ordinary row measures 238.9px and a column 239px from 598px, so two columns fit the ordinary row; in two columns only the count after the badge gives way, with "…" and its title. */
-.ov-role-count{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;margin-left:auto;white-space:nowrap;color:var(--ink-2);font-variant-numeric:tabular-nums;}
-@container gpage-card (max-width:598px){
-  .ov-roles{grid-template-columns:minmax(0,1fr);}
-  .ov-roles > .ov-role:nth-child(2):not([aria-pressed="true"]){border-top-color:var(--line);}
-}
-.gpage-narrow.is-on{display:flex;align-items:center;gap:8px;margin:8px 0;padding:4px 4px 4px 12px;background:var(--field);border-radius:var(--r-ctrl);}
-.gpage-narrow.is-on > .gpage-narrow-line{flex:1 1 auto;min-width:0;}
-/* R-po-2: a press scrolls the narrowed list clear of the sticky bar (the Ship card's margin) and focuses its line, which
-   shows the row ring (.rd-srow:focus-visible). Tokens only. */
-.gpage .gpage-narrow{scroll-margin-top:69px;}
-.gpage-narrow-line:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;}
-/* Slice 11 (D12): the status head's one main (next-step-main.mjs). A refusal is a line beside it, words in --red-ink. On
-   a card 520px wide or less the main moves under the state word and its detail. The chat card's state line holds the
-   main at its right, and under the word when the card is narrow. Tokens only. */
-.run-status-err{margin:0;font-size:var(--fs-meta);line-height:var(--lh-body);color:var(--red-ink);overflow-wrap:anywhere;}
-@container rd-head (max-width:520px){.gpage-card .rd-sheet-head > .rd-head-acts:has(> [data-act="next-main"]){grid-area:2 / 1 / 3 / -1;justify-self:start;flex-wrap:wrap;margin:8px 0 0;}}
-.chat-rc-status:has(> .chat-rc-next:not([hidden])){display:flex;flex-wrap:wrap;align-items:flex-start;column-gap:12px;row-gap:8px;}
-.chat-rc-status:has(> .chat-rc-next:not([hidden])) > .run-status-head{flex:1 1 12rem;}
-.chat-rc-status:has(> .chat-rc-next:not([hidden])) > :not(.run-status-head,.chat-rc-next){order:2;flex:1 0 100%;}
-.chat-rc-next{order:1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
-.chat-rc-next[hidden]{display:none;}
+/* The Runs tab: one panel, a rail down the left with a mark per member (a check, a state dot or a hollow dot). */
+.gruns{list-style:none;margin:0;padding:0;position:relative;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;container:gruns / inline-size;}
+.gruns::before{content:"";position:absolute;left:27.25px;top:30px;bottom:30px;width:1.5px;background:var(--line-2);}
+.gruns-row{position:relative;display:flex;align-items:center;gap:12px;min-height:60px;padding:9px 16px 9px 20px;box-sizing:border-box;}
+.gruns-row + .gruns-row{border-top:1px solid var(--line);}
+.gruns-row:hover{background:var(--field);}
+.gruns-rail{position:relative;z-index:1;flex:none;display:flex;align-items:center;justify-content:center;width:16px;height:22px;background:var(--panel);}
+.gruns-row:hover .gruns-rail{background:var(--field);}
+.gruns-rail .status-dot.is-grey-ring{background:var(--panel);box-shadow:none;border:1.5px solid var(--t-void);box-sizing:border-box;color:var(--t-void);}
+.gruns-num{flex:none;width:22px;text-align:center;font-size:var(--fs-body);font-weight:500;color:var(--ink-2);font-variant-numeric:tabular-nums;}
+.gruns-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;}
+.gruns-title{color:var(--ink);font-size:var(--fs-body);font-weight:500;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.gruns-title::after{content:"";position:absolute;inset:0;}
+.gruns-row:hover .gruns-title{text-decoration:underline;}
+.gruns-line{font-size:var(--fs-meta);color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.gruns-mini{flex:none;width:96px;}
+.gruns-mini[hidden]{display:none;}
+.gruns-pr{position:relative;z-index:1;flex:none;display:inline-flex;}
+.gruns-pr:empty{display:none;}
+.gruns-time{flex:none;width:52px;text-align:right;font-size:var(--fs-body);color:var(--ink-2);font-variant-numeric:tabular-nums;}
+.gruns-cost{flex:none;width:58px;text-align:right;font-size:var(--fs-meta);font-family:var(--mono);color:var(--ink);}
+.gruns-go{flex:none;width:14px;color:var(--t-void);display:inline-flex;}
+.gruns-row.is-muted .gruns-title{color:var(--ink-2);}
+@container gruns (max-width:720px){.gruns-mini{display:none;}}
+@container gruns (max-width:480px){.gruns-time,.gruns-mini{display:none;}}
+.gpage-facts{display:flex;flex-wrap:wrap;gap:6px 28px;margin:0;padding:16px 4px 0;font-size:var(--fs-body);line-height:20px;}
+.gpage-fact{display:flex;gap:.3em;}
+.gpage-fact[hidden]{display:none;}
+.gpage-fact-k{color:var(--ink-2);}
+.gpage-fact-k::after{content:"\00a0";}
+.gpage-fact-v{margin:0;font-weight:500;color:var(--ink);}

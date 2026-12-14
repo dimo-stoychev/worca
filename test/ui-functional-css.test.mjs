@@ -85,9 +85,11 @@ function assertHiddenWins(sel) {
 const ROWS = [
   ['.rd-pause', 'ui-running-pause-fixes (f)'], ['.rd-stop', 'ui-running-pause-fixes (f)'],
   ['.rd-night-wrap', 'ui-night-mode: a hidden night switch really is hidden'],
-  ['.artifact-list', 'ui-run-artifacts: restates display:none for a hidden .artifact-list'],
-  ['.sched-presets', 'ui-schedule-sheet-after'], ['.sched-after', 'ui-schedule-sheet-after'],
+  ['.sched-after', 'ui-schedule-sheet-after'],
   // (.sched-kind is never hidden by attribute: schedule-sheet.mjs mounts it or not.)
+  // The New schedule dialog (scheduled-runs/schedule-dialog.mjs) shows one When block at a time by attribute.
+  ...['.sx-ns-repeat', '.sx-ns-once', '.sx-ns-after', '.sx-ns-days', '.sx-ns-next', '.sx-ns-rules', '.sx-ns-sub']
+    .map((sel) => [sel, 'ui-schedule-dialog: one When block at a time, the rules panel shut']),
   ['.hd-after', 'ui-schedules-after-card: run-chain entry points'], ['.rd-after', 'ui-schedules-after-card: run-chain entry points'],
   ['.cost-pop', 'ui-cost-breakdown: the panel has a [hidden] rule'],
   ...['.sync-row', '.sync-pill', '.sync-note', '.sync-commits', '.sync-go', '.rd-sync', '#shipit-base-warn', '.proj-sync', '.sync-checked']
@@ -96,7 +98,6 @@ const ROWS = [
   ['.hd-report', 'the ⋯ carrier keeps its [hidden] rule'],
   // More dropped tests that asserted a [hidden] rule:
   ['.rd-night-sec', 'ui-night-mode: the answers sit under the run card'],
-  ['.chat-panel', 'worca Chat: the run panel slot keeps its hidden twin'],
   ...['.hd-resume', '.hd-pause', '.hd-stop', '.hd-resume-split', '.rd-route', '.rd-pr-slot']
     .map((sel) => [sel, 'ui-history-detail-tabs: the saved run bar shares the run page bar\'s rules']),
   ['.rd-bar-result', 'run page restyle 10: the finished run\'s group hides with nothing in it'],
@@ -113,8 +114,6 @@ const ROWS = [
   // The top bar's Activity popover and its badge (side-flyout.mjs and activity-menu.mjs toggle `hidden`).
   ...['.activity-pop', '.topnav-badge'].map((sel) => [sel, 'ui-activity-topnav: a closed popover, a zero badge']),
   ['.tsearch-pop', 'ui-topnav-search: the top bar search\'s closed listbox'],
-  // The Perspective checklists' folded met items and earlier cycles (shape/checklist-view.mjs toggles `hidden`).
-  ...['.shape-cl-list', '.shape-cl-earlier'].map((sel) => [sel, 'Shaper checklists: folded items stay folded']),
   // The run status line (run-line.mjs): its task strip, round chip and footer go by the `hidden` attribute.
   ...['.rl-cells', '.rl-rc', '.rl-foot'].map((sel) => [sel, 'run status line: the painter hides by attribute']),
   // (.log-filters .log-f-exec and the checkbox/radio inputs are type/descendant selectors: the
@@ -164,26 +163,11 @@ test('the facts block\'s rows (the Group row among them) are grids that [hidden]
   assert.match(css, /\.rd-kv\{container:rd-kv \/ inline-size;/);
 });
 
-// The chat card's footer buttons sit in .chat-rc-actions (runs redesign slice 4); without a gap of its own they touch.
-test('the chat card footer actions are a wrapping row with a gap between the buttons', () => {
-  const r = flat.find((x) => sels(x).includes('.chat-rc-actions'));
-  assert.ok(r, 'a .chat-rc-actions rule exists');
-  assert.equal(r.style.getPropertyValue('display'), 'flex');
-  assert.equal(r.style.getPropertyValue('gap'), '8px');
-});
-
-test('run 4 D21, D14: the Chat run card is divided sections, the group page Ship card sits under one divider, and the in-card override stays last', () => {
-  const body = (sel) => (flat.find((r) => r.selectorText === sel) || {}).style;
-  const section = body('.ask-card.chat-rc > :is(.ask-rc-stats,.chat-rc-q,.chat-rc-result,.chat-rc-foot)');
-  assert.ok(section, 'the section rule exists');
-  assert.equal(section.getPropertyValue('border-top'), '1px solid var(--line)');
-  assert.equal(section.getPropertyValue('padding-top'), '12px');
-  assert.equal(flat.some((r) => /chat-rc-well/.test(r.selectorText) && r.style.getPropertyValue('border-top')), false, 'the graph well is a bordered well, not a divider (#959)');
-  const ship = body('.feature-page .shape-feature > .ask-shipcard');
-  assert.ok(ship, 'the group page Ship card rule exists');
-  assert.equal(ship.getPropertyValue('border-top'), '1px solid var(--line)');
-  assert.equal(ship.getPropertyValue('border-radius'), '0px');
-  assert.match(flat.at(-1).selectorText, /^:is\(\.ask-card,\.chat-rc,\.shape-feature\) :is\(\.qpanel,/, 'the in-card override is the last rule');
+// Run 4 D14: one border level per chat card. The chat's large run card (and its divided sections, its footer row) left
+// in chat flow plan C18; the in-card override is still the stylesheet's last rule.
+test('run 4 D14: the in-card override stays last, and no rule is left for the large run card\'s sections or footer', () => {
+  assert.match(flat.at(-1).selectorText, /^:is\(\.ask-card,\.chat-rc\) :is\(\.qpanel,/, 'the in-card override is the last rule');
+  assert.equal(flat.some((r) => /chat-rc-(actions|foot|well)\b|ask-rc-stats/.test(r.selectorText)), false, 'the large card\'s rules went with it');
 });
 
 test('one-level run page: beside the Runs list the run pages drop Back (the list is right there); the group page and the slide layout keep it', () => {
@@ -240,10 +224,9 @@ test('run page bar: every .rd-bar-end button is one height, font size and paddin
     <div class="btn-split mini"><button class="btn" data-k="split"></button><button class="btn btn-icon btn-split-more"></button></div>
     <button class="btn ${bar === 'rd-bar' ? 'rd' : 'hd'}-stop" data-k="stop"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"></svg></button>
     <button class="btn btn-quiet btn-icon ${bar === 'rd-bar' ? 'rd' : 'hd'}-bar-more"></button>
-    <span class="crp-bar-btns"><button class="btn crp-full"></button></span>
   </span></div>`;
   // The run page roots (.rd / .hd) hold the bar: the button rules are scoped to them, wherever the end group sits.
-  document.body.innerHTML = `<div class="crp"><div class="rd">${end('rd-bar')}</div><div class="hd">${end('hd-bar')}</div></div>`;
+  document.body.innerHTML = `<div class="rd">${end('rd-bar')}</div><div class="hd">${end('hd-bar')}</div>`;
   for (const bar of ['rd-bar', 'hd-bar']) {
     const q = (s) => document.querySelector(`.${bar} ${s}`);
     const labelled = ['.rd-after,.hd-after', '[data-k="primary"]', '[data-k="made"]', '[data-k="split"]', '[data-k="stop"]'].map(q);
@@ -264,8 +247,6 @@ test('run page bar: every .rd-bar-end button is one height, font size and paddin
     const more = icons[1];
     assert.equal(winning(more, 'border-color').value, 'var(--line-2)', `${bar} ⋯ border (by "${winning(more, 'border-color').by}")`);
     assert.equal(winning(more, 'background').value, 'var(--panel)', `${bar} ⋯ background (by "${winning(more, 'background').by}")`);
-    // The chat panel's Open full page / Close keep their own square (padding 0), not the bar's labelled padding.
-    assert.equal(winning(q('.crp-full'), 'padding-left').value, '0px', `${bar} .crp-full padding (by "${winning(q('.crp-full'), 'padding-left').by}")`);
     // C3: the three tools as one joined group, drawn by the icons themselves (single-value properties, read by name; the
     // source writes a square corner as 0, which jsdom reads back as 0px).
     const kind = (k) => q(`.tool-icons > .tool-icon[data-tool-kind="${k}"]`);
@@ -307,8 +288,7 @@ test('run page bar: every .rd-bar-end button is one height, font size and paddin
 });
 
 // Run page restyle 10 (C6 Look): the finished run's group in the header row (.rd-bar-end > .rd-bar-result). It shrinks
-// with "…" (the row never wraps, C13); its buttons have the bar's metrics. In the chat panel it is its own wrapping row
-// under the state line, and the View PR ▾ menu opens under the whole group at its left edge.
+// with "…" (the row never wraps, C13); its buttons have the bar's metrics.
 const barResult = (menu = '') => `<span class="rd-bar-result">
     <button class="btn rd-head-btn" data-head="try" data-head-group="try"><span>Try it</span></button>
     <button class="btn rd-head-btn" data-head="try-wait" data-head-group="try" aria-disabled="true"><span>Checking out…</span></button>
@@ -327,7 +307,7 @@ test('run page restyle 10 (C6): the header group: one row that gives way with "�
   assert.equal(w(group, 'min-width'), '0px');
   assert.equal(w(group, 'gap'), '8px');
   assert.notEqual(w(group, 'flex-wrap'), 'wrap', 'one row on the full page');
-  assert.equal(w(group, 'margin-top'), undefined, 'no panel margin on the full page');
+  assert.equal(w(group, 'margin-top'), undefined, 'no margin of its own');
   assert.equal(w(group, 'position'), undefined);
   const slot = q('.rd-pr-slot');
   const split = q('.rd-pr-split');
@@ -358,35 +338,7 @@ test('run page restyle 10 (C6): the header group: one row that gives way with "�
   document.body.innerHTML = '';
 });
 
-test('run page restyle 10 (C6): in the chat panel the group is a wrapping row under the state line; the open ▾ menu opens under it, at its left', () => {
-  const panel = (menu) => `<div class="crp"><div class="rd"><section class="rd-details"><header class="rd-header"><div class="run-state-line"></div>${barResult(menu)}<div class="rd-meta"></div></header></section></div></div>`;
-  const w = (el, p) => winning(el, p).value;
-  document.body.innerHTML = panel('<div class="menu wfv-menu btn-split-menu rd-pr-menu" role="menu"></div>');
-  const group = document.querySelector('.rd-bar-result');
-  assert.equal(w(group, 'display'), 'flex', `out of .rd-bar-end it has its own display (by "${winning(group, 'display').by}")`);
-  assert.equal(w(group, 'flex-wrap'), 'wrap');
-  assert.equal(w(group, 'margin-top'), '10px');
-  assert.equal(w(group, 'position'), 'relative', 'the open menu\'s containing block');
-  assert.equal(w(group, 'gap'), '8px');
-  assert.equal(w(document.querySelector('.rd-pr-more'), 'flex'), '0 0 auto', `the caret never shrinks in the panel (by "${winning(document.querySelector('.rd-pr-more'), 'flex').by}")`);
-  const slot = document.querySelector('.rd-pr-slot');
-  const split = document.querySelector('.rd-pr-split');
-  const menu = document.querySelector('.rd-pr-menu');
-  assert.equal(w(slot, 'position'), 'static', `while the menu is open the slot is not its containing block (by "${winning(slot, 'position').by}")`);
-  assert.equal(w(split, 'position'), 'static', `nor the split (by "${winning(split, 'position').by}")`);
-  assert.equal(w(menu, 'left'), '0px', `at the group's left edge (by "${winning(menu, 'left').by}")`);
-  assert.equal(w(menu, 'right'), 'auto');
-  assert.equal(w(menu, 'max-width'), '100%', 'never wider than the group');
-  menu.hidden = true;
-  assert.equal(w(slot, 'position'), 'relative', 'a closed menu: the slot stays positioned for its morph');
-  assert.equal(winning(slot, 'position').by, '.rd-pr-slot');
-  assert.equal(w(split, 'position'), 'relative');
-  document.body.innerHTML = panel('');
-  assert.equal(w(document.querySelector('.rd-pr-slot'), 'position'), 'relative', 'no menu: the slot stays positioned');
-  document.body.innerHTML = '';
-});
-
-test('run page header: the tool group shows at every width (no container or viewport hide); the panel shows none', () => {
+test('run page header: the tool group shows at every width (no container or viewport hide)', () => {
   // The group never hides by width: when the title row has no room the controls wrap under the title instead.
   const hide = flat.filter((r) => r.parentRule && r.style.getPropertyValue('display') === 'none' && sels(r).some((s) => /\.rd-bar-end > \.tool-icons$/.test(s)));
   assert.deepEqual(hide.map((r) => r.selectorText), [], 'no width rule hides the run page\'s tool group');
@@ -398,10 +350,6 @@ test('run page header: the tool group shows at every width (no container or view
     assert.equal(winning(end, 'flex-wrap').value, 'wrap', `${k}: the title row's controls wrap (by "${winning(end, 'flex-wrap').by}")`);
     assert.equal(winning(end, 'justify-content').value, 'flex-end', `${k}: right-aligned`);
   }
-  // I17: no display on the group, so the panel's own hide still wins.
-  document.body.innerHTML = '<div class="crp"><div class="rd"><div class="rd-bar"><span class="rd-bar-end"><span class="tool-icons" data-tool-icons></span></span></div></div></div>';
-  const group = document.querySelector('.tool-icons');
-  assert.equal(winning(group, 'display').value, 'none', `the panel hides the tools (by "${winning(group, 'display').by}")`);
   document.body.innerHTML = '';
 });
 
@@ -426,30 +374,6 @@ test('run page restyle 09 (D7): the state line hides its step and reason on the 
   document.body.innerHTML = '';
 });
 
-test('narrow chat run panel: Resume keeps its word, the other bar buttons go icon-only', () => {
-  // The rules inside `@container crp (max-width:560px)`, in order; the cascade replayed for `position`.
-  const narrow = flat.map((r, i) => ({ r, i }))
-    .filter(({ r }) => /crp\s*\(max-width:\s*560px\)/.test(r.parentRule?.conditionText || r.parentRule?.cssText?.split('{')[0] || ''));
-  assert.ok(narrow.length, 'the narrow crp container rules are found');
-  const position = (el) => {
-    const hits = narrow.filter(({ r }) => r.style.getPropertyValue('position'))
-      .flatMap(({ r, i }) => sels(r).filter((s) => { try { return el.matches(s); } catch { return false; } })
-        .map((s) => ({ r, i, spec: specificity(s) })));
-    hits.sort((x, y) => cmp(x.spec, y.spec) || (x.i - y.i));
-    return hits.at(-1)?.r.style.getPropertyValue('position');
-  };
-  document.body.innerHTML = `<div class="crp">
-    <div class="rd-bar"><button class="btn rd-pause" data-action="resume"><span class="rd-btn-label" data-k="rd-resume">Resume</span></button>
-      <button class="btn rd-pause" data-action="pause"><span class="rd-btn-label" data-k="rd-pause">Pause</span></button>
-      <button class="btn rd-stop"><span class="rd-btn-label" data-k="rd-stop">Stop</span></button></div>
-    <div class="hd-bar"><button class="btn hd-resume"><span class="hd-btn-label" data-k="hd-resume">Resume</span></button>
-      <button class="btn hd-stop"><span class="hd-btn-label" data-k="hd-stop">Stop</span></button></div></div>`;
-  const q = (k) => document.querySelector(`[data-k="${k}"]`);
-  for (const k of ['rd-resume', 'hd-resume']) assert.equal(position(q(k)), 'static', `${k}: the word shows`);
-  for (const k of ['rd-pause', 'rd-stop', 'hd-stop']) assert.equal(position(q(k)), 'absolute', `${k}: icon-only`);
-  document.body.innerHTML = '';
-});
-
 test('usage rings (account-corner.css): the 24px avatar under an inner ring, theme-free rules, the -strong inks are light-dark pairs', () => {
   const css = readFileSync(new URL('../ui/public/shell/account-corner.css', import.meta.url), 'utf8');
   assert.match(css, /\.acct\[data-usage-l\]:not\(\[data-usage-l="none"\]\) \.acct-ava\{width:24px;height:24px;/);
@@ -460,132 +384,6 @@ test('usage rings (account-corner.css): the 24px avatar under an inner ring, the
   const tokens = readFileSync(new URL('../ui/public/shell/self-hosted.css', import.meta.url), 'utf8');
   assert.match(tokens, /--red-ink-strong:light-dark\(/);
   assert.match(tokens, /--amber-ink-strong:light-dark\(/);
-});
-
-// Slice 13 (R-ux-5): every open stop line's step card draws as the card's own question draws, and its banner and head,
-// which repeat the line, are hidden. The DOM comes from the real paintStopList and the real stop card. jsdom's CSSOM
-// expands only some shorthands (never one holding var()), so each longhand is compared next to its shorthand.
-test('slice 13: a stop line\'s step card cascades like the card question, banner and head hidden', async () => {
-  const { paintStopList, stopLinesOf } = await import('../ui/public/shape/stop-list.mjs');
-  const { renderGateCard, stepHead } = await import('../ui/public/shape/step-card.mjs');
-  const { planStop } = await import('../src/shared/shape/run-stops.mjs');
-  // The busy state: runs 2, 4 and 11 at stops, run 5 failed.
-  const ask = (index, kind, reason) => ({ index, runId: `r${index}`, pipelineId: `p${index}`, id: `q${index}`, kind, reason, failed: false, holdsUp: [] });
-  const asks = [ask(2, 'plan', 'requirement'), ask(4, 'gate', 'check'),
-    { index: 5, runId: null, pipelineId: 'p5', id: null, kind: null, reason: null, failed: true, holdsUp: [] }, ask(11, 'gate', 'check')];
-  const slices = [[2, 'approval'], [4, 'questions'], [5, 'error'], [11, 'questions']].map(([index, state]) => ({ index, title: `Run ${index}`, state, pipelineId: `p${index}`, buildsOn: [] }));
-  const lines = stopLinesOf({ asks, ask: asks[0], slices });
-
-  /** What a host's `.qpanel` holds for one ask kind, under the renderer's own banner. */
-  function fill(panel, kind) {
-    panel.classList.remove('hidden');
-    panel.dataset.kind = kind;
-    panel.innerHTML = '<div class="qpanel-head"><b>Plan ready for your approval · v1</b><span class="qcount">Shape 3/8</span></div>';
-    if (kind === 'plan' || kind === 'gate') {
-      const stop = planStop(kind === 'plan' ? { run: 2, outlineChange: 'the runner cache needs its own run' } : { run: 4 });
-      renderGateCard(panel, { id: `q-${kind}`, kind, issues: [], plan: { round: 1 }, stop },
-        { doc: document, title: stop.head, chip: 'Plan', tagLevel: () => {}, submit: async () => true });
-    } else {
-      panel.append(stepHead(document, 'A few questions', 'Clarify'));
-      panel.insertAdjacentHTML('beforeend', '<div class="qbody"><div class="qblock"><div class="qtext">Where?</div></div></div>'
-        + '<div class="qpanel-foot"><button type="button" class="btn btn-primary">Send</button></div>');
-    }
-  }
-  const PANEL = ['display', 'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'background', 'background-color', 'border-radius'];
-  const PROPS = { '.qpanel': PANEL, '.qblock': PANEL, '.qpanel-foot': ['flex-wrap', 'gap', 'row-gap', 'border-top', 'border-top-color', 'border-color'] };
-  const bad = [];
-  for (const kind of ['plan', 'gate', 'clarify', 'form']) {
-    document.body.innerHTML = '<div class="ask-card chat-rc"><ol class="chat-rc-stops"></ol>'
-      + '<section class="chat-rc-q"><div class="chat-rc-qbody"><div class="qpanel hidden"></div></div></section></div>';
-    const slot = document.querySelector('section.chat-rc-q');
-    fill(slot.querySelector('.qpanel'), kind);
-    paintStopList(document, document.querySelector('ol.chat-rc-stops'), lines, {
-      bindQuestion: (qHost) => { fill(qHost.querySelector('.qpanel'), kind); return () => {}; },
-      paintQuestion: () => null, releaseQuestion: () => {}, resume: async () => ({ ok: true }),
-    });
-    // The proof reads real values from the card question (so equal never means two unread ones).
-    const own = slot.querySelector('.qpanel');
-    // A clarify or form panel has no top padding of its own: its questions (or its fields) carry the 16px.
-    const top = kind === 'plan' || kind === 'gate' ? '16px' : '0px';
-    assert.deepEqual([winning(own, 'padding-top').value, winning(own, 'padding-left').value], [top, '0px'], `${kind}: the card question's padding`);
-    assert.equal(winning(slot.querySelector('.qpanel-foot'), 'flex-wrap').value, 'wrap', `${kind}: the card question's foot wraps`);
-    assert.notEqual(winning(slot.querySelector('.step-head'), 'display').value, 'none', `${kind}: the card question keeps its step head`);
-    assert.equal(winning(slot.querySelector('.qpanel-head'), 'display').value, 'none', `${kind}: the card question hides the banner`);
-    for (const run of [2, 4, 11]) {
-      // Slice 12: a line mounts its step card when it is opened, and only one is mounted at a time.
-      const button = document.querySelector(`ol.chat-rc-stops li[data-run="${run}"] button.chat-rc-stop-line`);
-      assert.ok(button, `${kind}: run ${run}'s line is a button`);
-      button.click();
-      const hosts = [...document.querySelectorAll('.chat-rc-stop-q')];
-      assert.equal(hosts.length, 1, `${kind}: one host, for the opened line`);
-      const [host] = hosts;
-      assert.equal(host.closest('li').dataset.run, String(run), kind);
-      const where = `${kind}, run ${run}`;
-      for (const sel of ['.qpanel-head', '.step-head']) {
-        const w = winning(host.querySelector(sel), 'display');
-        if (w.value !== 'none') bad.push(`${where}: ${sel} display is ${w.value} (by "${w.by}"), wants none`);
-      }
-      const margin = winning(host, 'margin-top').value;
-      if (margin !== '0' && margin !== '0px') bad.push(`${where}: the host's margin-top is ${margin}, wants 0`);
-      for (const [sel, props] of Object.entries(PROPS)) {
-        const mine = [...host.querySelectorAll(sel)];
-        const theirs = [...slot.querySelectorAll(sel)];
-        assert.ok(theirs.length > 0 && mine.length === theirs.length, `${where}: ${sel} count ${mine.length} vs ${theirs.length}`);
-        for (const [i, el] of mine.entries()) {
-          for (const prop of props) {
-            const a = winning(el, prop);
-            const b = winning(theirs[i], prop);
-            if (a.value !== b.value) bad.push(`${where}: ${sel}[${i}] ${prop} is ${a.value} (by "${a.by}"), the card question's is ${b.value} (by "${b.by}")`);
-          }
-        }
-      }
-    }
-  }
-  document.body.innerHTML = '';
-  assert.deepEqual(bad, []);
-});
-
-// Slice 12 (R-ux-5): the same list on the feature page, outside any chat card, and the line's chevron.
-async function s12Lines(html) {
-  const { paintStopList, stopLinesOf } = await import('../ui/public/shape/stop-list.mjs');
-  const asks = [{ index: 2, runId: 'r2', pipelineId: 'p2', id: 'q2', kind: 'gate', reason: 'check', failed: false, holdsUp: [] }];
-  document.body.innerHTML = html;
-  paintStopList(document, document.querySelector('ol.chat-rc-stops'), stopLinesOf({ asks, slices: [{ index: 2, state: 'questions', pipelineId: 'p2', buildsOn: [] }] }), {
-    bindQuestion: (qHost) => {
-      const panel = qHost.querySelector('.qpanel');
-      panel.classList.remove('hidden');
-      panel.innerHTML = '<div class="qpanel-head"><b>Plan ready</b></div><div class="step-head">Run 2</div>';
-      return () => {};
-    },
-    paintQuestion: () => null, releaseQuestion: () => {}, resume: async () => ({ ok: true }),
-  });
-  const button = document.querySelector('button.chat-rc-stop-line');
-  assert.ok(button, 'the line is a button');
-  return button;
-}
-
-test('S12: a stop line\'s step card on the feature page hides the renderer\'s banner and the step head', async () => {
-  const button = await s12Lines('<div class="gpage"><div class="gpage-panel" data-tab="runs"><ol class="chat-rc-stops"></ol></div></div>');
-  button.click();
-  for (const sel of ['.qpanel-head', '.step-head']) {
-    assert.equal(winning(document.querySelector(`.chat-rc-stop-q ${sel}`), 'display').value, 'none', sel);
-  }
-  document.body.innerHTML = '';
-});
-
-test('S12: a stop line has a third column for its chevron, in --ink-2, which turns down while the line is open', async () => {
-  const button = await s12Lines('<div class="ask-card chat-rc"><ol class="chat-rc-stops"></ol></div>');
-  const chev = button.querySelector('.chat-rc-stop-chev');
-  assert.ok(chev, 'the chevron');
-  assert.equal(winning(button, 'display').value, 'grid');
-  assert.match(winning(button, 'grid-template-columns').value || '', /^16px minmax\(0(px)?, ?1fr\) \S+$/, 'dot, text, chevron');
-  assert.equal(winning(chev, 'color').value, 'var(--ink-2)');
-  const turn = () => ['transform', 'rotate'].map((p) => winning(chev, p).value || '').filter((v) => v && v !== 'none').join(' ');
-  assert.equal(turn(), '', 'closed: it points right');
-  button.click();
-  assert.equal(button.getAttribute('aria-expanded'), 'true');
-  assert.match(turn(), /(rotate\()?90deg/, 'open: it points down');
-  document.body.innerHTML = '';
 });
 
 // Run page restyle 11 (C9): the Memory card. Neither CDP proof renders a `.rmem` row, so its layout and the refused

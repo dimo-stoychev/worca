@@ -112,8 +112,8 @@ test('resume runs only the task the pause cut off, not the finished ones', { tim
   const tasks = listTasks(first.state.id);
   assert.deepEqual(tasks.map((t) => [t.id, t.status]).sort(), [['p1t1', 'done'], ['p1t2', 'done'], ['p2t1', 'done']]);
   const audit = getDb().prepare('SELECT text FROM pipeline_events WHERE pipeline_id = ?').all(first.state.id).map((e) => e.text).join('\n');
-  assert.match(audit, /n_impl: task "Slice one" already finished in the earlier attempt; not run again\./);
-  assert.match(audit, /n_impl: task "Slice two" already finished in the earlier attempt; not run again\./);
+  assert.match(audit, /n_impl: task "Task one" already finished in the earlier attempt; not run again\./);
+  assert.match(audit, /n_impl: task "Task two" already finished in the earlier attempt; not run again\./);
   const slices = second.getState().steps.filter((s) => s.kind === 'task');
   assert.ok(slices.every((s) => s.status === 'done'), JSON.stringify(slices.map((s) => [s.taskId, s.status])));
 });
@@ -163,7 +163,7 @@ test('resume after a failure pause re-runs the failed task, not its finished pha
 
 test('resume re-runs a finished task whose file changed during the pause', { timeout: 60000 }, async () => {
   const { dir, first, saved } = await pausedInPhaseTwo();
-  await appendFile(join(first.pipeline.dir, 'tasks', 'p1-t2-slice-two.md'), '\nAlso handle the empty case.\n');
+  await appendFile(join(first.pipeline.dir, 'tasks', 'p1-t2-task-two.md'), '\nAlso handle the empty case.\n');
   const { ran } = await resume(dir, saved);
   assert.deepEqual(ran, ['p1t2', 'p2t1']);
 });

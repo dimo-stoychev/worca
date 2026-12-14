@@ -89,6 +89,100 @@ test('POST /api/run: 409 while a defragment run on the same scope is live; a dif
   runs.delete('fake-global');
 });
 
+test('POST /api/run: a defragment can be SCHEDULED while one on its scope is live; starting one now is still refused', async () => {
+  const dir = gitDir('memscope');
+  const { getTicket } = await import('../src/core/scheduler.mjs');
+  runs.set('fake-global', { id: 'fake-global', orch: { memoryScope: 'global', pause: () => ({}) }, projectDir: dir, kind: 'run', status: 'running', events: [], pendingQuestion: null });
+  try {
+    const body = { projectDir: dir, prompt: 'Defragment global memory.', workflowId: 'wf_memory_defrag', memoryScope: 'global' };
+    let r = await post('/api/run', { ...body, scheduledFor: new Date(Date.now() + 86400000).toISOString() });
+    const text = await r.text();
+    assert.equal(r.status, 202, text);
+    const { runId } = JSON.parse(text);
+    const stored = getTicket(runId, { withRequest: true }).request;
+    assert.equal(stored.memoryScope, 'global');
+    assert.equal(stored.workflowId, 'wf_memory_defrag');
+    r = await post('/api/run', body);
+    assert.equal(r.status, 409);
+    const j = await r.json();
+    assert.equal(j.error, 'a defragment run for this memory scope is already live');
+    assert.equal(j.runId, 'fake-global');
+  } finally { runs.delete('fake-global'); }
+});
+
+test('a scheduled defragment that FIRES while one on its scope is live is refused at fire time: the ticket fails and no run starts', async () => {
+  // Scheduling no longer checks the live run (it may be long over when the ticket fires); the fire re-enters
+  // startRunHandler as an internal request, where the per-scope 409 is the only guard against two defragments at once.
+  const dir = gitDir('memscope');
+  const { getTicket } = await import('../src/core/scheduler.mjs');
+  runs.set('fake-global', { id: 'fake-global', orch: { memoryScope: 'global', pause: () => ({}) }, projectDir: dir, kind: 'run', status: 'running', events: [], pendingQuestion: null });
+  const globalRuns = () => [...runs.values()].filter((e) => e.orch?.memoryScope === 'global').map((e) => e.id);
+  try {
+    let r = await post('/api/run', { projectDir: dir, prompt: 'Defragment global memory.', title: 'Memory defragment (global)', workflowId: 'wf_memory_defrag',
+      memoryScope: 'global', guardrailsId: 'normal', mock: true, scheduledFor: new Date(Date.now() + 86400000).toISOString() });
+    let text = await r.text();
+    assert.equal(r.status, 202, text);
+    const { runId: ticketId } = JSON.parse(text);
+    r = await post(`/api/schedules/${ticketId}/run-now`, {});
+    text = await r.text();
+    assert.equal(r.status, 200, text);
+    const t = getTicket(ticketId);
+    assert.equal(t.status, 'failed', JSON.stringify(t));
+    assert.match(t.failReason || '', /already live/);
+    assert.equal(t.pipelineId || null, null, 'no run was started for it');
+    assert.deepEqual(globalRuns(), ['fake-global'], 'the live defragment is still the only one on its scope');
+  } finally { runs.delete('fake-global'); }
+});
+
+test('POST /api/run: a repeating defragment schedule stores its scope, lists it, and the run it fires carries it', async () => {
+  const dir = gitDir('memscope');
+  let r = await post('/api/run', { projectDir: dir, prompt: 'Defragment the memory of project x.', title: 'Memory defragment: x',
+    workflowId: 'wf_memory_defrag', memoryScope: 'project', guardrailsId: 'normal', mock: true,
+    repeat: { rule: { freq: 'daily', interval: 1, time: '09:00', tz: 'UTC' }, overlap: 'skip', maxFailures: 3 } });
+  let text = await r.text();
+  assert.equal(r.status, 202, text);
+  const { scheduleId } = JSON.parse(text);
+  assert.ok(scheduleId, text);
+  r = await fetch(`${base}/api/schedules`);
+  const list = await r.json();
+  const series = (list.schedules || []).find((s) => s.id === scheduleId);
+  assert.ok(series, JSON.stringify(list).slice(0, 400));
+  assert.equal(series.summary.workflowId, 'wf_memory_defrag');
+  assert.equal(series.summary.memoryScope, 'project');
+  const pending = (list.tickets || []).find((t) => t.scheduleId === scheduleId);
+  assert.ok(pending, 'the series has a pending ticket');
+  assert.equal(pending.summary.memoryScope, 'project');
+  r = await post(`/api/schedules/${scheduleId}/run-now`, {});
+  text = await r.text();
+  assert.equal(r.status, 200, text);
+  const fired = JSON.parse(text);
+  assert.equal(fired.status, 'fired', text);
+  const entry = runs.get(fired.runId);
+  assert.equal(entry.orch.memoryScope, 'project');
+  const done = await untilSettled(fired.runId);
+  assert.equal(done.status, 'done', JSON.stringify({ status: done.status, reason: done.pauseReason, detail: done.pauseDetail }));
+});
+
+test('POST /api/run: a one-off GLOBAL defragment schedule runs on the project it names and fires with the global scope', async () => {
+  const dir = gitDir('memscope');
+  let r = await post('/api/run', { projectDir: dir, prompt: 'Defragment global memory.', title: 'Memory defragment (global)',
+    workflowId: 'wf_memory_defrag', memoryScope: 'global', guardrailsId: 'normal', mock: true,
+    scheduledFor: new Date(Date.now() + 86400000).toISOString() });
+  let text = await r.text();
+  assert.equal(r.status, 202, text);
+  const { runId: ticketId } = JSON.parse(text);
+  r = await post(`/api/schedules/${ticketId}/run-now`, {});
+  text = await r.text();
+  assert.equal(r.status, 200, text);
+  const fired = JSON.parse(text);
+  assert.equal(fired.status, 'fired', text);
+  const entry = runs.get(fired.runId);
+  assert.equal(entry.orch.memoryScope, 'global');
+  assert.equal(entry.projectDir, dir);
+  const done = await untilSettled(fired.runId);
+  assert.equal(done.status, 'done', JSON.stringify({ status: done.status, reason: done.pauseReason, detail: done.pauseDetail }));
+});
+
 test('POST /api/run: a legal defragment request starts a mock pipeline that finishes done and carries the option', async () => {
   const dir = gitDir('memscope');
   const r = await post('/api/run', { projectDir: dir, prompt: 'Defragment global memory.', workflowId: 'wf_memory_defrag', memoryScope: 'global', mock: true });

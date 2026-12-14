@@ -81,20 +81,3 @@ test('a wire into an extra input is topology; the unwired key is not', () => {
   assert.equal(isomorphic(a, b), null, 'a wire into the extra input is a different graph');
   assert.ok(isomorphic(a, graph(undefined)), 'the unwired key alone is the same graph');
 });
-
-test('validate: config.approve takes check, agreed, coverage and decisions; anything else is refused', () => {
-  const reg = { ...REG, refiner: { key: 'refiner', metaVersion: 2, inputs: [{ id: 'task', type: 'md' }],
-    outputs: [{ id: 'requirements', type: 'md', when: 'always' }, { id: 'decisions', type: 'json', when: 'always' }] } };
-  const fn = portsFnFor(reg);
-  const tpl = (approve) => ({ ...graph(undefined), nodes: [...graph(undefined).nodes,
-    { id: 'n_ref', kind: 'agent', key: 'refiner', x: 0, y: 0, config: { approve, extraInputs: [{ id: 'reqs', type: 'md' }] } }],
-    wires: [...graph(undefined).wires, { id: 'w9', from: { node: 'n_task', port: 'task' }, to: { node: 'n_ref', port: 'task' } }] });
-  const approveErrors = (a) => validateGraph(tpl(a), fn).errors.filter((e) => /config\.approve/.test(e.message)).map((e) => e.message);
-  assert.deepEqual(approveErrors({ kind: 'plan', port: 'requirements' }), []);
-  assert.deepEqual(approveErrors({ kind: 'plan', port: 'requirements', check: 'criteria', agreed: 'task', decisions: 'decisions', coverage: 'reqs' }), []);
-  assert.deepEqual(approveErrors({ kind: 'plan', port: 'requirements', when: 'now' }), ["node 'n_ref' config.approve has unknown key(s): when"]);
-  assert.deepEqual(approveErrors({ kind: 'plan', port: 'requirements', check: 'shape' }), ["node 'n_ref' config.approve.check must be 'criteria'"]);
-  assert.deepEqual(approveErrors({ kind: 'plan', port: 'requirements', agreed: 'nope' }), ["node 'n_ref' config.approve.agreed 'nope' is not an md input of this agent"]);
-  assert.deepEqual(approveErrors({ kind: 'plan', port: 'requirements', decisions: 'requirements' }),
-    ["node 'n_ref' config.approve.decisions 'requirements' is not a json output of this agent"]);
-});

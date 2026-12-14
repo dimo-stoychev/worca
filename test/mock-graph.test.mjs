@@ -71,17 +71,18 @@ test('the 14 builtins pin roles the switch handles', () => {
     const meta = JSON.parse(readFileSync(join(AGENTS_DIR, file), 'utf8'));
     pinned[meta.key] = meta.mockRole ?? null;
   }
-  assert.equal(Object.keys(pinned).length, 37, 'the 37 builtin sidecars');
+  assert.equal(Object.keys(pinned).length, 36, 'the 36 builtin sidecars');
   for (const [key, role] of Object.entries(pinned)) {
     assert.notEqual(role, null, `${key} pins an explicit mockRole`);
     assert.ok(MOCK_WRITER_ROLES.has(role), `${key} -> ${role} is a handled writer role`);
   }
   // Nothing in the switch is orphaned either: what the builtins do not claim is
   // now only agent-gen (the presentation sidecars pin generic-producer/-verifier
-  // and the two new deck roles, and architect pins c4-architect, so those are all claimed), and code-review, which
-  // a diff-target role slice reaches through ROLE_REVIEW_TARGETS (src/shared/graph/role-review-step.mjs).
+  // and the two new deck roles, and architect pins c4-architect, so those are all claimed), and code-review and
+  // requirements-review, which a role slice reaches through ROLE_REVIEW_TARGETS (src/shared/graph/role-review-step.mjs;
+  // the old Shaper's requirements reviewer agent left in 08-12a).
   const unclaimed = [...MOCK_WRITER_ROLES].filter((r) => !Object.values(pinned).includes(r));
-  assert.deepEqual(unclaimed.sort(), ['agent-gen', 'code-review'],
+  assert.deepEqual(unclaimed.sort(), ['agent-gen', 'code-review', 'requirements-review'],
     'the switch carries no case the chain can never reach');
 });
 

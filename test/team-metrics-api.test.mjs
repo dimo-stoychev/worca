@@ -79,9 +79,12 @@ test('enable (here) → scopes lists the project → GET /api/team-metrics shape
   const r = await get(`/api/team-metrics?scope=project:${gwKey}&range=this-month`);
   assert.equal(r.status, 200);
   const j = await r.json();
-  assert.deepEqual(Object.keys(j).sort(), ['aggregate', 'display', 'fetchError', 'humanRateUsd', 'records', 'refresh', 'scope', 'stats', 'sync', 'viewer']);
-  assert.deepEqual(j.display, { levels: false }, 'no policy: levels are off');
+  assert.deepEqual(Object.keys(j).sort(), ['aggregate', 'fetchError', 'humanRateUsd', 'records', 'refresh', 'scope', 'stats', 'sync', 'viewer']);
+  assert.equal('display' in j, false, 'no display block: the page has no levels to switch');
   assert.equal(j.humanRateUsd, 35);
+  for (const [m, p] of [['GET', '/api/worca-level'], ['POST', '/api/worca-level/ack'], ['POST', '/api/worca-level/events']]) {
+    assert.equal((await fetch(`${base}${p}`, { method: m, headers: JSONH, ...(m === 'POST' ? { body: '{}' } : {}) })).status, 404, `the levels routes are gone: ${m} ${p}`);
+  }
   assert.equal(typeof j.aggregate.kpis.savedUsd, 'number');
   assert.equal(j.scope.slug, 'gateway');
   assert.equal(j.records.length, 1);

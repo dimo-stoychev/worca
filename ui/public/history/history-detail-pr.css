@@ -33,7 +33,7 @@
 .shipit-card h2.shipit-title{margin:0;padding-bottom:12px;border-bottom:1px solid var(--line);text-align:center;font:700 18px/1.25 var(--sans);}
 .shipit-zone{display:grid;gap:8px;padding:14px 0;border-bottom:1px solid var(--line);}
 .shipit-zone[hidden]{display:none;}
-.shipit-after{border-bottom:0;}   /* the footer's own top rule is the one divider */
+.shipit-after{border-bottom:0;padding-bottom:0;}   /* the footer's own top rule is the one divider; the body's 14px foot gap is the space above it */
 .shipit-zone-label{font:500 12px/1.2 var(--sans);color:var(--ink-2);}
 .shipit-into-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
 .shipit-into-row[data-cols="1"]{grid-template-columns:1fr;}
@@ -124,11 +124,11 @@
 .shipit-desc-head .shipit-generate-stop{margin-left:auto;}
 .shipit-desc-head .shipit-generate-stop[hidden]{display:none;}
 .shipit-desc-head .shipit-generate-stop[hidden] + .shipit-generate{margin-left:auto;}
-.shipit-desc-input{min-height:140px;font-size:13px;}
+.shipit-desc-input{min-height:140px;font-size:13px;overscroll-behavior:contain;}   /* scrolling past its ends never moves the form */
 .shipit-desc-input::placeholder{color:var(--ink-2);}
 .shipit-desc-input[readonly]{opacity:.6;}
 .shipit-desc-input::placeholder{color:var(--ink-2);}   /* --ink-3 misses 4.5:1 on the card's grey field */
-.shipit-desc-preview{max-height:320px;}
+.shipit-desc-preview{max-height:320px;overscroll-behavior:contain;}
 .shipit-desc-preview[hidden]{display:none;}
 .shipit-desc-err{margin-top:8px;}
 .shipit-desc-err[hidden]{display:none;}

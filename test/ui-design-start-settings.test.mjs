@@ -1,5 +1,5 @@
-// test/ui-design-start-settings.test.mjs — the design start's gear (ui/public/design/start-settings.mjs), built by the design
-// start page and by the Chat home's armed format chip, which share one in-memory session state (nothing is persisted).
+// test/ui-design-start-settings.test.mjs — the gear of a new design (ui/public/design/start-settings.mjs), built by the
+// Chat home's armed format chip; every gear of one page shares one in-memory session state (nothing is persisted).
 import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -15,7 +15,8 @@ const reply = (body, status = 200) => ({ ok: status === 200, status, json: async
 const MODELS = (engine = 'claude') => ({ engine, label: engine, efforts: [], models: [{ id: 'claude-opus-5-5', label: 'Opus 5.5', efforts: [] }, { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', efforts: [] }],
   picks: {}, defaults: { lead: { model: 'claude-opus-5-5', effort: '', source: 'default' }, builder: { model: 'claude-opus-5-5', effort: '', source: 'default' } } });
 
-function rig({ images = { configured: true, model: 'img-1' }, engine = () => 'claude' } = {}) {
+/** `limits` is the answer of GET /api/design/limits (absent: the 404). */
+function rig({ images = { configured: true, model: 'img-1' }, engine = () => 'claude', limits } = {}) {
   const dom = trackDom(new JSDOM('<!doctype html><body></body>', { url: 'http://localhost/' }));
   const doc = dom.window.document;
   const gets = [];
@@ -24,7 +25,7 @@ function rig({ images = { configured: true, model: 'img-1' }, engine = () => 'cl
     gets.push(url);
     if (url.startsWith('/api/design/models')) return reply(MODELS(engine()));
     if (url === '/api/images') return gate.images === null ? reply({}, 404) : reply(gate.images);
-    if (url === '/api/design/limits') return reply({ fast: 5, calm: 3 });
+    if (url === '/api/design/limits') return limits === undefined ? reply({}, 404) : reply(limits);
     return reply({}, 404);
   };
   const make = (projectKey = null) => {
@@ -109,4 +110,32 @@ test('setProject asks the models of that project; the same key asks nothing; des
   g.destroy();
   assert.equal(r.doc.querySelector('.dz-set'), null);
   assert.equal(r.doc.querySelector('.dz-model-btn'), null);
+});
+
+test('Build fast\'s label reads the server\'s cap: up to 12 until the answer, asked once; an answer that is not two whole numbers leaves up to 12; Build fast off hides it', async () => {
+  const r = rig({ limits: { fast: 6, calm: 3 } });
+  const g = r.make();
+  const cap = () => g.el.querySelector('.dz-fast-cap');
+  assert.equal(cap().textContent, 'up to 12', 'until the answer comes');
+  await flush(); await flush();
+  assert.equal(cap().textContent, 'up to 6');
+  assert.equal(r.gets.filter((u) => u === '/api/design/limits').length, 1, 'asked once');
+  for (const bad of [undefined, { fast: '6', calm: 3 }, { fast: 6 }, { fast: 6.5, calm: 3 }, [6, 3]]) {   // undefined: the 404
+    const b = rig({ limits: bad });
+    const h = b.make();
+    await flush(); await flush();
+    assert.equal(h.el.querySelector('.dz-fast-cap').textContent, 'up to 12', JSON.stringify(bad));
+  }
+  g.el.querySelector('.dz-fast-input').click();   // jsdom fires `change` only on an attached checkbox: make() attaches it
+  assert.equal(cap().hidden, true);
+});
+
+test('the gear asks GET /api/images once when built and again at each open', async () => {
+  const r = rig();
+  const g = r.make();
+  await flush();
+  const asked = () => r.gets.filter((u) => u === '/api/images').length;
+  assert.equal(asked(), 1);
+  g.el.querySelector('.dz-set-btn').click(); await flush();
+  assert.equal(asked(), 2);
 });

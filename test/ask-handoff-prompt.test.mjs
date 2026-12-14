@@ -30,6 +30,15 @@ test('text plus one bracketed line per tool, card and attachment — never a too
   assert.match(buildHandoffPrompt(HISTORY, '', { to: 'claude' }).prompt, /\[attachment att_00000001 trace\.pdf — read_attachment reads it\]/);
 });
 
+test('a card for several runs and a stopped run sequence\'s message are named by their title (integration reach)', () => {
+  const { prompt } = buildHandoffPrompt([M(1, 'assistant', 'Here are the runs.', { blocks: [
+    { kind: 'card', id: 'card_00000003', state: 'started', card: { type: 'run-sequence', title: 'Team accounts', members: [] } },
+    { kind: 'card', id: 'card_00000004', state: 'proposed', card: { type: 'sequence-stop', title: 'Invites', reason: 'failed' } },
+  ] })], 'NEXT', { to: 'codex' });
+  assert.match(prompt, /\[run-sequence card "Team accounts" — started\]/);
+  assert.match(prompt, /\[sequence-stop card "Invites" — proposed\]/);
+});
+
 test('too big: whole oldest turns go first, and the header says how many', () => {
   const big = 'x'.repeat(600);
   const msgs = [];

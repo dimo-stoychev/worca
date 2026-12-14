@@ -26,7 +26,7 @@ const MAX_PAGE = 200;
 export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = () => Date.now(), level = () => 'simple',
   scopeName = () => '', currentId = () => null, onOpen, onRename, onDelete, onHelp = () => {},
   flagOn = () => false, confirm = async () => false, onChatsGone = () => {}, onChatsArchived = () => {}, requestRefresh = null, onThreads = () => {}, onDesignsView = () => {}, newButton = null, howtoButton = null,
-  runRows = null, onOpenRun = () => {}, openRun = () => null }) {
+  runRows = null, onOpenRun = () => {} }) {
   const doc = host.ownerDocument;
   const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   // focusKey uses list-dom.mjs's navKey form (`row:chat:ID`, `sec:older`), as runsUi does.
@@ -174,15 +174,11 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
   }
   function paintCurrent() {
     const id = currentId();
-    const ref = id ? openRun() : null;   // { kind, id }: the run the chat's run panel shows
-    const rows = [...list.querySelectorAll('a.runs-row')];
-    // Only the open chat's own runs: its row holds the block fill, the run's row the selected one over it.
-    const run = ref ? rows.find((a) => a.dataset.rowKey?.startsWith(`chatrun:${id}/`)
-      && (ref.id === a.dataset.runId || ref.id === a.dataset.pipelineId)) : null;
-    for (const a of rows) {
+    // The open chat's row alone is selected: a run under it opens on the Runs page (C14), never beside the chat.
+    for (const a of list.querySelectorAll('a.runs-row')) {
       const chat = !!id && a.dataset.rowKey === `chat:${id}`;
-      a.classList.toggle('selected', chat || a === run);
-      if (chat || a === run) a.setAttribute('aria-current', chat && run ? 'location' : 'true'); else a.removeAttribute('aria-current');
+      a.classList.toggle('selected', chat);
+      if (chat) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
     }
     // #948 s3: a collapsed group holding the open chat takes the lighter fill (the Runs member-open rule).
     for (const a of list.querySelectorAll('a.runs-row-chat-group')) {
@@ -380,7 +376,7 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
   const menuItems = (r) => (isRun(r) ? [{ label: 'Open run', key: 'open', onSelect: () => openRunRow(r) },
     { label: 'Show in Runs', onSelect: () => { win.location.hash = r.href; } }]
     : r.kind === 'chat-group' ? chatGroupMenuItems(r, { mac: isMac(win), on }) : chatRowMenuItems(r, { mac: isMac(win), on }));
-  /** A run under a chat opens beside its chat: the chat first, then the run (ask-panel.mjs onOpenRun). */
+  /** A run under a chat opens on the Runs page (ask-panel.mjs onOpenRun). */
   function openRunRow(r) {
     st.focusKey = `row:${r.key}`;
     onOpenRun({ runId: r.runId || '', pipelineId: r.pipelineId || '', projectKey: r.projectKey || '' }, r.chatId);
@@ -540,9 +536,9 @@ export function mountChatsColumn({ host, fetch: fetchImpl, storage, win, now = (
       if (!Array.isArray(t.startedRunRefs) || !t.startedRunRefs.length) continue;
       for (const m of runRows(t.startedRunRefs) || []) {
         if (!m) continue;
-        const pr = m.model.progress;
+        // The ring a run wears under its chat: its form, and its fill to the percent.
         out.push([m.runId || m.pipelineId, m.title, m.model.state, m.model.line, m.model.symbol || '', m.model.pulse ? 1 : 0,
-          pr ? [pr.stage || '', pr.label || '', Math.round((pr.fraction || 0) * 20)] : 0]);
+          m.ring ? [m.ring.form, Math.round(m.ring.fraction * 100)] : 0, m.model.pr ? m.model.pr.id : '']);
       }
     }
     return JSON.stringify(out);

@@ -21,10 +21,11 @@ import { pauseConsequences } from '../failure-policy.mjs';
  *          chatContext: {isMuted(k):boolean, incrementMuted(k):void},
  *          logger?: (level:string, msg:string) => void,
  *          ratePerMin?: number,
- *          whereToAnswer?: (runId: string) => ({hasChat: boolean} | null)}} deps
- * `whereToAnswer` (slice 18) says whether a chat follows the run's feature; the default, unknown, keeps today's words.
+ *          skipNotice?: (notification: object, dest: {plugin: string, channelId: string, chatId: string}) => boolean}} deps
+ * `skipNotice` (plan 04 D20) keeps a schedule notice out of one destination that already hears it another way (a run
+ * sequence's stop card in the chat bound there); a throw logs and sends.
  */
-export function createNotifier({ channelHost, getPrefs, chatContext, logger = () => {}, ratePerMin = 20, whereToAnswer = () => null }) {
+export function createNotifier({ channelHost, getPrefs, chatContext, logger = () => {}, ratePerMin = 20, skipNotice = () => false }) {
   const limiters = new Map(); // "plugin/channelId" -> rate limiter
 
   const limiterFor = (key) => {
@@ -33,7 +34,8 @@ export function createNotifier({ channelHost, getPrefs, chatContext, logger = ()
     return l;
   };
 
-  async function deliver(message) {
+  /** `skip(dest)` answers true for a destination this message must not reach; each call has its own try/catch. */
+  async function deliver(message, skip = null) {
     let prefs;
     try { prefs = getPrefs(); } catch { prefs = { notify: {}, channels: {} }; }
     for (const entry of channelHost.list()) {
@@ -44,6 +46,12 @@ export function createNotifier({ channelHost, getPrefs, chatContext, logger = ()
       try { chatIds = parseIdList(readPluginConfig(entry.plugin, entry.configSchema).notifyChatIds); }
       catch { /* unreadable config: nothing to send to */ }
       for (const chatId of chatIds) {
+        if (skip) {
+          let skipped = false;
+          try { skipped = skip({ plugin: entry.plugin, channelId: entry.channelId, chatId }) === true; }
+          catch (err) { logger('error', `chat notify skip check failed (${key} -> ${chatId}): ${err?.message || err}`); }
+          if (skipped) continue;
+        }
         const chatKey = `${entry.platform}:${chatId}`;
         if (chatContext.isMuted(chatKey)) {
           try { chatContext.incrementMuted(chatKey); } catch { /* best effort */ }
@@ -90,13 +98,8 @@ export function createNotifier({ channelHost, getPrefs, chatContext, logger = ()
       };
 
       orch.on('question', guard((payload) => {
-        if (payload?.storyEdit === true) return;   // a Story edit's repaint of the open ask, not a new question
         if (getPrefsSafe().notify.question === false) return;
-        const p = payload || {};
-        // Slice 18 (D6): only a gap stop asks where it is answered; a throw or a non-boolean keeps the card words.
-        let hasChat;
-        if (p.stop?.form === 'gaps') { try { hasChat = whereToAnswer(runId)?.hasChat; } catch { hasChat = undefined; } }
-        deliver(renderQuestion(typeof hasChat === 'boolean' ? { ...meta(), hasChat } : meta(), p));
+        deliver(renderQuestion(meta(), payload || {}));
       }));
 
       orch.on('error', guard((payload) => {
@@ -130,7 +133,7 @@ export function createNotifier({ channelHost, getPrefs, chatContext, logger = ()
         if (!notification || ['completed', 'run_error', 'run_paused', 'retrying'].includes(notification.kind)) return;
         let prefs; try { prefs = getPrefs(); } catch { prefs = { notify: {} }; }
         if (prefs.notify?.schedule === false) return;
-        deliver(renderSchedule(notification));
+        deliver(renderSchedule(notification), (dest) => skipNotice?.(notification, dest));
       } catch (err) { logger('error', `chat notifier: ${err?.message || err}`); }
     },
 

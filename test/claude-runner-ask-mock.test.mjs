@@ -50,7 +50,7 @@ test('ask mock scenarios: propose card, metrics arm, foreground Agent', async ()
       assert.equal(tool.name, 'mcp__worca__propose_run');
       assert.deepEqual(tool.input, CARD);
       assert.equal(tool.status, 'done');
-      assert.deepEqual(r.proposals, [{ toolUseId: tool.id, input: CARD, childOk: true }]);
+      assert.deepEqual(r.proposals, [{ toolUseId: tool.id, input: CARD, childOk: true, tool: 'propose_run' }]);
       assert.equal(r.summary.text, 'Preparing a run card.\n\n[mock] please start a run for this');
       assert.ok(r.summary.labels.includes('Preparing a run'));
       const noCard = await runClaude({ cwd: r.dir, mock: true, systemPrompt: 'MOCK_ROLE: ask\n', prompt: 'run it', onEvent: () => {} });

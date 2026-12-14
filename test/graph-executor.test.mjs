@@ -535,6 +535,7 @@ test('15 prompt hints substitute {pipelineDir}, {cycle} and {diffInstruction}; t
 
 test('16 a composite slice renders the shared-working-tree block', () => {
   const p = buildAgentPrompt(ctx8({
+    meta: { ...CUSTOM, sideEffect: 'code' },
     slice: { id: 'p1t1', title: 'One', phase: 1, path: '/abs/t1.md', index: 0, siblings: [{ id: 'p1t2', title: 'Two', file: 'tasks/p1-t2.md' }] },
   }));
   assert.ok(p.includes('## Parallel siblings — shared working tree'));
@@ -544,6 +545,20 @@ test('16 a composite slice renders the shared-working-tree block', () => {
   const solo = buildAgentPrompt(ctx8({ slice: { id: 'p2t1', title: 'Three', phase: 2, path: '/abs/t3.md', index: 0, siblings: [] } }));
   assert.ok(!solo.includes('## Parallel siblings'));
   assert.ok(!solo.includes('\n\n\n\n'), 'a solo slice adds no stray blank line');
+});
+
+test('16b buildAgentPrompt: a slice of an agent with no sideEffect gets the writer note; an implementer slice gets the code note', () => {
+  const slice = { id: 'p1t1', title: 'One', phase: 1, path: '/abs/t1.md', index: 0, siblings: [{ id: 'p1t2', title: 'Two', file: 'tasks/p1-t2.md' }] };
+  const writer = buildAgentPrompt(ctx8({ slice }));
+  assert.ok(writer.includes('## Working side by side'), 'no sideEffect: the writer note');
+  assert.ok(writer.includes('- p1t2 "Two" (tasks/p1-t2.md)'));
+  assert.ok(!writer.includes('## Parallel siblings'));
+  assert.ok(writer.indexOf('## Working side by side') < writer.indexOf('## Ports (this run)'));
+  const memory = buildAgentPrompt(ctx8({ meta: { ...CUSTOM, sideEffect: 'memory' }, slice }));
+  assert.ok(memory.includes('## Working side by side') && !memory.includes('## Parallel siblings'), 'only code edits get the code note');
+  const code = buildAgentPrompt(ctx8({ meta: { ...CUSTOM, sideEffect: 'code' }, slice }));
+  assert.ok(code.includes('## Parallel siblings — shared working tree'));
+  assert.ok(!code.includes('## Working side by side'));
 });
 
 test('17 runAgentExecution spawns through runOpts, returns the same prompt it built, and captures the session id', async () => {
@@ -1138,13 +1153,12 @@ test('E9: the node\'s own port files and Bash words that are not paths are not "
   const planIn = join(store, 'plans', 'in.md');
   const verdictFile = join(store, 'verdict.json');
   const asks = join(store, 'asks', 'q.json');
-  const slices = join(store, 'slices', 's.json');
   const scratchRoot = existsSync('/private/tmp') ? '/private/tmp' : '/tmp';
   const scratchFile = `${scratchRoot}/other/scratch/x.mjs`;
   const elsewhere = join(store, 'other-project', 'src', 'a.mjs');
   const run = async (calls) => {
     const c = ctx8({ outputs: { review: { path: planOut, store: 'project' } }, verdict: { path: verdictFile },
-      bindings: { plan: { type: 'md', path: planIn } }, questionsFile: asks, shapeSlicing: { file: slices } });
+      bindings: { plan: { type: 'md', path: planIn } }, questionsFile: asks });
     _testing.runClaude = async (opts) => {
       opts.onEvent({ type: 'tool', parentId: null, calls });
       writeFileSync(verdictFile, JSON.stringify({ issues: [], summary: 'ok' }), 'utf8');
@@ -1156,14 +1170,13 @@ test('E9: the node\'s own port files and Bash words that are not paths are not "
       return r.scope ? r.scope.notable.map((p) => p.path) : [];
     } finally { _testing.runClaude = null; }
   };
-  // (a) its output, input, verdict, questions and slicing files are its own, wherever worca put them
+  // (a) its output, input, verdict and questions files are its own, wherever worca put them
   assert.deepEqual(await run([
     { name: 'Write', input: { file_path: planOut, content: 'x' } },
     { name: 'Read', input: { file_path: planIn } },
     { name: 'Bash', input: { command: `cat ${planIn} > /dev/null` } },
     { name: 'Write', input: { file_path: verdictFile, content: '{}' } },
     { name: 'Write', input: { file_path: asks, content: '{}' } },
-    { name: 'Write', input: { file_path: slices, content: '{}' } },
   ]), []);
   // (b) a route, URL path or grep pattern in a command is not a file
   assert.deepEqual(await run([

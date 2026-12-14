@@ -82,7 +82,7 @@ input[type="radio"]:focus-visible{outline:2px solid var(--ink);outline-offset:2p
 #engineAllowRow{margin-top:6px;}
 .field > label.check-row,
 .field > label.fanout-toggle{display:inline-flex;margin-bottom:0;font-weight:500;}
-/* Same trap for a switch row labelled inside a .field (the schedule sheet's Auto-sync). */
+/* Same trap for a switch row labelled inside a .field (the New schedule dialog's Auto-sync). */
 .field > label.switch-row{display:flex;margin-bottom:0;font-weight:500;}
 
 /* ---- selectable rows ----

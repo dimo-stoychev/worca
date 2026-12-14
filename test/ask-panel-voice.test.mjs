@@ -9,7 +9,6 @@ import { checkRows } from './helpers/rows.mjs';
 import { makePanel, openChat, key } from './helpers/ask-panel-harness.mjs';
 import { stampFrames } from './helpers/ask-frames.mjs';
 import { createVoiceController } from '../ui/public/ask-voice.mjs';
-import { registerComposerAddon, _resetChatExtensions } from '../ui/public/chat/extensions.mjs';
 
 function fakeVoiceFactory() {
   // `speaks` = null follows the mode (hands-free speaks); true/false overrides it (TTS off, still loading).
@@ -824,40 +823,4 @@ test('PV6: in the real panel, a hands-free utterance is sent with handsFree, its
   rig.current.end();
   await ticks(ctx, 6);
   assert.equal(input.placeholder, 'Listening…');
-});
-
-// The voice enqueue (words that arrive while another send is out) takes the Refiner switch's state then, like a typed send.
-test('R-sec-2: voice words queued behind a send that is out keep the switch state they had when queued', async (t) => {
-  t.after(() => _resetChatExtensions());
-  for (const [name, queued, later] of [
-    ['on when queued, off before the drain', true, false],
-    ['off when queued, on before the drain', false, true],
-  ]) {
-    _resetChatExtensions();
-    let on = false;
-    registerComposerAddon({ id: 'guide', mount: () => ({ sendFields: () => (on ? { storySwitch: true } : {}) }) });
-    let answer = null;
-    const held = new Promise((resolve) => { answer = resolve; });
-    const f = fakeVoiceFactory();
-    const ctx = await openWith(mergeRef({ 0: () => held }), { deps: { createVoice: f.create } });
-    await startHandsFree(ctx);
-    f.hooks.onTranscript('first words', { autoSend: true });
-    await ticks(ctx);
-    assert.equal(bodies(ctx).length, 1, `${name}: the first POST is out`);
-    on = queued;
-    ctx.doc.querySelector('.ask-input').value = '';   // the server's echo of the first row has cleared the composer
-    f.hooks.onTranscript('second words', { autoSend: true });
-    await ticks(ctx);
-    assert.equal(ctx.doc.querySelectorAll('[data-ask-queue-item]').length, 1, `${name}: the words wait behind it`);
-    on = later;
-    answer({ ok: true, status: 202, json: async () => ({ userMessageId: 'askm_u0000009', assistantMessageId: 'askm_00000009' }) });
-    await ticks(ctx);
-    for (const fr of turnFrames('askm_u0000009', 'askm_00000009')) ctx.panel.pushServerFrame(fr);
-    await ticks(ctx, 8);
-    const sent = bodies(ctx);
-    assert.deepEqual(sent.map((b) => b.text), ['first words', 'second words'], `${name}: drained`);
-    assert.equal(Object.hasOwn(sent[1], 'storySwitch'), queued, `${name}: the state at the time it was queued`);
-    if (queued) assert.equal(sent[1].storySwitch, true, name);
-    ctx.panel.destroy();
-  }
 });

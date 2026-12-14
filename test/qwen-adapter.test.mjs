@@ -60,6 +60,16 @@ test('normalizer: a relative file path is made absolute against the spawn\'s cwd
   assert.deepEqual(out.find((e) => e.type === 'tool').calls[0].input, { file_path: '/w/run/a.txt' });
 });
 
+test('a qwen assistant frame with a thinking block yields a thinking event ahead of its text; never the answer', () => {
+  const n = createQwenNormalizer();
+  const out = n.push({ type: 'assistant', message: { id: 'm', content: [{ type: 'thinking', thinking: 'hmm' }, { type: 'text', text: 'hi' }] } });
+  assert.deepEqual(out.map((e) => e.type), ['thinking', 'text']);
+  assert.deepEqual(out[0], { type: 'thinking', text: 'hmm', parentId: null, messageId: 'm' });
+  const { events } = replay('denied.jsonl');
+  assert.ok(events.some((e) => e.type === 'thinking' && /^Initiating Authorization Check/.test(e.text)), 'the capture\'s reasoning');
+  assert.equal(n.finish().text, 'hi', 'reasoning is never the answer');
+});
+
 test('normalizer (capture): a denied call is an error result naming the rule', () => {
   const { events } = replay('denied.jsonl');
   const denied = events.filter((e) => e.type === 'toolResult').flatMap((e) => e.results).filter((r) => /denied by permission rules/.test(r.text));

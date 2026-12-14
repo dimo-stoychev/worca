@@ -220,8 +220,8 @@ function secretRefs(raw) {
   return out;
 }
 
-// While the vault is in use (flag on, or a vault file a migration left): the lock-order check (a store lock never waits
-// while this operation holds the vault lock), the store-vault module and `sealing` (the flag: with it off, new values
+// While the vault is in use (on, or a vault file a migration left): the lock-order check (a store lock never waits
+// while this operation holds the vault lock), the store-vault module and `sealing` (the vault is on: with it off, new values
 // stay in the config file and only releases run). Otherwise null, and nothing but flag.mjs is loaded.
 async function vaultGate() {
   const { secretVaultEnabled, vaultInUse } = await import('../secrets/flag.mjs');
@@ -238,7 +238,7 @@ const holding = new AsyncLocalStorage();
  * Run `fn(tx)` under the registry lock. `tx.snapshot` is read inside the lock (orphans already swept
  * from disk); `await tx.write(name, obj = <that file from tx.snapshot>)` writes one file, 0600,
  * atomically, at once. Never nest: a store operation inside `fn` rejects. While the vault is in use,
- * `tx.vault` is the store-vault module (null otherwise) and `tx.sealing` whether new values are sealed (the flag), and after `fn` returns the vault entries its
+ * `tx.vault` is the store-vault module (null otherwise) and `tx.sealing` whether new values are sealed (the vault on), and after `fn` returns the vault entries its
  * writes dropped from secrets.json are released inside the lock (store lock first, vault lock second);
  * every seal into and release from the vault's `mcp` entries runs under this lock.
  */

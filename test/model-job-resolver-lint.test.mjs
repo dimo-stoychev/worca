@@ -84,14 +84,12 @@ test('utilityModelFor: the cascade\'s own slot reader plus the role-less second-
   assert.deepEqual(counts(call('utilityModelFor')), {
     [CASCADE]: 1,                         // jobSlotPair: every job's slot read
     'src/core/workflows.mjs': 1,          // the second opinion's slot: role-less, never a job pick (model-jobs.mjs secondOpinion)
-    'src/core/shape/care-start.mjs': 1,   // the second opinion's slot for a Care start: role-less too
   });
 });
 
-test('resolveRolePick: the resolver, a team fill role and the run-defaults view only', () => {
+test('resolveRolePick: the resolver and the run-defaults view only (the Shaper team\'s fill role left in 08-12a)', () => {
   assert.deepEqual(counts(call('resolveRolePick')), {
     'src/core/model-roles.mjs': 3,            // resolveJobModel's role and Worca-default reads, stepRolePick
-    'src/core/workflows.mjs': 1,              // fillCli: a team fill role stored as "Let <tool> decide"
     'ui/routes/new-run/run-defaults.mjs': 1,  // shows what each role resolves to; no job pick
   });
 });

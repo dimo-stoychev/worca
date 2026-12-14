@@ -1269,14 +1269,14 @@ test('board 25 a11y: the intro row keeps its subtitle announcing under the phone
 test('9c: a Feature chat reply on another harness names it, with an estimated or unknown cost and its notices; a stopped reply says so', async () => {
   const s = { f: feature({ helper: { answering: false, messages: 6 } }), helper: chat([
     po(1, 'A'), worca(2, 'Estimated.', { model: 'gem-flash', modelLabel: 'Gemini Flash', engine: 'gemini', costUsd: 0.04, costKind: 'estimated',
-      notices: ['Cost estimated: Gemini CLI reports none.'] }),
+      notices: ['Cost estimated: Antigravity (AGY) reports none.'] }),
     po(3, 'B'), worca(4, 'Unknown.', { model: 'gpt-sol', modelLabel: 'GPT-5.6 Sol', engine: 'codex', costUsd: null, costKind: 'unknown' }),
     po(5, 'C'), worca(6, '', { model: 'gpt-sol', modelLabel: 'GPT-5.6 Sol', engine: 'codex', costUsd: null, costKind: null,
       error: { code: 'NOT_READY', message: "OpenAI Codex isn't signed in. Sign in, or change the model.", docsUrl: 'https://docs.example.org/codex-login' } })]) };
   const m = await openFeature(s, { 'GET /api/requirements/models': { harnesses: [], models: [] } });
   const p = await openPanel(m);
-  assert.equal(p.querySelector('[data-msg="2"] .req-help-cost').textContent, 'Gemini Flash on Gemini CLI · ≈$0.04');
-  assert.deepEqual([...p.querySelectorAll('[data-msg="2"] ul[aria-label="What this step could not do"] li')].map((l) => text(l)), ['Cost estimated: Gemini CLI reports none.']);
+  assert.equal(p.querySelector('[data-msg="2"] .req-help-cost').textContent, 'Gemini Flash on Antigravity (AGY) · ≈$0.04');
+  assert.deepEqual([...p.querySelectorAll('[data-msg="2"] ul[aria-label="What this step could not do"] li')].map((l) => text(l)), ['Cost estimated: Antigravity (AGY) reports none.']);
   assert.equal(p.querySelector('[data-msg="4"] .req-help-cost').textContent, 'GPT-5.6 Sol on OpenAI Codex · cost unknown');
   const stopped = p.querySelector('[data-msg="6"] .req-help-notready');
   assert.equal(text(stopped.querySelector('.req-error-title')), 'Feature chat stopped');

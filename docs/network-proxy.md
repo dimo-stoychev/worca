@@ -150,7 +150,8 @@ The **Log in** button on the Settings card does the same.
 
 **What is stored:** the domain, the user name and the NT hash of the password, in
 `<WORCA_HOME>/proxy-login.json` (`~/.worca-cc/proxy-login.json` by default). The password itself is
-never stored. The NT hash is still a password equivalent for NTLM: anyone who copies the file can
+never stored. On a native install with the [secret vault](secrets.md) on, the file holds a reference and the NT hash is
+encrypted in the vault; otherwise the file holds the hash. The NT hash is still a password equivalent for NTLM: anyone who copies the file can
 log in to the proxy as you (pass-the-hash). Worca therefore protects the file like an ssh private
 key:
 
@@ -412,7 +413,7 @@ on its next call.
 
 | Setup | Where the proxy login is stored | Can agents read it? |
 | --- | --- | --- |
-| Native | `~/.worca-cc/proxy-login.json` | Yes. Agents run as you. |
+| Native | `~/.worca-cc/proxy-login.json` (with the [secret vault](secrets.md) on, the NT hash is in the vault) | Yes. Agents run as you. |
 | Hardened box | In the egress sidecar, on its own volume | No. The box has no copy, and the API never returns it. |
 | Shared instance | In the egress sidecar: a technical user's login, optionally managed by the operator (`WORCA_EGRESS_LOGIN_FILE`) | No, as in the hardened box. |
 | Plain container (`worca container up`) with a proxy login | In the egress sidecar, which starts by itself, in open mode | No. The box has no copy. |

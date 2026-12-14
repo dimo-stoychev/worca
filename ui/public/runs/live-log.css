@@ -20,6 +20,18 @@
 .lvl-warn .log-msg{color:var(--amber-ink);}
 .lvl-system .log-msg{color:var(--ink-3);font-style:italic;}
 
+/* the model's reasoning: one collapsed row that opens to the full text */
+.log-thinking-msg{min-width:0;}
+.log-thinking-head{all:unset;box-sizing:border-box;display:block;max-width:100%;cursor:pointer;color:var(--ink-2);   /* the log text colour: --ink-3 reads 2.8:1 on the light panel */
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.log-thinking-head:focus-visible{outline:2px solid var(--blue-ink);outline-offset:1px;}
+.log-thinking-chev{display:inline-flex;vertical-align:-2px;margin-right:4px;transition:transform .15s;}   /* the shared chevron icon */
+.log-thinking-head[aria-expanded="true"] .log-thinking-chev{transform:rotate(90deg);}
+.log-thinking-label{font-weight:600;}
+.log-thinking-body{white-space:pre-wrap;margin:2px 0 4px 16px;padding-left:10px;border-left:1px solid var(--line);color:var(--ink-2);}   /* under the label, past the chevron */
+.log-thinking-body[hidden]{display:none;}
+.log-thinking-note{white-space:normal;font-style:italic;margin-bottom:2px;}   /* the tooltip's caution, for touch screens */
+
 /* sub-agent lines: nested under their parent agent (fan-out) */
 .log-line.sub-agent{padding-left:1.6em;opacity:.72;}
 .log-line.sub-agent .log-src{color:var(--peach-ink);}

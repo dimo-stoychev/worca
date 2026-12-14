@@ -1,16 +1,11 @@
-// ui/public/run-status-card.mjs — the one status block (runs redesign spec §3.4, §5.3): the chat run card, the run
-// page (live and finished) and the group page draw the dot or symbol, the status line, the group bar, the current
-// run's bar, the kind chip, the actions and the member rows from runModel / groupModel through this module. Pure DOM
-// over the host's ownerDocument; app.js and chat/run-card.mjs bind the handlers.
-import { paintStatusDot, markDot, staleLive } from './status-dot.mjs';
+// ui/public/run-status-card.mjs — the one status block (runs redesign spec §3.4, §5.3): the run page (live and
+// finished) draws the dot or symbol, the status line, the stage bar and the actions from runModel / groupModel through this
+// module. The group page's card, rail and line of runs are group-card.mjs, group-page.mjs and runs-line.mjs. Pure DOM
+// over the host's ownerDocument; app.js and group-page.mjs bind the handlers.
+import { paintStatusDot } from './status-dot.mjs';
 import { paintProgressBar, paintChainBar } from './run-progress-bar.mjs';
-import { prChip } from './runs-list.mjs';
-import { fmtUsd } from './graph/run-decor.mjs';
 import { ACTION_LABEL } from '../../src/shared/run-model.mjs';
 import { icon } from './icons.mjs';
-import { CREATE_PR_LABEL } from './ship-words.mjs';
-import { buildCheckFold } from './shape/check-row.mjs';
-import { paintWorkLine, splitWorkLine } from './shape/work-line.mjs';
 
 const BAR_STATES = new Set(['starting', 'working', 'needs-you', 'paused']);       // D20: the states the list draws a bar for
 const GROUP_ENDED = new Set(['ready', 'in-review', 'merged']);
@@ -48,45 +43,13 @@ export function statusText(m, { stageBar = false } = {}) {
   const segs = line ? line.split(SEP) : [];
   const lw = word.toLowerCase();
   let head; let rest;
-  // A line that is the word itself (a held answer's head, slice 8) adds no detail.
-  if (m && m.still === true && line && line.toLowerCase() === lw) { head = word; rest = []; } else if (segs.length && (!word || (m && m.lineSaysState) || segs[0].toLowerCase().startsWith(lw))) {
+  if (segs.length && (!word || (m && m.lineSaysState) || segs[0].toLowerCase().startsWith(lw))) {
     [head, ...rest] = segs;
   } else {
     head = word;
     rest = segs.filter((x) => x.toLowerCase() !== lw);       // "Build · failed · Implementation" → "Build · Implementation"
   }
   return { word, line, text, head, detail: rest.join(SEP) };
-}
-
-// Shaper small runs s5 (D8): the dev state words a run page head detail drops beside the shared word.
-const DEV_STATE_WORDS = new Set(['needs you', 'paused', 'waiting', 'working', 'failed', 'stopped', 'running']);
-const dropDevState = (line) => (line == null ? line : String(line).split(SEP)
-  .filter((x) => { const t = x.trim().toLowerCase(); return t && !DEV_STATE_WORDS.has(t) && !t.startsWith('starts '); }).join(SEP));
-
-/** Shaper small runs s5 (D8, D9): the run page head of a marked feature's run, from runStatus's `{word, mark}` (`st`).
- *  Null status, a null mark and `done` return `m` itself (a done run keeps its ship line and PR dot). A null word keeps
- *  dev's word and line, only the dot changes. Otherwise the head reads the shared word and the detail keeps the step or
- *  reason, with every dev state segment and dev's "starts after run N" dropped; '' gives an empty head and no detail.
- *  Pure: a new object only when something changes. Slice 7: `work` (optional) words a live run's head by its stage. */
-export function sliceHeadModel(m, st, work = null) {
-  if (!m || !st || !st.mark || st.mark === 'done' || staleLive(st, m)) return m;
-  // Slice 7 (D12): a marked working run (`work`: run-agents.mjs runWorking) reads its stage as the word and what it does
-  // as the step; with no detail, dev's step stays unless it only repeats the stage.
-  if (work && st.mark === 'live' && work.stageLabel) {
-    const dev = dropDevState(m.barLine) || '';
-    const step = work.detail || (dev && dev !== work.stageLabel ? dev : '');
-    return { ...markDot(m, st.mark, work.stageLabel), word: work.stageLabel, lineSaysState: false, stageHead: true,
-      line: step ? `${work.stageLabel}${SEP}${step}` : work.stageLabel, barLine: step };
-  }
-  if (st.word == null) return markDot(m, st.mark, m.word);
-  // Slice 8 (R-po-5, D6): a held answer says its words once, on the dashed ring (named by them), over a still bar.
-  if (st.heldAnswer === true) {
-    return { ...markDot(m, 'after', st.word), dotLabel: st.word, word: st.word, line: st.word, barLine: '', lineSaysState: false,
-      pulse: false, still: true };
-  }
-  const empty = st.word === '';
-  return { ...markDot(m, st.mark, st.word), word: st.word, lineSaysState: false,
-    line: empty ? '' : dropDevState(m.line), barLine: empty ? null : dropDevState(m.barLine) };
 }
 
 /** The run's own bar shows (a group draws the current member's instead). A run in Needs you only through its PR has
@@ -104,9 +67,7 @@ export function statusSplit(m, { stageBar = false } = {}) {
   const working = !!m && m.state === 'working';
   const step = working ? String(m.barLine || stage || segs[0] || '') : stage && segs[0] === stage ? stage : '';
   const drop = new Set(working ? [step, stage] : [step]);
-  // A step that only repeats the head (a working run worded by its stage, slice 7) is said once.
-  const said = m.stageHead && step && step.toLowerCase() === String(st.head || '').toLowerCase() ? '' : step;
-  return { head: st.head, step: said, rest: segs.filter((s) => s && !drop.has(s)).join(SEP) };
+  return { head: st.head, step, rest: segs.filter((s) => s && !drop.has(s)).join(SEP) };
 }
 
 /** Run page restyle (C18): the state line's parts with the step `where` standing where the stage `S` stood, by whole-part
@@ -170,14 +131,13 @@ export function paintStateLine(host, m, { stageBar = false, rest = false, where,
   host.title = parts.head + said + told;              // the line ellipsizes: the whole text on hover
 }
 
-/** The kind word of a feature (Shaper): kindLabel's `Feature · N runs` and, B1, the one card's chip. */
-export const FEATURE_KIND = 'Feature';
-
-/** D10: the kind chip. `row` is runs-list.mjs groupRow's output, or null for a single run. */
+/** D10: the kind chip. `row` is runs-list.mjs groupRow's output, or null for a single run. A growing run sequence (chat
+ *  flow C15) counts its build runs only, and says Planning while it has none yet. */
 export function kindLabel(row) {
   if (!row || row.kind !== 'chain' || !row.model) return 'Run';
   const n = row.model.count.total;
-  const kind = row.groupKind === 'feature' ? FEATURE_KIND : row.groupKind === 'user' ? 'Group' : 'Chain';
+  const kind = row.groupKind === 'user' ? 'Group' : row.groupKind === 'sequence' ? 'Run sequence' : 'Chain';
+  if (row.model.count.text === 'Planning') return `${kind} · Planning`;
   return `${kind} · ${n} run${n === 1 ? '' : 's'}`;
 }
 
@@ -267,7 +227,7 @@ export function paintRunStatus(host, m, { hold = false, lead = true, rest = true
     return;
   }
   bar.hidden = !show;
-  if (show) paintProgressBar(bar, cur.progress, { pulse: !!cur.pulse, still: !!cur.still });
+  if (show) paintProgressBar(bar, cur.progress, { pulse: !!cur.pulse });
 }
 
 /**
@@ -278,7 +238,7 @@ export function paintRunStatus(host, m, { hold = false, lead = true, rest = true
  * ones; own elements elsewhere (the run page's bar) are only shown or hidden. `plain`: actions that are not the primary
  * here for now (Answer, while the waiting card's own field holds the primary).
  */
-export function syncActions(host, m, { own = {}, pool = [], covered = {}, disable = {}, labels = {}, skip = [], plain = [], onAction = () => {} } = {}) {
+export function syncActions(host, m, { own = {}, pool = [], covered = {}, disable = {}, labels = {}, skip = [], plain = [], small = true, onAction = () => {} } = {}) {
   if (!host) return;
   const doc = host.ownerDocument;
   // `skip`: actions this host leaves to another control (the run page's ⋯ owns Archive and Report, slice 2).
@@ -323,7 +283,7 @@ export function syncActions(host, m, { own = {}, pool = [], covered = {}, disabl
     const why = UNAVAILABLE[id] || disable[id] || '';
     b.disabled = !!why;
     b.title = why;
-    b.className = `btn btn-sm${id === primary ? ' btn-primary' : ''}`;
+    b.className = `btn${small ? ' btn-sm' : ''}${id === primary ? ' btn-primary' : ''}`;
     order.push(b);
   }
   for (const [id, b] of made) if (!want.includes(id) || drawn(id)) { b.remove(); made.delete(id); }
@@ -343,113 +303,4 @@ export function pauseResumeOwn(btn, status) {
   if (btn.dataset.action === 'resume') return { resume: btn };
   if (btn.dataset.action === 'pause' && status === 'running') return { pause: btn };
   return {};
-}
-
-/** QA 4: a member row's status text. The row's PR chip already shows the PR state, so the text never repeats it:
- *  merged reads "Done", and the chip's word and "PR #N" leave the line ("Needs you · Checks failing · PR #9" → "Needs you"). */
-export function memberStatusText(m) {
-  const text = statusText(m).text;
-  if (!m || !m.pr) return text;
-  if (m.state === 'merged') return 'Done';
-  const said = [` · ${m.pr.word}`, m.pr.number != null ? ` · PR #${m.pr.number}` : ''].filter(Boolean);
-  return said.reduce((t, s) => t.split(s).join(''), text) || m.word;
-}
-
-/** D11, D13: a group's member rows (Planning first, unnumbered), the same table on the group page and the chat card
- *  (A13, spec §3.4): each row is title over status, then PR, cost and a quiet chevron, with the title link stretched
- *  over the row. `checks` (the chat card's feature) maps a member's key to its Requirements check: that row gets the
- *  check's fold under its status line. `oneLine` (Shaper's one card): the status sits right of the title on the same
- *  line, as a short state (`.run-member-state`), with no second line under the title. `suffix(mb)` → an element or
- *  null, drawn right after the title; without it nothing new is drawn. Slice 7 (G6): `working` (a marked feature, the
- *  flag on) paints a live row's working line ("Review · fixing 1 finding") as the one split line (shape/work-line.mjs).
- *  Slice 14 (R-po-5): `status(mb)` may also give `lead` (a role-narrowed row's ids), painted before the row's word. */
-export function renderMemberRows(doc, row, { checks, oneLine = false, shortState = null, status = null, buildsOn = null, suffix = null, working = false, checkLabel = 'Requirements' } = {}) {
-  const ol = doc.createElement('ol');
-  ol.className = oneLine ? 'run-members is-table is-one-line' : 'run-members is-table';
-  const items = [...(row.planning && row.planning.model ? [{ ...row.planning, isPlanning: true }] : []), ...(row.members || [])];
-  for (const mb of items) {
-    const m = mb.model;
-    const li = doc.createElement('li');
-    li.className = 'run-member';
-    li.dataset.state = m.state;
-    li.dataset.key = mb.isPlanning ? 'planning' : String(mb.pipelineId || mb.ticketId || mb.position || '');
-    const unnumbered = mb.isPlanning || mb.adhoc || row.groupKind === 'user';
-    // Shaper small runs s4 (D9, D12): `status(mb)` gives runStatus's {word, mark}; never asked for the planning row.
-    const st = typeof status === 'function' && !mb.isPlanning ? status(mb) : null;
-    const mark = st && st.mark ? st.mark : null;
-    const dot = doc.createElement('span');
-    const name = mb.isPlanning ? 'Planning' : (mb.title || '(untitled)');
-    const title = textEl(doc, 'a', 'run-member-title', name);
-    title.setAttribute('href', mb.href || '#runs');
-    title.title = name;
-    // Small runs C2 (D13): a marked card's `shortState(mb)` names a member's state in one short word; null keeps dev's.
-    const said = st && typeof st.word === 'string' ? st.word
-      : typeof shortState === 'function' && !mb.isPlanning ? shortState(mb) : null;
-    const shown = typeof said === 'string' ? said : memberStatusText(m);
-    // Slice 8 (R-po-5): a held answer's dot is named by its words.
-    paintStatusDot(dot, mark ? { ...markDot(m, mark, shown), ...(st.heldAnswer === true ? { dotLabel: shown } : {}) } : m);
-    if (mark) li.dataset.mark = mark;
-    // Shaper small runs s8 (D3): with `status`, a numbered row whose `buildsOn(mb)` is a list is a link row (run-links.mjs).
-    const links = typeof status === 'function' && !unnumbered && typeof buildsOn === 'function' ? buildsOn(mb) : null;
-    if (Array.isArray(links)) { li.dataset.run = String(mb.position); li.dataset.buildsOn = links.join(' '); li.tabIndex = 0; }
-    // Slice 8 (R-po-5, D13): a done row whose word is just `done` is its mark and title; name and tooltip say it.
-    const doneRow = mark === 'done' && shown === 'done';
-    if (doneRow) { title.title = `${name}, done`; title.setAttribute('aria-label', `${name}, done`); }
-    // Slice 14 (R-po-5, D3): a role-narrowed row's `lead` (the role's ids, or a criteria count) comes before the row's
-    // own word and never replaces it; a done row shows the lead alone. `shown` stays the bare word (dot, name).
-    const lead = st && typeof st.lead === 'string' ? st.lead.trim() : '';
-    const text = !lead ? shown : doneRow || !shown ? lead : `${lead} · ${shown}`;
-    const line = textEl(doc, 'span', oneLine ? 'run-member-state' : 'run-member-line', text);
-    const work = working && mark === 'live' ? splitWorkLine(shown) : null;
-    if (work) paintWorkLine(line, lead ? { lead, ...work } : work);
-    const pr = textEl(doc, 'span', 'run-member-pr', '');
-    if (mb.adhoc) pr.append(textEl(doc, 'span', 'runs-indep', 'Independent'));
-    if (m.pr && !m.pr.pending) pr.append(prChip(doc, m.pr, { link: true }));
-    const num = textEl(doc, 'span', 'run-member-num', unnumbered ? '' : String(mb.position));
-    const main = textEl(doc, 'span', 'run-member-main', '');
-    main.append(title);
-    // Slice 11 of the small runs (D8): `suffix(mb)` may add one element right after the title (a fix run's cause).
-    const extra = typeof suffix === 'function' ? suffix(mb) : null;
-    if (extra) main.append(extra);
-    if (!doneRow || lead) main.append(line);
-    const check = checks && !mb.isPlanning ? checks[mb.pipelineId || mb.ticketId] : null;
-    if (check) { const f = buildCheckFold(doc, check, checkLabel); main.append(f.line, f.rows); }
-    const go = doc.createElement('span');
-    go.className = 'run-member-go';
-    go.setAttribute('aria-hidden', 'true');
-    go.append(icon(doc, 'chevron', 12));
-    li.append(dot, num, main, pr, textEl(doc, 'span', 'run-member-cost mono', mb.cost == null ? '' : fmtUsd(mb.cost)), go);
-    ol.append(li);
-  }
-  return ol;
-}
-
-/** D17: the group page's one ship line (a feature, or a chain in the one ship flow). One is offered unless
- *  `stackedOnly`: a small-runs feature with the Shaper small runs flag off ships a PR per run (One answers 409
- *  STACKED_ONLY), so the line never offers One. */
-export function groupShipLine(row, { stackedOnly = false, hasChat } = {}) {
-  if (!row || !['feature', 'chain', 'user'].includes(row.groupKind) || !row.model) return '';
-  const { done, total } = row.model.count;
-  const native = (row.members || []).filter((mb) => !mb.adhoc);
-  const order = native.map((mb) => mb.position).join(' → ');
-  const indep = (row.members || []).filter((mb) => mb.adhoc).map((mb) => mb.position);
-  if (done < total) {
-    // Slice 7 (D10): a feature with no chat (hasChat false) gets its Ship card only on its page.
-    return row.groupKind === 'feature' ? `Ship card comes when all ${total} runs are done, ${hasChat === false ? 'on this page.' : 'here and in the chat.'}`
-      : `${CREATE_PR_LABEL} comes when all ${total} runs are done.`;
-  }
-  // A run that already has its own PR disables One in the dialog (groupShipChoice), so the line stops offering it.
-  // A feature's legacy slice draft is not such a PR.
-  const owned = stackedOnly || (row.members || []).some((mb) => { const pr = mb.model && mb.model.pr;
-    return !!(pr && pr.url && pr.id !== 'closed' && !(row.groupKind === 'feature' && pr.id === 'draft')); });
-  // Slice 3: a user group's runs are independent (every member is ad hoc): any merge order; One only when they combine.
-  if (row.groupKind === 'user') {
-    if (row.model.state === 'ready' && total >= 2) return owned ? 'Any order' : 'Any order, or as one PR when the runs combine';
-    return row.model.state === 'in-review' && row.model.prCount >= 2 ? 'Any order' : '';
-  }
-  const tail = `${owned ? '' : ', or ship as one PR'}${indep.length ? ` · ${indep.join(', ')} independent` : ''}`;
-  if (row.model.state === 'ready' && native.length >= 2) return `Merge in order ${order}${tail}`;
-  // Stacked PRs (2 or more) merge in order; one PR (a feature's, or a chain's recorded on every run) has no order.
-  if (row.model.state === 'in-review' && row.model.prCount >= 2 && native.length >= 2) return `Merge in order ${order}`;
-  return '';
 }

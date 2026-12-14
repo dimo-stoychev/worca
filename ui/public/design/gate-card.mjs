@@ -1,6 +1,6 @@
 // ui/public/design/gate-card.mjs — the design-gate card: a chat's start_design was refused because the design's engine
 // needs the person's OK (ui/routes/chat/thread-cards.mjs postDesignGateCard). The card is a row of the chat with one
-// line and Review…, which opens the same consent dialog the design start opens (engine-gate-dialog.mjs), in place.
+// line and Review…, which opens the same consent dialog a new design opens (engine-gate-dialog.mjs), in place.
 // Allow and Use Claude post to the cards route, which re-runs the start from the card's own stored fields; Cancel (Escape,
 // a backdrop click) closes the dialog only, so the card stays and the person can come back; Not now posts `cancel`.
 // Nothing runs when this file loads.

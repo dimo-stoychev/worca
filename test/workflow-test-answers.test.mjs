@@ -184,18 +184,3 @@ test('D24 (2026-11-10): an unusable example answer under "the try counts as fail
   const empty = planAnswer({ kind: 'form', form: 'x', title: 'Nothing to fill', autoValues: {} }, example);
   assert.deepEqual([empty.asked, empty.help], [[{ question: 'Nothing to fill', answer: '', how: 'picked' }], []]);
 });
-
-test('Story edit: a re-emitted question marked storyEdit is never answered, listed or counted as help', async () => {
-  const orch = new EventEmitter();
-  const sent = []; const help = []; const fails = []; const asked = [];
-  attachAnswerer(orch, example, { answer: (id, p) => { sent.push([id, p]); return true; }, onHelp: (h) => help.push(h),
-    onFail: (r) => fails.push(r), onAsked: (a) => asked.push(a) });
-  const frame = { id: 'care-1', kind: 'care', care: { pick: { position: 'lean' } } };
-  orch.emit('question', frame);
-  await tick();
-  assert.equal(sent.length, 1, 'the first ask is answered');
-  const before = [sent.length, help.length, fails.length, asked.length];
-  orch.emit('question', { ...frame, version: 2, storyEdit: true });
-  await tick();
-  assert.deepEqual([sent.length, help.length, fails.length, asked.length], before, 'a repaint changes nothing');
-});

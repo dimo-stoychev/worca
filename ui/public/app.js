@@ -5,7 +5,8 @@ const $$ = (sel, root = document) => [...(root || document).querySelectorAll(sel
 
 // The client-side Auto entry (D24): /api/workflows never lists wf_auto and the
 // row stub has no graph, so the picker owns this one constant.
-const AUTO_WORKFLOW = Object.freeze({ id: 'wf_auto', name: 'Auto' });
+// `auto: true` is the server stub's own flag (AUTO_WORKFLOW_STUB): what a plan check reads (acceptsPlan), never the id.
+const AUTO_WORKFLOW = Object.freeze({ id: 'wf_auto', name: 'Auto', auto: true });
 const AUTO_WORKFLOW_ID = AUTO_WORKFLOW.id;
 // The reserved Memory defragment workflow (agent-memory-design.md §7.2): the picker shows a
 // Memory scope control for it and the run body carries `memoryScope`. Built-in, never a saved row.
@@ -46,6 +47,7 @@ const state = {
   presets: [],    // GET /api/presets (run presets, #712)
   rerun: null,    // Rerun: { runId, label, setup, broken[], modified, applying } while the form holds an earlier run's setup (no preset id, no chip)
   preset: null,   // the applied preset: { id, name, scope, setup, modified, applying, broken[] } — preset mode
+  askLink: null,  // 05-6: { threadId, cardId } of the chat card whose Advanced filled this visit of New run; Start sends it
   presetWorkflowNames: null,   // { id: name } from GET /api/workflows for preset summaries (run-presets-names.mjs); null = unknown
   guardrailSets: [], // GET /api/guardrails cache for the picker + hint
   agents: {}, // registry { [key]: AgentMeta }, lazily loaded from /api/agents
@@ -84,8 +86,8 @@ const state = {
   activePluginProfile: null,
 };
 // The group page host (runs redesign slice 4, D16). Up here, next to `state`: the boot's synchronous showView runs
-// mountGroupPage on a #feature/… reload, and a `const` declared below that call would still be in its TDZ.
-const GROUP_PAGE = { host: null, route: '', id: '', tab: 'runs', featureId: '', gone: false, failed: false, resolving: false, reentered: false, paintQueued: false, unmarked: 0, stackedOnly: false, feature: null, requirements: false, plain: false, featureSeq: 0, featureApplied: 0, memberKey: '', memberPending: '', memberFailed: '', at: '', focus: '' };
+// mountGroupPage on a #group/… reload, and a `const` declared below that call would still be in its TDZ.
+const GROUP_PAGE = { host: null, route: '', id: '', tab: 'runs', resolving: false, paintQueued: false };
 
 import { icon, runIcon, setRunButton, RUN_ICON } from './icons.mjs';
 import { subagentAliasLabel, subagentAliasTitle, roleOf, ROLE_LABELS, toolDecidesText } from '../../src/shared/model-roles.mjs';
@@ -96,7 +98,7 @@ import { paintMarkedSelect } from './models/brand-marks.mjs';
 import { telemetrySlotHtml, paintTelemetry } from './run-telemetry-view.mjs';
 import { copyButton, copyFromButton, flashCopy, writeClipboard } from './copy-button.mjs';
 import { paintSessionsTab, sessionsTabVisible, sessionsBadge, sessionRowLine, sessionRowEl } from './run-sessions-view.mjs';
-import { logLineClass, logLineTime, serializeLog, cycleSeparatorBefore, newCycleState, projectLogRecord } from './log-line.mjs';
+import { logLineClass, logLineTime, serializeLog, cycleSeparatorBefore, newCycleState, projectLogRecord, isThinkingRec, thinkingExcerpt } from './log-line.mjs';
 import { readLogView, writeLogView, paintLogMsg, applyLogView, syncLogViewSeg } from './log-view.mjs';
 import { logLineVisible, logFacets, compileLogFilter } from './log-filter.mjs';
 import { alreadyApplied, noteBoot } from './ws-seq.mjs';
@@ -115,6 +117,7 @@ import { changesCounts, filesWord, renderCountsNode, applyBarModel, paintApplyBa
 import { runProgress } from '../../src/shared/run-progress.mjs';
 import { runElapsedMs, runHeadlineMs } from '../../src/shared/run-elapsed.mjs';
 import { runLine, lineSteps } from '../../src/shared/run-line.mjs';
+import { helperLabelOf } from '../../src/shared/run-card.mjs';
 import { claudeCheckedWhere } from '../../src/shared/claude-sign-in.mjs';
 import { renderEngineSetup, paintSetupDocsLink, setupTitle, setupStatusLine, setupCheckedLine } from './engine-setup.mjs';
 import { engineSetup } from '../../src/shared/engine-setup.mjs';
@@ -123,8 +126,8 @@ import { outcomeNote } from './run-outcome.mjs';
 import { CREATE_PR_LABEL, CREATE_PR_FAILED, CREATING_PR, VIEW_PR_LABEL, VIEW_PRS_LABEL, viewPrLabel, createPrLabel, doneStatusWord } from './ship-words.mjs';
 import { worktreeNoticeModel, worktreeRowState, retainedCommands, recoveryPatchKind, uncommittedPatchName, applyConfirmMessage, applyOutcome, checkoutRowValue, memberLabel, hasOwnBranch } from './worktree-notice.mjs';
 import { limitNotice, resumeTicketOf, countdownText } from './limit-notice.mjs';
-import { buildRunsModel, countNeedsYou, isRowSelected, isMemberOpen, renderRunsList, paintRowLine, RECENT_PAGE, groupRow, memberPrsOf, rowMenuPrs, prChip, memberCostUsd, whenLabel, isFolded, setFolded, runItemRow } from './runs-list.mjs';
-import { paintStateLine, stateLineParts, stageBarOf, syncActions, pauseResumeOwn, sliceHeadModel } from './run-status-card.mjs';
+import { buildRunsModel, countNeedsYou, isRowSelected, isMemberOpen, renderRunsList, paintRings, listLine, rowTime, RECENT_PAGE, groupRow, memberPrsOf, rowMenuPrs, prChip, memberCostUsd, whenLabel, isFolded, setFolded, runItemRow } from './runs-list.mjs';
+import { paintStateLine, stateLineParts, stageBarOf, syncActions, pauseResumeOwn } from './run-status-card.mjs';
 import { paintProgressBar } from './run-progress-bar.mjs';
 import { paintRunLine, lineCache } from './run-line.mjs';
 import { runScreenNarrow } from './run-width.mjs';
@@ -132,14 +135,8 @@ import { workflowCard, workflowOpenStored, setWorkflowOpen } from './run-workflo
 import { paintRovHeadline, paintRovNums, progressNums, setNumeral, paintRovNeed, nowModel, paintRovNow, stepRunMs, resultModel, paintRovResult } from './run-overview.mjs';
 import { runNeed } from './run-needs.mjs';
 import { renderAskChanges } from './chat/ask-changes.mjs';
-import { buildGroupPage, paintGroupPage, runReceipts, groupPrList, showCard, runLogItems } from './group-page.mjs';
-import { overviewLeadOf } from './shape/overview-card.mjs';
-import { createStopLead } from './shape/stop-lead.mjs';
-import { planningStepNext } from './shape/planning-step.mjs';
-import { createFeatureRefreshBurst, FRAME_REFRESH_QUIET_MS, FRAME_REFRESH_MAX_MS } from './shape/feature-refresh-burst.mjs';
+import { buildGroupPage, paintGroupPage, runReceipts, groupPrList, showCard } from './group-page.mjs';
 import { paintGroupShip, resetGroupShip, shipNotice } from './ship-group-dialog.mjs';
-import { setShipDialogOpener, shipReason, firstOpenControl, addFixRunsOf } from './shape/ship-card.mjs';
-import { focusOncePainted, runNextMain } from './shape/next-step-main.mjs';
 import { pageModel, runCrumbs, paintCrumbs, syncFacts, groupHrefOf } from './run-page-head.mjs';
 import { rerunGate, rerunPrefill, rerunNotes, rerunLinkModel } from './run-rerun.mjs';
 import { headModel, headSplit, routeModel, routeGroupOf, renderHeadButtons, renderRoute, routeLabelId, prMenuItems, canResolvePr, showsFixConflicts, HD_PR_WATCH_ACTIVE,
@@ -165,7 +162,7 @@ import {
   memoryRoute, renderHealthCard, renderFileList, renderEditor, collectEditor, renderProposals,
   renderMemoryHistory, MEMORY_NAME_HELP, formatWhen, parseSnapshotId, patchRunRefs,
   MEMORY_TEAM_SUB, renderMemoryViews, renderTeamCard, renderTeamNotes, renderSeedReview, renderClashCompare, teamLoadOf, teamLoadValue,
-  collectSeedDecisions, seedSummary, seedableCount, renderTeamAvailableLine,
+  collectSeedDecisions, seedSummary, seedableCount, renderTeamAvailableLine, NO_HOST_HINT,
 } from './memory-view.mjs';
 import { createScriptsController, nextCopyKey } from './scripts-view.mjs';
 import { editorOpenFor, runFolderOpenFor, firstChangedLine, buildOpenFileButton, buildOpenRunButton, clearOpenError } from './diff-open-editor.mjs';
@@ -182,6 +179,7 @@ import { registerChatActionCards, refreshChatPrWatch } from './chat/action-cards
 import { registerScopeSwitchCard } from './chat/scope-switch-card.mjs';
 import { registerEnvironmentCard } from './chat/environment-card.mjs';
 import { registerQuestionCard } from './chat/question-card.mjs';
+import { registerRunQuestionCard } from './chat/run-question-card.mjs';
 import { registerFilesCard, filesForViewer, fileViewerUrls } from './chat/files-card.mjs';
 import { createTerminalTool } from './terminal-pane.mjs';
 import { createToolPanel } from './tool-panel.mjs';
@@ -226,6 +224,7 @@ import {
 import { groupCommentThreads, commentWhen } from './comment-thread.mjs';
 import { createMarkdownRenderer } from './ask-markdown.mjs';
 import { runSetupModel, renderRunSetup } from './run-setup-view.mjs';
+import { runPlanModel, renderRunPlan } from './run-plan-view.mjs';
 import { exportSlugPreview } from './export-slug.mjs';
 import { fillMarketplaceSelect, marketplaceExportBody, marketplaceNameProblem, marketplacePlanExtras, marketplaceDoneView,
   renderMarketplaceSkipped, marketplaceLoadError, syncMarketplaceButtons, requestTicket, ticketIsCurrent } from './export-marketplace.mjs';
@@ -249,7 +248,7 @@ import { buildJobs, jobsSaved, jobsSaveBody, jobsDirty } from './models/jobs-mod
 import { renderJobs, openOverrideMenu } from './models/jobs-view.mjs';
 import { openModelPicker } from './models/model-picker.mjs';
 import { modelTrigger, columnsValue } from './models/model-columns.mjs';
-import { renderChatSettings, collectChatSettings, renderScriptToolsToggle, collectScriptToolsToggle, renderSuggestionsToggle, collectSuggestionsToggle, renderSummariesToggle, collectSummariesToggle, renderAskWebFields, collectAskWebFields, mountRoleSetting } from './chat-settings-view.mjs';
+import { renderChatSettings, collectChatSettings, renderScriptToolsToggle, collectScriptToolsToggle, renderSuggestionsToggle, collectSuggestionsToggle, renderSummariesToggle, collectSummariesToggle, renderReplyToRunsToggle, collectReplyToRunsToggle, renderRunStartToggle, collectRunStartToggle, renderAskWebFields, collectAskWebFields } from './chat-settings-view.mjs';
 import { renderCredentials } from './credentials-view.mjs';
 import { renderExtensionPairings, browserLabel, formatPairCode, renderExtensionInstall, selectInstallBrowser, detectBrowser } from './extension-settings-view.mjs';
 import { mountNetworkProxyCard } from './settings-network-proxy.mjs';
@@ -273,7 +272,7 @@ import {
   renderExportWizard, collectExportWizard, applyConnectionModeIn, setModelEngine, paintEditorSave, setFormWhere,
 } from './models-view.mjs';
 import {
-  collectProviderRow, collectSpeechRow, formatSpeechBytes, renderImportSheet, renderEndpointSheet, renderOpencodeSheet, collectImportSheet,
+  collectProviderRow, collectSpeechRow, formatSpeechBytes, renderImportSheet, renderEndpointSheet, renderOpencodeSheet, renderGeminiSheet, collectImportSheet,
   collectOpenRouterRow, endpointRowMatches, ENDPOINT_PRESETS,
   setModelUpstream, applyImagesPreset, collectImagesRow, imagesRowProblem, showImagesTest, showImagesSaveError, collectSoundRow,
   connectionWhere, syncCopilotHostField,
@@ -304,13 +303,15 @@ import { createThinkingOrb } from './thinking-orb.mjs';
 import { renderAutoProposal, proposalBands } from './auto-proposal.mjs';
 import { portsFnFor } from '../../src/shared/graph/ports.mjs';
 import { indexByKey } from '../../src/shared/graph/agent-meta.mjs';
+import { coerceAgentIcon, coerceDraftIcon } from '../../src/shared/graph/agent-icon.mjs';
+import { createAgentIconPicker } from './agent-icon-picker.mjs';
 import { stepOrder } from '../../src/shared/graph/steps.mjs';
 import { SESSION_DEFAULT_LABEL, sessionStartNotices } from '../../src/shared/graph/sessions.mjs';
 import { isBrowsableKind } from '../../src/shared/artifact-kinds.mjs';
 // artifact-view-media.mjs re-exports artifact-view.mjs's whole surface and widens
 // dispatch to the byte kinds, so upstream's module stays byte-identical;
 // artifact-view-c4.mjs re-exports THAT and adds the `c4` kind (the <worca-c4> viewer).
-import { artifactsByNodeCycle, groupArtifactsByKind, BULK_KIND_THRESHOLD, viewerKindFor, renderArtifact, rawArtifactUrl,
+import { BULK_KIND_THRESHOLD, viewerKindFor, renderArtifact, rawArtifactUrl,
   renderMarkdown as renderArtifactMarkdown } from './artifact-view-c4.mjs';
 // The popup viewer every artifact opener uses (Chat P5).
 import { openArtifactViewer, downloadArtifact, closeOpenViewer } from './artifacts/viewer.mjs';
@@ -340,7 +341,6 @@ import { mcpRunsLabel, renderMcpRunsPop, renderRunSkills } from './mcp-run-picke
 import { aggregate, toCsv, recordTags } from '../../src/shared/team-metrics/aggregate.mjs';
 import { recordFacts, heatGrid, missingKeyTodos } from '../../src/shared/team-metrics/cost-facts.mjs';
 import { buildWorkItems, prLookupFor } from '../../src/shared/team-metrics/timeline.mjs';
-import { buildLeaderboard, mergedPrKeys, mergedLookupGaps, leaderboardRecords, LEADERBOARD_RANGES } from '../../src/shared/team-metrics/leaderboard.mjs';
 import { renderTimeline, renderTimelinePopover, timelineWindow, shiftAnchor, TL_MODES, TL_ZOOMS } from './team-metrics-timeline.mjs';
 import {
   renderProjectTmCell, renderProjectTmChip, projectTmSummary, renderEnableDialogBody, renderMetricsHomePicker, renderWsMetricsRow, renderWsSummary, renderRouteResults, renderWsMetricsPending } from './team-metrics-surfaces.mjs';
@@ -352,6 +352,8 @@ import { loadSecretVaultCard } from './settings/secret-vault-card.mjs';
 import { createUpdateUi } from './update-view.mjs';
 import { renderReasonOptions, renderOptIns, previewText, reportBlobParts, REPORT_PREVIEW_DEBOUNCE_MS } from './report-run.mjs';
 import { openScheduleSheet, closeScheduleSheet, browserTimeZone } from './schedule-sheet.mjs';
+import { openScheduleDialog, closeScheduleDialog } from './scheduled-runs/schedule-dialog.mjs';
+import { defragRunText, defragSchedulePick } from './scheduled-runs/schedule-words.mjs';
 import {
   freshSyncState, ago, listRowModel, projectBarModel, wsRollupModel, ffRefusalCopy, syncStageLabel, syncStageTitle, fetchedAgo, isSyncableBranchName,
   runOutcomeModel, openSyncDialog, chooseSyncRefusal, NO_COMMITS_HINT,
@@ -365,17 +367,17 @@ import { runCostBreakdown, floorText, auxLabelForSubagent } from '../../src/shar
 import { costBreakdownEl, costSummaryText, awayTotalText } from './cost-breakdown.mjs';
 import { describeRun, describeNewRun, describeAwayRow } from '../../src/shared/away-mode/describe.mjs';
 import { createSchedulesView } from './schedules-view.mjs';
+import { scheduleHref, parseScheduleParam } from './scheduled-runs/schedule-links.mjs';
 import { createRunPrFields, mountWorkspacePrSetting, knownPrExempt, loadRunPrAuto, knownPrAuto, prAutoOutcome } from './pr-auto-view.mjs';
 import { createRequirementsView } from './requirements-view.mjs';
 import { mountDesignView } from './design/view.mjs';
 import { createDesignChat } from './design/chat.mjs';
 import { startDesign } from './design/library.mjs';
 import { registerDesignChatCards } from './design/chat-cards.mjs';
-import { createDesignStudio, createDesignStartPage } from './design/studio.mjs';
+import { createDesignStudio } from './design/studio.mjs';
 import { createDesignKind } from './tool-design.mjs';
 import { createDesignTabs } from './design/design-tabs.mjs';
 import { createDesignMemory } from './design/design-memory.mjs';
-import { createRunKind } from './tool-run.mjs';
 import { createDesignActivity } from './design/activity.mjs';
 import { createLevelController, levelAtLeast, currentLevel, tagLevel, keepVisible, minLevelFor, LEVEL_INFO, UI_LEVELS } from './ui-level.mjs';
 import { applyFlags, currentFlags, decorateFlagChips, flagOn, onFlagChange } from './flags.mjs';
@@ -399,7 +401,6 @@ import { createSmartNaming } from './smart-naming.mjs';
 import { renderPattern, patternProblem, PRESET_TYPES, TYPE_RE } from '../../src/shared/naming/pattern.mjs';
 import { createFlyout } from './side-flyout.mjs';
 import { renderReadinessChip, readinessAddedToast, readinessMenuModel, renderLevelLabel, LEVEL_WORDS } from './readiness-chip.mjs';
-import * as runPanel from './chat/run-panel.mjs';
 import { createTopnavSearch } from './topnav-search.mjs';
 import { createSearchUnlock } from './search-unlock.mjs';
 import { chatRows, CHAT_LIMIT } from './global-search.mjs';
@@ -409,20 +410,13 @@ import { createChatHome, findFollowingThread } from './chat/home.mjs';
 import { installIntentAddon } from './chat/intent.mjs';
 import { installDesignFormatAddon } from './chat/design-format.mjs';
 import { createDesignStartSettings } from './design/start-settings.mjs';
-import { installRolePicker } from './chat/role-picker.mjs';
-import { installGuideLine, refreshGuideLine } from './chat/guide-line.mjs';
 import { createActivityMenu } from './activity-menu.mjs';
 import { createAwayScreensaver } from './away-screensaver.mjs';
 import { registerAskRenderer, askRendererFor, askKindOf } from './ask/registry.mjs';
-import { activeAgents, snapshotFromState } from './ask-run-card.mjs';
-import { mountRunAgents, mountAgentsNow, mountAgentsTab, markAgentsTab, subAgentsSig } from './shape/run-agents.mjs';
-import { mountRunFacts } from './shape/run-facts.mjs';
-import { mountRunStopHome, runStopHomeModel } from './shape/run-stop-home.mjs';
-import { runAgentRows, memberShortWord, runWorking, runAgentsNow } from '../../src/shared/shape/run-agents.mjs';
-import { memberStatusOf, resumeAfterOf, resumeLabel, resumeNote } from '../../src/shared/shape/run-status.mjs';
-import { plainRunNames } from '../../src/shared/shape/stop-description.mjs';
-import { fixCauseText } from '../../src/shared/shape/verifier.mjs';
-import { registerChatRunCard } from './chat/run-card.mjs';
+import { activeAgents } from './ask-run-card.mjs';
+import { registerChatRunLine } from './chat/run-line-row.mjs';
+import { registerRunProposalCard } from './chat/run-proposal-card.mjs';
+import { createChatWidgets } from './chat/widgets-column.mjs';
 import { registerDirectionAddon } from './chat/direction.mjs';
 import { mountNewRunAttach, newRunScope, jsonFetcher as attachFetcher } from './requirements-attach/entries.mjs';
 import { createAttachStore } from './requirements-attach/store.mjs';
@@ -430,25 +424,18 @@ import { renderAttachedCards } from './requirements-attach/cards.mjs';
 import { guardScopeChange } from './requirements-attach/scope-guard.mjs';
 import { createProjectChange } from './requirements-attach/target-change.mjs';
 import { suggestTitle } from './requirements-attach/title.mjs';
+import { createPlanPane } from './new-run/plan-pane.mjs';
+import { workflowPlanRefusal } from '../../src/shared/plan-input.mjs';
 import { attachHashSearch } from './requirements-attach/hash-search.mjs';
 import { revalidate as revalidateAttached } from './requirements-attach/revalidate.mjs';
-import { renderPlanBody } from './shape/plan-body.mjs';
-import { renderOutlineBody } from './shape/outline-body.mjs';
-import { renderFeature, featureModelOf, renderFeatureRequirements, paintFeatureDecisions, paintFeatureLogTab } from './shape/feature-view.mjs';
-import { shipWaitText, featureStateLine, featureControls } from './shape/feature-card.mjs';
-import { featureCostModel } from './shape/feature-cost.mjs';
-import { stopLinesOf, openStopLine } from './shape/stop-list.mjs';
-import { renderReleaseRow } from './shape/release-row.mjs';
-import { featureFocusOf, focusFeatureControl, featureMenuItems, paintResumeMenuTurn, repaintStopHosts, REPLAN_CONFIRM, haltedResumeOf, drawsStoppedStop } from './shape/feature-actions.mjs';
-import { decorateShapingQuestions } from './shape/questions.mjs';
-import { isShapingRun, shaperWait } from './shape/plan-text.mjs';
-import { stepChip, stepTitle, isStepCard, renderGateCard, renderRecoveryCard, questionFocusTarget, smallRunsAsk, plainFormDrawn } from './shape/step-card.mjs';
-import { renderCareStart } from './shape/proposal.mjs';
-import { renderPrototypeBody } from './shape/prototype-body.mjs';
-import { pushPrototypeFrame, onPrototypeFrame } from './shape/prototype-build.mjs';
+import { renderAgreementAsk, AGREEMENT_TITLE, AGREEMENT_CHIP } from './requirements-attach/agreement-card.mjs';
+import { renderReleaseRow } from './history/release-row.mjs';
+import { renderGateCard, gateTitle } from './ask/gate-card.mjs';
+import { renderRecoveryCard, recoveryTitle } from './ask/recovery-card.mjs';
+import { questionFocusTarget, plainFormDrawn, ownHead } from './ask/card-chrome.mjs';
 import { installInputMode } from './input-mode.mjs';
-import { noteAnswer, forgetAnswer } from './shape/step-receipt.mjs';
-import { renderChecklistGroups } from './shape/checklist-view.mjs';
+import { noteAnswer, forgetAnswer } from './ask/answer-receipt.mjs';
+import { renderChecklistGroups } from './runs/review-checklists.mjs';
 import { toggleMenu, openMenu, closeMenus } from './workflows/menu.mjs';
 import { renderAskForm } from './ask/form-renderer.mjs';
 import { renderNightForm, readNightForm, updateAwaySummary } from './night-mode-form.mjs';
@@ -457,10 +444,6 @@ import { openLabelPicker, closeLabelPickerFor, fetchLabels, labelChip } from './
 import { labelStates, applyLabelChange, normaliseLabel } from '../../src/shared/run-labels.mjs';
 import { renderLabelsSection, runCount } from './labels-settings.mjs';
 import { makeSwitch } from './switch.mjs';
-import { createWorcaLevelWiring } from './worca-level/app-wiring.mjs';
-import { ownFinishedRun } from './worca-level/notices.mjs';
-import { fetchWorcaLevel } from './worca-level/model.mjs';
-import { paintModeSuggestion, ackModeSuggestion } from './worca-level/mode-suggestion.mjs';
 import { installFetchDedup } from './fetch-dedup.mjs';
 import { createSingleFlight } from './single-flight.mjs';
 
@@ -553,16 +536,13 @@ function setChatSummariesPref(chat) {
 const pinpoint = createPinpoint({ doc: document, win: window, fetch: (u, o) => fetch(u, o) });
 /** Pinpoint's "to the chat" from outside it: the quote chip and the text in the composer, not sent (R3). */
 const pinpointDraft = (quote, text) => openChat({ text, quote });
-// worca Chat (CONTRACT §3): the run panel's hooks P4 assigns, and the ONE mutable deps object the Chat page's cards read
-// at call time (P4 swaps openRunPanel, P5 openArtifact, P2 adds openShipIt). Up here, above every caller (TDZ).
-let chatPanelRouter = null;    // (segments: ['<runId>', '<tab>'?]) => void — [] closes the panel
-let chatPanelContext = null;   // () => ({ runId?, pipelineId?, projectDir?, projectKey?, workspaceId?, runPage?, diffPath? })
+// worca Chat (CONTRACT §3): the ONE mutable deps object the Chat page's cards read at call time (P5 swaps
+// openArtifact, P2 adds openShipIt). Up here, above every caller (TDZ).
 let chatEntryPending = false;  // openChat() is routing to a bare #chat: enterChatView reopens the LAST chat, not an unread one
 let chatComposerAdd = null;    // openChat()'s {quote, text} while it routes: enterChatView adds it to the chat that opens
-let pendingShapeEntry = null;   // the New run link (§3.6): {text}, armed once Chat home is open
 const chatDeps = {
-  openRunPanel: (ref, opts) => chatOpenRunPage(ref, opts),
-  openArtifact: (ref, artifact) => chatDeps.openRunPanel(ref, { tab: 'artifacts' }),
+  openRun: (ref, opts) => openRun(ref, opts),   // C14: a run from a chat opens on the Runs page
+  openArtifact: (ref, artifact) => chatDeps.openRun(ref, { tab: 'artifacts' }),
   // #948 s2: Rename… in the Chats column, and the project or workspace name on a chat row.
   prompt: (o) => promptModal(o),
   scopeName: (s) => {
@@ -572,316 +552,12 @@ const chatDeps = {
   },
 };
 
-/** L11: open feature views by id, repainted on `shape-feature` and `schedules-changed`. host -> feature id. */
-const SHAPE_FEATURE_HOSTS = new Map();
-/** P11: slice info per pipeline id (GET /api/shape/pipelines/:pid/slice). Not in the map = not asked; null = asked
- *  (pending, or not a slice). Every caller's onLoad runs when the answer lands (readyEngines' rule): the run page, the
- *  Chat home and the Ship it dialog can ask for the same pipeline at once. Cleared on shape-feature and
- *  schedules-changed frames (a slice's next state and PRs change there). */
-const SLICE_INFO = new Map();
-const SLICE_INFO_WAITERS = new Map();      // pipelineId → Set<onLoad>
-const STOP_HOME_WAITERS = new Map();       // the same, for stopHomeFor
-const STOP_HOMES = new Map();              // pipelineId → the last known home: those frames never take it away
-const SLICE_INFO_PENDING = new Set();      // pipeline ids with a fetch in flight
-const STOP_HOME_RETRIED = new Set();       // pipeline and question ids whose cached miss was asked again
-const isSliceInfo = (info) => !!info && Number.isInteger(info.index);
-function waitForSliceInfo(map, pipelineId, onLoad) {
-  if (typeof onLoad !== 'function') return;
-  if (!map.has(pipelineId)) map.set(pipelineId, new Set());
-  map.get(pipelineId).add(onLoad);
-}
-function loadSliceInfo(pipelineId) {
-  if (SLICE_INFO.has(pipelineId)) return;        // pending, or not a slice
-  SLICE_INFO.set(pipelineId, null);
-  SLICE_INFO_PENDING.add(pipelineId);
-  fetch(`/api/shape/pipelines/${encodeURIComponent(pipelineId)}/slice`)
-    .then((r) => (r && r.ok ? r.json() : null)).catch(() => null)
-    .then((info) => {
-      SLICE_INFO_PENDING.delete(pipelineId);
-      const take = (map) => { const fns = [...(map.get(pipelineId) || [])]; map.delete(pipelineId); return fns; };
-      const slices = take(SLICE_INFO_WAITERS);
-      const homes = take(STOP_HOME_WAITERS);
-      if (!info || !info.featureId) return;
-      SLICE_INFO.set(pipelineId, info);
-      const was = STOP_HOMES.get(pipelineId);
-      const home = { featureId: info.featureId, threadId: info.threadId || null };
-      STOP_HOMES.set(pipelineId, home);
-      const moved = !was || was.featureId !== home.featureId || was.threadId !== home.threadId;
-      for (const fn of [...(isSliceInfo(info) ? slices : []), ...(moved ? homes : [])]) { try { fn(info); } catch { /* a repaint hint only */ } }
-    });
-}
-/** A slice's info; never a Verifier run's answer (it has no slice fields). */
-function sliceInfoFor(pipelineId, onLoad) {
-  if (!pipelineId) return null;
-  const known = SLICE_INFO.get(pipelineId);
-  if (known) return isSliceInfo(known) ? known : null;
-  waitForSliceInfo(SLICE_INFO_WAITERS, pipelineId, onLoad);
-  loadSliceInfo(pipelineId);
-  return null;
-}
-/** Where a run's stop is answered, a slice's or a Verifier run's: `{featureId, threadId}`, or null until it is known. A
- *  known home stays while the cleared slice info is read again, so the question on the feature page is never torn down.
- *  A cached miss is asked again once per question `askId` (a Verifier's ticket may not have had its pipeline yet). */
-function stopHomeFor(pipelineId, onLoad, askId = '') {
-  if (!pipelineId) return null;
-  const last = STOP_HOMES.get(pipelineId) || null;
-  if (SLICE_INFO.get(pipelineId)) return last;
-  waitForSliceInfo(STOP_HOME_WAITERS, pipelineId, onLoad);
-  const key = `${pipelineId} ${askId}`;
-  if (SLICE_INFO.has(pipelineId) && !SLICE_INFO_PENDING.has(pipelineId) && !STOP_HOME_RETRIED.has(key)) {
-    STOP_HOME_RETRIED.add(key);
-    SLICE_INFO.delete(pipelineId);
-  }
-  loadSliceInfo(pipelineId);
-  return last;
-}
-/** F33: Chat's own run panel (chatDeps.openRunPanel is openChatRunPanel once Chat is installed): it stays in Chat.
- *  The full ref: a run id alone can be a superseded paused copy, or one a restarted server no longer knows. */
-function openShapeRun(ref, projectKey, opts = {}) {
-  const r = { ...(ref.runId ? { runId: ref.runId } : {}), ...(ref.pipelineId ? { pipelineId: ref.pipelineId, projectKey } : {}) };
-  return r.runId || r.pipelineId ? chatDeps.openRunPanel(r, opts) : null;
-}
-/** s3 Open the plan (D7): the run's newest indexed plan in the artifact popup, which every UI level shows (the Artifacts
- *  tab is advanced-only). A run with no plan indexed opens its Artifacts tab. */
-async function openRunPlan(ref, projectKey) {
-  const pid = ref && ref.pipelineId;
-  if (!pid) return openShapeRun(ref || {}, projectKey, { tab: 'artifacts' });
-  const r = await fetch(`/api/runs/${encodeURIComponent(pid)}/artifacts`).catch(() => null);
-  const body = r && r.ok ? await r.json().catch(() => null) : null;
-  const plan = (body && Array.isArray(body.artifacts) ? body.artifacts : []).filter((a) => a && a.kind === 'plan' && a.relPath).pop();
-  if (plan) return openRunArtifactPopup({ pipelineId: pid, ...(ref.runId ? { runId: ref.runId } : {}) }, plan);
-  return openShapeRun(ref, projectKey, { tab: 'artifacts' });
-}
-async function paintShapeFeature(host) {
-  const id = SHAPE_FEATURE_HOSTS.get(host);
-  if (!id) return;
-  const seq = (host.__shapeSeq = (host.__shapeSeq || 0) + 1);       // the last paint wins (act + WS frames race)
-  const opts = host.__shapeOpts || {};
-  // Feature page slice 6 (D3a): the group host's first paint after a mount reads the page's stored view of the same
-  // feature (a marked feature, flag on), with no fetch and no loading line. Later paints fetch as before.
-  const fromPage = !!host.__shapeFromPage && opts.inGroup && GROUP_PAGE.requirements && GROUP_PAGE.featureId === id
-    && GROUP_PAGE.featureApplied > 0 && !!GROUP_PAGE.feature;
-  host.__shapeFromPage = false;
-  // The page's first paint of this feature: say so while it loads, not a blank page (a busy server takes seconds).
-  if (!fromPage && opts.loading && host.dataset.painted !== id) {
-    host.replaceChildren(Object.assign(document.createElement('p'), { className: 'feature-page-loading', textContent: 'Loading feature…' }));
-  }
-  const ticket = fromPage ? 0 : groupFeatureTicket();
-  const r = fromPage ? null : await fetch(`/api/shape/features/${encodeURIComponent(id)}`).catch(() => null);
-  const f = fromPage ? GROUP_PAGE.feature : r && r.ok ? await r.json().catch(() => null) : null;
-  if (seq !== host.__shapeSeq || SHAPE_FEATURE_HOSTS.get(host) !== id) return;
-  if (!f) {
-    // An unknown feature (404) empties the host. Any other failure keeps the last view and its error line.
-    if (r && r.status === 404) {
-      host.replaceChildren(...(opts.loading
-        ? [Object.assign(document.createElement('p'), { className: 'feature-page-gone', textContent: 'This feature no longer exists.' })] : []));
-      host.dataset.painted = ''; host.__shapeShown = null;
-    } else if (host.querySelector('.feature-page-loading')) {
-      host.replaceChildren(Object.assign(document.createElement('p'), { className: 'feature-page-gone', textContent: 'Could not load this feature. Reload to try again.' }));
-    }
-    return;
-  }
-  // F47: the route follows replaced_by, so f.id can be a newer feature than the host's id. Frames name f.id, and the
-  // actions must reach it.
-  host.__shapeShown = f.id;
-  if (!fromPage) noteGroupFeatureLock(f, ticket);            // Shaper requirements s3: the page header's Create PR lock
-  // A rebuild drops the focus (rule: app-js-repaint-drops-focus): give it back to the same control. An action names
-  // its control itself (F39: in Chromium the disabled button has already lost the focus); a WS repaint reads it.
-  const act = host.__shapeFocus || featureFocusOf(document, host);
-  host.__shapeFocus = null;
-  const actSel = act ? `[data-act="${cssEscape(act)}"]` : '';
-  const inShip = !!act && !!host.querySelector(`[data-ship-card] ${actSel}`);
-  // s3: one head-less view on every host (D12): the Plans tab with Pause/Stop, the group page's Overview without them.
-  host.replaceChildren(renderFeature(document, f, {
-    confirm: confirmModal,
-    error: host.__shapeErr || null,
-    snapOf: (pid) => askRunStore.byPipeline(pid),
-    prUnknown: (f.slices || []).some((s) => !!histOf(s.pipelineId)?.prUnknown),   // the Ship card never says Ready to ship then
-    openRun: (ref) => openShapeRun(ref, f.projectKey),
-    openPlan: (c) => openRunPlan({ pipelineId: c.planPipelineId }, f.projectKey),
-    // The group page's model footer owns Pause and Stop, and Resume whenever its model offers it (D10).
-    ...(opts.inGroup ? { omit: host.__groupOmit || [], inGroup: true } : {
-      pause: (t, btn) => chatRunControls.pause({ ...t, projectKey: f.projectKey }, btn),
-      stop: (t) => chatRunControls.stop({ ...t, projectKey: f.projectKey }, () => paintShapeFeature(host)),
-    }),
-    act: async (action, body, { focus = null } = {}) => {
-      const res = await fetch(`/api/shape/features/${encodeURIComponent(f.id)}/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }).catch(() => null);
-      const out = res ? await res.json().catch(() => ({})) : {};
-      host.__shapeErr = res && res.ok ? null : (out.error || 'That did not work. Try again.');
-      host.__shapeFocus = focus;
-      await paintShapeFeature(host);                         // carries the error (deps.error) across the rebuild
-      return res && res.ok ? { ok: true } : { ok: false, error: host.__shapeErr };
-    },
-    runsOpen: !!opts.runsOpen,
-    // Slice 8: the held and stopped stops' wording, and the run they name
-    get plain() { return flagOn('shaperSmallRuns') && stopLead.plain(); },
-    runTitleOf: (index) => (f.slices || []).find((s) => s.index === index)?.title || '',
-    ...(opts.shipFirst ? { shipFirst: true } : {}),           // slice 6 (D4): the feature page's Requirements tab
-    ...(opts.ask ? { mountAsk: (slot, step) => featureMountAsk(host, slot, step) } : {}),
-    ...(host.__shapeFallback ? { focusFallback: host.__shapeFallback } : {}),
-  }));
-  host.dataset.painted = id;
-  // D20: a Ship card control the rebuild dropped (the card repainted as shipped, maybe after the dialog's refocus picked
-  // a control of the old card) hands the focus to the rebuilt card, never to ⋯.
-  const kept = inShip ? host.querySelector(actSel) : null;
-  const card = inShip && !(kept && !kept.disabled) ? host.querySelector('[data-ship-card]') : null;
-  if (card) focusShipCard(card);
-  else focusFeatureControl(host, act, host.__shapeFallback ? host.__shapeFallback() : null);
-  if (opts.inGroup) revealShipCard();                        // slice 6 (D14): Mark and ship waits for the card
-}
-/** Mount (or re-point) a host. F41: the run card calls it on every repaint (once a second), so it fetches only when
- *  the host is pointed at a new id. A pending or failed fetch is not retried from here: `shape-feature`,
- *  `schedules-changed` and `hello` repaint every host. */
-function mountShapeFeature(host, id, opts = {}) {
-  const o = { ask: !!opts.ask, runsOpen: !!opts.runsOpen, loading: !!opts.loading, inGroup: !!opts.inGroup, shipFirst: !!opts.shipFirst };
-  const was = host.__shapeOpts;
-  if (host.__shapeWant === id && was && was.ask === o.ask && was.runsOpen === o.runsOpen && was.loading === o.loading
-    && was.inGroup === o.inGroup && !!was.shipFirst === o.shipFirst) return;
-  host.__shapeWant = id; host.__shapeOpts = o;
-  host.__shapeFromPage = o.inGroup;                          // slice 6 (D3a): see paintShapeFeature
-  // Where the focus goes when the control it was on and the view's ⋯ are both gone (the group page's header ⋯).
-  host.__shapeFallback = typeof opts.focusFallback === 'function' ? opts.focusFallback : null;
-  SHAPE_FEATURE_HOSTS.set(host, id);
-  host.__shapeErr = null;
-  paintShapeFeature(host);
-}
-function refreshShapeFeatures(id = null) {
-  for (const [host, fid] of SHAPE_FEATURE_HOSTS) {
-    if (!host.isConnected) { SHAPE_FEATURE_HOSTS.delete(host); continue; }
-    if (host.closest('.view.hidden')) continue;              // the feature page while away: showView repaints it on return
-    if (!id || fid === id || host.__shapeShown === id) paintShapeFeature(host);
-  }
-}
-// Every frame-driven refresh of the run groups and the Shaper cards (a run finish sends pipelines-changed,
-// schedules-changed, run-groups-changed, round-changed and shape-feature close together) is gathered here: one trailing
-// timer (quiet period, capped), then one pass. Calls a person waits on stay immediate. Test seam: jsdom specs set
-// window.__shapeFeatureBurstMs = 0 so the pass fires on the next tick.
-function shapeFeatureBurstMs() {
-  const o = Number(window.__shapeFeatureBurstMs);
-  return Number.isFinite(o) && o >= 0 ? o : FRAME_REFRESH_QUIET_MS;
-}
-function shapeFeatureBurstMaxMs() {
-  const o = Number(window.__shapeFeatureBurstMs);
-  return Number.isFinite(o) && o >= 0 ? o : FRAME_REFRESH_MAX_MS;
-}
-const FRAME_WANT = { groups: false, allCards: false, cardsOf: new Set() };
-function gatherRunGroups() { FRAME_WANT.groups = true; shapeFeatureBurst.poke(); }
-function gatherShaperCards(pid = null) {
-  if (pid) FRAME_WANT.cardsOf.add(pid); else FRAME_WANT.allCards = true;
-  shapeFeatureBurst.poke();
-}
-function shapeFeaturePass(ids) {
-  const want = { groups: FRAME_WANT.groups, allCards: FRAME_WANT.allCards, cardsOf: [...FRAME_WANT.cardsOf] };
-  FRAME_WANT.groups = false; FRAME_WANT.allCards = false; FRAME_WANT.cardsOf = new Set();
-  if (ids === null) { refreshShapeFeatures(); void refreshGroupFeatureLock(); }
-  else for (const id of ids) { refreshShapeFeatures(id); void refreshGroupFeatureLock(id); }
-  if (ids === null || ids.size) {
-    // Small runs: a member's short word (a stop opened, held or answered) comes with its group.
-    if (flagOn('shaperSmallRuns') && (state.runGroups || []).some((g) => g.smallRuns && (!ids || ids.has(g.id)))) want.groups = true;
-    want.allCards = true;
-  }
-  if (want.groups) void loadRunGroups();
-  if (want.allCards) refreshShaperCards();
-  else for (const pid of want.cardsOf) refreshShaperCardsOf(pid);
-}
-const shapeFeatureBurst = createFeatureRefreshBurst({ run: shapeFeaturePass, delayMs: shapeFeatureBurstMs, maxMs: shapeFeatureBurstMaxMs });
-/** The group page's open step: one ask element per host, moved into each rebuild's slot (P12). chatPaintQuestion
- *  rebuilds only when the question changes and registers the panel in CHAT_QPANELS (postAnswer's busy sweep, 422 marks,
- *  clearQpanel). */
-function featureMountAsk(host, slot, step) {
-  if (!host.__featureAsk) {
-    host.__featureAsk = document.createElement('div');
-    host.__featureAsk.className = 'shape-feature-ask';
-    host.__featureAsk.appendChild(Object.assign(document.createElement('div'), { className: 'qpanel hidden' }));
-  }
-  slot.replaceWith(host.__featureAsk);
-  chatPaintQuestion({ runId: step.runId || null, pipelineId: step.pipelineId || null }, host.__featureAsk);
-}
-/** Shaper s5: the Chat run-card controller (registerChatRunCard), so a round-changed frame re-reads a finished card. */
+// Every frame-driven refresh of the run groups goes through here (a run finish sends pipelines-changed,
+// schedules-changed, run-groups-changed and round-changed close together): loadRunGroups keeps one request in flight
+// and one follow-up at most. Calls a person waits on call loadRunGroups themselves.
+function gatherRunGroups() { void loadRunGroups(); }
+/** Shaper s5, chat flow C18: the run lines of the chat (registerChatRunLine), so a round-changed frame re-reads a finished run. */
 let chatRunCards = null;
-/** Shaper s2 (D12, D13): the Chat feature card's data per planning pipeline (GET /api/shape/pipelines/:pid/card). A card
- *  asks on every repaint (once a second), so this fetches once per pipeline until a refresh; each listener hears every
- *  answer (a disposed card's listener is a no-op: the controller checks its entry). */
-const SHAPER_CARDS = new Map();   // pipelineId -> { card, miss, flight, listeners: Set }
-function shaperCardFor(pid, onChange) {
-  if (!pid) return null;
-  let e = SHAPER_CARDS.get(pid);
-  if (!e) {
-    e = { card: null, miss: false, listeners: new Set() };
-    e.flight = createSingleFlight({ run: () => fetchCardOnce(pid, e) });   // one request in flight, one follow-up at most
-    SHAPER_CARDS.set(pid, e);
-    loadShaperCard(pid, e);
-  }
-  if (typeof onChange === 'function') e.listeners.add(onChange);
-  return e.card;
-}
-function loadShaperCard(pid, e) { return e.flight.call(); }
-async function fetchCardOnce(pid, e) {
-  if (e.miss) return;   // a follow-up queued before a miss answer sends nothing
-  const card = await fetch(`/api/shape/pipelines/${encodeURIComponent(pid)}/card`)
-    .then(async (r) => {
-      if (r && r.status === 404) { e.miss = true; return null; }   // a plain run: never re-read
-      const body = r && r.ok ? await r.json() : null;
-      if (body && 'card' in body && body.card === null) { e.miss = true; return null; }   // 200 with no card: the same miss
-      return body;
-    }).catch(() => null);
-  if (card && card.pipelineId === pid) { e.card = card; e.miss = false; }   // the envelope, not any 200
-  for (const fn of [...e.listeners]) { try { fn(); } catch { /* a repaint hint only */ } }
-}
-/** Re-read every cached card, or one pipeline's; a miss (404 or an empty 200) is skipped. */
-function refreshShaperCards(pid = null) {
-  for (const [k, e] of SHAPER_CARDS) if ((!pid || k === pid) && !e.miss) loadShaperCard(k, e);
-}
-/** A question frame of pipeline `pid`: re-read the cards it shows on — its own (the planning run) and any cached
- *  feature card that lists it as a member (run k's ask on the planning run's card). */
-function refreshShaperCardsOf(pid) {
-  if (!pid) return;
-  for (const [k, e] of SHAPER_CARDS) {
-    if (e.miss) continue;
-    const member = !!(e.card && e.card.feature && (e.card.feature.slices || []).some((s) => s.pipelineId === pid));
-    if (k === pid || member) loadShaperCard(k, e);
-  }
-}
-chatDeps.shaperCard = (pid, onChange) => shaperCardFor(pid, onChange);
-chatDeps.openPlan = (ref) => openRunPlan(ref, ref && ref.projectKey);
-/** Shaper s3 (D18): the run's review rows for the Chat card's checklist line (the run page's rdLoadData); null when this
- *  tab holds no model of the run (the card then opens its Overview). */
-chatDeps.checklists = (ref) => {
-  const r = chatLiveRun(ref);
-  return r ? rdLoadData(r).then((d) => (d && Array.isArray(d.reviews) ? d.reviews : null)) : Promise.resolve(null);
-};
-
-/** Shaper s2 (D14): a feature run's ask opens the thread that started the feature, where its card shows the ask. */
-async function featureThreadFor(ref) {
-  const pid = ref && ref.pipelineId;
-  if (!pid) return null;
-  try {
-    const r = await fetch(`/api/shape/pipelines/${encodeURIComponent(pid)}/slice`);
-    const info = r && r.ok ? await r.json() : null;
-    return (info && typeof info.threadId === 'string' && info.threadId) || null;
-  } catch { return null; }
-}
-/** Shaper slice 7 (D11): where a run is answered, from ONE slice read: the chat that started its feature, else the
- *  chat that follows the run; `featureId` only for a marked feature with the flag on (its slice info carries `owns`,
- *  or, for its Verifier's run, `verifier: true`), so Chat home's Answer opens that feature's page when no chat follows
- *  it. → {threadId, featureId} */
-async function featureHomeFor(ref) {
-  const pid = ref && ref.pipelineId;
-  let info = null;
-  if (pid) {
-    try {
-      const r = await fetch(`/api/shape/pipelines/${encodeURIComponent(pid)}/slice`);
-      info = r && r.ok ? await r.json() : null;
-    } catch { info = null; }
-  }
-  const own = (info && typeof info.threadId === 'string' && info.threadId) || null;
-  const threadId = own || (await findFollowingThread((...args) => fetch(...args), ref || {}).catch(() => null)) || null;
-  const featureId = info && (Array.isArray(info.owns) || info.verifier === true) && typeof info.featureId === 'string'
-    ? info.featureId : null;
-  return { threadId, featureId };
-}
-if (typeof window !== 'undefined') window.__shapeFeature = { mount: mountShapeFeature, refresh: refreshShapeFeatures, paintAsk: (ref, host) => chatPaintQuestion(ref, host),
-  shaperCard: shaperCardFor, threadForRun: featureThreadFor, homeForRun: featureHomeFor };   // test seam
 let activityMenu = null;       // the top bar's Activity (activity-menu.mjs) — assigned beside New run; updateNavCounts uses activityMenu?.
 // The open Design builds Activity lists (design/activity.mjs), from hello's list and the design-build frames. A build
 // first met in a frame reads "Design" until its title loads (asked once; a 404 or a bad body keeps "Design").
@@ -945,7 +621,7 @@ function readyEngineRows(onLoad) {
  *  (the chat, a run card, a workflow); a dialog closed without one stays in Models. */
 function addModelOn(engine, { onAdded = null } = {}) {
   const back = { hash: location.hash.replace(/^#/, '') || 'chat', onAdded };
-  mvState.openEditorOnLoad = engine === 'opencode' ? { step: 2, where: 'signin', engine, back } : { where: 'signin', engine, back };
+  mvState.openEditorOnLoad = engine === 'opencode' || engine === 'gemini' ? { step: 2, where: 'signin', engine, back } : { where: 'signin', engine, back };
   showView('models');
 }
 /** Back to the page a picker's Add model came from, its `onAdded` told the ids that landed (the chat picks one). */
@@ -1008,6 +684,8 @@ const el = {
   sourceRadios: $$('input[name="source"]'),
   promptPane: $('#prompt-pane'),
   markdownPane: $('#markdown-pane'),
+  planPane: $('#plan-pane'),
+  planWorkflowNote: $('#planWorkflowNote'),
   sourceSeg: $('#source-seg'),
   pluginSourcePane: $('#plugin-source-pane'),
   prompt: $('#prompt'),
@@ -1351,8 +1029,8 @@ const conn = createConnection({
   onChange: (down) => {
     paintConnectionBanner(document.getElementById('conn-banner'), down, { onRetry: retryConnection });
     // D6: back online — the hello already re-sent the live runs; catch up History and the groups once. On the Runs
-    // view (and the Chat run panel) onHello reloads both itself, so only the other views reload here.
-    if (!down && !(inRunsView() || crpShowsRun())) { loadHistoryView({ force: true }); void loadRunGroups(); }
+    // view onHello reloads both itself, so only the other views reload here.
+    if (!down && !inRunsView()) { loadHistoryView({ force: true }); void loadRunGroups(); }
     scheduleRunsPaint();
     paintGroupPageNow();
   },
@@ -1869,7 +1547,8 @@ function applyBudgetToNewView() {
   const blocked = !!(b && b.blocked);
   const tagReason = runTagGate();
   const presetReason = presetBlockReason();   // a preset with a broken reference (#712)
-  start.disabled = blocked || startSubmitInFlight || !!tagReason || !!presetReason;
+  const planReason = state.planRefusal || '';   // the Plan source with a workflow that writes its own plan
+  start.disabled = blocked || startSubmitInFlight || !!tagReason || !!presetReason || !!planReason;
   note.hidden = !blocked;
   if (blocked) {
     const w = b.resetPeriod === 'weekly' ? 'week' : 'month';
@@ -1879,7 +1558,7 @@ function applyBudgetToNewView() {
     note.textContent = msg;
     start.title = msg;
   } else {
-    start.title = presetReason || tagReason || '';
+    start.title = presetReason || tagReason || planReason || '';
   }
 }
 
@@ -1981,7 +1660,6 @@ async function loadWhoami() {
     paintAccount();
     paintIdentityCard(document.getElementById('acct-id'), acctState.account);
     if (viewer.shared) repaintPeople();
-    if (viewer.shared && tmState.data && currentView() === 'team-metrics') renderTeamMetrics();   // the viewer's row knows its level now
   } catch { /* nobody is shown */ }
 }
 
@@ -1996,17 +1674,17 @@ function repaintPeople() {
 
 // ── The account corner and its menu (account-menu.mjs) ─────────────────────────
 // The corner sits at the foot of the sidebar: the avatar (who is looking), the usage rings (usage-view.mjs),
-// a violet dot while away. Its menu opens upward: the level card, "Signed in as" (a shared identity only), the spend
+// a violet dot while away. Its menu opens upward: "Signed in as" (a shared identity only), the spend
 // card with Usage under it (a side menu), the Away and Keep awake switches, then the preferences: the team setup notice,
-// the appearance icons, Interface mode (a side menu) and Settings last. A level, a switch or a theme change leaves it
+// the appearance icons, Interface mode (a side menu) and Settings last. A switch or a theme change leaves it
 // open; a route closes it.
 const acctState = { account: describeAccount(null), away: null };   // away: describeAwayRow's last answer
 const acctBtn = document.getElementById('side-acct');
 const acctMenu = document.getElementById('acct-menu');
-// focusChecked: false — a keyboard open lands on the first item (the level card, else the spend card), not on the
+// focusChecked: false — a keyboard open lands on the first item, not on the
 // checked theme icon.
 // The team setup notice repaints each time the menu opens (paintTeamNotice is a hoisted function declaration below).
-const acctFly = createFlyout({ trigger: acctBtn, menu: acctMenu, mode: 'up', focusChecked: false, onOpen: () => { void paintTeamNotice(); }, onClose: () => worca.maybeDialog() });
+const acctFly = createFlyout({ trigger: acctBtn, menu: acctMenu, mode: 'up', focusChecked: false, onOpen: () => { void paintTeamNotice(); } });
 paintAppearanceIcon(document.querySelector('#acct-menu .theme-sect > .mi-ic'));
 // Interface mode's side menu hangs off the menu (side-flyout closes it with the menu, and Escape
 // closes it first); ui-level.mjs fills it, and a pick there is a choose like a dialog card.
@@ -2059,33 +1737,9 @@ function paintUsage() {
   if (acctFly.isOpen()) acctFly.reposition();
   usageFly.reposition();
 }
-// The worca level (worca-level/app-wiring.mjs): the last served view feeds the corner avatar, the shelf and the menu row.
-// The menu's level card opens with the menu (a click or Enter); nothing opens on hover or focus. A person with no level yet
-// gets the initials and a way into setup: 'rerun' at the access step for the sign-in ('fix' would pre-tick Copilot).
-const worca = createWorcaLevelWiring({
-  // repaint: the corner, then the shelf, the pill and the settings row (paintOnboarding), then the mode banner, then Team metrics' levels
-  menu: acctMenu, repaint: () => { paintAccount(); if (gs.status) paintOnboarding(); paintModeBanner(); repaintTmLevels(); }, isSettled: () => gs.settled, setupOpen: () => !!setupDialog,
-  hashNow: () => location.hash, runStatus: (runId) => runs.get(runId)?.status,   // the route gate: a result route is on screen, a live run is not
-  initials: () => acctState.account.initials || '',
-  onFinishSetup: () => { acctFly.close(); openSetup({ entry: 'first' }); },
-  onSignIn: () => { acctFly.close(); openSetup({ entry: 'rerun', step: 'access' }); },
-});
-/** The interface-mode suggestion: the mode changes only on the accept click (levelCtl.choose), never on its own. */
-function paintModeBanner() {
-  const answer = (mode, what) => ackModeSuggestion(mode, what).then((view) => worca.adoptView(view)).catch((e) => console.warn(`worca level: could not acknowledge the mode suggestion: ${e.message}`));
-  paintModeSuggestion(document, worca.state.view, {
-    currentMode: currentLevel(),
-    onAccept: (mode) => { void levelCtl.choose(mode).then((saved) => (saved ? answer(mode, 'accepted') : undefined)); },   // a refused save records nothing (R-po-15, I-10)
-    onDismiss: (mode) => { void answer(mode, 'dismissed'); },
-  });
-}
 function paintAccount() {
-  const view = worca.state.view;
-  const level = view && view.level;
   paintAccountCorner(acctBtn, acctState.account, {
     budget: budgetState.budget, away: acctState.away?.state === 'away',
-    avatar: level ? { src: level.avatar, alt: level.name } : null,
-    noLevel: !!view && view.level === null,   // no level yet: initials and a dot; an unknown view (null) shows no dot (I-7)
     usageParts: ringParts(currentUsageModel()),
   });
 }
@@ -2133,7 +1787,6 @@ function handleServerMessage(msg) {
   if (/-changed$/.test(msg.type) || DEDUP_RESET_FRAMES.has(msg.type)) { try { window.fetch?.dedupInvalidate?.(); } catch { /* not wrapped */ } }
 
   if (msg.type === 'hello') {
-    worca.onServerMessage('hello');   // a reconnect refetches the level (also after a failed load)
     conn.back();
     onHello(msg);
     refreshRunningActions();
@@ -2143,7 +1796,6 @@ function handleServerMessage(msg) {
     if (Array.isArray(msg.extensionPairs)) msg.extensionPairs.forEach((r) => void promptExtensionPair(r));
     return;
   }
-  worca.onServerMessage(msg.type);   // the level may have moved; the handlers below still run
   if (msg.type === 'flags') {                 // D6: a flag changed (Settings in any tab, or the API)
     applyFlags(msg.flags);
     if (flagsTabCtl && currentView() === 'settings' && currentSettingsTab === 'experimental') void flagsTabCtl.load();
@@ -2180,7 +1832,7 @@ function handleServerMessage(msg) {
   // Design frames are tagged by designId + buildId (no runId) and reach every socket: the Design view keeps the
   // open stage and the Activity menu its rows. Handle them BEFORE the !msg.runId early-return below.
   if (msg.type === 'design-attached') { askPanel?.setDesign(msg.threadId, msg.designId); return; }   // start_design: the design opens beside its chat
-  if (typeof msg.type === 'string' && msg.type.startsWith('design-')) { designStudio?.studio.pushFrame(msg); pushPrototypeFrame(msg); if (msg.type === 'design-build' && designActivity.frame(msg)) updateNavCounts(); return; }
+  if (typeof msg.type === 'string' && msg.type.startsWith('design-')) { designStudio?.studio.pushFrame(msg); chatHome?.pushDesignFrame(msg); if (msg.type === 'design-build' && designActivity.frame(msg)) updateNavCounts(); return; }
 
   // Ask Worca frames are tagged by threadId (job frames also carry messageId +
   // seq) and ride the same broadcast socket. Handle them BEFORE the
@@ -2189,6 +1841,7 @@ function handleServerMessage(msg) {
     alerts.onAskFrame(msg);   // a card waiting for an OK, in any chat (the panel only applies the open one)
     awayScreensaver?.onAskFrame(msg);   // chat turns and proposals it counts
     askPanel?.pushServerFrame(msg);
+    if (askPanel) chatWidgetsHost.onFrame(msg);   // chat flow C10: a run or a card of the chat beside it moved: its follows
     wfvChat?.pushFrame(msg);          // the Workflows chat keeps only its own composer thread's frames
     designStudio?.studio.pushAskFrame(msg);   // the open design chat's dock keeps only its own thread's frames
     // D12: a settled chat turn moves the combined spend — repaint the sidebar
@@ -2223,6 +1876,7 @@ function handleServerMessage(msg) {
 
   if (msg.type === 'run-pr-changed') {
     for (const fn of [...runPrListeners]) { try { fn(msg.pipelineId, msg.memberKey || null); } catch (e) { console.warn('run pr listener:', e); } }
+    if (askPanel) chatWidgetsHost.onFrame(msg);   // chat widgets fixes C2: the run's card beside a chat reads it again
     return;
   }
 
@@ -2234,16 +1888,20 @@ function handleServerMessage(msg) {
     const row = !msg.memberKey ? (state.historyAll || []).find((p) => p && p.id === msg.pipelineId) : null;
     if (row && row.pr && typeof row.pr === 'object') { row.pr.fixing = !!msg.fixing; updateNavCounts(); scheduleRunsPaint(); }
     chatRunCards?.refreshPipeline(msg.pipelineId);  // Shaper s5 (D23): the run's card re-reads its watch fact
+    if (askPanel) chatWidgetsHost.onFrame(msg);   // chat widgets fixes C2: the run's card beside a chat reads it again
     return;
   }
   // Shaper s5 (D16): a round of a run (Ask for changes, a Watch PR fix run) changed: its origin's card re-reads its
   // rounds. `threadIds` is for the Runs redesign's unread mark.
   if (msg.type === 'round-changed') {
     chatRunCards?.refreshPipeline(msg.origin);
-    gatherShaperCards();
     return;
   }
-  if (msg.type === 'run-groups-changed') { gatherRunGroups(); return; }
+  if (msg.type === 'run-groups-changed') {
+    gatherRunGroups();
+    if (askPanel) chatWidgetsHost.onFrame(msg);   // chat flow C10: a chat that follows a run sequence reads its follows again
+    return;
+  }
 
   // Sidebar-count mutations (pipeline delete, project/workspace create+delete) are
   // broadcast globally with NO runId. Re-read the authoritative counts; if the affected
@@ -2261,13 +1919,19 @@ function handleServerMessage(msg) {
       const gone = new Set(msg.removedRunIds);
       dropParkedRuns((e) => gone.has(e.runId));
     }
-    // Chat P4: the run panel reads these rows too. The Archived feed, once loaded, goes stale on the same change:
-    // reloadRunsHistory refetches it while the Runs page is open; elsewhere it is dropped so the next Archived paint
-    // fetches afresh.
-    if (inRunsView() || crpShowsRun()) reloadRunsHistory();
-    else if (state.historyArchived !== null) state.historyArchived = null;
+    // The Archived feed, once loaded, goes stale on the same change: reloadRunsHistory refetches it while the Runs
+    // page is open; elsewhere it is dropped so the next Archived paint fetches afresh. Neither list is reloaded
+    // there, so neither may decide a remembered run is gone until it is (#1566).
+    if (inRunsView()) reloadRunsHistory();
+    else { historyFresh = false; historyArchivedFresh = false; if (state.historyArchived !== null) state.historyArchived = null; }
     gatherRunGroups();
     if (currentView() === 'stats') loadStatsView();
+    // The Schedules page's Done follows a run that finishes (its outcome): one reload a second at most.
+    if (currentView() === 'schedules') {
+      clearTimeout(schedulesPipelinesTimer);
+      schedulesPipelinesTimer = setTimeout(() => { if (currentView() === 'schedules') void schedulesView.load(); }, 1000);
+    }
+    if (askPanel) chatWidgetsHost.onFrame(msg);   // chat widgets fixes C2: a settled run's card reads it again (after `settled`)
     return;
   }
   // A cost pause or a budget-key settings save moves spend/limits; the indicator
@@ -2296,28 +1960,8 @@ function handleServerMessage(msg) {
   // CLI, or because the scheduler tick started/missed/skipped something).
   if (msg.type === 'schedules-changed') {
     refreshAllCounts();
-    // Chat P4: a paused run in the panel offers "Resume at" off the same tickets.
     gatherRunGroups();   // a feature's tickets and members move with its schedules
-    if (currentView() === 'schedules' || inRunsView() || crpShowsRun() || currentShownView === 'group') void schedulesView.load().then(() => { if (inRunsView()) { paintRunsList(); rdRepaintOpenGlance(); } repaintLimitNotices(); paintGroupPageNow(); });
-    // Last, so even a throw could not cost the Schedules page its refresh. chatHome is null until mountChatHome (F40).
-    SLICE_INFO.clear();
-    refreshShapeFeatures();
-    gatherShaperCards();
-    return;
-  }
-  // Shape it first: a feature's slices changed (an action, a slice's run, the scheduler tick). L11.
-  // Shaper small runs C1: the Prototype step moved; its planning run's card re-reads its saved state.
-  if (msg.type === 'shape-prototype') { gatherShaperCards(msg.pipelineId); return; }
-  if (msg.type === 'shape-care-saved') { gatherShaperCards(msg.pipelineId); return; }
-  if (msg.type === 'shape-feature') {
-    // Small runs C3 (D13): an open stop of this feature re-reads its slice, so an answer held in any tab draws its
-    // answered line. Read the held state before the cache clears: only a stop whose held state changed repaints.
-    const heldBefore = openStopsHeld(msg.id);
-    const resumeRepaint = openResumesOf(msg.id);   // slice 8 (d8-9): read before the clear, as openStopsHeld
-    SLICE_INFO.clear();
-    repaintHeldStops(msg.id, heldBefore);
-    resumeRepaint();
-    shapeFeatureBurst.add(msg.id);   // the GETs follow once per burst of frames
+    if (currentView() === 'schedules' || inRunsView() || currentShownView === 'group') void schedulesView.load().then(() => { if (inRunsView()) { paintRunsList(); rdRepaintOpenGlance(); } repaintLimitNotices(); paintGroupPageNow(); });
     return;
   }
   if (msg.type === 'extension-pair-request') { void promptExtensionPair(msg.request); return; }
@@ -2626,13 +2270,9 @@ function handleServerMessage(msg) {
   // `skipDetail` a single log line would rebuild `.rd-meta`, both banners, the
   // graph adapter and the question guard, which is exactly the jank the
   // incremental append exists to avoid.
-  // Chat P4: the Chat run panel shows a run screen too.
-  if (inRunsView() || crpShowsRun()) renderRunningView({ skipDetail: msg.type === 'log' });
+  if (inRunsView()) renderRunningView({ skipDetail: msg.type === 'log' });
   // The group page follows its members' frames (not log lines: each paint rebuilds the Runs table, dropping focus).
-  if (msg.type !== 'log' && (currentShownView === 'feature' || currentShownView === 'group')) scheduleGroupPagePaint();
-  // A panel route still waiting for (or not finding) this run resolves on the run's first frame: a run start sends
-  // no pipelines-changed, so no History paint would retry it.
-  if (crp.waiting && crp.want && msg.runId && (msg.runId === crp.want.id || (runs.get(msg.runId) || {}).pipelineId === crp.want.id)) crpRetryPending();
+  if (msg.type !== 'log' && currentShownView === 'group') scheduleGroupPagePaint();
 }
 
 // hello greeting carries the server's authoritative run list. We upsert each
@@ -2646,7 +2286,6 @@ function onHello(msg) {
   applyServerMock(msg.serverMock);     // every hello: a restarted server may have changed mode
   if (msg.flags) applyFlags(msg.flags);  // every hello: a frame missed while the socket was down, or a restart with a new WORCA_FLAGS
   if (msg.git) applyGit(msg.git);   // every hello: git may have been installed meanwhile
-  refreshShapeFeatures();           // every hello: a feature view may have missed frames while the socket was down
   // A restarted server lists only the runs IT started, and nothing below drops the old ones: mark
   // every entry stale, and the upserts below clear the ones it lists. The saved run's bar skips a
   // stale entry (hdPipelineRun), which would otherwise offer a Pause / Stop the server answers
@@ -2708,7 +2347,6 @@ function onHello(msg) {
       tags: Array.isArray(r0.tags) ? r0.tags : undefined,
       settled: typeof r0.settled === 'boolean' ? r0.settled : undefined,
       labels: Array.isArray(r0.labels) ? r0.labels : undefined,
-      shaping: r0.shaping || null,
       workMode: r0.workMode || undefined,
     });
     // Seed the run's stepper from the hello summary so the live card resolves
@@ -2760,6 +2398,7 @@ function onHello(msg) {
   askPanel?.onHello(msg.ask);
   wfvChat?.onHello();
   designStudio?.studio.onHello({ rebooted });    // the open design chat: its stage re-mints, its dock and pictures reload
+  chatHome?.onHello();                           // the Chat home's Your designs list reloads while it shows
   designActivity.hello(msg.design);              // Activity's builds, paused ones too (refreshAllCounts below repaints)
 
   // diff-comments-changed is a plain global broadcast with no per-socket buffer
@@ -2772,13 +2411,11 @@ function onHello(msg) {
   refreshAllCounts();
   refreshBudget();
   const cur = currentView();
-  // Chat P4: the Chat run panel repaints, reloads and resolves a waiting route like the Runs page.
-  if (inRunsView(cur) || crpShowsRun()) renderRunningView();
-  crpRetryPending();
+  if (inRunsView(cur)) renderRunningView();
   // Background-load history on the first connect so the PR states populate even
   // when boot lands on another view (e.g. New pipeline). Reconnects
   // skip this; an open Runs view still re-loads to refresh its data.
-  if (inRunsView(cur) || crpShowsRun() || !historyBooted) { loadHistoryView(); void loadRunGroups(); }
+  if (inRunsView(cur) || !historyBooted) { loadHistoryView(); void loadRunGroups(); }
   historyBooted = true;
 }
 
@@ -2866,7 +2503,7 @@ function makeRun({
   pauseDetail = null, limitEngine = null, limitResetAt = null, modelConfirm = null, limitScope = null, limitModel = null, runEngine = undefined, runEngines = undefined,
   execEnv = undefined, execEnvWaiting = false, execEnvPreparing = undefined, execEnvWaitUntil = undefined, execEnvReview = undefined, startedBy = null, lastAction = null,
   workspaceId = undefined, workspaceName = undefined, projectNames = null, night = undefined, tags = [], labels = [],
-  shaping = null, networkWait = null, workMode = undefined, settled = undefined,
+  networkWait = null, workMode = undefined, settled = undefined,
 }) {
   return {
     runId,
@@ -2902,7 +2539,6 @@ function makeRun({
     networkWait,          // waiting for the network: {node, host, since, until} or null
     tags,                 // run tags (#718): normalised 'key:value' / 'key' strings (hello / run-created)
     labels: Array.isArray(labels) ? labels : [],   // run labels (slice 1): free words (hello / run-created)
-    shaping,              // Shape it first: {perspectives, rounds, approved, savedTo} on a shaping run (hello / state), or null
     workMode, // 'git' | 'folder' | 'none' (hello / run-created / state); undefined = not said yet (a git run)
     // Stable ordering key: assigned once per runId, never bumped by activity
     // and never re-minted if the run is dropped and re-materialized.
@@ -3001,10 +2637,6 @@ function dropParkedRuns(drop) {
 
 function followSupersedingRun(fromId, r) {
   if (!runDetailState.screen || runDetailState.runId !== fromId) return;
-  if (runDetailState.host === 'panel') {
-    queueMicrotask(() => landOnResumedRun(r.runId, { fromRunId: fromId, pipelineId: r.pipelineId, navigate: false }));
-    return;
-  }
   const [view, param] = parseHash();
   const { runId, mode, tab } = runDetailParts(param);
   if (view !== 'running' || runId !== fromId) return;
@@ -3056,7 +2688,6 @@ function dropPendingQuestion(r) {
 // late or duplicate resolution cannot wipe a NEWER pending question.
 function onQuestionResolved(r, msg) {
   alerts.onResolved(alertRun(r), msg);
-  refreshShaperCardsOf(r && r.pipelineId);   // Shaper s2 (D13): before the early returns
   if (!r.pendingQuestion) return;
   if (msg && msg.id && r.pendingQuestion.id !== msg.id) return;
   dropPendingQuestion(r);
@@ -3458,7 +3089,6 @@ function applyServerStatus(r, status) {
 
 function onState(r, msg) {
   applyServerStatus(r, msg.status);
-  if (msg.shaping && typeof msg.shaping === 'object') r.shaping = msg.shaping;
   // A row first made by a frame other than run-created has no project yet: the run's own state names it (never rewritten).
   if (!r.projectDir && typeof msg.projectDir === 'string' && msg.projectDir) r.projectDir = msg.projectDir;
   if (msg.startedAt) { r.startedAt = msg.startedAt; runStartedAts.set(r.runId, msg.startedAt); }
@@ -3474,6 +3104,7 @@ function onState(r, msg) {
   // Guard: id-less pre-createPipeline snapshots must not clobber a captured id.
   if (typeof msg.id === 'string' && msg.id) r.pipelineId = msg.id;
   if (msg.rerunOf && typeof msg.rerunOf === 'object') r._rerunOf = msg.rerunOf;   // Rerun: the harness mirrors the source onto its state
+  if (msg.planRef && typeof msg.planRef === 'object') r._planRef = msg.planRef;   // plan 03 C4: the plan the run was given (the Task tab)
   dropSupersededPaused(r);
   if (msg && msg.branch && typeof msg.branch === 'object') {
     // Keep the WHOLE branch record, not just .feature: the detail header's
@@ -4085,7 +3716,7 @@ function wfvChatActions() {
     saveAgentDraft: async (d) => {
       try {
         const res = await fetch('/api/agents', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ meta: { ...(d.meta || {}), key: d.key }, markdown: d.markdown || '' }) });
+          body: JSON.stringify({ meta: coerceDraftIcon({ ...(d.meta || {}), key: d.key }), markdown: d.markdown || '' }) });
         const data = await safeJson(res);
         if (!res.ok) return { ok: false, error: data.error || `HTTP ${res.status}` };
         await invalidateAgentCaches();             // the Library row exists before it is shown
@@ -4333,7 +3964,7 @@ function wfvGoCanvas() {
 // The headless-Chrome probe seam (tools/verify-composer-cdp.mjs): the live engine and its view.
 if (typeof window !== 'undefined') window.__gv = () => (gvComposer ? { c: gvComposer, v: gvComposer.view } : null);
 if (typeof window !== 'undefined') window.__gvImport = (obj) => gvImportWorkflowObject(obj);   // test seam for the Import dialog
-if (typeof window !== 'undefined') window.__wfv = { routeWorkflows, wfvOpenSheet, wfvCloseSheet, openAgentDraft, openScriptDraft, openBuildFromAsk, sheet: () => wfvSheet, library: () => wfvLibrary, chat: () => wfvChat, session: WFV_SESSION };
+if (typeof window !== 'undefined') window.__wfv = { chatActions: () => wfvChatActions(), routeWorkflows, wfvOpenSheet, wfvCloseSheet, openAgentDraft, openScriptDraft, openBuildFromAsk, sheet: () => wfvSheet, library: () => wfvLibrary, chat: () => wfvChat, session: WFV_SESSION };
 
 // Leave-guard: the engine stays MOUNTED (DOM + undo ring), its document listeners go, the sheet closes.
 function workflowsExit() {
@@ -4658,7 +4289,6 @@ if (typeof window !== 'undefined') {
     openNewPipeline,
     onArtifact,
     onArtifactGone,
-    artifactsByNodeCycle,
     viewerKindFor,
     renderArtifact,
     mountRunArtifacts,
@@ -4666,8 +4296,6 @@ if (typeof window !== 'undefined') {
     buildHdArtifacts,
     openRunArtifactPopup,
     downloadRunArtifact,
-    attachNodeArtifactAffordances,
-    buildNodeArtifactAffordance,
   });
 }
 
@@ -4808,6 +4436,29 @@ async function loadEnabledPluginNames() {
   enabledPluginNames = null;
 }
 
+/**
+ * The workflow picker's rows: Auto first (a client-side constant, D24: /api/workflows never lists wf_auto), then Default
+ * or the saved list. Simple mode (docs/ui-levels.md) offers Auto, Default and the workflows Chat saved (origin 'auto',
+ * #1126); the workflow already wanted stays listed whatever it is, so a non-default value is never hidden from the run
+ * it applies to. Memory defragment holds exactly one scope, and a workspace run has no single project to resolve
+ * `project` against (the server 400s), so it is disabled on a workspace target. Pure.
+ * @returns {Array<{ id: string, label: string, disabled: boolean, needsRepo: boolean }>}
+ */
+function workflowChoices(workflows, { simple = false, want = '', workspace = false } = {}) {
+  const list = [AUTO_WORKFLOW, ...(workflows.length ? workflows : [{ id: 'wf_default', name: 'Default' }])];
+  const out = [];
+  for (const wf of list) {
+    if (simple && wf.id !== AUTO_WORKFLOW_ID && wf.id !== 'wf_default' && wf.origin !== 'auto' && wf.id !== want) continue;
+    out.push({
+      id: wf.id,
+      label: wf.id === AUTO_WORKFLOW_ID ? wf.name : (workflowPickerLabel(wf, enabledPluginNames) || wf.id),
+      disabled: wf.id === MEMORY_DEFRAG_WORKFLOW_ID && workspace,
+      needsRepo: !!wf.needsRepo,
+    });
+  }
+  return out;
+}
+
 // Fill #workflowSelect with Default + saved names, preserving/falling back to
 // the active selection (state.workflowId), then render that workflow's config.
 async function loadWorkflowsInto(selectId) {
@@ -4826,26 +4477,19 @@ async function loadWorkflowsInto(selectId) {
     return;
   }
   const isWorkspace = state.runTarget === 'workspace';
-  // Auto is a client-side constant (D24): /api/workflows never lists wf_auto and the row stub has no graph.
-  const list = [AUTO_WORKFLOW, ...(workflows.length ? workflows : [{ id: 'wf_default', name: 'Default' }])];
   const want = selectId || state.workflowId || AUTO_WORKFLOW_ID;
   sel.innerHTML = '';
-  // Simple mode (docs/ui-levels.md) offers Auto, Default and the workflows Chat saved (origin 'auto', #1126).
-  // The workflow already selected stays listed whatever it is: a non-default value is never hidden from the
-  // run it applies to.
-  const simplePicker = !levelAtLeast('advanced');
-  list.forEach((wf) => {
-    if (simplePicker && wf.id !== AUTO_WORKFLOW_ID && wf.id !== 'wf_default' && wf.origin !== 'auto' && wf.id !== want) return;
-    const o = option(wf.id, wf.id === AUTO_WORKFLOW_ID ? wf.name : (workflowPickerLabel(wf, enabledPluginNames) || wf.id));
-    // Memory defragment holds exactly one scope, and a workspace run has no single project to
-    // resolve `project` against (the server 400s) — so it is disabled on a workspace target.
-    if (wf.id === MEMORY_DEFRAG_WORKFLOW_ID && isWorkspace) { o.disabled = true; o.title = 'Memory defragment runs on one project'; }
-    o.dataset.needsRepo = wf.needsRepo ? '1' : '';
+  const choices = workflowChoices(workflows, { simple: !levelAtLeast('advanced'), want, workspace: isWorkspace });
+  for (const c of choices) {
+    const o = option(c.id, c.label);
+    if (c.disabled) { o.disabled = true; o.title = 'Memory defragment runs on one project'; }
+    o.dataset.needsRepo = c.needsRepo ? '1' : '';
     sel.appendChild(o);
-  });
+  }
   // Fall back to Default if the wanted id is gone (a deleted workflow). Memory defragment holds one
-  // project scope, so a workspace target SHOWS Default in its place but never persists it.
-  const known = list.some((wf) => wf.id === want);
+  // project scope, so a workspace target SHOWS Default in its place but never persists it. The Simple
+  // filter never drops the wanted id, so the rows know it exactly when the whole list does.
+  const known = choices.some((c) => c.id === want);
   if (!known) state.pinWorkflowId = null;   // U-T9: a pinned workflow that is gone leaves no stale pin
   state.workflowId = !known || (isWorkspace && want === MEMORY_DEFRAG_WORKFLOW_ID) ? 'wf_default' : want;
   sel.value = state.workflowId;
@@ -4941,6 +4585,7 @@ async function loadGuardrailsInto(selectId) {
 // node row per node and a cycle input per feedback.
 async function renderWorkflowConfig(workflowId) {
   const isAuto = workflowId === AUTO_WORKFLOW_ID;
+  void refreshPlanRefusal(workflowId);   // the Plan source: does this workflow take a plan
   const notesGen = (state.sessionNotesGen = (state.sessionNotesGen || 0) + 1);   // only the newest call paints the notice
   // A newly picked workflow's notice waits for its own fetch: the last one's never stands in for it meanwhile.
   if (state.sessionNoteArgs && state.sessionNoteArgs.workflowId !== workflowId) paintSessionNotes(null);
@@ -5447,6 +5092,8 @@ function setRunEngine(engine) {
   // pickers open, and what heals a soft pick it cannot run — repaint them for the new engine. The Sets picker too:
   // another engine names set skills as its .agents/skills mount would.
   if (prev !== state.engine) {
+    if (state.engine !== 'gemini') state.engineUserMcp = null;
+    renderEngineMcpHint();
     void renderWorkflowConfig(state.workflowId);
     if (currentView() === 'new') schedulePolicyLine();
   }
@@ -6091,7 +5738,56 @@ const cloneLogViewSeg = () => {
 
 // Build one .log-line node from a normalized log record. (Same DOM shape the
 // old global appendLog produced: ts/src/msg spans + lvl class.)
-function buildLogLine({ source, level, text, ts, sub, path, kind, desc }) {
+// Open "Thinking" rows, keyed by the record object: the filter/search repaints reuse the same records, so a row
+// the person opened stays open. Per row; a History refetch re-projects its records and collapses them again.
+const expandedThinking = new WeakSet();
+
+function buildThinkingBody(rec) {
+  const body = document.createElement('div');
+  body.className = 'log-thinking-body';
+  // The head's tooltip caution, repeated here: touch screens never show a title.
+  const note = document.createElement('div');
+  note.className = 'log-thinking-note';
+  note.textContent = "The model's own account of its reasoning, sometimes a summary.";
+  const text = document.createElement('div');
+  text.className = 'log-thinking-text';
+  text.textContent = String(rec.text ?? '');
+  body.append(note, text);
+  body.hidden = !expandedThinking.has(rec);
+  return body;
+}
+
+// The model's reasoning: one collapsed row (head button + hidden full text). Not an artifact link, not a Summaries row.
+function buildThinkingMsg(rec) {
+  const msg = document.createElement('div');
+  msg.className = 'log-msg log-thinking-msg';
+  const head = document.createElement('button');
+  head.type = 'button';
+  head.className = 'log-thinking-head';
+  head.title = "How the model describes its reasoning. Some harnesses send a summary rather than the full text, and it isn't a verified record of how the answer was reached.";
+  const label = document.createElement('span');
+  label.className = 'log-thinking-label';
+  label.textContent = 'Thinking';
+  const excerpt = document.createElement('span');
+  excerpt.className = 'log-thinking-excerpt';
+  const ex = thinkingExcerpt(rec.text);
+  excerpt.textContent = ex ? ` — ${ex}` : '';
+  head.append(icon(document, 'chevron', 12, 'ic log-thinking-chev'), label, excerpt);
+  const body = buildThinkingBody(rec);
+  head.setAttribute('aria-expanded', String(!body.hidden));
+  head.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = body.hidden;
+    body.hidden = !open;
+    head.setAttribute('aria-expanded', String(open));
+    if (open) expandedThinking.add(rec); else expandedThinking.delete(rec);
+  });
+  msg.append(head, body);
+  return msg;
+}
+
+function buildLogLine(rec) {
+  const { source, level, text, ts, sub, path, kind, desc } = rec;
   const line = document.createElement('div');
   line.className = logLineClass(level, sub);
 
@@ -6106,7 +5802,10 @@ function buildLogLine({ source, level, text, ts, sub, path, kind, desc }) {
   // An artifact line with a path becomes a link: the delegated handler on the log
   // pane opens it in the viewer (resolving the run from the pane's _artifactCtx).
   let m;
-  if (level === 'artifact' && path) {
+  if (isThinkingRec(rec)) {
+    line.className += ' log-thinking';
+    m = buildThinkingMsg(rec);
+  } else if (level === 'artifact' && path) {
     m = document.createElement('a');
     m.className = 'log-msg log-artifact';
     m.href = '#';
@@ -6295,6 +5994,7 @@ function onLog(r, msg) {
   r.logLines.push(rec);
   if (r.logLines.length > MAX_LOG_LINES) r.logLines.shift();
   noteLiveLine(r, rec);
+  noteRunActivity(r, rec);
 
   // §5.9: mirror the same record into the OPEN detail's pane. Hooked on the
   // writer, not on the `log` frame type, so the six producers that call onLog
@@ -6302,6 +6002,39 @@ function onLog(r, msg) {
   // reach the detail too. rdAppendLogFrame re-reads r.logLines' tail, which the
   // push above just wrote, and no-ops unless this run's detail is open.
   if (rdOpenRun() === r) rdAppendLogFrame(r);
+}
+
+/** Chat flow C7: the most executions a run keeps a tool line for (src/core/run-activity.mjs ACTIVITY_MAX). */
+const RUN_ACTIVITY_MAX = 64;
+/** The most helpers one execution keeps a line for (src/core/run-activity.mjs SUB_ACTIVITY_MAX). */
+const RUN_SUB_ACTIVITY_MAX = 16;
+/** Chat flow C7: what each step does now, kept as the server keeps it (src/core/run-activity.mjs noteActivity): the
+ *  newest tool line (`→ Read src/a.mjs`, a debug line) per execution, the arrow cut off; the newest 64 executions. A
+ *  helper's line (`sub`) never replaces its agent's own, as noteLiveLine skips it: it is kept beside it, under the
+ *  helper's name (`subs`, helperLabelOf of the line's source), 16 helpers at most. The run cards beside a chat
+ *  and the chat's agents line read `r.activity`. */
+function noteRunActivity(r, rec) {
+  if (rec.level !== 'debug' || typeof rec.executionId !== 'string' || !rec.executionId) return;
+  if (typeof rec.text !== 'string' || !rec.text.startsWith('→ ')) return;
+  const map = r.activity && typeof r.activity === 'object' ? r.activity : (r.activity = {});
+  const had = map[rec.executionId] || null;
+  const said = { text: rec.text.slice(2), desc: rec.desc || '', at: rec.ts ?? null };
+  if (rec.sub) {
+    const label = helperLabelOf(rec.source);
+    if (!label) return;
+    const subs = had && had.subs && typeof had.subs === 'object' ? had.subs : {};
+    delete subs[label];
+    subs[label] = said;
+    const names = Object.keys(subs);
+    for (let i = 0; i < names.length - RUN_SUB_ACTIVITY_MAX; i += 1) delete subs[names[i]];
+    delete map[rec.executionId];
+    map[rec.executionId] = { ...(had || { text: '', desc: '', at: null }), subs };
+  } else {
+    delete map[rec.executionId];                         // written again, an execution is the newest
+    map[rec.executionId] = had && had.subs ? { ...said, subs: had.subs } : said;
+  }
+  const keys = Object.keys(map);
+  for (let i = 0; i < keys.length - RUN_ACTIVITY_MAX; i += 1) delete map[keys[i]];
 }
 
 // ── Log filtering (source / level / step) ───────────────────────────────────
@@ -6647,7 +6380,6 @@ function onQuestion(r, msg) {
   // A new question supersedes any half-finished answer attempt.
   r._answering = false;
   alerts.onQuestion(alertRun(r), msg);
-  refreshShaperCardsOf(r && r.pipelineId);   // Shaper s2 (D13): the planning run's card shows a member's ask
 }
 
 // The `?` glyph used in the panel head. Built fresh each call (a node can only
@@ -6712,7 +6444,6 @@ function renderQpanel(r, root) {
   disposeQpanel(panel);                       // a workflow body owns a graph mount + ResizeObserver
   const pq = r.pendingQuestion;
   panel.innerHTML = '';
-  delete panel.dataset.held;                  // slice 8 (D5): a held receipt's mark goes with it (step-card.mjs sets it)
   panel.classList.toggle('qpanel-workflow', !!(pq && pq.kind === 'workflow'));
   if (!pq) {
     panel.classList.add('hidden');
@@ -6795,7 +6526,7 @@ function askFileUrl(r, pq, index) {
 /** A panel body that owns resources (the workflow graph) registers panel.__dispose; run it before any rebuild. */
 function disposeQpanel(panel) {
   if (panel && typeof panel.__dispose === 'function') { try { panel.__dispose(); } catch { /* never block a repaint */ } }
-  if (panel) { panel.__dispose = null; delete panel.__stopRepaint; }
+  if (panel) panel.__dispose = null;
 }
 /** A34: the paths that destroy panel DOM WITHOUT renderQpanel/clearQpanel (openRunDetail,
  *  closeRunDetail) all go through destroyGraphMounts — dispose there. */
@@ -7305,13 +7036,7 @@ registerAskRenderer('clarify', {
     : `${(activeNodes(ctx.run)[0] || {}).label || 'Pipeline'} needs your input`),
   count: (pq) => { const n = realQuestions(pq).length; return `${n} question${n === 1 ? '' : 's'}`; },
   // title: unchanged. The visible "A few questions before the plan" heading is askHeading's.
-  render: (panel, pq, ctx) => {
-    renderClarifyBody(ctx.run, panel, pq);
-    if (isStepCard(pq, ctx.run, true)) {
-      decorateShapingQuestions(panel, pq, { ...ctx, ...stepDeps(ctx, pq),
-        collect: () => askRendererFor('clarify').collect(panel), submit: (p) => stepPost(ctx.run, p) });
-    }
-  },
+  render: (panel, pq, ctx) => { renderClarifyBody(ctx.run, panel, pq); },
   // `panel` is null only for a caller that has no panel node; r._answers is the
   // no-panel fallback renderClarifyBody keeps writing.
   collect: (panel) => ({
@@ -7324,61 +7049,27 @@ registerAskRenderer('clarify', {
 // Gate and recovery are step cards for every run (shaper-cards D3): their buttons post through stepPost themselves.
 registerAskRenderer('gate', {
   title: () => 'Cycle gate',
-  render: (panel, pq, ctx) => renderGateCard(panel, pq, { ...stepDeps(ctx, pq), ...stopDeps(ctx, pq, panel),
-    wireCopy: gateWireCopy(ctx.run, pq.wireId), tagLevel, submit: (p) => stepPost(ctx.run, p) }),
-  // Slice 8: a Verifier gap answer's 422 names the gap it refuses (shape/gap-question.mjs).
-  setErrors: (panel, errors) => { if (panel && panel.__gaps) panel.__gaps.setErrors(errors); },
+  render: (panel, pq, ctx) => { const d = stepDeps(ctx, pq); renderGateCard(panel, pq, { doc: d.doc, run: d.run, title: gateTitle(d.who), chip: 'Gate',
+    wireCopy: gateWireCopy(ctx.run, pq.wireId), tagLevel, submit: (p) => stepPost(ctx.run, p) }); },
 });
 registerAskRenderer('recovery', {
   title: (pq) => `${(((pq.recovery || {}).cls) || 'recoverable').replace('_', ' ')} error: action needed`,
-  render: (panel, pq, ctx) => renderRecoveryCard(panel, pq, { ...stepDeps(ctx, pq), submit: (p) => stepPost(ctx.run, p) }),
+  render: (panel, pq, ctx) => { const d = stepDeps(ctx, pq); renderRecoveryCard(panel, pq, { doc: d.doc, run: d.run, title: recoveryTitle(d.who), chip: 'Recovery', submit: (p) => stepPost(ctx.run, p) }); },
 });
 registerAskRenderer('workflow', {
   title: (pq) => `Auto proposes a workflow · round ${(pq.workflow && pq.workflow.round) || 1}`,
   count: () => 'workflow',
   render: (panel, pq, ctx) => renderWorkflowBody(ctx.run, panel, pq),
 });
-// Shaper small runs B2: the Start step (the Care ask) of a marked planning run; a 422 paints under the dial.
-registerAskRenderer('care', {
-  title: (pq) => stepTitle(pq),
-  render: (panel, pq, ctx) => {
-    const body = renderCareStart(ctx.doc || document, pq, { ...stepDeps(ctx, pq), ...stepStopDeps(ctx, pq, panel), submit: (p) => stepPost(ctx.run, p) });
-    panel.__care = body;
-    body.render(panel);
-  },
-  collect: (panel) => (panel && panel.__care ? panel.__care.collect() : null),
-  setErrors: (panel, errors) => { if (panel && panel.__care) panel.__care.setErrors(errors); },
-});
-// Shaper small runs C1: the Prototype step; its build follows the design frames this socket hears.
-registerAskRenderer('prototype', {
-  render: (panel, pq, ctx) => {
-    // The Chat run side panel shows the step but none of its buttons: it is answered on the feature card.
-    const readOnly = !!(panel.closest && panel.closest('[data-presentation="panel"]'));
-    // Shaper slice 7 (D12): a marked feature (flag on: its slice info carries `owns`) with no chat is answered on its page.
-    const r = ctx.run;
-    const repaint = () => { if (panel.isConnected && r.pendingQuestion === pq) renderQpanel(r, panel.parentElement); };
-    const home = readOnly && r && r.pipelineId ? stopHomeFor(r.pipelineId, repaint, pq.id) : null;
-    const marked = home && Array.isArray(SLICE_INFO.get(r.pipelineId)?.owns);
-    const answerHref = marked && home.featureId && !home.threadId ? groupHrefOf({ groupKind: 'feature', groupId: home.featureId }) : null;
-    panel.__proto = renderPrototypeBody(panel, pq, { ...stepDeps(ctx, pq), ...stepStopDeps(ctx, pq, panel), readOnly, ...(answerHref ? { answerHref } : {}), confirm: confirmModal, submit: (p) => stepPost(ctx.run, p),
-      reduced: () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches),
-      subscribe: (msg, fn) => { if (state.ws && state.wsReady) state.ws.send(JSON.stringify(msg)); return onPrototypeFrame(fn); } });
-    // A repaint (disposeQpanel) ends the live build's frame subscription and its animation.
-    panel.__dispose = () => { if (panel.__proto) panel.__proto.destroy(); panel.__proto = null; };
-  },
-  setErrors: (panel, errors) => { if (panel && panel.__proto) panel.__proto.setErrors(errors); },
-});
-// Shape it first (S4): registered ungated: the only way to answer a run still held when the gate goes off.
-// title/count fill the hidden .qpanel-head (F28); askHeading is what people read. Kept for completeness.
+// The requirements agreement (a plan ask with attached features), answered through the plan route. A plan ask with no
+// attached part cannot be asked any more (plan 08): its body draws nothing and the panel's generic form answers.
+// title fills the hidden .qpanel-head (F28); askHeading is what people read.
 registerAskRenderer('plan', {
-  title: (pq) => (pq.plan && pq.plan.outline ? `Slices ready for your approval · v${pq.plan.round || 1}` : `Plan ready for your approval · v${(pq.plan && pq.plan.round) || 1}`),
-  count: (pq) => { const c = pq.plan && pq.plan.check; return c && Number.isFinite(c.total) ? `${pq.plan.outline ? 'Outline' : 'Shape'} ${c.passed}/${c.total}` : null; },
-  // Small runs C3 (D11): a marked run's stop on a plan ask is drawn by the gate card, as one question.
-  render: (panel, pq, ctx) => (pq.stop
-    ? renderGateCard(panel, pq, { ...stepDeps(ctx, pq), ...stopDeps(ctx, pq, panel), tagLevel, submit: (p) => stepPost(ctx.run, p) })
-    : pq.plan && pq.plan.outline
-    ? renderOutlineBody(panel, pq, { ...outlineBodyDeps(ctx), ...stepStopDeps(ctx, pq, panel) })
-    : renderPlanBody(panel, pq, { ...planBodyDeps(ctx), ...stepStopDeps(ctx, pq, panel) })),
+  title: () => AGREEMENT_TITLE,
+  render: (panel, pq, ctx) => (pq.plan && pq.plan.attached
+    ? renderAgreementAsk(panel, pq, { doc: ctx.doc || document, run: ctx.run, title: AGREEMENT_TITLE, chip: AGREEMENT_CHIP,
+      submit: (p) => stepPost(ctx.run, p, { plan: true }) })
+    : undefined),
   setErrors: (panel, errors) => { if (panel && panel.__plan) panel.__plan.setErrors(errors); },
 });
 
@@ -7387,150 +7078,10 @@ function stepPost(r, payload, opts = {}) {
   let why = '';
   return postAnswer(r, payload, { ...opts, onFail: (m) => { why = m; } }).then((ok) => (ok ? true : (why || false)));
 }
-/** What every step card gets on top of the host ctx: the document, the run, its title and kind chip. */
+/** What the gate and recovery cards get from the host ctx: the document, the run and the asking step's label. */
 function stepDeps(ctx, pq) {
   const r = ctx.run;
-  const who = pq.nodeId ? nodeLabel(r.stepper, pq.nodeId) : '';
-  return { doc: ctx.doc || document, run: r, title: stepTitle(pq, who), chip: stepChip(pq, r) };
-}
-
-/** Small runs C3 (D12, D13): a stop's extra deps. A stop is answered on every surface: the feature card, the feature
- *  page, the run page and the run side panel (`runPage` there: the head's one-column marker); with the flag off, the run
- *  page and panel (`readOnly`) draw its findings only; with it on, every surface lists them (`findings`). An answer held for another run's turn (the feature view's
- *  `stop.held`, read through the slice info) draws the one answered line. */
-function stopDeps(ctx, pq, panel) {
-  if (!pq || !pq.stop) return {};
-  const r = ctx.run;
-  const small = flagOn('shaperSmallRuns');
-  const runScreen = !!(panel.closest && panel.closest('[data-presentation="panel"], #run-detail'));
-  const repaint = () => { if (panel.isConnected && r.pendingQuestion === pq) renderQpanel(r, panel.parentElement); };
-  const info = r && r.pipelineId ? sliceInfoFor(r.pipelineId, repaint) : null;
-  const held = info && info.stop && info.stop.held ? { value: info.stop.value } : null;
-  const pick = typeof panel.__stopPick === 'string' ? panel.__stopPick : null;   // the person's pick across a repaint
-  if (small) panel.__stopRepaint = repaint; else delete panel.__stopRepaint;      // run 7: the lead's wording lands later
-  return { readOnly: !small && runScreen, describe: small, plain: small && stopLead.plain(), runTitle: (r && r.title) || '', ...(small && runScreen ? { runPage: true } : {}), ...(small ? { findings: true } : {}), ...(held ? { held } : {}), ...(pick ? { pick } : {}),
-    ...(small && info?.stop?.refused ? { refused: info.stop.refused } : {}) };   // slice 3 (D11): why a held answer was not sent
-}
-
-/** Slice 9 (D7): a marked run's Start, Requirements, Prototype and Split steps draw the shared stop anatomy with the
- *  flag on. Only the Prototype's remark stop has two wordings, so only it repaints when the lead's wording lands. */
-function stepStopDeps(ctx, pq, panel) {
-  const r = ctx.run;
-  const on = flagOn('shaperSmallRuns') && smallRunsAsk(pq);
-  if (on && pq.kind === 'prototype' && pq.prototype?.moment === 'remark') panel.__stopRepaint = () => { if (panel.isConnected && r.pendingQuestion === pq) renderQpanel(r, panel.parentElement); };
-  else delete panel.__stopRepaint;
-  return on ? { describe: true, plain: stopLead.plain() } : {};
-}
-
-/** Run 7: the one lead the stop cards word themselves for; a change of wording repaints every open stop once. */
-const stopLead = createStopLead({ onChange: repaintOpenStops });
-if (flagOn('shaperSmallRuns')) void stopLead.refresh();
-onFlagChange('shaperSmallRuns', (on) => { if (on) void stopLead.refresh(); });
-function repaintOpenStops() {
-  for (const panel of document.querySelectorAll('.qpanel')) {
-    if (!panel.isConnected || typeof panel.__stopRepaint !== 'function') continue;
-    if (panel.__stopBusy) panel.__stopStale = true; else panel.__stopRepaint();   // a busy panel repaints when its post settles
-  }
-  repaintStopHosts();   // slice 8: the feature controls' held and stopped stops, and a failed line's stop
-  scheduleRunsPaint();  // slice 11: the Runs list's next step lines read the same wording
-  if (flagOn('shaperSmallRuns')) rdRepaintOpen();   // slice 8 (D8): the open run page's head words a held answer in the same wording
-}
-
-/** A stop's held state as read from its slice info (and, slice 3, a refused held answer's reason): '' when neither. */
-const heldSigOf = (info) => (info && info.stop && info.stop.held ? `held:${info.stop.value}`
-  : info && info.stop && info.stop.refused ? `refused:${info.stop.refused}` : '');
-
-/** The open stops of feature `featureId` (or whose slice is not known yet), each with its held state now. */
-function openStopsHeld(featureId) {
-  const out = [];
-  for (const r of runs.values()) {
-    const pq = r && r.pendingQuestion;
-    if (!pq || !pq.stop || !r.pipelineId) continue;
-    const info = SLICE_INFO.get(r.pipelineId);
-    if (info && info.featureId !== featureId) continue;
-    out.push({ r, pq, sig: heldSigOf(info) });
-  }
-  return out;
-}
-
-/** Slice 8 (d8-9): the open run page's (live, or saved detail) Resume repaint when its pipeline is a slice of feature
- *  `featureId`, read from the cached slice info before a shape-feature frame clears it. → a function that repaints. */
-function openResumesOf(featureId) {
-  const out = [];
-  const ofFeature = (pid) => !!pid && SLICE_INFO.get(pid)?.featureId === featureId;
-  const screen = runDetailState.screen;
-  const live = screen ? runs.get(runDetailState.runId) : null;
-  if (live && ofFeature(live.pipelineId)) {
-    out.push(() => { const cur = runDetailState.screen === screen ? runs.get(runDetailState.runId) : null; if (cur) paintRdHeader(screen, cur); });
-  }
-  const h = histDetailState;
-  if (h && h.screen && h.screen.isConnected && h.record && h.data && ofFeature(h.record.id)) {
-    out.push(() => { if (histDetailState === h) paintHdLive(h.screen, h.record, h.data); });
-  }
-  return () => { for (const fn of out) { try { fn(); } catch { /* a relabel only */ } } };
-}
-
-/** Re-read each stop's slice and repaint its panels only when the held state changed (fit: a repaint must not drop
- *  the person's pick or focus). */
-function repaintHeldStops(featureId, before) {
-  for (const { r, pq, sig } of before) {
-    sliceInfoFor(r.pipelineId, (info) => {
-      if (info.featureId !== featureId || heldSigOf(info) === sig || r.pendingQuestion !== pq) return;
-      for (const panel of qpanelsFor(r)) repaintStopPanel(r, panel);
-    });
-  }
-}
-
-/** Rebuild a stop's panel, carrying the person's pick (as the preset) and the focused tile or primary across it. */
-function repaintStopPanel(r, panel) {
-  const sel = panel.querySelector('.qopt.sel');
-  const a = document.activeElement;
-  const had = a && a !== document.body && panel.contains(a)
-    ? (a.matches?.('.qopt') ? { tile: a.dataset.value } : a.matches?.('[data-qpanel-submit]') ? { go: true } : null) : null;
-  panel.__stopPick = sel && !sel.dataset.preset ? sel.dataset.value : null;
-  try { renderQpanel(r, panel.parentElement); } finally { delete panel.__stopPick; }
-  const screen = panel.closest('[data-presentation="panel"], #run-detail');
-  if (screen) {
-    paintShaperWait(screen, r);   // slice 8: a held answer lifts the Shaper wait fold, a refused one brings it back
-    paintRdCards(screen, r, rdPageModel(r));   // and the Now card reads a held answer as parked, a refused one as asking again
-  }
-  const cur = document.activeElement;
-  if (!had || (cur && cur !== document.body && cur.isConnected)) return;
-  const target = had.tile ? [...panel.querySelectorAll('.qopt')].find((t) => t.dataset.value === had.tile) : panel.querySelector('[data-qpanel-submit]');
-  (target || panel.querySelector('[data-qpanel-submit]'))?.focus();
-}
-
-/** The outline body's deps: the plan body's posting rule (the gate read at post time, S4) and its confirm dialog. */
-function outlineBodyDeps(ctx) {
-  const r = ctx.run;
-  return { ...stepDeps(ctx, r.pendingQuestion), extras: true, confirm: confirmModal,
-    submit: (payload) => stepPost(r, payload, { plan: true }) };
-}
-
-function planBodyDeps(ctx) {
-  const r = ctx.run;
-  const extras = true;
-  const runUrl = (tail) => `/api/runs/${encodeURIComponent(r.runId)}${tail}`;
-  return {
-    ...stepDeps(ctx, r.pendingQuestion), extras,
-    fetchPlan: (round) => (extras
-      ? fetch(runUrl(`/plan${round ? `?round=${encodeURIComponent(round)}` : ''}`)).then((res) => (res.ok ? res.json() : null)).catch(() => null)
-      : Promise.resolve(null)),
-    markdown: { ensure: bindMarkdownReady, render: (t) => hdMarkdown.render(t) },
-    submit: (payload) => stepPost(r, payload, { plan: true }),
-    openFull: () => {
-      // openRunArtifactPopup rejects only a falsy artifact; {relPath:''} would open an empty viewer.
-      const file = r.pendingQuestion && r.pendingQuestion.plan ? r.pendingQuestion.plan.file : '';
-      if (file) openRunArtifactPopup({ pipelineId: r.pipelineId || null, runId: r.runId }, { relPath: file, kind: 'plan' });
-    },
-    // makeRun defaults a missing title to '(untitled)': never prefill that string.
-    openInNewRun: (text) => openNewPipeline({ ...(isNoProjectRun(r) ? { target: 'none' } : { target: 'project', projectDir: r.projectDir }), workflowId: 'wf_auto',
-      promptMarkdown: text, title: r.title && r.title !== '(untitled)' ? r.title : '' }),
-    savePlan: (overwrite) => fetch(runUrl('/plan/save'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ overwrite }) }).then(async (res) => ({ status: res.status, body: await safeJson(res) }))
-      .catch(() => null),
-    confirm: (opts) => confirmModal(opts),
-  };
+  return { doc: ctx.doc || document, run: r, who: pq.nodeId ? nodeLabel(r.stepper, pq.nodeId) : '' };
 }
 
 // Gather the answer from the panel that was submitted and POST it. The shape is
@@ -7564,7 +7115,7 @@ async function postAnswer(r, payload, { plan = false, onFail = null } = {}) {
   const id = r.pendingQuestion.id;
   const runId = r.runId;
   // The named receipt (shaper-cards D5), BEFORE the POST: the server broadcasts question-resolved before its 200.
-  noteAnswer(runId, r.pendingQuestion, payload, { shaping: isShapingRun(r) });
+  noteAnswer(runId, r.pendingQuestion, payload);
 
   setPanelBusy(r, true);
   r._answering = true;
@@ -7699,8 +7250,6 @@ function finishRun(r, status, frame) {
   if (r._finished) return;
   r._finished = true;
   r._finishedAs = status;   // onDone re-arms a run that finished as paused (it is stopped later)
-  const finishedRun = ownFinishedRun(r, status, frame, viewer);   // the run-finished message (worca-level/notices.mjs)
-  if (finishedRun) worca.queueRunFinished(finishedRun);
   scheduleOnboardingRefresh();
   r._decorSeq = (r._decorSeq || 0) + 1;   // isLive(r) reads _finished/status/pendingQuestion
   applyServerStatus(r, status);
@@ -7741,7 +7290,7 @@ function finishRun(r, status, frame) {
   // is looking at it, force-refetch so the just-finished pipeline surfaces with no
   // stale-cache flash (and re-triggers Phase-2 PR enrichment). A paused run's History
   // row is deduped behind its live row, so refreshing is still correct.
-  if (inRunsView() || crpShowsRun()) loadHistoryView({ force: true });   // Chat P4: the run panel hands off to this row
+  if (inRunsView()) loadHistoryView({ force: true });
 
   // Evict heavy fields ONLY for non-lingerers AND non-paused; lingerers + paused
   // keep their logLines so the open page and Resume have the log context.
@@ -7779,20 +7328,51 @@ function onDone(r, msg) {
   refreshBudget();
 }
 
-function onError(r) {
+function onError(r, msg) {
+  // Chat flow C7: why it failed, as the server keeps it (the first line, at most 200 characters).
+  const why = msg && msg.message != null ? String(msg.message).split('\n')[0].slice(0, 200) : '';
+  if (why) r.error = why;
   finishRun(r, 'error');
 }
 
 // ---------------------------------------------------------------------------
 // Form: source toggle, file loading
 // ---------------------------------------------------------------------------
+// The Plan source (plan 03 C11, docs/runs.md "Build from a plan"): where the plan is, and the request beside it.
+const planPane = createPlanPane(document, { fetchJson: (u) => fetch(u).then((r) => (r.ok ? r.json() : null)) });
+if (el.planPane) el.planPane.appendChild(planPane.el);
+const planRequestEl = planPane.el.querySelector('[data-plan-request]');
+
+/** The workflow refusal while the Plan source is on (workflowPlanRefusal): shown under the picker, and Start is off. */
+let planRefusalGen = 0;
+async function refreshPlanRefusal(workflowId = state.workflowId) {
+  const my = ++planRefusalGen;
+  const src = (el.sourceRadios.find((r) => r.checked) || {}).value || 'prompt';
+  let reason = '';
+  if (src === 'plan' && !state.activePluginSource) {
+    const id = workflowId || 'wf_default';
+    // Auto has no row to fetch; its stub carries `auto`. A workflow that cannot be read is left to the server's check.
+    const tpl = id === AUTO_WORKFLOW_ID ? AUTO_WORKFLOW : (await getWorkflowApi(id)) || (id === 'wf_default' ? DEFAULT_WF_TOPOLOGY : null);
+    if (my !== planRefusalGen) return;
+    reason = tpl ? workflowPlanRefusal(tpl) || '' : '';
+  }
+  state.planRefusal = reason;
+  if (el.planWorkflowNote) {
+    el.planWorkflowNote.textContent = reason;
+    el.planWorkflowNote.hidden = !reason;
+  }
+  applyBudgetToNewView();
+}
+
 function syncSourceToggle() {
   const val = (el.sourceRadios.find((r) => r.checked) || {}).value || 'prompt';
   const plugin = !!state.activePluginSource;
   el.promptPane.classList.toggle('hidden', plugin || val !== 'prompt');
   el.markdownPane.classList.toggle('hidden', plugin || val !== 'markdown');
+  if (el.planPane) el.planPane.classList.toggle('hidden', plugin || val !== 'plan');
   if (el.pluginSourcePane) el.pluginSourcePane.classList.toggle('hidden', !plugin);
   refreshMentionHighlights();
+  void refreshPlanRefusal();
 }
 el.sourceRadios.forEach((r) => r.addEventListener('change', syncSourceToggle));
 
@@ -8154,14 +7734,6 @@ el.mdFile.addEventListener('change', async () => {
   }
 });
 
-// Shape it first's New run link (§3.6): the Markdown goes to the Chat home with Shaper armed.
-document.getElementById('shapeChatLinkBtn')?.addEventListener('click', () => {
-  pendingShapeEntry = { text: el.promptMarkdown ? el.promptMarkdown.value.trim() : '' };
-  // The link lives on #new, and enterChatView swaps #chat/new to #chat at once, so the address is never already
-  // #chat/new here: this always fires a hashchange. Home: `head` is set, so no last-chat pick.
-  location.hash = 'chat/new';
-});
-
 // Selected extra files live in this array, not in the <input>: a FileList is
 // read-only, and both per-file removal and re-picking the same file after a
 // removal need mutable state. The input is only the OS picker trigger.
@@ -8225,11 +7797,13 @@ function snapshotTask() {
     source: (el.sourceRadios.find((r) => r.checked) || {}).value || 'prompt',
     title: el.title.value, prompt: el.prompt.value, markdown: el.promptMarkdown.value,
     mdFileName: el.mdFileName.textContent, extras: [...extrasFiles],
+    plan: planPane.value(), planRequest: planRequestEl.value,
     // Run on the source branch goes with the task: a cleared form never silently commits the next run onto its source.
     sameAsSource: !!el.sameAsSource?.checked,
   };
 }
 const sameTask = (a, b) => a.title === b.title && a.prompt === b.prompt && a.markdown === b.markdown
+  && JSON.stringify(a.plan || null) === JSON.stringify(b.plan || null) && (a.planRequest || '') === (b.planRequest || '')
   && a.extras.length === b.extras.length && a.extras.every((f, i) => f === b.extras[i]);
 function setTask(t) {
   el.title.value = t.title;
@@ -8237,6 +7811,8 @@ function setTask(t) {
   el.promptMarkdown.value = t.markdown;
   el.mdFileName.textContent = t.mdFileName;
   el.mdFile.value = '';
+  planPane.set(t.plan || null);
+  planRequestEl.value = t.planRequest || '';
   extrasFiles = [...t.extras];
   renderExtrasPills();
   if (el.sameAsSource && el.sameAsSource.checked !== !!t.sameAsSource) { el.sameAsSource.checked = !!t.sameAsSource; paintSameAsSource(); }
@@ -8266,11 +7842,11 @@ el.reuseTaskBtn.addEventListener('click', () => {
   if (!t) return;
   lastTask = null;
   el.reuseTask.hidden = true;
-  if (t.source === 'prompt' || t.source === 'markdown') $(`#source-seg button[data-src="${t.source}"]`)?.click();
+  if (t.source === 'prompt' || t.source === 'markdown' || t.source === 'plan') $(`#source-seg button[data-src="${t.source}"]`)?.click();
   setTask(t);
 });
 // Typing a new task retires the offer, so Reuse can never overwrite it.
-for (const f of [el.title, el.prompt, el.promptMarkdown]) f.addEventListener('input', () => { el.reuseTask.hidden = true; });
+for (const f of [el.title, el.prompt, el.promptMarkdown, planPane.el]) f.addEventListener('input', () => { el.reuseTask.hidden = true; });
 
 // ---------------------------------------------------------------------------
 // @-mention autocomplete: typing "@" in a prompt textarea pops up the attached
@@ -12394,6 +11970,9 @@ async function duplicateAgentCard(a) {
   const { key, origin, agentFile, agentPath, descriptionDerived, ...rest } = full.meta || {};
   const meta = { ...rest, displayName: `${full.meta.displayName || a.key} (copy)` };
   if (descriptionDerived) meta.description = '';
+  // A legacy or hand-edited icon is coerced, never refused: Duplicate is not a place a person picked it.
+  meta.icon = coerceAgentIcon(rest.icon);
+  if (!meta.icon) delete meta.icon;
   try {
     const res = await fetch('/api/agents', {
       method: 'POST',
@@ -12452,7 +12031,7 @@ const PORT_OWN_KEYS = ['id', 'type', 'required', 'loop', 'expands', 'as', 'direc
  * worca's field survives an edit by an older one.
  */
 const AGENT_OWN_KEYS = [
-  'key', 'displayName', 'description', 'color', 'runnerType', 'order', 'domain', 'scope', 'icon',
+  'key', 'displayName', 'description', 'color', 'runnerType', 'order', 'domain', 'scope', 'icon', 'iconImage',
   'fanOut', 'asksQuestions', 'questionsLocked', 'questionsDefault', 'inputs', 'outputs', 'verdict',
   'sideEffect', 'mockRole', 'wantsRequest', 'workspaceFanOut', 'workspaceStrategy',
   'workspaceVariantOf', 'placeable', 'requiresSkills', 'promptHints', 'metaVersion', 'ask',
@@ -12818,6 +12397,9 @@ function disposeAgentForm(root) {
     try { row.__editor?.destroy(); } catch { /* already gone */ }
     try { row.__preview?.dispose(); } catch { /* Task 7; absent until then */ }
   }
+  for (const el of root.querySelectorAll('.aip-root')) {
+    try { el.__picker?.destroy(); } catch { /* already gone */ }
+  }
 }
 
 /** One ports section (head + list + the section-level hint). */
@@ -12984,12 +12566,20 @@ function agentFormRender(host, meta, opts = {}) {
       placeholder: 'required for verifiers, e.g. review-cycle{cycle}.json',
     })),
   );
+  const iconPicker = createAgentIconPicker({
+    doc: document,
+    value: { icon: m.icon || '', iconImage: m.iconImage || '' },
+    getColor: () => m.color || 'amber',
+    agents: state.agentsList,
+    fetchImpl: (...a) => fetch(...a),
+    confirm: confirmModal,
+  });
   const row3 = document.createElement('div');
   row3.className = 'row-3';
   row3.append(
     fmField('Domain', fmInput('agent-f-domain', m.domain || '', { placeholder: 'general' })),
     fmField('Scope', fmSelect('agent-f-scope', AGENT_SCOPES, m.scope || 'project')),
-    fmField('Icon (SVG path)', fmInput('agent-f-icon', m.icon || '', { placeholder: '<path d="…"/>' })),
+    fmField('Icon', iconPicker.el, 'agent-icon-field'),
   );
   frag.append(row1, row2, row3, fmHint('pf-hint-agent'));
   frag.append(buildPortsSection('in', m.inputs), buildPortsSection('out', m.outputs));
@@ -13115,7 +12705,12 @@ function bindAgentForm(host) {
     }
   });
   // One handler for every field: the hint set is a pure function of the form.
-  host.addEventListener('change', () => refreshAgentForm(host));
+  host.addEventListener('change', (ev) => {
+    if (ev.target && ev.target.matches && ev.target.matches('.agent-f-color')) {
+      for (const p of host.querySelectorAll('.aip-root')) p.__picker?.setColor(ev.target.value);
+    }
+    refreshAgentForm(host);
+  });
   // `change` on a text input only fires on blur; the id/filename/verdict hints
   // must track typing, so mirror it on input.
   host.addEventListener('input', (ev) => {
@@ -13194,6 +12789,8 @@ function agentFormRead(host) {
   if (val('agent-f-scope') === 'workspace-only') meta.scope = 'workspace-only';
   const icon = val('agent-f-icon').trim();
   if (icon) meta.icon = icon;
+  const iconImage = val('agent-f-iconimage').trim();
+  if (iconImage) meta.iconImage = iconImage;
   const sideEffect = val('agent-f-sideeffect');
   if (sideEffect) meta.sideEffect = sideEffect;
   const mockRole = val('agent-f-mockrole');
@@ -13267,7 +12864,7 @@ async function openAgentSheet(key, { edit = false } = {}) {
  *  form row Save would refuse included — against what openAgentEdit painted. A hidden pane (never opened, Cancelled,
  *  saved) holds none. A form's live preview is not in it: trying the form there changes nothing Save writes. */
 function agentEditSnap(pane) {
-  return JSON.stringify([...pane.querySelectorAll('input, select, textarea')].filter((n) => !n.closest('.afm-preview'))
+  return JSON.stringify([...pane.querySelectorAll('input, select, textarea')].filter((n) => !n.closest('.afm-preview') && !n.closest('.aip-transient'))
     .map((n) => (n.type === 'checkbox' ? n.checked : n.value)));
 }
 function agentEditDirty(pane) {
@@ -13304,10 +12901,15 @@ async function openAgentEdit(card, a) {
 
 // #555: Save shows busy → "Saved"; a client rule is a field error on the offending input, a
 // server refusal a card alert above the buttons; success closes the pane and raises a toast.
+const ICON_STAGED_MSG = 'Add this icon to the gallery or cancel it before saving.';
 async function saveAgentEdit(card, a, pane) {
   clearFieldErrors(pane);
   cardAlert(pane, null);
   const { problems, problemFields, ...body } = agentFormRead(pane);
+  if (pane.querySelector('.agent-f-iconstaged')?.value === '1') {   // D8: a staged icon is neither saved nor dropped
+    fieldError(pane.querySelector('.aip-root'), ICON_STAGED_MSG, { focus: true });
+    return;
+  }
   // The rules the store cannot see (decisions P20, P21): two rows with one form id, a row with none.
   if (problems.length) {
     problemFields.forEach(([input, rule], i) => fieldError(input, rule, { focus: i === 0 }));
@@ -16434,7 +16036,7 @@ async function enterAgentWizard({ draft = null } = {}) {
 
 /** The chat's agent card → Edit…: the wizard's review step with the draft (#workflows/agents/new, so Back works). */
 async function openAgentDraft(draft) {
-  wfvPendingDraft.agent = draft;
+  wfvPendingDraft.agent = draft && draft.meta ? { ...draft, meta: coerceDraftIcon(draft.meta) } : draft;
   if (location.hash.slice(1) === 'workflows/agents/new') await routeWorkflows('agents/new');
   else location.hash = 'workflows/agents/new';
 }
@@ -16554,6 +16156,10 @@ async function saveGeneratedAgent() {
   // derived key left the card offering to save, and to place, the unedited draft as a second agent).
   if (state.agentWizard.chatKey) meta.key = state.agentWizard.chatKey;
   else delete meta.key;
+  if (root.querySelector('.agent-f-iconstaged')?.value === '1') {   // D8: no fieldError surface here (m2)
+    if (el.agwMsg) { el.agwMsg.textContent = ICON_STAGED_MSG; el.agwMsg.className = 'form-msg err'; }
+    return;
+  }
   if (problems.length) {   // decision P20: two rows with one form id never reach the store
     if (el.agwMsg) { el.agwMsg.textContent = problems.join(' · '); el.agwMsg.className = 'form-msg err'; }
     return;
@@ -16758,10 +16364,9 @@ el.form.addEventListener('submit', async (e) => {
   if (isDefragRun) {
     // A defragment run needs no task text: synthesise the same brief and title the API wrapper
     // sends, whatever the shared source switch says (the markdown / plugin panes are skipped).
-    const pn = selectedProjectName();
-    body.prompt = promptText || (state.memoryScope === 'project'
-      ? `Defragment the memory of project ${pn}.` : 'Defragment global memory.');
-    if (!title) body.title = state.memoryScope === 'project' ? `Memory defragment: ${pn}` : 'Memory defragment (global)';
+    const { prompt: dp, title: dt } = defragRunText(state.memoryScope, selectedProjectName());
+    body.prompt = promptText || dp;
+    if (!title) body.title = dt;
   } else if (psrc) {
     const picked = collectSourcePane(el.pluginSourcePane);
     if (picked.error) return cardAlert(newFormCard(), { title: 'Run not started', detail: picked.error });
@@ -16776,13 +16381,23 @@ el.form.addEventListener('submit', async (e) => {
   } else if (source === 'markdown') {
     if (!mdText && !attachedItems.length) return fieldError(el.promptMarkdown, 'Provide markdown text or load a .md file.');
     if (mdText) body.promptMarkdown = mdText;
+  } else if (source === 'plan') {
+    // A sibling of the prompt and markdown branches: the plan, and the request beside it as the prompt (C11).
+    const planError = planPane.error() || state.planRefusal;
+    if (planError) return cardAlert(newFormCard(), { title: 'Run not started', detail: planError });
+    body.plan = planPane.value();
+    const request = planPane.request();
+    if (request) body.prompt = request;
   } else {
     if (!promptText && !attachedItems.length) return fieldError(el.prompt, 'Provide a prompt describing the task.');
     if (promptText) body.prompt = promptText;
   }
   if (attachedItems.length) {
     body.requirements = attachedItems.map((i) => ({ seq: i.seq }));
-    if (!title) body.title = suggestTitle(attachedItems);
+    // Beside a plan the plan's title stands (D9): no title is suggested from the requirements.
+    if (!body.plan) {
+      if (!title) body.title = suggestTitle(attachedItems);
+    }
   }
 
   // A time picked earlier (Schedule… in the split menu, Schedules › Schedule a run, Change…)
@@ -16817,6 +16432,15 @@ el.form.addEventListener('submit', async (e) => {
   }
   const rerunHeld = state.rerun;   // the form this Start came from: a reply may land after another Rerun opened
   if (rerunHeld && rerunHeld.runId) body.rerunOf = rerunHeld.runId;
+  // 05-6: a form a chat card's Advanced filled starts that card; the server flips it as for the card's own Start. The
+  // Runs in pick is named even at the default: with no execEnv key the server would take the card's.
+  const askHeld = state.askLink;
+  if (askHeld) {
+    body.askThreadId = askHeld.threadId;
+    body.askCardId = askHeld.cardId;
+    if (!('execEnv' in body)) body.execEnv = state.execEnv || runExecEnvDefault();
+  }
+  const dropAskLink = () => { if (askHeld && state.askLink === askHeld) state.askLink = null; };
 
   // #555: withButton owns #start-btn from here, and reads undefined as success, so every exit
   // returns an explicit { ok }. A failed or cancelled start never shows "Started".
@@ -16930,6 +16554,11 @@ el.form.addEventListener('submit', async (e) => {
       if (!res.ok && data && (data.code === 'FOLDER_TOO_BIG' || data.code === 'FOLDER_IS_WORCA_HOME')) { startSubmitInFlight = false; fieldError(target === 'workspace' ? el.workspaceSelect : el.projectSelect, data.error || 'This folder is too big to copy.'); return { ok: false }; }   // P5: a workspace's Folder member — the project select is hidden then
       if (!res.ok || !data.runId) {
         startSubmitInFlight = false;
+        // The card was answered elsewhere (started, scheduled, declined): keep the form, drop only the link.
+        if (res.status === 409 && askHeld && /^card is /.test(String((data && data.error) || ''))) {
+          dropAskLink();
+          return notStarted('This run is no longer linked to the proposal in Chat: it was answered there meanwhile. Press Start again to start it on its own.');
+        }
         // The alert title already says "Run not started" / "Not scheduled".
         if (data.error === 'rerun-source-not-found' && rerunHeld && state.rerun === rerunHeld) {
           // The earlier run is gone: keep everything the form holds, drop only the link, so the next Start is a plain new run.
@@ -16948,12 +16577,13 @@ el.form.addEventListener('submit', async (e) => {
         showEngineRefusal(null);
         clearTask(submittedTask);
         clearRerun();
+        dropAskLink();
         if (attachedItems.length) newRunAttachStore.clear();   // the server accepted the run: the features it took are spent
         applyPresetSwitches();   // clearTask unchecks Run on the source branch (#688); a preset keeps its own
         // Keep the warn tone when the server attached a budget warning. The Schedules page already
         // shows the ticket, so the toast needs no Open action.
         notify({ tone: data.budgetWarning ? 'warn' : 'ok', title: 'Scheduled', detail: data.budgetWarning ? `${line} · ${data.budgetWarning}` : line });
-        location.hash = picked && picked.repeat ? 'schedules/repeating' : 'schedules/once';   // a hash route: Back and reload keep the tab
+        location.hash = scheduleHref(data.scheduleId ? { scheduleId: data.scheduleId } : { ticketId: data.runId });   // lands on its row, opened
         return { ok: true };
       }
 
@@ -16968,6 +16598,7 @@ el.form.addEventListener('submit', async (e) => {
       showEngineRefusal(null);
       clearTask(submittedTask);
       clearRerun();
+      dropAskLink();
       if (attachedItems.length) newRunAttachStore.clear();   // the server accepted the run: the features it took are spent
       applyPresetSwitches();
       // D6: the user is on the run's page now, so the result is a toast, not a #form-msg line.
@@ -16993,7 +16624,7 @@ el.form.addEventListener('submit', async (e) => {
       return notStarted(`Error: ${err.message}`);
     }
   }, { busy: scheduling ? 'Scheduling…' : 'Starting…', done: scheduling ? 'Scheduled' : 'Started',
-    idleDisabled: () => !!budgetState.budget?.blocked || startSubmitInFlight || !!runTagGate() || !!presetBlockReason() });
+    idleDisabled: () => !!budgetState.budget?.blocked || startSubmitInFlight || !!runTagGate() || !!presetBlockReason() || !!state.planRefusal });
 });
 
 // #555: card alerts for New pipeline go into #run-form, directly above its own action row
@@ -17002,20 +16633,25 @@ el.form.addEventListener('submit', async (e) => {
 // the hidden inline add-project panel's .add-project-actions.
 function newFormCard() { return el.form; }
 
-// The split Start button's menu. "Schedule…" is a MODE, not a submit: it opens the sheet at
-// once, before any prompt is typed, exactly like Schedules › Schedule a run (#new/schedule).
-// A time picked before the task waits on the form; Change… on the line re-opens the sheet.
-// The sheet's answer waits on the
-// form ({scheduledFor}|{repeat}, ifMissed, graceMin) and Start run reads as Schedule until it
-// is used or dropped. Never persisted: a reload is a plain form.
+// The split Start button's menu. "Schedule…" is a MODE, not a submit: it opens the New schedule
+// dialog in its `when` mode at once, before any prompt is typed. A time picked before the task
+// waits on the form; Change… on the line re-opens the dialog. The dialog's answer waits on the
+// form ({scheduledFor}|{repeat}|{after}, ifMissed, graceMin) and Start run reads as Schedule until
+// it is used or dropped. Never persisted: a reload is a plain form.
 let pendingSchedule = null;
-const newScheduleSheetOpts = (runTitle = '') => ({
-  mode: 'create', runTitle, defaults: schedulesView.defaults, candidates: fetchAfterCandidates,
-  confirmLabel: 'Set time',   // the form's Schedule button schedules; this one only sets the time
+/** The New run form's target as the dialog's After a run options read it: its workspace, else its project. */
+const formScheduleTarget = () => (state.runTarget === 'workspace'
+  ? { kind: 'workspace', workspaceId: state.selectedWorkspaceId || '' }
+  : { kind: 'project', projectDir: selectedProjectPath() });
+/** The `when` dialog for the New run form (Schedule…, Change…): no task step, the form holds the task. No `gitOn`: the
+ *  form's own source branch picker already offers the branch of the run before it (PREVIOUS_BRANCH). */
+const newScheduleDialogOpts = () => ({
+  mode: 'when',   // confirms as Set time: the form's Schedule button schedules
+  loadOptions: () => fetchAfterOptions(formScheduleTarget()),
   warning: 'A scheduled run is unattended. If this workflow asks questions, the run waits for your answer. Chat notifications can reach you.',
   sync: scheduleSyncOpt(),
 });
-/** The sheet's opt-in Sync block (#527, D16): form state, not server defaults. A scheduled run
+/** The dialog's opt-in Sync block (#527, D16): form state, not server defaults. A scheduled run
  *  cannot ask, so the project's 'ask' reads as 'origin' (D2); workspace = each member's own. */
 function scheduleSyncOpt() {
   const od = state.sync.block?.settings?.onDiverged;
@@ -17027,17 +16663,19 @@ function scheduleSyncOpt() {
     onDiverged: state.runTarget === 'workspace' ? null : projectOnDiverged,
   };
 }
-const pendingScheduleInitial = () => (pendingSchedule
+/** What the dialog starts with for the pick waiting on the form. */
+const scheduleInitialOf = (p) => (p
   ? {
-    ...(pendingSchedule.after
-      ? { after: pendingSchedule.after, afterPolicy: pendingSchedule.afterPolicy }
-      : pendingSchedule.repeat
-        ? { rule: pendingSchedule.repeat.rule, overlap: pendingSchedule.repeat.overlap, maxFailures: pendingSchedule.repeat.maxFailures, ifMissed: pendingSchedule.ifMissed, graceMin: pendingSchedule.graceMin }
-        : { scheduledFor: pendingSchedule.scheduledFor, ifMissed: pendingSchedule.ifMissed, graceMin: pendingSchedule.graceMin }),
+    ...(p.after
+      ? { after: p.after, afterPolicy: p.afterPolicy }
+      : p.repeat
+        ? { rule: p.repeat.rule, overlap: p.repeat.overlap, maxFailures: p.repeat.maxFailures, ifMissed: p.ifMissed, graceMin: p.graceMin }
+        : { scheduledFor: p.scheduledFor, ifMissed: p.ifMissed, graceMin: p.graceMin }),
     // #527: reopening shows the previous Sync choice rather than the form's switch.
-    ...(pendingSchedule.sync ? { sync: pendingSchedule.sync } : {}),
+    ...(p.sync ? { sync: p.sync } : {}),
   }
   : {});
+const pendingScheduleInitial = () => scheduleInitialOf(pendingSchedule);
 /** The schedule line the form and the toast share: "Starts Tue, 02:00", the rule in words, or the predecessor. */
 function scheduleWhenText(pick) {
   if (pick.after) return `Starts when ‘${pick.after.title || 'the run before it'}’ finishes`;
@@ -17070,21 +16708,82 @@ function setPendingSchedule(pick) {
   if (el.wsSourcePrevious) delete el.wsSourcePrevious.dataset.off;   // a NEW pick starts with the switch ON
   syncPreviousBranchEverywhere();
 }
-/** Schedules › Schedule a run (#new/schedule): pick the time first, then describe the task. */
+/** New run's Schedule… and Change…: the `when` dialog seeded with the pick waiting on the form; only a set time waits
+ *  on the form, so Cancel leaves it as it was. The form's target never changes here. A second press while the defaults
+ *  are read owns the dialog: the first one opens nothing (else its dialog, closed by the second, focuses the form). */
+let scheduleForNewSeq = 0;
 async function openScheduleForNew() {
-  if (state.runTarget === 'none') setRunTarget('project', { persist: false });   // P3 (L7): a run without a project cannot be scheduled; the stored choice stays
+  const my = ++scheduleForNewSeq;
   const el0 = el.prompt;
-  const titleEl = document.getElementById('title');
-  const runTitle = titleEl && typeof titleEl.value === 'string' ? titleEl.value.trim() : '';
   const view = document.querySelector('.view[data-view="new"]');
   try {
-    const picked = await openScheduleSheet({ ...newScheduleSheetOpts(runTitle), initial: pendingScheduleInitial() });
-    if (picked) setPendingSchedule(picked);
+    const opts = { ...newScheduleDialogOpts(), defaults: await newScheduleDefaults() };
+    if (my !== scheduleForNewSeq) return;     // a newer press owns the dialog
+    if (currentShownView !== 'new') return;   // left New run while the defaults were read
+    // The options the dialog listed: a run picked from them carries whether its branch is gone (a form hint).
+    let listed = [];
+    const loadOptions = async () => { listed = await opts.loadOptions(); return listed; };
+    const picked = await openScheduleDialog({ ...opts, loadOptions, initial: pendingScheduleInitial() });
+    if (picked) {
+      if (picked.after) {
+        const same = (o) => o && o.kind === picked.after.kind && o.id === picked.after.id;
+        const was = pendingSchedule && same(pendingSchedule.after) ? pendingSchedule.after : null;
+        const opt = listed.find(same);
+        picked.after = { ...picked.after, branchGone: !!(opt ? opt.branchGone : was?.branchGone) };
+      }
+      setPendingSchedule(picked);
+    }
   } finally {
     view?.classList.remove('sched-first');
   }
   try { el0?.focus(); } catch { /* jsdom */ }
 }
+/** A Schedules page change: the PATCH, the toast ('Schedule changed', or the server's reason), then the page reloads. */
+async function patchSchedule(id, body) {
+  try {
+    await sendJson('PATCH', `/api/schedules/${id}`, body);
+    notify({ tone: 'ok', ...splitMessage('Schedule changed') });
+  } catch (err) { notify({ tone: 'err', ...splitMessage(err.message) }); }
+  await schedulesView.load();
+}
+/** The Schedules page's series Edit: the dialog in edit mode, seeded with every stored run rule (a seed with less would
+ *  PATCH defaults over them). Its Save PATCHes the rule and its run rules; a refusal stays in the dialog. */
+async function editSeries(s) {
+  const res = await openScheduleDialog({
+    mode: 'edit', task: s.title || 'Untitled run', targetLabel: projectLabel(s),
+    initial: { rule: s.rule, overlap: s.overlap, maxFailures: s.maxFailures, ifMissed: s.ifMissed, graceMin: s.graceMin, runsCount: s.runsCount },
+    defaults: schedulesView.defaults,
+    submit: async (r) => {
+      try {
+        await sendJson('PATCH', `/api/schedules/${s.id}`, { rule: r.repeat.rule, overlap: r.repeat.overlap, maxFailures: r.repeat.maxFailures, ifMissed: r.ifMissed, graceMin: r.graceMin });
+        return { ok: true };
+      } catch (err) { return { error: err.message }; }
+    },
+  });
+  if (!res) return;
+  notify({ tone: 'ok', ...splitMessage('Schedule changed') });
+  await schedulesView.load();
+}
+/** A ticket's Change time / Change… / Reschedule: the schedule sheet, with the after-candidates of the ticket's
+ *  own target (a chained ticket keeps its After side), then the PATCH. */
+async function changeTicket(t) {
+  const chained = !!t.after;
+  const res = await openScheduleSheet({
+    runTitle: t.title || '', defaults: schedulesView.defaults,
+    initial: chained ? { after: t.after, afterPolicy: t.after.policy } : { scheduledFor: t.runAt, ifMissed: t.ifMissed, graceMin: t.graceMin },
+    candidates: async () => {
+      const r = await fetch(`/api/schedules/after-candidates?${t.workspaceId ? `workspaceId=${encodeURIComponent(t.workspaceId)}` : `projectDir=${encodeURIComponent(t.projectDir || '')}`}`);
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) throw httpError(r, out);
+      return out;
+    },
+  });
+  if (res) await patchSchedule(t.id, res);
+}
+// The Schedules page's "Start from an example": the card's example waits here until the #new/schedule route takes it.
+let pendingScheduleExample = null;
+function openScheduleExample(ex) { pendingScheduleExample = ex; location.hash = 'new/schedule'; }
+function takeScheduleExample() { const ex = pendingScheduleExample; pendingScheduleExample = null; return ex; }
 el.newSchedChange?.addEventListener('click', () => { void openScheduleForNew(); });
 el.newSchedClear?.addEventListener('click', () => setPendingSchedule(null));
 // Run chains: with a predecessor picked, the project-mode Source branch select leads with
@@ -17142,14 +16841,144 @@ const flipWsSourcePrevious = () => {
 el.wsSourcePrevious?.addEventListener('click', flipWsSourcePrevious);
 el.wsSourcePrevious?.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); flipWsSourcePrevious(); } });
 
-async function fetchAfterCandidates() {
-  const q = state.runTarget === 'workspace'
-    ? (state.selectedWorkspaceId ? `workspaceId=${encodeURIComponent(state.selectedWorkspaceId)}` : '')
-    : (selectedProjectPath() ? `projectDir=${encodeURIComponent(selectedProjectPath())}` : '');
-  if (!q) return { runs: [], tickets: [] };
+/** The New schedule dialog's After a run options for a target (`{ kind, projectDir? | workspaceId? }`); none without a
+ *  target. A failed read throws, and the dialog offers Try again. */
+async function fetchAfterOptions(target) {
+  const q = target?.kind === 'workspace'
+    ? (target.workspaceId ? `workspaceId=${encodeURIComponent(target.workspaceId)}` : '')
+    : (target?.projectDir ? `projectDir=${encodeURIComponent(target.projectDir)}` : '');
+  if (!q) return [];
   const res = await fetch(`/api/schedules/after-candidates?${q}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  const data = await safeJson(res);
+  return Array.isArray(data?.options) ? data.options : [];
+}
+
+/** The New schedule dialog's targets: every project, and at Advanced and up every workspace. It starts on the New run
+ *  form's target; with No project, on the last project used (`worca-cc.lastProject` holds its name), else the first.
+ *  The form's own target is never changed. */
+function scheduleTargets() {
+  const targets = (state.projects || []).filter((p) => p && p.path)
+    .map((p) => ({ value: `p:${p.path}`, label: p.name || p.path, kind: 'project', projectDir: p.path, ...(projectKind(p) === 'folder' ? { folder: true } : {}) }));   // a Folder target has no branch to carry
+  if (levelAtLeast('advanced')) {
+    for (const w of state.workspaces || []) if (w && w.id) targets.push({ value: `w:${w.id}`, label: w.name || w.id, kind: 'workspace', workspaceId: w.id, ...(Array.isArray(w.vcs) && w.vcs.length && w.vcs.every((v) => v === 'none') ? { folder: true } : {}) });
+  }
+  const has = (v) => targets.some((t) => t.value === v);
+  let target = '';
+  if (state.runTarget === 'workspace') target = state.selectedWorkspaceId ? `w:${state.selectedWorkspaceId}` : '';
+  else if (state.runTarget === 'project') target = selectedProjectPath() ? `p:${selectedProjectPath()}` : '';
+  if (!has(target)) {
+    const last = localStorage.getItem(LAST_PROJECT_KEY) || '';
+    const byName = last ? (state.projects || []).find((p) => p && p.path && p.name === last) : null;
+    target = byName ? `p:${byName.path}` : (targets.find((t) => t.kind === 'project')?.value || '');
+  }
+  return { targets, target };
+}
+
+/** The dialog's workflows: the New run picker's rows (its Simple filter, its labels; `want` stays listed whatever the
+ *  level) with Auto read as "Auto, Worca picks". Memory defragment carries `memoryScope: true`: the dialog then asks for
+ *  its scope instead of a task and refuses a workspace target. A failed list gives Auto and Default. */
+async function newScheduleWorkflows(target, { want = state.workflowId } = {}) {
+  const workflows = await listWorkflowsApi();
+  const auto = 'Auto, Worca picks';
+  if (workflows === null) return [{ id: AUTO_WORKFLOW_ID, label: auto, disabled: false }, { id: 'wf_default', label: 'Default', disabled: false }];
+  // workspace: false: the dialog's own target select never re-reads this list, so the dialog refuses a workspace itself.
+  return workflowChoices(workflows, { simple: !levelAtLeast('advanced'), want, workspace: false })
+    .map((w) => ({ id: w.id, label: w.id === AUTO_WORKFLOW_ID ? auto : w.label, disabled: w.disabled,
+      ...(w.id === MEMORY_DEFRAG_WORKFLOW_ID ? { memoryScope: true } : {}) }));
+}
+
+/** Post the New schedule dialog's result: the task, the workflow, the target and the When fields, nothing else (the run
+ *  takes the project's settings, as a schedule made from Chat does). A Memory defragment posts its scope with the brief
+ *  and title the Memory page's run uses, and the Normal guardrails. A team cap asks once and posts again, as the form
+ *  does. Answers the dialog's `{ ok: true, answer }` or `{ error }`. */
+async function submitNewSchedule(result) {
+  const { task, target, workflowId, memoryScope, sync: _sync, ...when } = result;
+  let body;
+  if (memoryScope) {
+    const name = (state.projects || []).find((p) => p && p.path === target.projectDir)?.name || target.projectDir;
+    const { prompt, title } = defragRunText(memoryScope, name);
+    body = { prompt, title, workflowId, projectDir: target.projectDir, memoryScope, guardrailsId: 'normal', ...when };
+  } else {
+    body = {
+      prompt: task, workflowId,
+      ...(target.kind === 'workspace' ? { workspaceId: target.workspaceId } : { projectDir: target.projectDir }),
+      ...when,
+    };
+  }
+  // branchGone is a form hint, never part of the wire's { kind, id, title }.
+  if (body.after && 'branchGone' in body.after) { const { branchGone: _bg, ...a } = body.after; body.after = a; }
+  try {
+    const post = (b) => fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+    let res = await post(body);
+    let data = await safeJson(res);
+    if (!res.ok && data && (data.needsPolicyAck || data.code === 'reason_required')) {
+      const choice = await policyRefusalRetry(data, res.status);
+      if (choice) {
+        res = await post({ ...body, pastTeamCap: true, ...(choice.reason ? { policyReason: choice.reason } : {}) });
+        data = await safeJson(res);
+      }
+    }
+    if (res.status === 202 && data && data.runId) {
+      notify({ tone: 'ok', title: 'Scheduled', detail: scheduleWhenText(result) });
+      return { ok: true, answer: data };
+    }
+    return { error: (data && data.error) || 'The schedule could not be saved.' };
+  } catch {
+    return { error: 'Worca could not be reached. Try again.' };
+  }
+}
+
+/** Schedules › New schedule (#new/schedule) and the page's example cards: the New schedule dialog over New run. Schedule
+ *  lands on the new item; Cancel, Close and Escape land on the Schedules page. Leaving New run closes it and stays; a
+ *  newer #new/schedule (a second click) owns the dialog, so the one it replaced lands nowhere. `ex` may also carry
+ *  `workflowId`, `memoryScope` and `target` (a target value, `p:<path>`). `stay`: opened over the page shown now
+ *  (Settings › Memory's Schedule…): Cancel leaves that page as it is. */
+let newScheduleSeq = 0;
+/** The defaults a new schedule inherits (Settings › Runs › Scheduled runs), read from the settings at every open: the
+ *  Schedules page's copy is only as fresh as its last load (a Settings save or another tab changes them). If the read
+ *  fails, that copy, else the built-in ones. */
+async function newScheduleDefaults() {
+  try {
+    const res = await fetch('/api/settings');
+    const d = res.ok ? (await safeJson(res))?.schedule : null;
+    if (d && typeof d === 'object') return { ...schedulesView.defaults, ...d };
+  } catch { /* the built-in defaults */ }
+  return schedulesView.defaults;
+}
+async function openNewScheduleDialog(ex = null, { stay = false } = {}) {
+  const my = ++newScheduleSeq;
+  const view = document.querySelector('.view[data-view="new"]');
+  const where = stay ? currentShownView : 'new';
+  const here = () => my === newScheduleSeq && currentShownView === where;
+  try {
+    try { await bootProjects; } catch { /* not loaded yet: the list as it is */ }
+    if (levelAtLeast('advanced')) { try { await withWorkspaces(); } catch { /* projects only */ } }
+    const { targets, target } = scheduleTargets();
+    // A preset target that is gone (removed while the lists loaded) opens nothing: the form's project never stands in.
+    if (ex?.target && !targets.some((t) => t.value === ex.target)) return;
+    const start = ex?.target || target;
+    const workflows = await newScheduleWorkflows(targets.find((t) => t.value === start) || null, { want: ex?.workflowId || state.workflowId });
+    const defaults = await newScheduleDefaults();
+    if (!here()) return;
+    let answer = null;
+    const result = await openScheduleDialog({
+      mode: 'new', task: ex?.task || '', targets, target: start, workflows, workflowId: ex?.workflowId || state.workflowId,
+      ...(ex?.memoryScope ? { memoryScope: ex.memoryScope } : {}),
+      initial: ex ? ex.pick(Date.now(), browserTimeZone(), defaults) : null,
+      defaults,
+      loadOptions: fetchAfterOptions, gitOn: gitOn(),
+      submit: async (r) => {
+        const out = await submitNewSchedule(r);
+        if (out.ok) answer = out.answer;
+        return out;
+      },
+    });
+    if (result && answer) location.hash = scheduleHref(answer.scheduleId ? { scheduleId: answer.scheduleId } : { ticketId: answer.runId });
+    else if (!result && here() && !stay) location.hash = 'schedules';
+  } finally {
+    if (my === newScheduleSeq) view?.classList.remove('sched-first');
+  }
 }
 
 /** #new/after/<pipelineId> | #new/after/t:<ticketId>: pick the predecessor first, then describe the task. */
@@ -18509,6 +18338,10 @@ function paintAskSettings(data) {
   if (scriptHost) scriptHost.replaceChildren(renderScriptToolsToggle({ prefs: data.chat || {} }, { doc: document }));
   const suggestHost = document.getElementById('ask-suggestions-host');
   if (suggestHost) suggestHost.replaceChildren(renderSuggestionsToggle({ prefs: data.chat || {} }, { doc: document }));
+  const runStartHost = document.getElementById('ask-run-start-host');
+  if (runStartHost) runStartHost.replaceChildren(renderRunStartToggle({ prefs: data.chat || {} }, { doc: document }));
+  const runRepliesHost = document.getElementById('ask-run-replies-host');
+  if (runRepliesHost) runRepliesHost.replaceChildren(renderReplyToRunsToggle({ prefs: data.chat || {} }, { doc: document }));
   const summariesHost = document.getElementById('ask-summaries-host');
   if (summariesHost) summariesHost.replaceChildren(renderSummariesToggle({ prefs: data.chat || {} }, { doc: document }));
   setChatSummariesPref(data.chat);
@@ -18532,7 +18365,7 @@ async function paintAskEngine(data, { force = false } = {}) {
   if (seq !== askEnginePaintSeq) return;
   if (!force && Object.keys(readAskEngineSection(root)).length) return;   // the user started editing while it loaded
   const catalog = Array.isArray(cat?.models) ? cat.models.map((m) => ({ ...m, engine: m.engine || 'claude' })) : [];
-  renderAskEngineSection(root, { catalog, askEngine: data.askEngine ?? undefined, askModels: data.askModels || {}, defaults: cat?.defaults || {}, onTest: testModelRow, status: document.getElementById('askEngineMsg') });
+  renderAskEngineSection(root, { catalog, askEngine: data.askEngine ?? undefined, askEngineUnavailable: data.askEngineUnavailable || null, askModels: data.askModels || {}, defaults: cat?.defaults || {}, onTest: testModelRow, status: document.getElementById('askEngineMsg') });
 }
 function askLimitsCard() { return document.getElementById('ask-settings-card'); }
 function postAskLimits(body, opts = {}) {
@@ -18563,10 +18396,14 @@ function saveAskLimits(e) {
   const askWebBody = webHost ? collectAskWebFields(webHost) : null;   // null = the web fields were not touched
   const suggestHost = document.getElementById('ask-suggestions-host');
   const summariesHost = document.getElementById('ask-summaries-host');
+  const runStartHost = document.getElementById('ask-run-start-host');
+  const runRepliesHost = document.getElementById('ask-run-replies-host');
   const chat = {
     ...(scriptHost ? collectScriptToolsToggle(scriptHost) : {}),
     ...(suggestHost ? collectSuggestionsToggle(suggestHost) : {}),
     ...(summariesHost ? collectSummariesToggle(summariesHost) : {}),
+    ...(runStartHost ? collectRunStartToggle(runStartHost) : {}),
+    ...(runRepliesHost ? collectReplyToRunsToggle(runRepliesHost) : {}),
   };
   postAskLimits({ askMaxTurns, askMaxBudgetUsd,
     ...(Object.keys(chat).length ? { chat } : {}),
@@ -19485,6 +19322,7 @@ function createMemoryController({ host, msgEl, scopeKey, hostProject = null, nav
   const say = (text, kind) => reportStatus(msgEl, 'form-msg', text, kind);
   const route = (name) => { if (navigate) location.hash = memoryRoute(scopeKey, name); };
   const hostRef = () => (typeof hostProject === 'function' ? hostProject() : hostProject);
+  let defragMenu = null;   // the open Defragment ▾ menu's handle
 
   function paint() {
     const active = document.activeElement;
@@ -19494,6 +19332,10 @@ function createMemoryController({ host, msgEl, scopeKey, hostProject = null, nav
     // instead would swallow the typing, and the next Space/Enter would reload the file over the draft.
     const field = hadFocus && active.classList ? ['mem-text', 'mem-name'].find((c) => active.classList.contains(c)) : null;
     const caret = field ? { start: active.selectionStart, end: active.selectionEnd, dir: active.selectionDirection, top: active.scrollTop } : null;
+    // The Defragment │ ▾ split (or its open menu) held the focus: the rebuilt split takes it back.
+    const onSplit = hadFocus && !!active.closest?.('.mem-defrag-split');
+    const splitCls = onSplit && active.classList.contains('mem-defrag') ? 'mem-defrag' : 'mem-defrag-more';
+    if (defragMenu) { defragMenu.close(); defragMenu = null; }
     host.replaceChildren();
     if (!st.report) return;
     // A live defragment run owns the scope: Save / Delete / Restore resume when it finishes (B23).
@@ -19509,6 +19351,7 @@ function createMemoryController({ host, msgEl, scopeKey, hostProject = null, nav
     host.appendChild(right);
     // replaceChildren drops focus to <body>; put it back where the user was.
     if (!hadFocus) return;
+    if (onSplit) { host.querySelector(`.mem-defrag-split .${splitCls}`)?.focus({ preventScroll: true }); return; }
     const same = field ? host.querySelector(`.mem-editor .${field}`) : null;
     if (same && typeof same.focus === 'function') {
       same.focus({ preventScroll: true });
@@ -19651,6 +19494,26 @@ function createMemoryController({ host, msgEl, scopeKey, hostProject = null, nav
     await load(st.selected, { keepDraft: true });
   }
 
+  /** Defragment ▾: one item, Schedule… (menu.mjs owns Escape, an outside press, the pick's focus and aria-expanded). */
+  function openDefragMenu(anchor) {
+    defragMenu = toggleMenu({
+      doc: document, anchor, host: anchor.closest('.btn-split'), className: 'btn-split-menu mem-defrag-menu', align: 'end',
+      label: 'Defragment options',
+      items: [{ label: 'Schedule…', hint: 'Pick when it runs, once or on repeat', onSelect: () => { void scheduleDefrag(); } }],
+    });
+  }
+  /** Schedule…: the New schedule dialog over this page, preset to Memory defragment, this card's scope, the host project
+   *  for global (the scope's own project otherwise), weekly on Monday at 09:00. Cancel stays here. */
+  async function scheduleDefrag() {
+    const scope = scopeKey === 'global' ? 'global' : 'project';
+    const key = scope === 'global' ? hostRef()?.key : scopeKey.slice('projects/'.length);
+    const p = key ? (state.projects || []).find((x) => x && x.key === key) : null;
+    if (!p || !p.path) { say(NO_HOST_HINT, 'err'); return; }   // the caret is disabled with no host: a fallback
+    await openNewScheduleDialog({ workflowId: MEMORY_DEFRAG_WORKFLOW_ID, memoryScope: scope, target: `p:${p.path}`, pick: defragSchedulePick }, { stay: true });
+    // The card repaints on memory frames, so the dialog's own opener can be detached by now: the current caret.
+    if (!document.activeElement || document.activeElement === document.body) host.querySelector('.mem-defrag-more')?.focus({ preventScroll: true });
+  }
+
   const open = (name) => {
     if (navigate && location.hash.slice(1) !== memoryRoute(scopeKey, name)) route(name);
     else void load(name);
@@ -19668,6 +19531,8 @@ function createMemoryController({ host, msgEl, scopeKey, hostProject = null, nav
     if (hit('mem-save')) { void save(); return; }
     if (hit('mem-delete')) { void remove(); return; }
     if (hit('mem-restore')) { void restore(hit('mem-restore').dataset.id); return; }
+    // The caret is a sibling of .mem-defrag, never inside it.
+    if (hit('mem-defrag-more')) { openDefragMenu(hit('mem-defrag-more')); return; }
     if (hit('mem-defrag')) { void defragment(hit('mem-defrag').dataset.runId || ''); return; }
     if (hit('mem-prop-approve')) { void decide(hit('mem-prop-approve').dataset.id, 'approve', hit('mem-prop-approve')); return; }
     if (hit('mem-prop-reject')) { void decide(hit('mem-prop-reject').dataset.id, 'reject', hit('mem-prop-reject')); return; }
@@ -19690,7 +19555,10 @@ function createMemoryController({ host, msgEl, scopeKey, hostProject = null, nav
     selectedName: () => st.selected,
     loaded: () => !!st.report,
     dirty: isDirty,
-    destroy() { memoryHosts.delete(host); host.removeEventListener('click', onClick); host.removeEventListener('keydown', onKey); host.replaceChildren(); },
+    destroy() {
+      if (defragMenu) { defragMenu.close(); defragMenu = null; }
+      memoryHosts.delete(host); host.removeEventListener('click', onClick); host.removeEventListener('keydown', onKey); host.replaceChildren();
+    },
   };
 }
 
@@ -20084,7 +19952,7 @@ function stripHandlers(el) {
       await after();
     },
     onOpenTab: () => {
-      // The screen's own host: the Runs page routes, the Chat run panel swaps in place (Chat P4).
+      // The screen's own Actions tab, routed on the Runs page.
       if (el.closest('.hd') && histDetailState) hdGoDetails('actions');
       else if (el.closest('.rd') && runDetailState.runId) rdGoDetails('actions');
     },
@@ -20210,7 +20078,7 @@ function paintRunningActions() {
 }
 /** The header pill and the Actions tab dot on whichever detail screens are open. */
 function paintActionsHeaders() {
-  // The pill opens the screen's Actions tab where the screen lives: the Runs page or the Chat run panel.
+  // The pill opens the screen's Actions tab on the Runs page.
   const hdScreen = histDetailState && histDetailState.screen;
   if (hdScreen) {
     paintActionsHeader(hdScreen, '.hd-row1 .act-pill-slot', '.hd-tab[data-sec="actions"]', histDetailState.id,
@@ -21246,7 +21114,7 @@ function jobsData() {
   }
   return {
     settings: j.settings || {}, steps: j.config?.steps || [], catalog: j.config?.catalog || [], engines: j.engines, locks: addEngineLocks(),
-    flags: { requirements: flagOn('requirements'), design: flagOn('design'), smartRunNaming: flagOn('smartRunNaming'), commandSummaries: flagOn('commandSummaries'), shaperSmallRuns: flagOn('shaperSmallRuns') },
+    flags: { requirements: flagOn('requirements'), design: flagOn('design'), smartRunNaming: flagOn('smartRunNaming'), commandSummaries: flagOn('commandSummaries') },
     testable,
   };
 }
@@ -21402,7 +21270,6 @@ async function saveJobs(btn) {
   syncRunEngine(j.settings);
   reportStatus(el.modelsJobsMsg, 'form-msg', 'Saved.', 'ok');
   renderJobsTab();
-  refreshGuideLine();   // the composer's Refiner tip names the model just picked
 }
 
 /** The tab's clicks (one delegate on #jobs-root): the harness tiles, Default for new runs, the role tiles and row
@@ -21644,7 +21511,8 @@ async function reloadProviders() {
     const res = await fetch('/api/providers');
     const data = await safeJson(res);
     if (res.ok) mvState.providers = data;
-  } catch { /* keep what we have */ }
+    return res.ok;
+  } catch { return false; /* keep what we have */ }
 }
 
 let copilotPollTimer = null;
@@ -21723,14 +21591,14 @@ async function copilotSignOutFlow() {
 }
 
 // #555: the row's Save button shows busy → "Saved"; the row's line carries only errors.
-// `onError(message)`, when given, shows a refused Save in the row's own place instead of the card's alert.
+// `onError(message, code)`, when given, shows a refused Save in the row's own place instead of the card's alert.
 async function patchProviderFlow(name, body, { btn = null, onError = null } = {}) {
   setProviderMsg(name, '');
   const wasConnected = name === 'copilot' && !!(mvState.providers && mvState.providers.copilot && mvState.providers.copilot.connected);
   const r = await withButton(btn, async () => {
     const res = await fetch(`/api/providers/${encodeURIComponent(name)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const data = await safeJson(res);
-    if (!res.ok) return { ok: false, error: data.error || `HTTP ${res.status}` };
+    if (!res.ok) return { ok: false, error: data.error || `HTTP ${res.status}`, code: data.code };
     mvState.providers = data;
     // The row just saved shows what the server keeps (a typed key gives way to its masked echo): its fields count as
     // drawn, so neither redraw below carries them over. Other rows keep what was typed in them.
@@ -21743,7 +21611,7 @@ async function patchProviderFlow(name, body, { btn = null, onError = null } = {}
   }, { done: 'Saved' });
   if (r.skipped) return false;
   if (!r.ok) {
-    if (onError) onError(r.error);
+    if (onError) onError(r.error, r.code);
     else setProviderMsg(name, r.error, true, 'Not saved');
     return false;
   }
@@ -21778,8 +21646,10 @@ function confirmCopilotHostSwitch(c, toLabel) {
 
 /** The Copilot row's Save: the account, the GHE.com host (with a GHE.com account) and the cap go together. A change that
  *  moves the GitHub host while signed in asks first: the server signs the account out (a sign-in belongs to one host).
- *  Sign in runs it too, for a row not saved yet. Resolves true once the server kept it, false when nothing was saved. */
-async function copilotSaveFlow(btn) {
+ *  The save names the account the question named (agreedSignOut): the server refuses to sign out any other, and then
+ *  the row is read again, once. Sign in runs it too, for a row not saved yet. Resolves true once the server kept it,
+ *  false when nothing was saved. */
+async function copilotSaveFlow(btn, again = false) {
   const body = collectProviderRow(providerRoot(), 'copilot');
   if (!body) return false;
   const c = (mvState.providers && mvState.providers.copilot) || {};
@@ -21787,14 +21657,28 @@ async function copilotSaveFlow(btn) {
   const toHost = body.accountType === 'ghe-com'
     ? String(body.enterpriseHost || '').toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '')
     : 'github.com';
-  // Where the sign-in lives now: githubHost, else github.com for the non-GHE.com types. Null (a GHE.com setting
+  // Where a sign-in lives: githubHost, else github.com for the non-GHE.com types. Null (a GHE.com setting
   // without a usable host) never equals the new host: the save moves the sign-in.
-  const fromHost = c.githubHost || (c.accountType === 'ghe-com' ? null : 'github.com');
-  if (c.connected && toHost !== fromHost) {
-    const label = body.accountType === 'ghe-com' ? (toHost || 'the new host') : (COPILOT_ACCOUNT_LABELS[body.accountType] || body.accountType);
-    if (!(await confirmCopilotHostSwitch(c, label))) return false;
+  const hostOf = (p) => p.githubHost || (p.accountType === 'ghe-com' ? null : 'github.com');
+  const label = body.accountType === 'ghe-com' ? (toHost || 'the new host') : (COPILOT_ACCOUNT_LABELS[body.accountType] || body.accountType);
+  const unchecked = () => { setProviderMsg('copilot', "Couldn't check the GitHub Copilot sign-in.", true, 'Not saved'); return false; };
+  let agreedSignOut = null;
+  // The yes covers only the account and host the question named: read again, and ask about any other.
+  for (let asked = c; asked.connected && toHost !== hostOf(asked);) {
+    if (!(await confirmCopilotHostSwitch(asked, label))) return false;
+    agreedSignOut = { host: hostOf(asked), login: asked.login || '' };
+    if (!(await reloadProviders())) return unchecked();
+    const now = (mvState.providers && mvState.providers.copilot) || {};
+    if (now.login === asked.login && hostOf(now) === hostOf(asked)) break;
+    asked = now;
   }
-  return patchProviderFlow('copilot', body, { btn });
+  let changed = false;
+  const saved = await patchProviderFlow('copilot', { ...body, agreedSignOut }, { btn, onError: (message, code) => {
+    if (code === 'COPILOT_SIGN_IN_CHANGED' && !again) changed = true;
+    else setProviderMsg('copilot', message, true, 'Not saved');
+  } });
+  if (!changed) return saved;
+  return (await reloadProviders()) ? copilotSaveFlow(btn, true) : unchecked();
 }
 
 /** "Remove speech models": frees the built-in engines' downloads; the next mic use fetches them again. */
@@ -21987,7 +21871,7 @@ function openAddModelDialog({ step = 1, where = 'signin', provider = 'copilot', 
   mvState.prefill = null;
   // An engine's own list (OpenCode) opens straight at step 2 keeping its sign-in; the provider-based lists stand on
   // the provider card, whose select names them.
-  const w = step === 2 && engine !== 'opencode' ? 'provider' : where;
+  const w = step === 2 && engine !== 'opencode' && engine !== 'gemini' ? 'provider' : where;
   const dlg = beginModelDialog({ where: w, provider, engine: engine || 'claude' }, { baseUrl });
   dlg.entry = step === 2 ? 'list' : 'step1';   // the screen it opened at: Back there leaves (modelDialogBack)
   void loadAddEngines(dlg);
@@ -22079,7 +21963,7 @@ function addStep1Next(card) {
   dlg.add = pick;
   // An engine that lists its own models (OpenCode's sign-in) goes to that list like a provider does; a custom
   // endpoint and every other sign-in take the form.
-  if (pick.where === 'provider' || (pick.where === 'signin' && pick.engine === 'opencode')) showAddList();
+  if (pick.where === 'provider' || (pick.where === 'signin' && (pick.engine === 'opencode' || pick.engine === 'gemini'))) showAddList();
   else showAddForm({ where: pick.where, engine: pick.engine, from: 'step1' });
 }
 
@@ -22195,7 +22079,7 @@ function showAddList() {
   showModelScreen(card, { ...addScreenParts(card), focus: provider === 'openai' ? '.mimp-base' : '.mimp-filter' });
   if (plan.kind !== 'list') return;
   if (dlg.list.payload) mountAddSheet(card, dlg.list.payload);
-  else if (plan.source === 'copilot' || plan.auto || plan.source === 'opencode') void listAddModels();
+  else if (plan.source === 'copilot' || plan.auto || plan.source === 'opencode' || plan.source === 'gemini') void listAddModels();
 }
 
 /** Draw a listed payload into step 2: the sheet without its own title, note, buttons and message (the screen has them),
@@ -22204,7 +22088,8 @@ function mountAddSheet(card, { endpoint, source, data }) {
   const dlg = mvState.dlg;
   const sheet = endpoint ? renderEndpointSheet(data, { doc: document })
     : source === 'opencode' ? renderOpencodeSheet(data.models || [], { doc: document })
-      : renderImportSheet(data.models || [], { doc: document });
+      : source === 'gemini' ? renderGeminiSheet(data.models || [], { doc: document })
+        : renderImportSheet(data.models || [], { doc: document });
   sheet.querySelector(':scope > h3.mv-editor-title')?.remove();
   sheet.querySelector(':scope > small.hint:not(.mvi-warn)')?.remove();
   sheet.querySelector(':scope > .mv-editor-btns')?.remove();
@@ -22234,6 +22119,7 @@ async function listAddModels() {
   const source = plan.source;
   const endpoint = source === 'endpoint';
   const opencode = source === 'opencode';
+  const gemini = source === 'gemini';
   if (endpoint && !plan.baseUrl) {
     setAddListMsg(card, 'Give the endpoint a base URL, e.g. http://127.0.0.1:11434/v1', 'err');
     card.querySelector('.mimp-base')?.focus();
@@ -22246,10 +22132,10 @@ async function listAddModels() {
   if (listBtn) listBtn.disabled = true;
   const go = card.querySelector('.mimp-go');
   if (go) go.disabled = true;
-  setAddListMsg(card, endpoint ? 'Asking the endpoint what it serves…' : opencode ? 'Loading OpenCode models…' : 'Loading Copilot models…');
+  setAddListMsg(card, endpoint ? 'Asking the endpoint what it serves…' : opencode ? 'Loading OpenCode models…' : gemini ? 'Loading Antigravity (AGY) models…' : 'Loading Copilot models…');
   try {
     const url = endpoint ? `/api/providers/openai/models?baseUrl=${encodeURIComponent(plan.baseUrl)}`
-      : opencode ? '/api/providers/opencode/models' : '/api/providers/copilot/models';
+      : opencode ? '/api/providers/opencode/models' : gemini ? '/api/providers/gemini/models' : '/api/providers/copilot/models';
     // The endpoint's own key rides a header, never the URL (server logs, history).
     const res = await fetch(url, endpoint && apiKey ? { headers: { 'X-Worca-Endpoint-Key': apiKey } } : {});
     const data = await safeJson(res);
@@ -22302,7 +22188,7 @@ function addManualForm() {
   if (!dlg || !card) return;
   keepAddList(card);
   const plan = addStep2Plan(dlg.add.provider, mvState.providers, { baseUrl: dlg.list.baseUrl, engine: dlg.add.engine });
-  showAddForm(plan.source === 'opencode'
+  showAddForm(plan.source === 'opencode' || plan.source === 'gemini'
     ? { where: 'signin', engine: dlg.add.engine, from: 'list' }
     : { where: 'provider', provider: dlg.add.provider, from: 'list' });
 }
@@ -22373,6 +22259,7 @@ async function importAddModelsFlow() {
   const src = sheet.dataset.source || 'copilot';
   const endpoint = src === 'endpoint';
   const opencode = src === 'opencode';
+  const gemini = src === 'gemini';
   // The key the shown list was asked with (its payload), never what the key field holds now: a re-list that was
   // refused, or a key typed before Back, belongs to another address.
   const apiKey = endpoint ? dlg.list.payload?.apiKey || '' : '';
@@ -22383,7 +22270,9 @@ async function importAddModelsFlow() {
       ? await fetch('/api/providers/openai/import-models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, baseUrl: sheet.dataset.baseurl || '', ...(apiKey ? { apiKey } : {}) }) })
       : opencode
         ? await fetch('/api/providers/opencode/import-models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) })
-        : await fetch('/api/providers/copilot/import-models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
+        : gemini
+          ? await fetch('/api/providers/gemini/import-models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) })
+          : await fetch('/api/providers/copilot/import-models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
     const data = await safeJson(res);
     // The answer belongs to the open that asked: a screen opened meanwhile (the page's Add model, by keyboard) is left as
     // it is, and a refusal that screen cannot show is a toast.
@@ -22402,7 +22291,7 @@ async function importAddModelsFlow() {
     const why = endpoint && Array.isArray(data.skipped) ? data.skipped.filter((s) => s && s.why).map((s) => `${s.id}: ${s.why}`) : [];
     dlg.busy = false;
     const back = live ? closeModelEditorDialog() : null;
-    const summary = `Imported from ${endpoint ? (data.serverLabel || 'the endpoint') : opencode ? 'OpenCode' : 'Copilot'}: ${parts.join(', ') || 'nothing changed'}.${why.length ? ` ${why.join('; ')}` : ''}`;
+    const summary = `Imported from ${endpoint ? (data.serverLabel || 'the endpoint') : opencode ? 'OpenCode' : gemini ? 'Antigravity (AGY)' : 'Copilot'}: ${parts.join(', ') || 'nothing changed'}.${why.length ? ` ${why.join('; ')}` : ''}`;
     // Opened from a picker on another page (the chat): back there, where the picker now lists what was imported.
     if (back) {
       await refreshModelsEverywhere();
@@ -22416,7 +22305,7 @@ async function importAddModelsFlow() {
     if (fresh.length) mvState.justImported = fresh;
     // Unfold the harness the import landed on (OpenCode's own group for an OpenCode import, Claude Code's for the
     // provider-based lists) so what was added is in view.
-    mvState.cat.fold = { ...mvState.cat.fold, [opencode ? 'opencode' : 'claude']: false };
+    mvState.cat.fold = { ...mvState.cat.fold, [opencode ? 'opencode' : gemini ? 'gemini' : 'claude']: false };
     if (currentModelsTab() !== 'catalogue') showView('models');
     await refreshModelsEverywhere();
     setModelsMsg(summary, 'ok');
@@ -23475,7 +23364,6 @@ async function resumeRunFromCard(runId, btn, opts = {}) {
   const prevLines = Array.isArray(r.logLines) ? r.logLines.slice() : [];
   const prevBtnHtml = btn ? btn.innerHTML : '';
   if (btn) { btn.disabled = true; btn.textContent = ' Resuming…'; }
-  const shaper = shaperPress(pipelineId);
   showResumePending(pipelineId, true);
   try {
     const res = await fetch('/api/resume', {
@@ -23527,22 +23415,7 @@ async function resumeRunFromCard(runId, btn, opts = {}) {
         settleFinishedParkedCopy(r, finishedAs, { navigate });
         return;
       }
-      // Slice 16 (D5): a Shaper refusal says why in its own words.
-      const why = shaperResumeNote(shaper, data, res.status);
-      throw new Error(why ? why.detail : (data && data.error) || `HTTP ${res.status}`);
-    }
-    // Shaper small runs slice 7 (D16): the resume is held for its turn; nothing started, so the paused copy stays.
-    if (data && data.held === true) {
-      showResumePending(pipelineId, false);
-      if (btn) { btn.disabled = false; btn.innerHTML = prevBtnHtml; }
-      // Slice 8 (d8-14): once held, the row and the run head say `after run N`; the Resume reads plain Resume.
-      const heldLbl = btn && btn.querySelector('.rd-btn-label');
-      if (heldLbl) heldLbl.textContent = resumeLabel(null);
-      // Slice 16 (D5, D10): say that it goes on later, and why; its menu says so at once (the hold's frame cleared the info).
-      const note = shaperResumeNote(shaper, data, res.status);
-      if (note) notify({ tone: note.tone, title: note.title, detail: note.detail, key: `resume-${runId}` });
-      if (shaper && btn) paintResumeMenuTurn(btn.closest('.btn-split')?.querySelector('.btn-split-menu') || null, data.after);
-      return;
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
     }
     upsertRun({
       runId: data.runId,
@@ -23562,8 +23435,8 @@ async function resumeRunFromCard(runId, btn, opts = {}) {
     showResumePending(pipelineId, false);   // any other parked copy of it
     if (state.selectedRunId === runId) state.selectedRunId = '';
     updateNavCounts();
-    // The continuous live card: the Runs page when `navigate` (P3), and in Chat the run panel follows (P4).
-    landOnResumedRun(data.runId, { fromRunId: runId, pipelineId, navigate });
+    // The continuous live card: the Runs page when `navigate` (P3); Chat never leaves for a resume.
+    landOnResumedRun(data.runId, { navigate });
     renderRunningView();
   } catch (err) {
     showResumePending(pipelineId, false);
@@ -24284,27 +24157,76 @@ function schedulePolicyLine() {
   clearTimeout(policyLineTimer);
   policyLineTimer = setTimeout(() => { void paintPolicyLine(); void paintMcpRuns(); void paintMcpjsonHint(); }, 150);
 }
-// A run leaves out the repository's .mcp.json servers nobody approved, on every engine: say so before Start, with
-// the project's Sets tab, where Approve is (src/core/mcpjson-approval.mjs).
+// A run leaves out the repository's .mcp.json servers nobody approved, on every engine; Antigravity also refuses
+// unapproved `.agents/mcp_config.json` servers and automatically attaches `~/.gemini/config/mcp_config.json` servers.
+// Surface all of these before Start, linking to the project's Sets tab where Approve lives (src/core/mcpjson-approval.mjs).
 let mcpjsonHintSeq = 0;
+let mcpjsonHintState = { key: null, data: null };
+function renderEngineMcpHint() {
+  if (!el.engineMcpjsonHint) return;
+  const { key, data } = mcpjsonHintState;
+  const isAgy = state.engine === 'gemini';
+  const parts = [];
+  const pushPart = (...nodes) => {
+    if (parts.length) parts.push(' ');
+    parts.push(...nodes);
+  };
+  const approveLink = (count) => Object.assign(document.createElement('a'), {
+    href: `#projects/${encodeURIComponent(key)}/mcp`,
+    textContent: `Approve ${count === 1 ? 'it' : 'them'} on the project’s Sets tab`,
+  });
+  const agyServers = Array.isArray(data?.agyServers) ? data.agyServers : [];
+  const agyNameSet = new Set(agyServers.map((s) => s.name));
+  if (isAgy && data?.agyError) {
+    pushPart(`Antigravity runs are blocked: .agents/mcp_config.json could not be read (${data.agyError}).`);
+  } else if (isAgy && agyServers.length) {
+    const agyUnapproved = agyServers.filter((s) => s.status === 'unapproved' || s.status === 'changed').map((s) => s.name);
+    const agyDisabled = agyServers.filter((s) => s.status === 'disabled').map((s) => s.name);
+    if (agyUnapproved.length) {
+      pushPart(
+        `${agyUnapproved.length === 1 ? '1 server' : `${agyUnapproved.length} servers`} in .agents/mcp_config.json will block Antigravity from starting (${agyUnapproved.join(', ')}). `,
+        ...(key ? [approveLink(agyUnapproved.length), '.'] : []),
+      );
+    }
+    if (agyDisabled.length) {
+      pushPart(`Antigravity cannot skip disabled ${agyDisabled.length === 1 ? 'server' : 'servers'} in .agents/mcp_config.json (${agyDisabled.join(', ')}).`);
+    }
+  }
+  const mcpOnlyUnapproved = (data?.servers || [])
+    .filter((s) => s.status === 'unapproved' && s.source !== '.agents/mcp_config.json' && !(isAgy && agyNameSet.has(s.name)))
+    .map((s) => s.name);
+  if (mcpOnlyUnapproved.length) {
+    pushPart(
+      `${mcpOnlyUnapproved.length === 1 ? '1 server' : `${mcpOnlyUnapproved.length} servers`} from the repository’s .mcp.json won’t start (${mcpOnlyUnapproved.join(', ')}). `,
+      ...(key ? [approveLink(mcpOnlyUnapproved.length)] : []),
+    );
+  }
+  const userMcp = isAgy ? state.engineUserMcp : null;
+  if (userMcp && Array.isArray(userMcp.servers) && userMcp.servers.length) {
+    const n = userMcp.servers.length;
+    pushPart(`Antigravity will also attach your own MCP ${n === 1 ? 'server' : 'servers'} from ${userMcp.source || '~/.gemini/config/mcp_config.json'}: ${userMcp.servers.join(', ')}.`);
+  } else if (userMcp && userMcp.error) {
+    pushPart(`Could not read ${userMcp.source || '~/.gemini/config/mcp_config.json'} (${userMcp.error}); Antigravity may still attach servers defined there.`);
+  }
+  el.engineMcpjsonHint.hidden = !parts.length;
+  if (parts.length) el.engineMcpjsonHint.replaceChildren(...parts);
+  else el.engineMcpjsonHint.replaceChildren();
+}
 async function paintMcpjsonHint() {
   if (!el.engineMcpjsonHint) return;
   const seq = ++mcpjsonHintSeq;
   const scope = currentRunScopeId();
   const key = scope.startsWith('project:') ? scope.slice('project:'.length) : null;
-  let names = [];
+  let data = null;
   if (key) {
     try {
       const r = await fetch(`/api/mcp/projects/${encodeURIComponent(key)}/mcpjson`);
-      const d = r.ok ? await safeJson(r) : null;
-      names = (d?.servers || []).filter((s) => s.status === 'unapproved').map((s) => s.name);
+      data = r.ok ? await safeJson(r) : null;
     } catch {}
   }
   if (seq !== mcpjsonHintSeq) return;
-  el.engineMcpjsonHint.hidden = !names.length;
-  if (!names.length) return;
-  const link = Object.assign(document.createElement('a'), { href: `#projects/${encodeURIComponent(key)}/mcp`, textContent: `Approve ${names.length === 1 ? 'it' : 'them'} on the project’s Sets tab` });
-  el.engineMcpjsonHint.replaceChildren(`${names.length === 1 ? '1 server' : `${names.length} servers`} from the repository’s .mcp.json won’t start (${names.join(', ')}). `, link);
+  mcpjsonHintState = { key, data };
+  renderEngineMcpHint();
 }
 /** The models the run will pick: the Agents accordion's model triggers, else the legacy per-role config. */
 function selectedRunModels() {
@@ -24347,7 +24269,9 @@ async function paintMcpRuns() {
   }
   const rows = valid ? data.copies.length + data.skipped.length + (skills ? skills.mounted.length + skills.skipped.length : 0) : 0;
   state.mcpPreview = rows > 0 ? { ...data, skills, workspace: kind === 'workspace' } : null;
+  state.engineUserMcp = state.engine === 'gemini' && data && data.engineUserMcp ? data.engineUserMcp : null;
   renderMcpRuns();
+  renderEngineMcpHint();
 }
 function renderMcpRuns() {
   // §6.1: a memory-defrag run starts no registry servers, so the control hides for it.
@@ -24820,7 +24744,6 @@ async function paintPooledBudgetTile(scopeId, records) {
  *  tmState: tmState's initialiser reads it, and a const read above its declaration throws. */
 const TM_RUN_PAGE = 50;
 const TM_VIEW_KEY = 'worca.teamMetrics.view';
-const TM_LB_RANGE_KEY = 'worca.teamMetrics.lbRange';
 const TM_VIEW_CHIPS = ['overview', 'person', 'cost'];
 // 'tag' was the By cost tag chip (#718 slice 4); the Cost and value report replaced it (labels-cost-tags s4).
 const storedTmView = () => { const v = storedChoice(TM_VIEW_KEY, [...TM_VIEW_CHIPS, 'tag'], 'overview'); return v === 'tag' ? 'cost' : v; };
@@ -24837,9 +24760,6 @@ const tmState = {
   cache: new Map(),                 // scopeId → last payload this session: switching back paints at once
   tab: 'overview',                  // 'overview' | 'timeline' — the hash param (#team-metrics/timeline)
   view: storedTmView(),             // the Overview tab's chip (#718 slice 4)
-  lbRange: storedChoice(TM_LB_RANGE_KEY, LEADERBOARD_RANGES, 'this-month'),   // the By person leaderboard's own period
-  paintedLevel: null,               // the viewer's level as the last paint showed it (repaintTmLevels repaints only when it moves)
-  viewerMatch: null,                // { data, labels }: the actor labels that are the viewer, per loaded payload
   // Timeline: calendar position, grouping (kept per viewer) and the tile filter.
   tl: {
     zoom: 'month', anchor: Date.now(), filter: null,
@@ -24947,7 +24867,6 @@ async function loadTeamMetricsView({ refresh = false } = {}) {
   if (refresh) {   // Refresh re-asks for the PRs too, and forgets what the lookups said: a warning outlives no successful Refresh
     const p = tmPrsFor(tmState.scopeId);
     p.asked.clear(); p.events = null; p.status = null; p.gen++;
-    if (data.display?.levels === true) void worca.reload();   // and, when levels show, reads the viewer's level again so a level-up shows
   }
   renderTeamMetrics();
   body.removeAttribute('aria-busy');
@@ -25073,8 +24992,7 @@ async function ensureTmPrs() {
 }
 
 /**
- * One lookup of the pull requests behind `need` (records), shared by the Timeline and the By person
- * leaderboard. Asked once per run per session, answer or not: a failing lookup must not loop
+ * One lookup of the pull requests behind `need` (records), used by the Timeline. Asked once per run per session, answer or not: a failing lookup must not loop
  * (render → ask → fail → render). Refresh clears the set and tries again. `onStart` paints the
  * "checking" state once the records are marked asked. Callers repaint with repaintTmAfterPrs. A Refresh bumps
  * `pr.gen`: an answer (or failure) of a lookup that started before it is dropped.
@@ -25102,69 +25020,10 @@ async function askTmPrs(scopeId, need, onStart) {
   }
 }
 
-/** After a lookup: repaint the surface that is on screen for that scope (the repaint asks for whatever is still unasked). */
+/** After a lookup: repaint the Timeline when it is on screen for that scope (the repaint asks for whatever is still unasked). */
 function repaintTmAfterPrs(scopeId) {
   if (tmState.scopeId !== scopeId || currentView() !== 'team-metrics') return;
   if (tmState.tab === 'timeline') { tmState.tlKeepScroll = true; renderTmTimeline(); }
-  else if (tmState.view === 'person') renderTeamMetrics();
-}
-
-/** The By person leaderboard's merged runs: asks for the pull requests of the card's window, like the Timeline does. */
-async function ensureTmLeaderboardPrs() {
-  const scopeId = tmState.scopeId;
-  const pr = tmPrsFor(scopeId);
-  if (pr.inflight || !tmState.data || tmState.tab === 'timeline' || tmState.view !== 'person') return;
-  const need = leaderboardRecords(tmState.data.records, tmState.lbRange, Date.now()).filter((r) => !pr.asked.has(r.id));
-  if (!need.length) return;
-  await askTmPrs(scopeId, need, renderTeamMetrics);
-  repaintTmAfterPrs(scopeId);
-}
-
-/** Does this actor label name the viewer? A shared sign-in knows its name; the server's names and the viewer's actor key decide the rest (a `HASH@shared` record matches by key and by its known name). */
-function tmIsViewerLabel(label) {
-  if (!label) return false;
-  if (viewer.shared && isViewer(label)) return true;
-  const data = tmState.data;
-  if (!data) return false;
-  if (tmState.viewerMatch?.data !== data) {
-    const who = data.viewer || {};
-    const labels = new Set((who.names || []).map((n) => String(n).toLowerCase()));
-    if (who.actorKey) for (const r of data.records || []) if (r.actor && r.actorKey === who.actorKey) { labels.add(r.actor.toLowerCase()); for (const n of [r.actorName, r.person]) if (n) labels.add(String(n).toLowerCase()); }
-    tmState.viewerMatch = { data, labels };
-  }
-  return tmState.viewerMatch.labels.has(String(label).toLowerCase());
-}
-
-/** The viewer's live level (worca.state.view.level: the account corner's own view): null = none yet, undefined = not read yet. */
-function tmViewerLevel() {
-  const view = worca.state.view;
-  if (!view) return undefined;
-  const l = view.level;
-  return l && l.key ? { key: l.key, name: l.name, avatar: l.avatar } : null;
-}
-
-/** The one level source for every person on the page: the viewer's own level, "Level unknown" for everyone else (levels are private to a machine). */
-function tmLevelFor(label) {
-  if (!tmIsViewerLabel(label)) return { state: 'unknown' };
-  const level = tmViewerLevel();
-  if (level === undefined) return { state: 'unknown' };
-  return level ? { state: 'known', ...level } : { state: 'none' };
-}
-
-const sameTmLevel = (a, b) => (a?.key ?? null) === (b?.key ?? null) && (a?.name ?? null) === (b?.name ?? null) && (a?.avatar ?? null) === (b?.avatar ?? null);
-
-/** The level wiring read a new view: repaint Team metrics when the viewer's level moved and the page shows levels. */
-function repaintTmLevels() {
-  if (!tmState.data || tmState.data.display?.levels !== true || currentView() !== 'team-metrics') return;
-  const now = tmViewerLevel();
-  // "not read yet" (undefined) and "no level" (null) paint differently, so the move from one to the other is a change.
-  if ((now === undefined) === (tmState.paintedLevel === undefined) && sameTmLevel(now, tmState.paintedLevel)) return;
-  renderTeamMetrics();
-}
-
-/** 'loading' until every run in the card's window has been asked about; what the answer could not cover is mergedLookupGaps' to say. */
-function tmMergedState(pr, windowRecords) {
-  return pr.loading || windowRecords.some((r) => !pr.asked.has(r.id)) ? 'loading' : 'ok';
 }
 
 function closeTlPopover() { document.querySelectorAll('.tl-pop').forEach((p) => p.remove()); }
@@ -25280,30 +25139,14 @@ function renderTeamMetrics() {
     });
     costEl = r.el;
   }
-  // By person: the leaderboard card, always over every loaded record (its own period, not the page's range or filters).
-  let leaderboard = null;
-  let mergedState = 'ok';
-  if (view === 'person' && tmState.tab !== 'timeline') {
-    const now = Date.now();
-    const pr = tmPrsFor(tmState.scopeId);
-    leaderboard = buildLeaderboard(data.records, { range: tmState.lbRange, now, mergedPrs: mergedPrKeys(pr.map, data.records) });
-    mergedState = tmMergedState(pr, leaderboardRecords(data.records, tmState.lbRange, now));
-  }
-  // Levels show only when the team policy says so (metrics.showLevels, served as data.display.levels): without it no level is read or drawn.
-  const showLevels = data.display?.levels === true;
-  tmState.paintedLevel = showLevels ? tmViewerLevel() : null;
-  // A repaint (a period click, the PR answer) must not drop the keyboard focus on a period button.
-  const focusedRange = body.contains(document.activeElement) ? document.activeElement.dataset?.lbRange : null;
   body.classList.remove('is-loading');
-  body.replaceChildren(renderTeamMetricsBody(agg, { doc: document, now: Date.now(), scopeKind: data.scope?.kind || 'project', sort: tmState.sort, filter: tmState.filter, homeHint, runLimit: tmState.runLimit, tagKeys, tagDims: tmState.dims, view, costEl, levelFor: showLevels ? tmLevelFor : null, leaderboard, lbRange: tmState.lbRange, mergedState, mergedGaps: leaderboard ? mergedLookupGaps(tmPrsFor(tmState.scopeId).status) : undefined }));
-  if (focusedRange) body.querySelector(`[data-lb-range="${focusedRange}"]`)?.focus();
+  body.replaceChildren(renderTeamMetricsBody(agg, { doc: document, now: Date.now(), scopeKind: data.scope?.kind || 'project', sort: tmState.sort, filter: tmState.filter, homeHint, runLimit: tmState.runLimit, tagKeys, tagDims: tmState.dims, view, costEl }));
   tmState.lastAgg = agg;
   // The #tm-tag select, beside the range controls (replaced on every render; hidden with the flag off).
   const tagSel = renderTagFilterSelect(data.records || [], tmState.tag, { doc: document });
   if (tmState.tab === 'timeline' || view === 'cost') tagSel.hidden = true;
   const oldTag = document.getElementById('tm-tag');
   oldTag?.replaceWith(tagSel);
-  void ensureTmLeaderboardPrs();
   void paintPooledBudgetTile(tmState.scopeId, data.records || []);   // team policy (design board 10): advisory tile, when the scope's policy sets one
   const chips = document.getElementById('tm-filters');
   const active = Object.entries(tmState.filter).filter(([, v]) => v != null);
@@ -25363,15 +25206,6 @@ if (tmSection) {
       tmState.view = viewBtn.dataset.tmView;
       storeChoice(TM_VIEW_KEY, tmState.view);
       renderTeamMetrics();
-      return;
-    }
-    const lbBtn = e.target.closest('[data-lb-range]');
-    if (lbBtn) {
-      if (LEADERBOARD_RANGES.includes(lbBtn.dataset.lbRange)) {
-        tmState.lbRange = lbBtn.dataset.lbRange;
-        storeChoice(TM_LB_RANGE_KEY, tmState.lbRange);
-        renderTeamMetrics();
-      }
       return;
     }
     if (e.target.closest('#tm-timeline')) { onTimelineClick(e); return; }
@@ -25506,6 +25340,11 @@ function writeHistoryCache(pipelines, ghAvailable, adoAvailable) {
       { v: HISTORY_CACHE_VER, ts: Date.now(), ghAvailable: !!ghAvailable, adoAvailable: !!adoAvailable, pipelines: slim }));
   } catch { /* quota / serialization: skip cache, never throw */ }
 }
+// A successful EMPTY History removes the cache rather than persisting `{pipelines: []}`: the deleted rows must not
+// paint on the next boot, and a boot without a cache paints nothing until the network answers (like a first boot).
+function clearHistoryCache() {
+  try { localStorage.removeItem(HISTORY_CACHE_KEY); } catch { /* private mode: never throw */ }
+}
 
 // A reload's rows carry no `pr` (Phase 2 pushes it over the WS; the cache strips it). Keep the
 // last known state per row until that lands, so the Runs list's "Merged" / "In review" /
@@ -25526,9 +25365,14 @@ function carryHistoryPr(next) {
 let historyLoadToken = 0;                 // monotonically increasing; newest wins (per-tab)
 let historyInFlight = null;               // AbortController for the current skeleton fetch
 let historyBooted = false;                // first-connect guard: background-load history once
+// #1566: state.historyAll holds the last /api/history answer, that answer was a run list, no newer load has started,
+// and no change has arrived that this tab did not reload (not the cache paint, not an error's leftovers). Unlike
+// historySeen (an error sets it too), only this may decide that a remembered run is gone.
+let historyFresh = false;
 
 async function loadHistoryView({ force = false } = {}) {
   const token = ++historyLoadToken;       // any earlier resolved fetch/push is now stale
+  historyFresh = false;                   // a load is on its way: the rows in hand decide nothing until it answers
   if (historyInFlight) { try { historyInFlight.abort(); } catch {} }
   const ac = new AbortController();
   historyInFlight = ac;
@@ -25554,26 +25398,32 @@ async function loadHistoryView({ force = false } = {}) {
     if (token !== historyLoadToken) return;
     if (!state.historyAll.length) renderHistoryError(e.message);  // else keep the stale paint
     setHistoryLoading(false);
-    crpHistoryAnswered();                                // Chat P4: History answered (with an error)
+    historySeen = true;                                  // History answered (with an error): the list says so
     return;
   }
   if (token !== historyLoadToken) return;                // a newer load won the race -> drop
   if (!res.ok) {
     if (!state.historyAll.length) renderHistoryError((data && data.error) || `HTTP ${res.status}`);
     setHistoryLoading(false);
-    crpHistoryAnswered();                                // Chat P4: History answered (with an error)
+    historySeen = true;                                  // History answered (with an error): the list says so
     return;
   }
-  const pipelines = carryHistoryPr(Array.isArray(data.pipelines) ? data.pipelines : []);
+  // A 200 without a `pipelines` array (a proxy's page) paints as an empty History, as it always did, and decides nothing.
+  const listed = Array.isArray(data && data.pipelines);
+  const pipelines = carryHistoryPr(listed ? data.pipelines : []);
   state.historyAll = pipelines;
   state.historyError = '';
-  crp.historySeen = true;   // Chat P4: a run panel id still unknown after this is missing, not pending
+  historyFresh = listed;                                 // #1566: only a run list may decide a remembered run is gone
+  historySeen = true;       // History answered: an empty list now reads as no runs, never as loading
   state.ghAvailable = !!data.ghAvailable;
   state.adoAvailable = !!(data.prHosts && (data.prHosts.azure || data.prHosts.bitbucket || data.prHosts['bitbucket-server']));
   paintHistory();                                        // fresh skeleton repaint
+  reconcileLastRun();                                    // #1566: a remembered run History no longer lists is gone
   rdRepaintOpenGlance();                                 // an open finished run reads its PR from these rows
   pokeAskRuns(null, 'history');                          // Chat P3: a finished run card's Create pull request reads prHostAvailable()
-  if (pipelines.length) writeHistoryCache(pipelines, data.ghAvailable, state.adoAvailable);  // never cache empty/error
+  // Never cache empty or error: an empty answer clears the cache, so the last run's deleted rows never paint again.
+  if (pipelines.length) writeHistoryCache(pipelines, data.ghAvailable, state.adoAvailable);
+  else if (listed) clearHistoryCache();
   requestHistoryPr(token);                               // Phase 2: ask server to push gh enrichment
   // NOTE: the spinner intentionally stays ON here; onHistoryPr (or the watchdog) clears it.
 }
@@ -25711,7 +25561,6 @@ function paintHistory() {
   refreshHdFromRow();      // an open saved run re-reads its row
   refreshProjOverview();   // the Projects page reads state.historyAll too
   rdHandOffOpen();         // a finished run on the Running page moves to its saved row
-  crpRetryPending();       // Chat P4: a run panel route that waited for these rows resolves now
   scheduleGroupPagePaint(); // a feature / group page opened by a deep link reads its members' rows from here (QA)
   for (const h of memoryHosts) patchRunRefs(h, memoryRunInfo);   // Settings › Memory names its runs in place (D5)
 }
@@ -26153,8 +26002,8 @@ function applyHistResumeGate(btn, pauseReason, budget, pauseDetail = '') {
 // unblocks it without a refetch. Detail-screen roots ONLY: Resume left the list card
 // with the accordion.
 function refreshHistResumeGating() {
-  // The Runs page's saved screen, or the Chat run panel's (Chat P4).
-  const roots = [el.histDetail, crpBuiltHost()].filter(Boolean).flatMap((h) => [...h.querySelectorAll('.hd')]);
+  // The Runs page's saved screen.
+  const roots = [el.histDetail].filter(Boolean).flatMap((h) => [...h.querySelectorAll('.hd')]);
   for (const root of roots) {
     const btn = root.querySelector('.hd-resume');
     if (!btn || btn.hidden) continue;
@@ -26353,7 +26202,7 @@ function historyCommentsUrl(id, record, suffix = '') {
 // "workspaces/" prefix (historyDiffUrl strips it to build its URL).
 const hdStoreKey = (record) => (record && record.projectKey) || '';
 
-// Build a <ul class="issues"> from merged check/finding rows (mirrors the gate card's issue list, shape/step-card.mjs).
+// Build a <ul class="issues"> from merged check/finding rows (mirrors the gate card's issue list, ask/gate-card.mjs).
 function issueList(rows) {
   const ul = document.createElement('ul'); ul.className = 'issues';
   rows.forEach((c) => {
@@ -26573,20 +26422,13 @@ function hdHash(parsedOrState, mode = 'glance', tab = '') {
   return tab ? `${base}/details/${tab}` : `${base}/details`;
 }
 
-// The OPEN saved screen's address: its Runs page route, or the Chat run panel's (Chat P4).
+// The OPEN saved screen's address: its Runs page route.
 function hdScreenHash(mode = 'glance', tab = '') {
-  if (histDetailState && histDetailState.host === 'panel') return runPanel.chatPanelHash(crpThreadParam(), histDetailState.id, tab);
   return hdHash(histDetailState, mode, tab);
 }
 // A Details-tab hop on the open saved screen (rdGoDetails' twin).
 function hdGoDetails(tab = '') {
   if (!histDetailState) return;
-  const screen = histDetailState.screen;
-  if (histDetailState.host === 'panel') {
-    if (screen) setHdMode(screen, 'details', tab, { focus: false });
-    try { window.history.replaceState(null, '', `#${hdScreenHash('details', tab)}`); } catch { /* sandboxed */ }
-    return;
-  }
   location.hash = hdHash(histDetailState, 'details', tab);
 }
 
@@ -26663,21 +26505,18 @@ function histRecordFor(parsed) {
     : { id: parsed.id, projectKey: parsed.projectKey };
 }
 
-// `host: 'panel'` mounts the screen in the Chat run panel instead of the Runs page (Chat P4).
-function openHistDetail(parsed, { instant = false, host: where = 'page' } = {}) {
+function openHistDetail(parsed, { instant = false } = {}) {
   forgetNoRunChats();                                   // run 07 (D4): ask again whether a chat follows a run
-  const panel = where === 'panel';
-  const host = panel ? crpMountHost() : el.histDetail;
+  const host = el.histDetail;
   const shell = el.histShell;
   if (!host || !shell) return;
   // A detail->detail hop never passes through closeHistDetail, so without this the
   // screen is swapped underneath an open ship-it modal whose confirm handler still
   // closes over the PREVIOUS record — one click would open a PR for the run the
-  // user just navigated away from. No-op when nothing is open. Chat P4: in the run panel crpUnmount already closed
-  // the panel screen's own dialog; one a chat card opened for another run (openShipItFor) is not this screen's.
-  if (!panel) closeShipItModal();
+  // user just navigated away from. No-op when nothing is open.
+  closeShipItModal();
   const record = histRecordFor(parsed);
-  histDetailState = { key: parsed.projectKey, id: parsed.id, record, data: null, screen: null, host: panel ? 'panel' : 'page' };
+  histDetailState = { key: parsed.projectKey, id: parsed.id, record, data: null, screen: null };
 
   destroyActionsIn(host);                   // the old screen's Actions controller stops following frames
   destroyGraphMounts(host);                 // a detail->detail hop never passes closeHistDetail
@@ -26686,8 +26525,8 @@ function openHistDetail(parsed, { instant = false, host: where = 'page' } = {}) 
   const screen = $('#hist-detail-tpl').content.firstElementChild.cloneNode(true);
   host.appendChild(screen);
   histDetailState.screen = screen;
-  // The panel has no glance, so there is no page title to watch.
-  if (panel) presentRunScreenInPanel(screen); else { barIntoHeader(screen); watchPageTitle(screen, 'hd'); }
+  barIntoHeader(screen);
+  watchPageTitle(screen, 'hd');
   toolPanel?.syncIcons();                   // the bar's tool icons (issue 1064)
 
   screen.querySelector('.hd-back').addEventListener('click', () => backToRunsList());   // slice 2: the list itself, never the D6 restore
@@ -26716,19 +26555,16 @@ function openHistDetail(parsed, { instant = false, host: where = 'page' } = {}) 
   hdPageTitle.title = hdPageTitle.textContent;
   paintHistStatusIcon(screen.querySelector('.hd-sic'), record);
 
-  // Chat P4: the run panel is not the Runs page — no pane to open, no focus hand-off, no remembered run.
-  if (!panel) {
-    if (instant) holdRunsAnim();
-    shell.classList.add('detail-open');                  // #hist-shell: "the saved run is open"
-    host.setAttribute('aria-hidden', 'false');
-    host.removeAttribute('inert');
-    syncRunsPane();
-    if (runsLayout() === 'slide') screen.querySelector('.hd-back').focus({ preventScroll: true });
-    else keepPaneFocus(screen);
-    // The row to hand focus back to on a slide close (the list row, by its data stamps).
-    histReturnFocus = { id: parsed.id, projectKey: parsed.projectKey };
-    rememberRun({ runId: '', pipelineId: parsed.id, projectKey: parsed.projectKey });
-  }
+  if (instant) holdRunsAnim();
+  shell.classList.add('detail-open');                  // #hist-shell: "the saved run is open"
+  host.setAttribute('aria-hidden', 'false');
+  host.removeAttribute('inert');
+  syncRunsPane();
+  if (runsLayout() === 'slide') screen.querySelector('.hd-back').focus({ preventScroll: true });
+  else keepPaneFocus(screen);
+  // The row to hand focus back to on a slide close (the list row, by its data stamps).
+  histReturnFocus = { id: parsed.id, projectKey: parsed.projectKey };
+  rememberRun({ runId: '', pipelineId: parsed.id, projectKey: parsed.projectKey });
 
   // Consume the one-shot ship-it intent HERE, not inside the async loader, so a
   // failed detail fetch cannot strand it for a later, unrelated visit.
@@ -26747,7 +26583,6 @@ function rafSafe(fn) {
 }
 
 function closeHistDetail({ instant = false } = {}) {
-  if (histDetailState && histDetailState.host === 'panel') return;   // Chat P4: the panel owns the screen (closeChatRunPanel)
   closeShipItModal();   // no-op when nothing is open; the modal is a TOP-LEVEL
                         // overlay, so emptying #hist-detail would not dismiss it
   // Same class, same reason — and the detail->list hop inside History never reaches
@@ -26781,8 +26616,8 @@ function closeHistDetail({ instant = false } = {}) {
   // The slide: empty the screen once the pane has slid out (or after the fallback; jsdom and
   // reduced motion never fire transitionend). transitionend bubbles: guard target + property.
   const pane = el.runsPane;
-  // Chat P4: a screen the run panel mounted meanwhile is not this host's, so the page host still empties.
-  const clear = () => { if (!histDetailState || histDetailState.host === 'panel') { destroyGraphMounts(host); host.innerHTML = ''; } };
+  // A run re-opened during the slide keeps its screen: only an empty page host is cleared.
+  const clear = () => { if (!histDetailState) { destroyGraphMounts(host); host.innerHTML = ''; } };
   if (!pane) { clear(); return; }
   const onEnd = (e) => {
     if (e.target !== pane || e.propertyName !== 'transform') return;
@@ -26834,7 +26669,9 @@ async function loadHistDetailScreen(screen, record, parsed, ship = null) {
   // A deep-linked ARCHIVED run on a cold feed: the payload's stamp says the row
   // lives in the archived feed, so fetch that feed now (its lazy load runs
   // refreshHdFromRow at the end, which repairs the stub record and repaints).
-  if (!row && data.state.archivedAt) loadHistoryArchived();
+  // Not while a load of it is on its way (savedRunStanding asks for the feed too,
+  // #1566): that answer repairs the record, and a second call would queue a refetch.
+  if (!row && data.state.archivedAt && !historyArchivedLoading) loadHistoryArchived();
   const rec = histDetailState.record;
 
   // (3) PAINT — deliberately OUTSIDE the fetch try. A painter bug must not be
@@ -27160,8 +26997,9 @@ async function loadShipItRemotes(modal, record, gen, isClosed) {
     paintBaseWarn();
     // Property assignment, not addEventListener: re-runs per open without stacking.
     pushSel.onchange = paintHint;
-    baseSel.onchange = () => { if (chain.length) paintBranches(); paintHint(); paintBaseWarn(); paintBaseCheck(); };
-    branchSel.onchange = () => { paintHint(); paintBaseWarn(); paintBaseCheck(); };
+    const targetChanged = () => modal._shipTargetChanged?.();   // a draft written for the old target (openShipItModal)
+    baseSel.onchange = () => { if (chain.length) paintBranches(); paintHint(); paintBaseWarn(); paintBaseCheck(); targetChanged(); };
+    branchSel.onchange = () => { paintHint(); paintBaseWarn(); paintBaseCheck(); targetChanged(); };
   } catch {
     /* remotes unavailable: block stays hidden, POST omits the fields */
   }
@@ -27198,8 +27036,8 @@ function setShipItGenerating(modal, on) {
 
 /**
  * worca Chat P2 (CONTRACT §4, R9, lead ruling): the Ship it dialog for a run the chat names by ids alone — the
- * pull-request card (with its ask link, so POST /api/pr flips the card to applied) or a run card / the run panel (no
- * link). Finds the History row (loading the list once when this tab has not), reads the saved detail and opens the
+ * pull-request card (with its ask link, so POST /api/pr flips the card to applied) or a run card (no link). Finds the
+ * History row (loading the list once when this tab has not), reads the saved detail and opens the
  * SAME dialog the History page opens, over the current page — once History knows the run's pull requests (it looks them
  * up after the list loads; until then "no PR" is a guess, and a merged run would get a second one). Settles when the
  * dialog closes.
@@ -27259,17 +27097,7 @@ function openShipItModal(record, data, { link = null, onClose = null } = {}) {
   if (!modal.classList.contains('hidden')) return false;  // double-open guard: a second open
                                                           // would stack a second onOk -> two POSTs
   resetGroupShip(modal);                                  // one ship flow: a feature's or a chain's zone from the last open
-  modal.dataset.pipelineId = String((record && record.id) || '');   // Chat P4: whose dialog this is (crpCloseShipItFor)
-  // D22: a slice with a next slice says to merge this PR first. The first open usually finds the cache empty: the
-  // answer fills the note, if the dialog still shows this run.
-  const sliceNote = modal.querySelector('.shipit-slice-note');
-  const paintSliceNote = (info) => {
-    if (!sliceNote) return;
-    sliceNote.hidden = !(info && info.next);
-    sliceNote.textContent = info && info.next ? `Slice ${info.next.index} builds on this branch: merge this PR first.` : '';
-  };
-  const slicePid = String((record && record.id) || '');
-  paintSliceNote(slicePid ? sliceInfoFor(slicePid, (info) => { if (modal.dataset.pipelineId === slicePid) paintSliceNote(info); }) : null);
+  modal.dataset.pipelineId = String((record && record.id) || '');   // whose dialog this is (its repaint checks it)
   if (record.target === 'workspace') return openShipItWsModal(record, data, { link, onClose });
   modal.querySelector('#shipit-repos').hidden = true;   // a previous workspace open may have shown it
   const q = (sel) => modal.querySelector(sel);
@@ -27337,6 +27165,10 @@ function openShipItModal(record, data, { link = null, onClose = null } = {}) {
   // The in-flight Generate request (null when idle). Stop and done() abort
   // it; its handler acts only while it is still THIS open's current request.
   let genCtl = null;
+  // The draft describes the diff against one target (base remote + base branch): the target of the request in
+  // flight, and the last draft that landed with the target it was written for (null until one does).
+  let genTarget = null;
+  let draft = null;
   let shipped = null;                                // worca Chat P2: {opened:true, url?} once a PR opened
   const done = () => {
     if (closed) return;                              // idempotent: only the first call acts
@@ -27344,6 +27176,7 @@ function openShipItModal(record, data, { link = null, onClose = null } = {}) {
     if (genCtl) { genCtl.abort(); genCtl = null; }
     modal.classList.add('hidden');
     if (shipItClose === done) shipItClose = null;    // never clobber a newer generation's handle
+    if (modal._shipTargetChanged === onTargetChange) modal._shipTargetChanged = null;
     okBtn.removeEventListener('click', onOk);
     cancelBtn.removeEventListener('click', onCancel);
     descBox.removeEventListener('click', onDescClick);
@@ -27366,9 +27199,26 @@ function openShipItModal(record, data, { link = null, onClose = null } = {}) {
     setShipItGenerating(modal, false);
     ctl.abort();
   };
-  // auto: the autoGeneratePrDescription setting's draft on open. It never asks to replace (the caller only starts it
-  // over an empty description) and, while the user has done nothing, its text becomes the guard's baseline: a draft
-  // nobody touched is not a change for Escape to ask about.
+  const shipTarget = () => `${q('.shipit-remotes').hidden ? '' : q('.shipit-base-remote').value}\n${q('.shipit-base-wrap').hidden ? '' : q('.shipit-base-branch').value}`;
+  // Another base remote or base branch (loadShipItRemotes calls this after its repaint): the draft was written for
+  // the old target's diff. One in flight starts again; one that landed and nobody edited is drafted again, without
+  // asking. The user's own words, an edited draft or no draft at all stay as they are.
+  const onTargetChange = () => {
+    if (closed) return;
+    const target = shipTarget();
+    if (genCtl) {
+      if (target === genTarget) return;
+      stopGenerate();
+      void generate({ auto: true });
+    } else if (draft && target !== draft.target && descInput.value === draft.text) {
+      void generate({ auto: true });
+    }
+  };
+  modal._shipTargetChanged = onTargetChange;
+  // auto: the autoGeneratePrDescription setting's draft on open, and the re-draft for another target (onTargetChange).
+  // It never asks to replace (the callers only start it over an empty description or the dialog's own unedited draft)
+  // and, while the user has done nothing, its text becomes the guard's baseline: a draft nobody touched is not a change
+  // for Escape to ask about.
   const generate = async ({ auto = false } = {}) => {
     if (genCtl) return;
     if (!auto && descInput.value.trim()) {
@@ -27387,8 +27237,11 @@ function openShipItModal(record, data, { link = null, onClose = null } = {}) {
     if (!q('.shipit-base-wrap').hidden) payload.baseBranch = q('.shipit-base-branch').value;
     if (!q('.shipit-remotes').hidden) {
       const baseRemote = (modal._remotes || []).find((r) => r.name === q('.shipit-base-remote').value);
+      if (baseRemote) payload.baseRemote = baseRemote.name;   // with the branch: the target whose diff is described
       if (baseRemote && (baseRemote.forge === 'azure' || baseRemote.forge === 'bitbucket' || baseRemote.forge === 'bitbucket-server')) payload.forge = baseRemote.forge;
     }
+    const target = shipTarget();
+    genTarget = target;
     try {
       const res = await fetch('/api/pr/describe', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -27399,6 +27252,7 @@ function openShipItModal(record, data, { link = null, onClose = null } = {}) {
       if (!res.ok) throw new Error((dd && dd.error) || `HTTP ${res.status}`);
       if (typeof dd.body !== 'string' || !dd.body.trim()) throw new Error('the model returned no description');
       descInput.value = dd.body;
+      draft = { text: descInput.value, target };       // read back: the textarea's own line endings
       if (!q('.shipit-desc-preview').hidden) setMdEditMode(descBox, true);   // repaint an open Preview
       if (auto && !guard.touched) guard.markClean();
     } catch (e2) {
@@ -27774,7 +27628,7 @@ function openShipItGroupModal(view, { opener = null, refocus = null } = {}) {
   const modal = document.getElementById('shipit-modal');
   if (!modal || !modal.classList.contains('hidden')) return false;
   const q = (sel) => modal.querySelector(sel);
-  delete modal.dataset.pipelineId;                       // Chat P4's single-run owner check never matches a group
+  delete modal.dataset.pipelineId;                       // a single run's owner check never matches a group
   q('.shipit-into').hidden = false;
   q('#shipit-into-label').textContent = 'Into';
   q('.shipit-remotes').hidden = true;
@@ -27800,8 +27654,7 @@ function openShipItGroupModal(view, { opener = null, refocus = null } = {}) {
   const relSlot = q('.shipit-release');
   relSlot.replaceChildren();
   modal._releaseRow = null;
-  if (view.kind === 'feature') { modal._releaseRow = renderReleaseRow(document, view.release || null); relSlot.append(modal._releaseRow.el); }
-  relSlot.hidden = view.kind !== 'feature';
+  relSlot.hidden = true;
   const watchIn = q('.shipit-watch-input');
   watchIn.checked = false;
   let watchTouched = false;
@@ -27842,17 +27695,13 @@ function openShipItGroupModal(view, { opener = null, refocus = null } = {}) {
   shipItWatchDefault(view.projectKey).then((on) => { if (on && !closed && !watchTouched) { watchIn.checked = true; if (!guard.touched) guard.markClean(); } });
   const onCancel = () => guard.cancel();
   const onOk = async () => {
-    const rel = modal._releaseRow ? modal._releaseRow.check() : { ok: true, value: null };
-    if (!rel.ok) return;
     const mode = ctl.mode();
     const title = q('.shipit-title-input').value.trim();
     const desc = q('.shipit-desc-input').value.trim();
     const payload = { mode, ...(watchIn.checked ? { watch: true } : {}) };
-    if (view.kind === 'feature' && rel.value) payload.release = rel.value;
     if ((view.kind === 'chain' || view.kind === 'user') && mode === 'one') Object.assign(payload, title ? { title } : {}, desc ? { body: desc } : {},
       q('.shipit-draft-input').checked ? { draft: true } : {});
-    const url = view.kind === 'feature' ? `/api/shape/features/${encodeURIComponent(view.id)}/ship`
-      : view.kind === 'user' ? `/api/run-groups/${encodeURIComponent(view.id)}/ship`
+    const url = view.kind === 'user' ? `/api/run-groups/${encodeURIComponent(view.id)}/ship`
       : `/api/chains/${encodeURIComponent(view.id)}/ship`;
     posting = true;
     okBtn.disabled = true;
@@ -27899,43 +27748,10 @@ function focusGroupHead() {
   if (!card) return;
   const slot = card.querySelector('.rd-pr-slot');
   const ctl = slot && !slot.hidden ? slot.querySelector('button, a') : null;
-  const target = ctl || card.querySelector('.run-status');
+  const target = ctl || card.querySelector('.gcard-title');
   if (!target) return;
   if (!ctl) target.setAttribute('tabindex', '-1');
   target.focus({ preventScroll: true });
-}
-/** D20: focus a Ship card's first control, else the card itself. */
-function focusShipCard(at) {
-  const ctl = at.querySelector('a, button:not([disabled])');
-  if (!ctl) at.setAttribute('tabindex', '-1');
-  (ctl || at).focus({ preventScroll: true });
-}
-/** D20: after a Ship card ship, focus the card (it repaints as shipped), else its re-rendered copy. */
-const shipCardRefocus = (featureId, card) => () => {
-  const at = card && card.isConnected ? card
-    : [...document.querySelectorAll('[data-ship-feature]')].find((n) => n.dataset.shipFeature === featureId);
-  if (at) focusShipCard(at);
-};
-/** The feature's dialog view, from GET /api/shape/features/:id (ship.suggested / linesAdded / hint). */
-async function openFeatureShip(featureId, { opener = null, card = null } = {}) {
-  const res = await fetch(`/api/shape/features/${encodeURIComponent(featureId)}`);
-  const f = await safeJson(res);
-  if (!res.ok || !f || !Array.isArray(f.slices) || !f.slices.length) throw new Error((f && f.error) || `HTTP ${res.status}`);
-  const base = await groupShipBase(f.slices[f.slices.length - 1].pipelineId, f.projectKey);
-  // Small runs slice 4: along the real branches, the dialog counts the runs Ship lists (a carried run gets no PR).
-  const sr = f.ship && f.ship.smallRuns;
-  const listed = sr && sr.along && Array.isArray(sr.order)
-    ? sr.order.map((o) => f.slices.find((s) => s.index === o.index)).filter(Boolean) : f.slices;
-  openShipItGroupModal({ kind: 'feature', id: f.id, title: f.title, projectKey: f.projectKey, base,
-    members: listed.map((s) => ({ position: s.index, pr: s.pr || null })), suggested: f.ship && f.ship.suggested, smallRuns: !!(f.ship && f.ship.smallRuns),
-    // Small runs: every run, carried ones included, so a carried run's own PR turns One off too; One is offered only with
-    // the flag on (the server refuses it otherwise).
-    all: f.slices.map((s) => ({ position: s.index, pr: s.pr || null })), oneOk: flagOn('shaperSmallRuns'),
-    carried: (sr && sr.carried) || [],               // slice 5 (D11): the carried runs' lines, named while Stacked is picked
-    followUps: sr?.followUps?.length || 0, followUpsStackedOff: !!sr?.followUpsStackedOff,   // slice 17 (D12): the Follow-ups row
-    // Feature D1: stacked stays a small-runs feature's pick, so the size hint (which may suggest One) is left out.
-    hint: f.ship && f.ship.smallRuns ? '' : shipReason(f.ship && f.ship.suggested, f.ship && f.ship.linesAdded), release: (f.ship && f.ship.hint) || null },
-    { opener, refocus: card ? shipCardRefocus(f.id, card) : focusGroupHead });
 }
 const shipMemberOf = (mb) => { const pr = mb.model && mb.model.pr;
   return { position: mb.position, stacks: mb.stacks, pr: pr && pr.url ? { url: pr.url, state: pr.id === 'closed' ? 'CLOSED' : 'OPEN' } : null }; };
@@ -27960,7 +27776,7 @@ function openUserGroupShip(row, { opener = null } = {}) {
   openShipItGroupModal({ kind: 'user', id: row.groupId, title: row.title, projectKey, base: null,
     members: row.members.map(shipMemberOf), loadCheck }, { opener, refocus: focusGroupHead });
 }
-/** Create PR on a feature's or a chain's status line (D19, D20): the slot's Create PR shows `pending`, a head button
+/** Create PR on a chain's or a user group's status line (D19, D20): the slot's Create PR shows `pending`, a head button
  *  (a partly shipped group) goes disabled + aria-busy, until the dialog is open; an error notice on failure. */
 let groupShipLoading = false;                             // a double click while the dialog loads opens one dialog
 async function groupShip(row, slot, btn = null) {
@@ -27976,8 +27792,7 @@ async function groupShip(row, slot, btn = null) {
     const c = slot && slot.querySelector('button'); if (c) c.focus();
   } };
   try {
-    if (row.groupKind === 'feature') await openFeatureShip(row.groupId, { opener });
-    else if (row.groupKind === 'user') openUserGroupShip(row, { opener });
+    if (row.groupKind === 'user') openUserGroupShip(row, { opener });
     else await openChainShip(row, { opener });
   } catch (e) {
     notify({ tone: 'err', title: CREATE_PR_FAILED, detail: e.message });
@@ -27987,8 +27802,6 @@ async function groupShip(row, slot, btn = null) {
     if (viaSlot) paintGroupPageNow();                     // the next paint restores the control
   }
 }
-// Every boot re-registers (the last boot wins). The Ship card passes its button and its card (D20).
-setShipDialogOpener((featureId, { opener = null, card = null } = {}) => openFeatureShip(featureId, { opener, card }));
 
 function openShipItWsModal(record, data, { link = null, onClose = null } = {}) {
   const modal = document.getElementById('shipit-modal');
@@ -28637,15 +28450,6 @@ function paintHdActions(screen, record, data) {
   });
   // .hd-resume starts hidden in the template; the split follows it (as .rd-resume-split follows .rd-pause).
   if (split && resumeBtn) split.hidden = resumeBtn.hidden;
-  // Slice 8 (d8-6, d8-8): a shown, not busy Resume names the run it would wait for.
-  const resumeShown = !!resumeBtn && !resumeBtn.hidden && resumeBtn.dataset.resumeState !== 'busy';
-  if (resumeShown) {
-    paintResumeAfter(btnLabelEl(resumeBtn), record.id, () => {
-      if (histDetailState?.screen === screen) paintHdLive(screen, histDetailState.record, histDetailState.data);
-    });
-  }
-  // Slice 16 (D10): More ways to resume says the run waits for its turn, from the same slice info.
-  paintMenuTurn(screen.querySelector('.hd-resume-menu'), resumeShown ? heldTurnOf(record.id) : null);
 }
 // A live run in this tab has the last word (its frames are newer than any row). A parked one only ends, and a stop from
 // another tab or the CLI reaches only the row, so an ended row wins over it. (A resume mints a new, live run.)
@@ -29164,7 +28968,7 @@ function paintHdHeaderMeta(screen, record, data) {
     meta.appendChild(hdDot());
     const a = document.createElement('a');
     a.className = 'hd-sched';
-    a.href = '#schedules';
+    a.href = st.scheduleId ? scheduleHref({ scheduleId: st.scheduleId }) : '#schedules';
     a.textContent = st.scheduleId ? 'Started by a repeating schedule' : 'Started by schedule';
     a.title = `Scheduled for ${fmtDate(st.scheduledFor)}`;
     meta.appendChild(a);
@@ -29283,33 +29087,6 @@ function paintHdHeaderMeta(screen, record, data) {
 // detail template ships; fall back to the button itself for any caller that
 // passes a plain, icon-less button.
 function btnLabelEl(btn) { return btn.querySelector('.hd-btn-label') || btn; }
-/** Slice 16 (D10): the run its held resume waits for, from the loaded slice info: null when not held (or flag off),
- *  undefined while the info is loading (the menu keeps what it says until it lands). */
-function heldTurnOf(pipelineId) {
-  if (!pipelineId || !flagOn('shaperSmallRuns')) return null;
-  const info = sliceInfoFor(pipelineId);
-  if (!info) return SLICE_INFO_PENDING.has(pipelineId) ? undefined : null;
-  return info.heldResume && Number.isInteger(info.heldResume.after) ? info.heldResume.after : null;
-}
-/** Slice 16 (D10): paint a More ways to resume menu's note, unless the slice info is still loading. */
-function paintMenuTurn(menu, heldAfter) {
-  if (heldAfter !== undefined) paintResumeMenuTurn(menu, heldAfter);
-}
-/** Slice 16 (D6): whether a press is a Shaper one: a run of a marked feature with the flag on, its slice info loaded.
- *  Read at the press: the hold's own feature repaint clears the slice info before the reply lands. */
-const shaperPress = (pipelineId) => !!pipelineId && flagOn('shaperSmallRuns') && !!sliceInfoFor(pipelineId);
-/** Slice 16 (D5): the toast of a Shaper press that did not go on; null otherwise, so every other run keeps today's toast. */
-const shaperResumeNote = (shaper, body, status) => (shaper ? resumeNote(body, status) : null);
-/** Shaper small runs slice 8 (d8-6, d8-8): a paused run's Resume label from its slice info's `resumeAfter` (the server's
- *  preview). While the info is unknown (loading, or a failed /slice), a `Resume…` label is kept and any other becomes
- *  `Resume`. Written only when it differs. Flag off, no pipeline or no label: nothing. */
-function paintResumeAfter(labelEl, pipelineId, onLoad) {
-  if (!labelEl || !pipelineId || !flagOn('shaperSmallRuns')) return;
-  const info = sliceInfoFor(pipelineId, onLoad);
-  const now = labelEl.textContent;
-  const text = info ? resumeLabel(info.resumeAfter) : now.startsWith('Resume') ? now : resumeLabel(null);
-  if (now !== text) labelEl.textContent = text;
-}
 
 // The POST /api/resume -> upsert -> seed-log -> land-on-running recipe, shared by
 // the detail header and the cost-override path.
@@ -29332,7 +29109,6 @@ async function resumePipeline(p, projectDir, btn, opts = {}) {
   btn.dataset.resumeState = 'busy';
   const label = labelEl.textContent;
   labelEl.textContent = 'Resuming…';
-  const shaper = shaperPress(p.id);
   showResumePending(p.id, true);
   try {
     const res = await fetch('/api/resume', {
@@ -29377,20 +29153,7 @@ async function resumePipeline(p, projectDir, btn, opts = {}) {
         if (btn.isConnected) btn.focus({ preventScroll: true });   // Cancel: back to the Resume the user pressed
         return;
       }
-      // Slice 16 (D5): a Shaper refusal says why in its own words.
-      const why = shaperResumeNote(shaper, data, res.status);
-      throw new Error(why ? why.detail : (data && data.error) || `HTTP ${res.status}`);
-    }
-    // Shaper small runs slice 7 (D16): the resume is held for its turn; nothing started, so the paused copy stays.
-    if (data && data.held === true) {
-      showResumePending(p.id, false);
-      // Slice 8 (d8-14): once held, the row and the run head say `after run N`; the Resume reads plain Resume.
-      btn.disabled = false; labelEl.textContent = resumeLabel(null); delete btn.dataset.resumeState;
-      // Slice 16 (D5, D10): say that it goes on later, and why; its menu says so at once (the hold's frame cleared the info).
-      const note = shaperResumeNote(shaper, data, res.status);
-      if (note) notify({ tone: note.tone, title: note.title, detail: note.detail, key: `resume-${p.id}` });
-      if (shaper) paintResumeMenuTurn(btn.closest('.btn-split')?.querySelector('.btn-split-menu') || null, data.after);
-      return;
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
     }
     upsertRun({
       runId: data.runId, title: p.title || p.id, projectDir: p.projectDir || projectDir || '',
@@ -29417,8 +29180,8 @@ async function resumePipeline(p, projectDir, btn, opts = {}) {
     showResumePending(p.id, false);   // any other parked copy of it
     hideViewer();
     updateNavCounts();
-    // The continuous live card: the Runs page when `navigate` (P3), and in Chat the run panel follows (P4).
-    landOnResumedRun(data.runId, { fromRunId: prior ? prior.runId : '', pipelineId: p.id, navigate });
+    // The continuous live card: the Runs page when `navigate` (P3); Chat never leaves for a resume.
+    landOnResumedRun(data.runId, { navigate });
     renderRunningView();
   } catch (err) {
     showResumePending(p.id, false);
@@ -29461,7 +29224,6 @@ async function scheduleResumeAt({ pipelineId, title, projectDir = null, workspac
   } : null;
   const res = await openScheduleSheet({
     engine: others.length ? { choices: [saved, ...others].map((e) => [e, engineLabel(e)]), value: saved } : null,
-    mode: 'ticket',
     candidates,
     initial: { ifMissed: 'skip' },        // pre-selected, not locked — "Start it late" stays available
     runTitle: `Resume ‘${title || pipelineId}’`,
@@ -29486,7 +29248,7 @@ async function scheduleResumeAt({ pipelineId, title, projectDir = null, workspac
     const data = await safeJson(r);
     if (!r.ok) throw new Error((data && data.error) || `HTTP ${r.status}`);
     if (btn) btn.disabled = false;
-    location.hash = 'schedules/once';   // where the new one-off ticket lives
+    location.hash = scheduleHref({ ticketId: data.runId });   // the new one-off ticket, opened
   } catch (err) {
     if (btn) btn.disabled = false;
     // The menu has closed by now, so the reason needs a surface of its own.
@@ -29560,7 +29322,9 @@ function paintHdBanners(screen, record, data) {
     recoveryPatch: recoveryPatchKind(data.artifacts),
   });
   const cur = () => hdCurrentRecord(record);
-  screen._headKept = model && model.kind === 'retained' ? { provisional: !!provisional, recovery: recoveryLinkOf(record.projectDir || null, record, model),
+  // 07-3 C18.11: notWritten picks the run head's kept line for a run whose steps do not change the project.
+  screen._headKept = model && model.kind === 'retained' ? { provisional: !!provisional, notWritten: model.members.every((m) => m.code === 'not_written'),
+    recovery: recoveryLinkOf(record.projectDir || null, record, model),
     commands: retainedCommands(model), onApply: (btn) => applyRetainedFlow(btn, cur(), model),
     onDiscard: (btn) => discardRetainedWorktree(btn, cur().projectDir || null, cur()) } : null;
   paintHdHead(screen, cur(), data);
@@ -29678,15 +29442,15 @@ async function archiveRunFlow({ btn, rec: r, run, screen, onGone }) {
       state.historyArchived = state.historyArchived.filter((x) => !(x && x.id === r.id && x.projectKey === r.projectKey));
       paintRunsList();
     }
-    // The same guard loadHistoryView uses ("never cache empty/error"):
-    // archiving the LAST pipeline would otherwise persist `{pipelines: []}`
-    // and the next boot would paint an empty History from cache before the
-    // network answers.
+    // The same guard loadHistoryView uses ("never cache empty/error"): archiving the LAST pipeline clears the cache
+    // instead of persisting `{pipelines: []}`, so the next boot paints neither an empty History nor the archived row
+    // from cache before the network answers.
     if (state.historyAll.length) writeHistoryCache(state.historyAll, state.ghAvailable, state.adoAvailable);
+    else clearHistoryCache();
     const m = readLastRun();
     if (m && m.pipelineId === r.id && (!m.projectKey || m.projectKey === r.projectKey)) forgetLastRun();
     paintHistory();
-    onGone();                                     // the archived run is gone: the list, or the Chat panel closes
+    onGone();                                     // the archived run is gone: back to the list
     notify({ tone: 'ok', title: 'Run archived' });
   } catch (err) {
     // Cleared only on failure: the success path leaves the page and the screen
@@ -29724,7 +29488,8 @@ function hdBaseMembers(record, data) {
   }
   const br = st.branch || {};
   if (BASE_PR_FINAL.has(prStateOf(record && record.pr))) return [];
-  return br.feature ? [{ key: null, name: null, rec: newerBaseCheck(br.baseCheck, record && record.baseCheck),
+  // 07-3 C14: a single run's branch dropped as unchanged is gone, as a dropped member's is above.
+  return br.feature && !br.branchDeleted ? [{ key: null, name: null, rec: newerBaseCheck(br.baseCheck, record && record.baseCheck),
     published: br.published || null, resolving: !!br.baseResolve, fixing: hdBaseFixing(br), prOpen: prStateOf(record && record.pr) === 'OPEN' }] : [];
 }
 /** Issue 1741: a Resolve in a pipeline's run holds the branch until its mark settles (base-conflicts.mjs
@@ -30008,7 +29773,7 @@ function setupHdActions(screen, record, data) {
     archiveBtn.hidden = false;
     hdSetArchiveGate(archiveBtn, held.retained, held.checkout);
     archiveBtn.addEventListener('click', () => {
-      void archiveRunFlow({ btn: archiveBtn, rec: hdCurrentRecord(record), run: st, screen, onGone: () => leaveSavedRun(screen) });
+      void archiveRunFlow({ btn: archiveBtn, rec: hdCurrentRecord(record), run: st, screen, onGone: () => leaveSavedRun() });
     });
   }
 
@@ -30042,14 +29807,8 @@ function setupHdActions(screen, record, data) {
         state.historyArchived = (state.historyArchived || []).filter((x) => !(x && x.id === r.id && x.projectKey === r.projectKey));
         loadHistoryView({ force: true });
         // Back to the list under the SAME chip: from Archived, that is the rest of the
-        // archive (restoring several in a row), so the toast carries the way to the run. In Chat the run panel keeps
-        // the restored run open and re-reads it there, so its toast needs no way to it (Chat P4).
-        if (histDetailState && histDetailState.host === 'panel' && histDetailState.screen === screen) {
-          reloadHistDetail();
-          notify({ tone: 'ok', title: 'Run restored', key: `restore-${r.id}` });
-          return;
-        }
-        leaveSavedRun(screen);
+        // archive (restoring several in a row), so the toast carries the way to the run.
+        leaveSavedRun();
         notify({ tone: 'ok', title: 'Run restored', key: `restore-${r.id}`,
           action: { label: 'Open', run: () => { location.hash = `history/${r.projectKey}/${r.id}`; } } });
       } catch (err) {
@@ -30284,29 +30043,16 @@ function refreshHdFromRow() {
 // Stop — and the bar, banners and tabs all read the loaded detail, which refreshHdFromRow keeps.
 function reloadHistDetail() {
   if (!histDetailState || !histDetailState.screen) return false;
-  // Chat P4: in the run panel the address is #chat/…/run/<id>[/<tab>]; the open state is the parse.
-  const where = histDetailState.host === 'panel' ? 'panel' : 'page';
-  const parsed = where === 'panel'
-    ? { projectKey: histDetailState.key, id: histDetailState.id, workspace: String(histDetailState.key).startsWith('workspaces/'),
-      mode: 'details', tab: runPagePart(histDetailState.screen, 'details') }
-    : parseHistDetailParam(location.hash.replace(/^#history\//, ''));
+  const parsed = parseHistDetailParam(location.hash.replace(/^#history\//, ''));
   if (!parsed || parsed.id !== histDetailState.id || parsed.projectKey !== histDetailState.key) return false;
   // A Stop dialog opened on this page asks about the run it was (another tab, the CLI or chat may have
-  // stopped it): it closes with the page, as leaving the page closes it (closeHistDetail). In the Chat run panel only
-  // a dialog about THIS run closes: one opened from another run's chat card stays up (crpCloseStopFor, Chat P4).
-  if (where === 'panel') crpCloseStopFor(histDetailState.id); else closeStopModal();
+  // stopped it): it closes with the page, as leaving the page closes it (closeHistDetail).
+  closeStopModal();
   // An open diff-comment draft lives only in this page: keep the page, whose bar still repaints from
   // the row (refreshHdFromRow). The next row refresh with no draft open re-reads it.
   if (histDetailState.screen.querySelector('.hd-cmt-thread[data-draft="1"], .hd-cmt-block[data-composer="1"]')) return false;
-  // Chat P4: the re-read replaces the screen. Focus that sat in it, or that its own dialog (Stop, Restore's confirm)
-  // dropped on closing, stays in the panel — never <body> (crpShow's rule). Focus elsewhere (the composer) stays put.
-  const lost = (a) => !a || a === document.body || !a.isConnected || !!(a.closest && a.closest('.viewer-modal.hidden'));
-  const had = document.activeElement;
-  const host = where === 'panel' ? crpBuiltHost() : null;
-  const keep = !!host && (lost(had) || host.contains(had));
-  openHistDetail(parsed, { instant: true, host: where });
+  openHistDetail(parsed, { instant: true });
   if (histDetailState && histDetailState.screen) setHdMode(histDetailState.screen, parsed.mode, parsed.tab, { focus: false });
-  if (keep && lost(document.activeElement)) document.querySelector('[data-chat-panel]')?.focus({ preventScroll: true });
   return true;
 }
 
@@ -30648,22 +30394,8 @@ const HD_TABS = [
   { key: 'sessions', label: 'Sessions', menuIcon: 'terminal', level: 'advanced', badge: (d) => sessionsBadge(d.state), visible: (d) => sessionsTabVisible(d.state), build: (...a) => buildHdSessions(...a) },
   { key: 'agents', label: 'Agents', menuIcon: 'agent', level: 'expert',
     badge: (d) => ((Array.isArray(d.state.subAgents) && d.state.subAgents.length) ? String(d.state.subAgents.length) : null),
-    visible: () => true, build: (...a) => buildHdAgentsTab(...a) },
+    visible: () => true, build: (...a) => buildHdAgents(...a) },
 ];
-
-/** Slice 10 (D5): a flag-started saved run's Agents tab holds its role rows, then dev's sub-agent body at Expert; the
- *  rows' stored detail paints once the run's /slice answer is in. Every other run: dev's body. */
-function buildHdAgentsTab(sec, record, data) {
-  if (!hdAgentsMerged(data.state)) { buildHdAgents(sec, record, data); return; }
-  const st = data.state;
-  const paint = (info) => {
-    if (!sec.isConnected) return;
-    mountAgentsTab(sec, snapshotFromState(st), { stored: info && info.stored, working: !!groupHomeOf(record && record.id)?.row?.smallRuns,
-      sessions: (el) => buildHdAgents(el, record, data), sessionsSig: 'saved' });
-  };
-  const pid = (record && record.id) || st.id || '';
-  paint(pid ? sliceInfoFor(pid, paint) : null);
-}
 
 function initHdTabs(screen, record, data) {
   // HD_TABS carries no `icon` key (the old initHdTabs injected HD_TAB_ICONS[key]
@@ -30672,8 +30404,7 @@ function initHdTabs(screen, record, data) {
   const ch = hdChangesOf(record, data); const fm = hdFolderMembers(record, data);
   const ctx = (ch && data && data.changes !== ch) || fm.length ? { ...data, ...(ch ? { changes: ch } : {}), folderMembers: fm } : data;
   const noProject = isNoProjectRun({ ...hdCurrentRecord(record), state: data && data.state });
-  const merged = hdAgentsMerged(data && data.state);   // slice 10 (D2): a flag-started run's Agents tab shows at every level
-  initDetailTabs(screen, HD_TABS.map((t) => ({ ...t, icon: t.key === 'workflow' ? RD_WORKFLOW_ICON : HD_TAB_ICONS[t.key], ...((t.key === 'artifacts' && noProject) || (t.key === 'agents' && merged) ? { level: 'simple' } : {}) })), ctx, {
+  initDetailTabs(screen, HD_TABS.map((t) => ({ ...t, icon: t.key === 'workflow' ? RD_WORKFLOW_ICON : HD_TAB_ICONS[t.key], ...(t.key === 'artifacts' && noProject ? { level: 'simple' } : {}) })), ctx, {
     initial: () => (noProject ? 'artifacts' : null),
     tabsSel: '.hd-tabs', secsSel: '.hd-sections',
     tabClass: 'hd-tab', secClass: 'hd-sec', badgeClass: 'hd-tab-badge',
@@ -30689,7 +30420,6 @@ function initHdTabs(screen, record, data) {
     // the Running page.
     buildArgs: () => [hdCurrentRecord(record), data],
   });
-  markAgentsTab(screen, { merged, tabSel: '.hd-tab[data-sec="agents"]', badgeSel: '.hd-tab-badge' });   // slice 10 (I6)
 }
 
 // Legacy (v1) manifests name their nodes by uiPhase, but the lines those runs
@@ -32224,10 +31954,8 @@ function buildHdOverview(sec, record, data) {
   adoptRunCard(sec, wrap, below);
 
   // The review's verdict is the Result card's first row (run page restyle run 08, C7). The blocks the canvas does not
-  // draw follow the Details strip, each in the card shell (D22): the run's facts and agents (hdRunPlaces), the findings,
-  // the Perspective checklists, the skills.
+  // draw follow the Details strip, each in the card shell (D22): the findings, the Perspective checklists, the skills.
   const checks = hdChecks(results);
-  hdRunPlaces(wrap, record, data);
   // The pull request is the card head's; the Actions tab has the controls.
   const git = gitOn() && isGitRun(hdRunOf(record, data));
   if (checks.length) wrap.appendChild(rovExtraShell('Findings', issueList(checks.map((c) => ({ ...c, origin: 'review' })))));
@@ -32373,48 +32101,10 @@ function buildRdMemory(sec, ctx) {
   sec.__update = paint;
 }
 
-/** Shaper small runs D2 (D12, D16): the saved Overview's run facts and its Agents place. With the flag on, a Care run
- *  gets C2's `.rd-run-agents` box (dev's saved page has none), empty and hidden (slice 10, D14): its agents are on the
- *  Agents tab and a saved run has no working agent. The facts host is made only once a /slice answer carries `owns`.
- *  Flag off: nothing. */
-function hdRunPlaces(wrap, record, data) {
-  if (!flagOn('shaperSmallRuns')) return;
-  const st = data.state || {};
-  let agents = null;
-  if (hdAgentsMerged(st)) {
-    agents = document.createElement('div');
-    agents.className = 'rd-run-agents rov-card rov-extra';   // its own card shell (D22)
-    agents.hidden = true;
-    wrap.appendChild(agents);
-  }
-  let facts = null;
-  const stopHome = document.createElement('div');
-  const paintFacts = (info) => {
-    if (info && 'owns' in info) {
-      if (!facts) {
-        // D22: the stop line and the facts share one card shell, always the first block (a late answer too).
-        facts = document.createElement('div');
-        facts.className = 'rd-run-facts';
-        wrap.prepend(rovExtraShell('', stopHome, facts));
-      }
-      const stop = runStopHomeModel(info, { plain: stopLead.plain() });
-      mountRunStopHome(stopHome, stop);   // run 10 (D6)
-      stopHome.hidden = !stop;
-      mountRunFacts(facts, info);
-    }
-  };
-  const pid = (record && record.id) || st.id || '';
-  paintFacts(pid ? sliceInfoFor(pid, paintFacts) : null);
-}
-
-/** Slice 10 (D1): a flag-started saved run (the flag on, a Care plan): its Agents tab shows at every level. */
-function hdAgentsMerged(st) {
-  return flagOn('shaperSmallRuns') && !!(st && st.stepper && typeof st.stepper === 'object' && st.stepper.careRun);
-}
-
 /** The Task tab: the run's prompt in full, rendered as the markdown it was written in, under the run's place (project,
- *  source branch, sub-agents). `chips`: those words, empty ones dropped. */
-function runTaskCard(prompt, chips) {
+ *  source branch, sub-agents). `chips`: those words, empty ones dropped. `plan`: the run was given a plan, which the
+ *  tab shows (paintTaskTab), so a run with no request of its own says nothing about a missing prompt. */
+function runTaskCard(prompt, chips, { plan = false } = {}) {
   const card = document.createElement('div');
   card.className = 'run-task';
   const tags = document.createElement('div');
@@ -32430,13 +32120,14 @@ function runTaskCard(prompt, chips) {
   const body = document.createElement('div');
   body.className = 'run-task-body';
   const text = String(prompt || '').trim();
+  if (!text && plan) return card;   // a plan-only run: the plan is the task
   if (!text) body.textContent = '(no prompt recorded)';
   else if (!bindMarkdown(body, text)) void bindMarkdownReady().then((ok) => { if (ok && body.isConnected) bindMarkdown(body, text); });
   card.appendChild(body);
   return card;
 }
-/** Run page restyle 12 (C10-C12): the Live workflow card, the Overview's last card on both run screens and in the Chat
- *  run panel at every width. `screen` is the run screen (.rd or .hd); `args` this paint's run: `stepper`, `steps`,
+/** Run page restyle 12 (C10-C12): the Live workflow card, the Overview's last card on both run screens at every
+ *  width. `screen` is the run screen (.rd or .hd); `args` this paint's run: `stepper`, `steps`,
  *  `decorFor(mode)` (the graph's bag for one host mode; null without one) and `status` (read only without a line). The
  *  words come from the line paintRunHead kept on the screen (`_runLine`, S3) and the switch's one stored choice (D15).
  *  One host: the whole graph (`static`) or, on a narrow screen while the run goes, the running step (`focus`). A host's
@@ -32473,7 +32164,7 @@ function paintWorkflowCard(screen, args) {
   text(statusEl, m.statusText);
   statusEl.hidden = !m.statusText;
   text(card.querySelector('.rwf-caption'), m.caption);
-  // The Workflow tab's address on this screen: the panel's own in the Chat run panel.
+  // The Workflow tab's address on this screen.
   const hash = saved ? (histDetailState ? hdScreenHash('details', 'workflow') : '') : (runDetailState && runDetailState.runId ? rdScreenHash('details', 'workflow') : '');
   for (const a of card.querySelectorAll('.rwf-link-head, .rwf-link')) if (a.getAttribute('href') !== `#${hash}`) a.setAttribute('href', `#${hash}`);
   card.querySelector('.rwf-link-head').hidden = !(m.open && m.view === 'whole');   // one link per view (spec I10)
@@ -32550,8 +32241,16 @@ function loadRunSetup(pipelineId) {
   }
   return runSetupCache.get(pipelineId);
 }
-/** The Task tab's body: the prompt, and beside it (under it when narrow) the choices the run started with. */
+/** The Task tab's body: the plan the run was given (plan 03 C11) first, the prompt, and beside them (under them when
+ *  narrow) the choices the run started with. `state`: the saved state (`planRef`) or the live run (`_planRef`). */
 function paintTaskTab(sec, card, pipelineId, state) {
+  const planRef = state && (state.planRef || state._planRef);
+  const runId = state && typeof state.runId === 'string' ? state.runId : null;
+  const plan = renderRunPlan(document, runPlanModel(planRef), {
+    onOpen: (m) => { void openRunArtifactPopup({ pipelineId, ...(runId ? { runId } : {}) }, { relPath: `extras/${m.copy}`, kind: 'plan' }); },
+  });
+  // Inside the task card, first: the tab's two-column grid keeps the card beside the setup.
+  if (plan) card.prepend(plan);
   const wrap = document.createElement('div');
   wrap.className = 'run-task-tab';
   const side = document.createElement('div');
@@ -32577,7 +32276,7 @@ function buildHdTask(sec, record, data) {
     record.projectName || record.projectKey || '',
     (st.branch && typeof st.branch === 'object' ? st.branch.source : '') || record.sourceBranch || '',
     taskSubWord(st.subAgents),
-  ]), record.id, st);
+  ], { plan: !!st.planRef }), record.id, st);
 }
 
 // One sub-agent's wall time. `durationMs` is authoritative when the orchestrator
@@ -32817,7 +32516,7 @@ function buildHdClarify(sec, record, data) {
     h3.append(Object.assign(document.createElement('span'), { className: 'rd-night-count' }));
     away.append(h3, Object.assign(document.createElement('div'), { className: 'rd-night-asks' }));
     wrap.appendChild(away);
-    paintAwayAnswers(away, others, [], { criteria: flagOn('shaperSmallRuns') && !!groupHomeOf(record && record.id)?.row?.smallRuns });
+    paintAwayAnswers(away, others, []);
   }
 }
 
@@ -32949,9 +32648,7 @@ const RD_TABS = [
 // No `initial`: the engine opens the first tab the interface level shows (Overview).
 function initRdTabs(screen, r) {
   const noProject = isNoProjectRun(r);
-  const merged = rdAgentsMerged(r);   // slice 10 (D2): a flag-started run's Agents tab shows at every level
-  const tabs = noProject || merged
-    ? RD_TABS.map((t) => ((t.key === 'artifacts' && noProject) || (t.key === 'agents' && merged) ? { ...t, level: 'simple' } : t)) : RD_TABS;
+  const tabs = noProject ? RD_TABS.map((t) => (t.key === 'artifacts' ? { ...t, level: 'simple' } : t)) : RD_TABS;
   initDetailTabs(screen, tabs, rdCtx(r), {
     initial: () => (noProject ? 'artifacts' : null),
     tabsSel: '.rd-tabs',
@@ -33448,10 +33145,9 @@ function buildRdQa(sec, ctx) {
 function ensureRdTabs(screen, r) {
   if (!screen || !r) return;
   const mode = workModeOf(r);
-  // P5: Folder members learned later rebuild the tabs; so does a session (its manifest can come after the first paint),
-  // the run's first memory change (C9: the Memory tab shows only then) and, slice 10 (D3), a late careRun.
-  const merged = rdAgentsMerged(r);
-  const sig = `${mode}|${rdFolderMembers(r).map((m) => m.memberKey).join(',')}${sessionsTabVisible(r) ? '|sessions' : ''}${memoryChanged(rdMemoryRows(r)) > 0 ? '|memory' : ''}${merged ? '|agents-every-level' : ''}`;
+  // P5: Folder members learned later rebuild the tabs; so does a session (its manifest can come after the first paint)
+  // and the run's first memory change (C9: the Memory tab shows only then).
+  const sig = `${mode}|${rdFolderMembers(r).map((m) => m.memberKey).join(',')}${sessionsTabVisible(r) ? '|sessions' : ''}${memoryChanged(rdMemoryRows(r)) > 0 ? '|memory' : ''}`;
   const built = !!screen.querySelector('.rd-tab');
   if (built && screen.dataset.tabsMode === sig) return;
   let open = '';
@@ -33478,7 +33174,6 @@ function ensureRdTabs(screen, r) {
   }
   const linked = !!want && !!(tabs && tabs.cells.get(want)?.btn.classList.contains('active'));
   if (open && !linked && tabs && tabs.cells.has(open)) tabs.activate(open);
-  markAgentsTab(screen, { merged, tabSel: '.rd-tab[data-sec="agents"]', badgeSel: '.rd-tab-badge' });   // slice 10 (I6)
   if (refocus) refocus();
 }
 
@@ -33853,7 +33548,7 @@ function ensureLimitTick() {
  *  open run screen when it holds the notice, and the Resume menu's Resume at item, which shows whether or not a row
  *  does; the open History detail through paintHdLive (its menu item, then its row). */
 function repaintLimitNotices() {
-  // The open run screen, on the Runs page or in the Chat run panel.
+  // The open run screen on the Runs page.
   const screen = runDetailState.screen?.isConnected ? runDetailState.screen : document.querySelector('#run-detail');
   const r = screen && runs.get(runDetailState.runId);
   if (r) {
@@ -33887,8 +33582,6 @@ function paintRdLimitItem(screen, r) {
 function rdStateCopy(r, stepName) {
   const step = stepName || 'this step';
   if (r.pendingQuestion != null) {
-    // Slice 8 (G12): an answer held for another run's turn is no open question; its receipt line above says it.
-    if (flagOn('shaperSmallRuns') && sliceInfoFor(r.pipelineId)?.stop?.held) return '';
     return `Parked on ${step} until the questions above are answered.`;
   }
   // The cost arms reuse the banner's own wording (stats-view.mjs) so the Overview
@@ -33952,16 +33645,20 @@ function buildRdTask(sec, ctx) {
   // rather than letting projectName() print "(no project)".
   const project = isNoProjectRun(r) ? 'No project'   // P3-D10: its work folder is not a project name
     : r.projectDir ? projectName(r.projectDir) : (Array.isArray(r.projectNames) ? r.projectNames.join(' · ') : '');
-  const paint = () => paintTaskTab(sec, runTaskCard(r.prompt, [project, r.branchSource || '', taskSubWord(r.subAgents)]), r.pipelineId, r);
+  const paint = () => paintTaskTab(sec, runTaskCard(r.prompt, [project, r.branchSource || '', taskSubWord(r.subAgents)], { plan: !!r._planRef }), r.pipelineId, r);
   paint();
-  // The prompt rides state snapshots, and a run parked on a question sends none after the page opens: read it (and
-  // the source branch) from the run's saved state instead.
+  // The prompt and the plan ride state snapshots, and a run parked on a question sends none after the page opens: a run
+  // with no prompt reads them (and the source branch) from its saved state instead (a plan-only run has no prompt).
   if (String(r.prompt || '').trim()) return;
   const wrap = sec.firstElementChild;
   void rdLoadData(r).then((data) => {
     const st = data && data.state;
-    if (!st || !String(st.prompt || '').trim() || sec.firstElementChild !== wrap) return;
-    r.prompt = st.prompt;
+    if (!st || sec.firstElementChild !== wrap) return;
+    const gotPlan = !r._planRef && st.planRef && typeof st.planRef === 'object';
+    const gotPrompt = !String(r.prompt || '').trim() && !!String(st.prompt || '').trim();
+    if (!gotPlan && !gotPrompt) return;
+    if (gotPlan) r._planRef = st.planRef;
+    if (gotPrompt) r.prompt = st.prompt;
     if (!r.branchSource && st.branch && typeof st.branch === 'object' && st.branch.source) r.branchSource = st.branch.source;
     paint();
   });
@@ -33974,16 +33671,14 @@ function paintRunSkills(host, mount) {
   host.replaceChildren(...(card ? [card] : []));
 }
 
-/** Spec D7: the Overview's Perspective checklists, from the saved review rows. While the run is live it
- *  re-fetches when its status or a node's state moves (a review cycle finished); a live run that is not shaping
- *  never fetches for it. */
+/** Spec D7: the Overview's Perspective checklists, from the saved review rows of a finished run; a live run never
+ *  fetches for it. */
 function paintRdChecklists(host, run) {
-  const live = !RD_TERMINAL.includes(run.status);
-  if (live && !isShapingRun(run)) { host.hidden = true; return; }
+  if (!RD_TERMINAL.includes(run.status)) { host.hidden = true; return; }
   const sig = `${run.status}|${JSON.stringify(run.nodeStatus || {})}`;
   if (host.dataset.sig === sig) return;
   host.dataset.sig = sig;
-  void rdLoadData(run, { force: live }).then((data) => {
+  void rdLoadData(run).then((data) => {
     if (!host.isConnected || host.dataset.sig !== sig) return;
     const el = renderChecklistGroups(document, data && data.reviews);
     host.hidden = !el;
@@ -33998,83 +33693,22 @@ function buildRdOverview(sec, ctx) {
   // mid-run, and rebuilding it would slam the "Show more" expander shut under the
   // user on every arriving `state` frame. Time and cost are the Progress card's numerals; the Actions tab has the controls.
   // Run page restyle run 08 (D22): the blocks the canvas does not draw, under the Details strip, each in the card shell:
-  // the run's facts (made on demand, first), the agents, the Perspective checklists, the skills.
+  // the Perspective checklists, then the skills.
   const skills = tagLevel(document.createElement('div'), 'advanced');   // the set skills it got (§6 board 9)
   skills.className = 'hd-ov-skills-host rov-card rov-extra';
   const checklists = document.createElement('div');   // Perspective checklists (spec D7)
   checklists.className = 'rd-checklists rov-card rov-extra';
   checklists.hidden = true;
-  // Small runs C2 (D14): the Care roles of a marked slice run and their step word, inside the card (item 11); hidden and
-  // empty for every other run.
-  const agents = document.createElement('div');
-  agents.className = 'rd-run-agents rov-card rov-extra';
-  agents.hidden = true;
   const below = document.createElement('div');
   below.className = 'hd-ov hd-ov-below';
-  wrap.append(agents, checklists, skills);
+  wrap.append(checklists, skills);
   adoptRunCard(sec, wrap, below);
-  // Shaper small runs D2 (D16): the run's facts host is made only once a /slice answer carries `owns` (a marked feature,
-  // flag on), so every other Overview keeps dev's DOM. The facts and the Agents rows' detail paint from the same answer.
-  let facts = null;
-  const stopHome = document.createElement('div');   // run 10 (D6): a stopped run's stop line, first in the facts' shell
-  const ensureFactsHost = () => {
-    if (!facts) { facts = document.createElement('div'); facts.className = 'rd-run-facts'; wrap.prepend(rovExtraShell('', stopHome, facts)); }
-    return facts;
-  };
-  const paintStop = (info) => {
-    const stop = info ? runStopHomeModel(info, { plain: stopLead.plain() }) : null;
-    mountRunStopHome(stopHome, stop);
-    stopHome.hidden = !stop;
-  };
-  let last = ctx;
-  let doneSig = null;
-  const repaint = () => { if (sec.isConnected) paint(last); };
-  const paintAgents = (run, info) => {
-    const snap = run && run.stepper && run.stepper.careRun ? snapshotFromState(run) : null;
-    const full = snap ? { ...snap, pendingQuestion: run.pendingQuestion || null } : null;
-    if (rdAgentsMerged(run)) {
-      // Slice 10 (D11): a flag-started run's agents are on its Agents tab; the Overview names who works now and links there.
-      agents.querySelector(':scope > .run-agents')?.remove();
-      agents.querySelector(':scope > .rd-run-subagents')?.remove();
-      const inPanel = runDetailState.host === 'panel';
-      mountAgentsNow(agents, rdWorkingWords(run) && runAgentsNow(full, { form: stopLead.plain() ? 'plain' : 'technical', index: info?.index ?? null, title: info?.sliceTitle || '', criteria: true }), {
-        href: '#' + rdHash(run.runId, 'details', 'agents'), onOpen: inPanel ? null : () => openDetailsTab(rdCtx(run), 'agents') });
-    } else {
-      agents.querySelector(':scope > .run-agents-now')?.remove();
-      agents.hidden = !mountRunAgents(agents, full, { stored: info && info.stored, working: hdAgentsMerged(run) && !!groupHomeOf(run && run.pipelineId)?.row?.smallRuns });
-    }
-    // D16: a finished agent changes what the stored facts say: drop the cached answer and ask again, once per change.
-    // The emptied entry is momentary, as the shape-feature frame's SLICE_INFO.clear() already makes it.
-    const sig = full ? runAgentRows(full).filter((r) => r.word === 'done').map((r) => r.key).join(',') : null;
-    if (info && 'owns' in info && doneSig !== null && sig !== doneSig && run.pipelineId) {
-      SLICE_INFO.delete(run.pipelineId);
-      sliceInfoFor(run.pipelineId, repaint);
-    }
-    doneSig = sig;
-  };
   const paint = (c) => {
-    last = c;
-    const info = flagOn('shaperSmallRuns') && c.run.pipelineId ? sliceInfoFor(c.run.pipelineId, repaint) : null;
-    if (info && 'owns' in info) { mountRunFacts(ensureFactsHost(), info); paintStop(info); }
-    else if (facts && info) { mountRunFacts(facts, null); paintStop(null); }
-    paintAgents(c.run, info);
     paintRdChecklists(checklists, c.run);
     paintRunSkills(skills, c.run.skillMount);
   };
   paint(ctx);
   sec.__update = paint;
-}
-
-/** Shaper small runs D2 (D11), slice 10 (D1): a flag-started run (the flag on, a Care plan): its Agents tab shows at
- *  every level and its Overview has the one "who is working now" line. */
-function rdAgentsMerged(run) {
-  return flagOn('shaperSmallRuns') && !!(run && run.stepper && typeof run.stepper === 'object' && run.stepper.careRun);
-}
-/** Slice 10 (D7): a flag-started run's working words ("fixing"), the words of its line; a run the Runs list knows in a
- *  feature without small runs keeps today's (slice 7, G5). */
-function rdWorkingWords(run) {
-  const home = groupHomeOf(run && run.pipelineId);
-  return !home || !!(home.row && home.row.smallRuns);
 }
 
 // ── Agents tab ──────────────────────────────────────────────────────────────
@@ -34108,7 +33742,6 @@ function rdAgentsBody(sec, r) {
   const graphifyByGroup = stepGraphifyFromSteps(r.steps);
   const statusOf = stepStatusByKey(r.steps, r.stepper);
   const modelByNode = stepModelByNode(r.stepper, r.runEngine || 'claude', r.steps);
-  const cardsByNode = new Map();   // nodeId -> first group card, for the per-node artifact affordance
 
   for (const key of keys) {
     const list = Array.isArray(groups[key]) ? groups[key] : [];
@@ -34168,19 +33801,9 @@ function rdAgentsBody(sec, r) {
         skillPillsHtml(s && s.skills);
       card.appendChild(row);
     }
-    const nodeId = artifactNodeIdOf(key);
-    if (!cardsByNode.has(nodeId)) cardsByNode.set(nodeId, card);
     sec.appendChild(card);
   }
-  // Per-node "Artifacts (N)" affordance from the live, attributed r.artifacts —
-  // which only live WS events fill, so a browser reload mid-run (or a UI started
-  // after the run began) left every node card without one until the user happened
-  // to open the separate Artifacts tab. Seed here too; it no-ops once done.
-  attachNodeArtifactAffordances(cardsByNode, r.artifacts, r.pipelineId || r.id, sec);
   paintTelemetry(sec, r.pipelineId || r.id, { live: true });
-  hydrateRunArtifacts(r).then((added) => {
-    if (added) attachNodeArtifactAffordances(cardsByNode, r.artifacts, r.pipelineId || r.id, sec);
-  });
 }
 
 // ── Sessions tab (session groups, Task 58) ───────────────────────────────────
@@ -34248,20 +33871,7 @@ function buildRdAgents(sec, ctx) {
   // A handful of cards with a handful of rows — a full rebuild is cheaper than
   // reconciling, and the section itself does not scroll (the screen does), so
   // nothing is lost by replacing it wholesale on every live frame.
-  // Slice 10 (D5): a flag-started run's tab holds its role rows first, then its sub-agents at Expert.
-  let last = ctx;
-  let merged = null;
-  const paint = (c) => {
-    last = c;
-    const run = c.run;
-    const on = rdAgentsMerged(run);
-    if (on !== merged) { merged = on; sec.replaceChildren(); }
-    if (!on) { rdAgentsBody(sec, run); return; }
-    const info = run.pipelineId ? sliceInfoFor(run.pipelineId, () => { if (sec.isConnected && !sec.hidden) paint(last); }) : null;
-    mountAgentsTab(sec, { ...snapshotFromState(run), pendingQuestion: run.pendingQuestion || null }, {
-      stored: info && info.stored, working: rdWorkingWords(run),
-      sessions: (el) => rdAgentsBody(el, run), sessionsSig: subAgentsSig(run) });
-  };
+  const paint = (c) => rdAgentsBody(sec, c.run);
   paint(ctx);
   sec.__update = paint;
 }
@@ -34281,9 +33891,7 @@ function buildRdAgents(sec, ctx) {
 // the live-repaint contract off exactly on the terminal frame D8 needs it for, and
 // mid-resume.
 function rdOpenRun() {
-  // Chat P4: a screen mounted in the Chat run panel is open for as long as it is mounted.
-  const inPanel = !!(runDetailState && runDetailState.host === 'panel' && runDetailState.screen);
-  if (!inPanel && (!el.runShell || !el.runShell.classList.contains('detail-open'))) return null;
+  if (!el.runShell || !el.runShell.classList.contains('detail-open')) return null;
   const id = runDetailState && runDetailState.runId;
   if (!id) return null;
   return runs.get(id) || null;
@@ -34323,7 +33931,6 @@ function rdUpdateSections(r) {
     if (typeof sec.__update === 'function') sec.__update(ctx);
   }
   rdPaintTabBadges(screen, ctx);
-  markAgentsTab(screen, { merged: rdAgentsMerged(r), tabSel: '.rd-tab[data-sec="agents"]', badgeSel: '.rd-tab-badge' });   // slice 10 (I6): a fresh badge too
   paintActionsHeaders();   // the pill needs the run's pipeline id, which arrives with state frames
 }
 
@@ -34424,7 +34031,7 @@ function paintRdTerminal(screen, r) {
 // hands over on the same glance or Details tab (the tab keys match). replaceRoute, so
 // Back skips the live page. '' while the run is live or paused, or before its row lands —
 // a row that is still `live` may not have the final state on disk yet.
-// The finished History row a finished live run hands over to, or null (the Chat run panel shares it).
+// The finished History row a finished live run hands over to, or null.
 function rdSavedRow(r) {
   if (!r || !RD_TERMINAL.includes(r.status) || !r.pipelineId) return null;
   const row = (state.historyAll || []).find((p) => p && p.id === r.pipelineId && p.projectKey);
@@ -34443,13 +34050,7 @@ function rdHandOffToSaved(r, mode, tab) {
   return true;
 }
 // The open Running page: called when its run finishes and whenever History's rows change.
-// Chat P4: in the run panel the hand-off stays in the panel (crpHandOff), on a microtask — this runs
-// inside paintRdTerminal, which openRunDetail calls while it is still mounting the screen.
 function rdHandOffOpen() {
-  if (runDetailState && runDetailState.host === 'panel') {
-    if (!crp.handOff) { crp.handOff = true; queueMicrotask(() => { crp.handOff = false; crpHandOff(); }); }
-    return;
-  }
   const [view, param] = parseHash();
   if (view !== 'running' || !runDetailState || !runDetailState.screen) return;
   const { runId, mode, tab } = runDetailParts(param);
@@ -35019,7 +34620,6 @@ function askRunSnapshot(r) {
     status: r.status, pauseReason: r.pauseReason || null, pendingQuestion: r.pendingQuestion || null,
     ...(r.resumePending ? { resumePending: true } : {}),
     labels: Array.isArray(r.labels) ? r.labels : [],
-    ...(r.shaping ? { shaping: r.shaping } : {}),
     ...(isGitRun(r) ? {} : { workMode: workModeOf(r), changes: null }),
     live: isLive(r), terminal: !!r._finished || isTerminalStatus(r.status),
     startedAt: r.startedAt || null, elapsedMs: rdElapsedMs(r),
@@ -35033,7 +34633,9 @@ function askRunSnapshot(r) {
     auto: (r.stepper && r.stepper.auto) || null,
     branch: r.branchFeature || (r.branch && typeof r.branch === 'object' && typeof r.branch.feature === 'string' ? r.branch.feature : ''),
     results: null, artifacts: null, moreArtifacts: false, pr: null,
-    run: r,                                        // runs redesign slice 4 (D9): the raw run the one model reads
+    // Runs redesign slice 4 (D9): the raw run the one model reads; chat flow C7: with what each step does now
+    // (`r.activity`, noteRunActivity) and why it failed (`r.error`, onError), which the run cards beside a chat read.
+    run: r,
   };
 }
 // A pipeline's current run in this tab's runs Map. D23: a resumed pipeline can leave its superseded lineage in
@@ -35067,7 +34669,7 @@ function pokeAskRuns(runId, type) {
   for (const fn of askRunListeners) { try { fn(runId, type); } catch { /* a chat listener never breaks a frame */ } }
 }
 
-// ---- Chat P3: the chat run card's controls (ui/public/chat/run-card.mjs, CONTRACT §5). The card is a view; every run
+// ---- Chat P3: the chat's run controls (the run line's Stop and the run question card, CONTRACT §5). A card is a view; every run
 // action goes through the SAME flows the run page uses — pauseRun, resumeRunFromCard / resumePipeline (with their
 // confirms, minus the hop to #running), openStopModal (the #stop-modal warning, R7), postAnswer and the run page's
 // question renderers (R11), and Ship-it (P2's chatDeps.openShipIt, R9 without a card link). ----
@@ -35121,63 +34723,22 @@ function chatPaintQuestion(ref, host) {
   }
   paintQpanelDeadline(r, host);                // the E2B release time follows state frames
   return { id: pq.id || null, kind: askKindOf(pq), heading: askHeading(r, pq),
-    step: pq.nodeId ? nodeLabel(r.stepper, pq.nodeId) : '', stepCard: isStepCard(pq, r, true), ...(pq.stop ? { stop: true } : {}) };
-}
-/** Shaper small runs C1 (R-ux-2): the Prototype step's working moment (building, reviewing, matching) on the one card,
- *  from the card's saved state while no ask is open: the same renderer as the step's asks, with nothing to answer.
- *  Rebuilt only when the moment, round or build changes, so the live rows keep following the design frames. */
-function chatPaintPrototypeWork(ref, host, proto) {
-  const panel = host && host.querySelector('.qpanel');
-  const r = chatLiveRun(ref);
-  if (!panel || !r || r._finished || r.pendingQuestion || !proto) { chatReleaseQuestion(host); return null; }
-  if (panel.dataset.qid !== protoWorkKey(proto) || panel.dataset.qrun !== r.runId) {
-    for (const [runId, old] of CHAT_QPANELS) { old.delete(panel); if (!old.size) CHAT_QPANELS.delete(runId); }
-  }
-  const key = paintPrototypeWork(panel, r, proto);
-  return { id: key, kind: 'prototype', heading: '', step: '', stepCard: true };
-}
-const PROTO_WORKING = new Set(['building', 'reviewing', 'matching']);
-const protoWorkKey = (proto) => `proto-work|${proto.state}|${proto.reviewRounds || 0}|${proto.buildId || ''}`;
-/** C1 (R-ux-2): the one paint of the Prototype step's working moment into a .qpanel, for the Chat card and the run page's
- *  step area. Rebuilt only when the moment, round or build changes (the key), so the live rows keep following the
- *  design frames. Returns the key. */
-function paintPrototypeWork(panel, r, proto) {
-  const key = protoWorkKey(proto);
-  if (panel.dataset.qid !== key || panel.dataset.qrun !== r.runId) {
-    disposeQpanel(panel);
-    panel.innerHTML = '';
-    panel.classList.remove('qpanel-workflow', 'hidden');
-    panel.dataset.kind = 'prototype';
-    askRendererFor('prototype').render(panel, { id: key, kind: 'prototype', prototype: { ...proto, moment: proto.state } }, askCtxFor(r, panel));
-    panel.dataset.qid = key;
-    panel.dataset.qrun = r.runId;
-  }
-  return key;
-}
-/** The run page's twin of the Chat card's rule: a live shaping run with no ask open and its saved card in a working
- *  moment. The card is read once per pipeline (shaperCardFor); its answer repaints the open run page. */
-function rdPrototypeWork(r) {
-  if (!r || r._finished || r.pendingQuestion || !isShapingRun(r) || !r.pipelineId) return null;
-  const card = shaperCardFor(r.pipelineId, rdRepaintOpen);
-  const proto = card && card.prototype;
-  return proto && PROTO_WORKING.has(proto.state) ? proto : null;
-}
-function rdRepaintOpen() {
-  const r = runDetailState.screen ? runs.get(runDetailState.runId) : null;
-  if (r) repaintRunDetail(r);
+    step: pq.nodeId ? nodeLabel(r.stepper, pq.nodeId) : '', stepCard: ownHead(pq) };
 }
 // ---- Runs redesign slice 4: the one model's actions (D5, D6) and a run's group (D7), for the chat card and the pages.
 /** D7: the group a pipeline belongs to, as the list's group row, with its place in it. */
-function groupHomeOf(pipelineId, featureId = '') {
-  if (!pipelineId && !featureId) return null;
-  const it = runsGroupItems().find((g) => (featureId && g.id === featureId)
-    || (pipelineId && (g.members.some((m) => m.pipelineId === pipelineId) || (g.planning && g.planning.pipelineId === pipelineId))));
+function groupHomeOf(pipelineId) {
+  if (!pipelineId) return null;
+  const it = runsGroupItems().find((g) => g.members.some((m) => m.pipelineId === pipelineId) || (g.planning && g.planning.pipelineId === pipelineId));
   if (!it) return null;
   const row = groupRow(it, { now: Date.now() });
-  const member = pipelineId ? row.members.find((m) => m.pipelineId === pipelineId) || null : null;
-  // A member first: only a separate planning run (D8) reads "planning".
-  const planning = !member && !!(pipelineId && row.planning && row.planning.pipelineId === pipelineId);
-  return { row, planning, member, position: member ? member.position : null, total: row.model.count.total };
+  const member = row.members.find((m) => m.pipelineId === pipelineId) || null;
+  // A member first: only a separate planning run (D8) reads "planning". Chat flow C15: so does a growing sequence's
+  // planning member, and its build runs are numbered among themselves ("Run 1 of 2"), as the group's count is.
+  const planning = member ? !!member.plans : !!(row.planning && row.planning.pipelineId === pipelineId);
+  const k = member && row.grow ? row.model.builds.indexOf(member.model) : -1;
+  const position = !member || planning ? null : row.grow ? k + 1 : member.position;
+  return { row, planning, member, position, total: row.model.count.total };
 }
 /** D5: a thin ref (a group member, a card) completed from the run's History row. chatRunControls.stop stops a paused
  *  run it holds no live copy of only when ref.status is 'paused'; resume's fallback needs the project dir and key. */
@@ -35222,7 +34783,7 @@ function runAction(ref0, id, btn = null, m = null) {
 /** Run 4 (D3): a bar Answer that names the card's primary ("Approve 2 runs") is that primary: its click is the card's
  *  click (stepSender's busy guard stops a second post). Any other Answer takes the person to the question. */
 function answerOrApprove(btn, ref = {}) {
-  const root = (btn && btn.closest('.chat-rc, .gpage, .rd')) || document;
+  const root = (btn && btn.closest('.gpage, .rd')) || document;
   if (root !== document && root.matches('.gpage')) showCard(root);   // R-po-1 (D12): the question sits in Overview
   const own = root.querySelector('.qpanel:not(.hidden) .plan-actions:not([hidden]) .btn-primary:not([disabled])');
   if (own && btn && btn.textContent === own.textContent) { own.click(); return undefined; }
@@ -35231,8 +34792,8 @@ function answerOrApprove(btn, ref = {}) {
 /** Answer: focus the first control of the nearest drawn question (card, run page or group page); with none drawn
  *  there (a group card that is not the current member's), open the run's page. */
 function focusQuestionOf(btn, ref = {}) {
-  // `.rd` is the run template's root, so the Chat run panel's copy of the run page (not inside #run-detail) is found too.
-  const root = (btn && btn.closest('.chat-rc, .gpage, .rd')) || document;
+  // `.rd` is the run template's root, so the run page's question is found from any of its controls.
+  const root = (btn && btn.closest('.gpage, .rd')) || document;
   if (root !== document && root.matches('.gpage')) showCard(root);   // R-po-1 (D12)
   const q = questionFocusTarget(root);
   if (q) { if (typeof q.scrollIntoView === 'function') q.scrollIntoView({ block: 'nearest' }); q.focus(); return; }
@@ -35289,33 +34850,7 @@ const chatRunControls = {
     return postAnswer(r, payload);
   },
   paintQuestion: chatPaintQuestion,
-  stopPlain: () => flagOn('shaperSmallRuns') && stopLead.plain(),   // slice 8: the held and stopped stops' wording
-  paintPrototypeWork: chatPaintPrototypeWork,
   releaseQuestion: chatReleaseQuestion,
-  /** Shaper s3: a feature card's Resume / Re-plan the rest / Cancel the rest / Ask before each run. */
-  featureAct: async (featureId, action, body) => {
-    const res = await fetch(`/api/shape/features/${encodeURIComponent(featureId)}/${action}`,
-      { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }).catch(() => null);
-    const out = res ? await res.json().catch(() => ({})) : {};
-    // Every route broadcasts shape-feature, which refreshes the cached card (refreshShaperCards): no refetch here.
-    return res && res.ok ? { ok: true } : { ok: false, error: out.error || 'That did not work. Try again.' };
-  },
-  /** While Refiner reads: the chat card's Skip ends the pipeline's read in flight, this once. → {ok, error?} */
-  skipStoryRead: async (ref) => {
-    const res = await fetch(`/api/shape/pipelines/${encodeURIComponent((ref && ref.pipelineId) || '')}/story/skip`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
-    const out = res ? await res.json().catch(() => ({})) : {};
-    return res && res.ok ? { ok: true } : { ok: false, error: (out.error && out.error.message) || 'That did not work. Try again.' };
-  },
-  /** Slice 11 (D6): the chat card's state line when the card draws no Ship card. mark / answer open the feature's Ship
-   *  card and focus that control (openShipCard); create opens the Create PR dialog (openFeatureShip). → {ok, error?} */
-  openShip(featureId, go, opener = null) {
-    if (!featureId) return Promise.resolve({ ok: false });
-    if (go === 'create') {
-      return openFeatureShip(featureId, { opener }).then(() => ({ ok: true }), (e) => ({ ok: false, error: `${CREATE_PR_FAILED}: ${e.message}` }));
-    }
-    openShipCard(`#feature/${encodeURIComponent(featureId)}`, { focus: go });
-    return Promise.resolve({ ok: true });
-  },
   confirm: (o) => confirmModal(o),
   prHost: () => prHostAvailable(),
   /** The run card's Push (a run on its source branch): the run page's POST /api/push -> { ok, remote } | { ok:false, error }. */
@@ -35337,10 +34872,7 @@ const chatRunControls = {
       chatRunControls.__chainsAsked = true;
       void withWorkspaces().then(() => schedulesView.load()).catch(() => {}).then(() => { routeChainsSettled = true; repaintOpenRunGroupLine(); });
     }
-    // `shaping` is memory-only: after a reload only withShaper's card knows the feature.
-    const fid = (snap && snap.shaper && snap.shaper.card && snap.shaper.card.feature && snap.shaper.card.feature.id)
-      || (snap && snap.shaping && snap.shaping.feature && snap.shaping.feature.id) || null;
-    const home = groupHomeOf((ref && ref.pipelineId) || (snap && snap.pipelineId) || '', fid || '');
+    const home = groupHomeOf((ref && ref.pipelineId) || (snap && snap.pipelineId) || '');
     return home ? home.row : null;
   },
   memoFor: (key) => (key ? memoFor(key) : null),
@@ -35353,7 +34885,10 @@ const chatRunControls = {
 };
 if (typeof window !== 'undefined' && window.__np) window.__np.chatRunControls = chatRunControls;
 // CONTRACT §3: registered before createAskPanel runs (this line evaluates long before the mount at the end of the file).
-chatRunCards = registerChatRunCard({ controls: chatRunControls, runStore: askRunStore });
+// Chat flow C18: a run in the chat is one line (chat/run-line-row.mjs); its Stop and View run reach these controls.
+chatRunCards = registerChatRunLine({ controls: chatRunControls, runStore: askRunStore });
+registerRunProposalCard({ controls: chatRunControls });   // plan 05 (05-2b): a plain run proposal is the four-line card
+chatDeps.runControls = chatRunControls;        // the panel's own run line (a progress block no builder took)
 registerDirectionAddon();                      // R10: the composer's "→ <run title>" chip
 // Attach Requirements features to a New run: the button, the `#` search in both prompt boxes, and the title hint.
 const pullBtn = document.getElementById('pull-from-requirements');
@@ -36189,7 +35724,7 @@ function focusLogFilter(ctx, patch) {
   const tabs = screen ? detailTabsOf(screen) : null;
   if (!tabs || !tabs.cells.has('logs')) return;
   // A row clicked on the glance (or the Workflow tab) opens Details › Live log.
-  const logsHash = `#${rdScreenHash('details', 'logs')}`;   // the Runs page's address, or the Chat run panel's
+  const logsHash = `#${rdScreenHash('details', 'logs')}`;   // the Runs page's address
   if (screen.dataset.mode !== 'details' || location.hash !== logsHash) {
     setRdMode(screen, 'details', 'logs', { focus: false });
     try { window.history.replaceState(null, '', logsHash); } catch { /* ignore */ }
@@ -36206,8 +35741,7 @@ function focusQuestionPanel(ctx) {
   const panel = screen && screen.querySelector('.rd-questions');
   if (!panel) return;
   // The question lives on the glance: a gate pip clicked in Details › Workflow goes back to it.
-  // Not in the Chat run panel: it has no glance; the question sits under its Details header (Chat P4).
-  if (screen && screen.dataset.mode === 'details' && screen.dataset.presentation !== 'panel' && screen.contains(panel)) {
+  if (screen && screen.dataset.mode === 'details' && screen.contains(panel)) {
     setRdMode(screen, 'glance', '', { focus: false });
     try { window.history.replaceState(null, '', `#${rdHash(runDetailState.runId)}`); } catch { /* ignore */ }
   }
@@ -36248,8 +35782,8 @@ async function openRunArtifact(ctx, path, srcKind) {
 
 // ── Per-step artifact viewers (Phase 3 UI) ──────────────────────────────────
 // DOM glue for per-step artifacts. The pure primitives live in
-// ./artifact-view.mjs (artifactsByNodeCycle / viewerKindFor / renderArtifact);
-// this block lists a run's artifacts per node, opens one through the id-based
+// ./artifact-view.mjs (viewerKindFor / renderArtifact);
+// this block lists a run's artifacts in the Artifacts tab, opens one through the id-based
 // GET /api/runs/:id/artifact route, and renders it with the typed viewer. Content
 // is untrusted DATA — the markdown path reuses the vendored marked + DOMPurify.
 
@@ -36335,16 +35869,8 @@ function isDisplayableArtifact(a) {
   return !!a && !!(a.relPath || a.path) && isBrowsableKind(a.kind);
 }
 
-// Compact human byte size for an artifact row (0 renders as "0 B").
-function fmtArtifactBytes(n) {
-  const b = Number(n) || 0;
-  if (b < 1024) return `${b} B`;
-  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
-  return `${(b / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 // ── The popup viewer (Chat P5) ───────────────────────────────────────────────
-// Every artifact opener — the Artifacts tabs, the Agents tab's per-node rows, `.log-artifact` lines, the graph's End
+// Every artifact opener — the Artifacts tabs, `.log-artifact` lines, the graph's End
 // result chip, the History header's result link and the Chat (chatDeps.openArtifact) — opens ONE popup
 // (./artifacts/viewer.mjs). #viewer-card keeps only the plain-text notices showViewer() writes.
 
@@ -36458,7 +35984,7 @@ async function downloadRunArtifact(ctx, artifact) {
 
 // Chat P5 (CONTRACT §3): the Chat opens artifacts in this same popup. ask-panel reads chatDeps.openArtifact at call
 // time; chatDeps is P1's, declared at the top of this file beside askPanel, so it exists when this statement runs.
-chatDeps.openArtifact = (ref, artifact) => { openRunArtifactPopup(ref || {}, artifact); };
+chatDeps.openArtifact = (ref, artifact, list) => { openRunArtifactPopup(ref || {}, artifact, list); };   // `list`: the files ←/→ walk
 chatDeps.downloadArtifact = (ref, artifact) => downloadRunArtifact(ref || {}, artifact);   // P3: the no-project run card's Download
 // The chat files card (show_files, docs/show-files.md) opens its files in the same popup, over the attachment route.
 chatDeps.openFiles = ({ threadId, items, index = 0 }) => {
@@ -36486,121 +36012,6 @@ chatDeps.revealFile = async ({ threadId, attId, name }) => {
   const body = r ? await r.json().catch(() => null) : null;
   notify({ tone: 'err', title: `Could not show ${name || 'the file'}`, detail: (body && body.error) || 'The server did not answer.' });
 };
-
-// One clickable artifact row (kind chip · name · byte size) for the Agents tab's per-node list. It opens the popup with
-// its node's rows as the ←/→ list.
-function buildArtifactRow(a, pid, siblings = null) {
-  const row = document.createElement('button');
-  row.type = 'button';
-  row.className = 'artifact-row';
-  const name = artifactRelOf(a).split('/').filter(Boolean).pop() || a.kind || 'artifact';
-  row.innerHTML =
-    `<span class="artifact-kind mono">${escapeHtml(a.kind || '')}</span>`
-    + `<span class="artifact-name">${escapeHtml(name)}</span>`
-    + (a.bytes != null ? `<span class="artifact-bytes mono">${escapeHtml(fmtArtifactBytes(a.bytes))}</span>` : '');
-  row.addEventListener('click', () => { openRunArtifactPopup({ pipelineId: pid }, a, siblings); });
-  return row;
-}
-
-// Append one bucket's artifacts to `mount`, collapsing any kind bulky enough to
-// bury the rest (groupArtifactsByKind) behind a single summary toggle. The
-// collapsed rows are built on FIRST EXPAND, not up front: a three-deck run
-// indexes 84 screenshots, and eagerly building 84 buttons nobody opens is the
-// cost this whole affordance exists to avoid.
-function appendArtifactRows(mount, list, pid, expanded = null, keyPrefix = '') {
-  for (const g of groupArtifactsByKind(list)) {
-    if (!g.collapsed) {
-      for (const a of g.items) mount.appendChild(buildArtifactRow(a, pid, list));
-      continue;
-    }
-    // Which groups are open lives OUTSIDE the DOM: every state frame repaints
-    // this pane from scratch (the Agents tab rebuilds its per-node affordances),
-    // so DOM-held state would snap the group shut on the next frame — while the
-    // run is live, which is the only time 43 screenshots are arriving.
-    const stateKey = `${keyPrefix}\u0000${g.kind}`;
-    const open0 = !!expanded && expanded.has(stateKey);
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'artifact-bulk-toggle';
-    toggle.setAttribute('aria-expanded', 'false');
-    toggle.innerHTML =
-      `<span class="artifact-kind mono">${escapeHtml(g.kind)}</span>`
-      + `<span class="artifact-name">${g.items.length} files</span>`;
-    const body = document.createElement('div');
-    body.className = 'artifact-bulk-list';
-    const fill = () => { if (!body.childElementCount) for (const a of g.items) body.appendChild(buildArtifactRow(a, pid, list)); };
-    body.hidden = !open0;
-    if (open0) { fill(); toggle.setAttribute('aria-expanded', 'true'); }
-    toggle.addEventListener('click', () => {
-      const open = body.hidden;
-      if (open) fill();
-      body.hidden = !open;
-      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-      if (expanded) { if (open) expanded.add(stateKey); else expanded.delete(stateKey); }
-    });
-    mount.append(toggle, body);
-  }
-}
-
-// A collapsed "Artifacts (N)" affordance for one node's artifacts, expanding to a
-// list of clickable rows. Returns null when the node produced none.
-function buildNodeArtifactAffordance(list, pid, expanded = null, keyPrefix = '') {
-  if (!Array.isArray(list) || !list.length) return null;
-  const wrap = document.createElement('div');
-  wrap.className = 'node-artifacts';
-  const toggle = document.createElement('button');
-  toggle.type = 'button';
-  toggle.className = 'artifact-toggle';
-  toggle.setAttribute('aria-expanded', 'false');
-  toggle.textContent = `Artifacts (${list.length})`;
-  const body = document.createElement('div');
-  body.className = 'artifact-list';
-  appendArtifactRows(body, list, pid, expanded, keyPrefix);
-  const stateKey = `${keyPrefix}\u0000__node__`;
-  const open0 = !!expanded && expanded.has(stateKey);
-  body.hidden = !open0;
-  if (open0) toggle.setAttribute('aria-expanded', 'true');
-  toggle.addEventListener('click', () => {
-    const open = body.hidden;
-    body.hidden = !open;
-    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (expanded) { if (open) expanded.add(stateKey); else expanded.delete(stateKey); }
-  });
-  wrap.append(toggle, body);
-  return wrap;
-}
-
-/** The open-group set for a pane, hung on the PERSISTENT host element (the tab
- *  section outlives every repaint of its contents). */
-function expandedArtifactSet(host) {
-  if (!host) return null;
-  if (!host.__artifactExpanded) host.__artifactExpanded = new Set();
-  return host.__artifactExpanded;
-}
-
-// Append per-node "Artifacts (N)" affordances to already-built agent group cards.
-// `cardsByNode` is nodeId -> the first group card for that node; each node's
-// artifacts (flattened across its cycles) render once, on its first card. Legacy
-// artifacts with nodeId == null land in artifactsByNodeCycle's '__run__' bucket
-// and are surfaced by the run-level Artifacts tab, not here.
-function attachNodeArtifactAffordances(cardsByNode, artifacts, pid, host = null) {
-  if (!(cardsByNode instanceof Map) || !cardsByNode.size) return;
-  // Same display gate as the Artifacts tab (isDisplayableArtifact): transient
-  // markers (questions/live-log/pipeline) never become a clickable, 404-able row.
-  const groups = artifactsByNodeCycle((Array.isArray(artifacts) ? artifacts : []).filter(isDisplayableArtifact));
-  for (const [nodeId, card] of cardsByNode) {
-    // Idempotent: this runs once synchronously and again when hydration lands,
-    // and appending both times left two "Artifacts (N)" toggles on every node
-    // card until the next state frame happened to repaint the tab.
-    for (const old of card.querySelectorAll(':scope > .node-artifacts')) old.remove();
-    const byCyc = groups.get(nodeId);
-    if (!byCyc) continue;
-    const list = [];
-    for (const arr of byCyc.values()) for (const a of arr) list.push(a);
-    const aff = buildNodeArtifactAffordance(list, pid, expandedArtifactSet(host), `node:${nodeId}`);
-    if (aff) card.appendChild(aff);
-  }
-}
 
 // The Artifacts tab (Running + History): the folder browser (./artifacts/browser.mjs) — a folder per step in the
 // Agents tab's order (subsGroupsForRender), "Cycle N" subfolders for a step that ran more than once, a closed folder
@@ -36683,8 +36094,8 @@ function buildRdArtifacts(sec, ctx) {
 
 // `r.artifacts` is built ONLY from live WS `artifact` events, and the state
 // snapshot carries none — so reloading the browser mid-run left the Artifacts
-// tab reading "(no artifacts recorded)", the badge gone and every per-node
-// affordance vanished, while the server had the full attributed list all along.
+// tab reading "(no artifacts recorded)" and the badge gone, while the server had
+// the full attributed list all along.
 // Seed from the same route History uses, skipping anything a live event already
 // delivered (a rewritten file is re-indexed, so the same rel can arrive twice).
 // 5 pages x the route's 200-row cap = 1,000 rows. A ceiling, not a target: it
@@ -36706,10 +36117,9 @@ function hydrateRunArtifacts(r) {
   // also sets this, and `paint` runs on that same frame.
   const pid = r && r.pipelineId;
   if (!pid) return Promise.resolve(false);
-  // ONE shared promise, handed to every caller. Two panes seed from this (the
-  // Artifacts tab and the Agents tab's per-node affordances), and a plain
-  // "already started" guard made whichever asked second resolve false and skip
-  // its repaint — so it rendered the empty state it had built a moment earlier.
+  // ONE shared promise, handed to every caller. The Artifacts tab paints again
+  // while a walk is still out, and a plain "already started" guard would make
+  // that later paint resolve false and skip its repaint, leaving the empty state.
   // A failure clears the slot so the next repaint retries: marking the run
   // hydrated up front let one server hiccup disable seeding for the life of the
   // page, which is the failure this exists to prevent.
@@ -36901,7 +36311,7 @@ function repaintCostBanners() {
       if (screen && runDetailState.runId === r.runId) { paintRdBanners(screen, r); paintRdHeader(screen, r); }
     }
   }
-  if (inRunsView() || crpShowsRun()) refreshHistResumeGating();
+  if (inRunsView()) refreshHistResumeGating();
 }
 
 function questionCount(pq) {
@@ -36940,12 +36350,23 @@ function renderRunningView({ skipDetail = false } = {}) {
 // AND the Runs list's scheduled rows (next 24 hours); both read GET /api/schedules.
 // ---------------------------------------------------------------------------
 const SCHEDULED_GROUP_WINDOW_MS = 24 * 3600 * 1000;
+let schedulesPipelinesTimer = null;   // pipelines-changed: the debounced Schedules page reload
+/** What a scheduled item runs against, by name only: the workspace, 'No project', else the project (or its folder's
+ *  last part). targetLabel's words without the "Project · " / "Workspace · " kind (the Schedules page rows). */
+function projectLabel(item) {
+  if (!item) return '';
+  if (item.workspaceId) {
+    const ws = (state.workspaces || []).find((w) => w && w.id === item.workspaceId);
+    return ws ? ws.name : item.workspaceId;
+  }
+  if (item.projectKey === NO_PROJECT_KEY) return 'No project';
+  const proj = (state.projects || []).find((x) => x && x.path === item.projectDir);
+  return proj ? proj.name : String(item.projectDir || '').split(/[\\/]/).filter(Boolean).pop() || 'project';
+}
 const schedulesView = createSchedulesView({
-  tabsHost: $('#schedules-tabs'),
-  feedHost: $('#schedules-feed'),
-  onceHost: $('#schedules-once'),
-  repeatingHost: $('#schedules-repeating'),
-  subEl: $('#schedules-sub'),
+  host: $('#schedules-page'),
+  headlineEl: $('#schedules-headline'),
+  dayBtn: $('#schedules-day'),
   msgEl: $('#schedules-msg'),
   deps: {
     confirmModal: (opts) => confirmModal(opts),
@@ -36961,8 +36382,14 @@ const schedulesView = createSchedulesView({
       const proj = (state.projects || []).find((x) => x && x.path === item.projectDir);
       return `Project · ${proj ? proj.name : String(item.projectDir || '').split(/[\\/]/).filter(Boolean).pop() || 'project'}`;
     },
-    // A tab click is a route (#schedules/<tab>), so Back and a reload land on the same tab.
-    route: (tab) => { location.hash = tab === 'activity' ? 'schedules' : `schedules/${tab}`; },
+    projectLabel: (item) => projectLabel(item),
+    // The run sequences (plan 04) the page draws under One after another; a run-groups load repaints the page.
+    runGroups: () => state.runGroups || [],
+    // The empty state's example cards and the series Edit open the New schedule dialog; a ticket's Change time /
+    // Change… / Reschedule open the schedule sheet.
+    openExample: (ex) => openScheduleExample(ex),
+    editSeries: (s) => editSeries(s),
+    changeTicket: (t) => changeTicket(t),
     workflowLabel: (id) => {
       const opt = el.workflowSelect ? [...el.workflowSelect.options].find((o) => o.value === id) : null;
       if (opt) return opt.textContent.trim();
@@ -36975,13 +36402,28 @@ const schedulesView = createSchedulesView({
     personIni: (name, title) => personIni(name, title),
     // A started run opens its live monitor (the ticket id IS the runId); a finished one opens
     // its saved page, or the Runs list when its project is unknown here.
-    openRun: ({ runId, pipelineId, projectDir }) => {
+    openRun: ({ runId, pipelineId, projectDir, projectKey }) => {
+      // The live run of the pipeline first (as the chat's openRun): a run started by hand, or a resumed copy, carries no
+      // ticket id, and a ticket id that names an older copy must not win over the live one.
+      const live = pipelineId ? latestPipelineRun(pipelineId, { currentBoot: true }) : null;
+      if (live && !RD_TERMINAL.includes(live.status)) { location.hash = `running/${live.runId}`; return; }
       // A resume ticket's runId is the TICKET id — no live run carries it, so fall
       // through to the resumed pipeline's History detail instead of a bogus card.
       if (runId && runs.has(runId)) { location.hash = `running/${runId}`; return; }
       const proj = (state.projects || []).find((x) => x && x.path === projectDir);
-      if (proj && pipelineId) location.hash = `history/${histDetailParam({ id: pipelineId, projectKey: proj.key })}`;
+      // No folder known here: a run sequence names only its project's key, a workspace chain member its history key.
+      const key = proj ? proj.key : projectKey || null;
+      if (key && pipelineId) location.hash = `history/${histDetailParam({ id: pipelineId, projectKey: key })}`;
       else goRunsList();
+    },
+    // Plan 04 C10: a stopped run sequence's feed item opens its group page: the group one of whose members has the notice's
+    // run or ticket. None found (the groups not loaded, the member retried since), no Open.
+    groupHrefOf: (n) => {
+      const pid = n && n.pipelineId;
+      const tid = n && n.ticketId;
+      const g = (state.runGroups || []).find((x) => x && Array.isArray(x.members)
+        && x.members.some((m) => m && ((pid && m.pipelineId === pid) || (tid && m.ticketId === tid))));
+      return g ? `#group/${encodeURIComponent(g.id)}` : null;
     },
     // A resume ticket names its target: "Resumes '<title>' · paused".
     labelResumeTarget: (pipelineId) => {
@@ -37009,8 +36451,8 @@ const requirementsView = createRequirementsView({
 onFlagChange('requirements', (on) => { if (!on && currentView() === 'requirements') showView('chat', ''); });
 
 // Design (behind the design flag): the page module owns `#design/<id>`; `#design` itself is
-// the design start with every design shown (#chat/new/design/all, showView). app.js routes and relays the design-*
-// frames and hello's design list. A design opens as its chat (docs/design.md, "In the chat"): the Chat page's design
+// the Chat home's Design tab with Your designs open (an alias, showView and enterChatView). app.js routes and relays
+// the design-* frames and hello's design list. A design opens as its chat (docs/design.md, "In the chat"): the Chat page's design
 // slot holds its dock, the tool panel's Design tab its stage.
 const designSendWs = (obj) => { const s = state.ws; if (s && state.wsReady) { try { s.send(JSON.stringify(obj)); } catch { /* ignore */ } } };
 // As the Workflows chat's: once marked loads, the open design chat paints its replies again.
@@ -37022,7 +36464,8 @@ const designRenderMarkdown = (text, mount) => {
 };
 const DESIGN_HASH_RE = /^#?design\/(d_[0-9a-f]{12})$/;
 /** A design's chat: `#chat/<its thread>`. A design whose chat is gone (Delete all chat history) gets it back first; one
- *  that cannot be read leaves the design start as it was (a tile of it), else goes to `#design`. */
+ *  that cannot be read keeps a person on the Chat home (`#chat`, a tile of its list) with the list open and read
+ *  again, adding no history entry; from anywhere else it goes to `#design`. */
 async function openDesignChat(designId) {
   let threadId = null;
   try {
@@ -37041,8 +36484,9 @@ async function openDesignChat(designId) {
       if (sw && sw.ok) askPanel?.refreshDesign(threadId);
     }
   } catch { threadId = null; }
-  // A tile of the design start whose design cannot be read (deleted elsewhere): the start stays, its kind and list too.
-  if (!threadId && /^#chat\/new\/design(\/all)?$/.test(location.hash)) return;
+  // A home tile whose design cannot be read (deleted elsewhere): the home stays, its list reloaded. Pushing #design
+  // would come back to #chat through two swaps: two #chat entries, and a Back that does nothing.
+  if (!threadId && location.hash === '#chat') { chatHome?.showDesign({ designs: true }); return; }
   const target = threadId ? `chat/${threadId}` : 'design';
   // `#design/<id>` itself (a tile's own tab, an Activity row) is swapped, so Back does not land on it and come back here.
   if (DESIGN_HASH_RE.test(location.hash)) location.replace(`#${target}`);
@@ -37100,14 +36544,6 @@ const designChatHost = {
     // person left comes back as they left it, open or closed, and the panel's own follow restores that (design-tabs.remember).
     void designTabs.remember(threadId, designId, designTitleOf(designId));
   },
-  /** A new design chat: the Chat page's start (kind, project, models, files), which creates the design and opens it,
-   *  with the designs under it (`all`: every one shown, as `#design` asks). */
-  mountStart(slot, { setComposer, all = false } = {}) {
-    designChatHost.unmount();
-    const page = createDesignStartPage({ doc: document, win: window, host: slot, fetch: (...a) => fetch(...a), navigate: designNavigate, setComposer,
-      all, onAll: designStartRoute });
-    designStudio = { threadId: null, studio: page };
-  },
   unmount() { const d = designStudio; designStudio = null; d?.studio.destroy(); if (d) { designChatCards.repaint(); repaintChatNav(); } },
   /** The chat's designs changed with the same one showing: the head's switch repaints, a deleted design's tab closes and
    *  a renamed one takes its title. */
@@ -37122,21 +36558,10 @@ const designChatHost = {
   /** The chat's last design went (ask-panel setDesign): its Design tabs close. */
   syncTabs: (threadId, list, o) => designTabs.sync(threadId, list, o),
 };
-/** Show all designs and Show fewer on the design start: the address follows, swapped (no history entry, no route, so the
- *  start and what was typed stay), and Back from a design opened later returns to the list as it was left. Only while
- *  the start's own address shows: after a tile click the hash is the design's chat while the start stays up until that
- *  chat loads (ask-panel syncDesign). */
-function designStartRoute(all) {
-  if (!/^#chat\/new\/design(\/all)?$/.test(location.hash)) return;
-  const target = all ? 'chat/new/design/all' : 'chat/new/design';
-  if (location.hash.slice(1) === target) return;
-  try { window.history.replaceState(null, '', `#${target}`); } catch { /* sandboxed */ }
-  wfvReturn = target;                          // no hashchange, so showView never records the swapped address
-}
-// Turning the flag off leaves the Design page and the design start for the Chat home (a hidden page must not stay up).
+// Turning the flag off leaves the Design page (a `#design/<id>` still opening) for Chat (a hidden page must not stay up).
 onFlagChange('design', (on) => {
   askPanel?.refreshChatFlags();
-  if (!on && (currentView() === 'design' || (currentView() === 'chat' && /^#chat\/new\/design(\/|$)/.test(location.hash)))) showView('chat', '');
+  if (!on && currentView() === 'design') showView('chat', '');
   updateNavCounts();
 });
 
@@ -37150,10 +36575,12 @@ const RUNS_COLLAPSED_KEY = 'worca-cc.runs.collapsed';   // project / date sectio
 // view: the View menu's {show, groupBy, person}, per browser (runs-view-menu.mjs, D3).
 // reveal: a section to scroll to once the list is on screen ("Show in Runs").
 // skipRestore: bare #runs shows the list, not the remembered run, until another route (goRunsList).
+// restored: the route the D6 restore opened ('' once another route or the list itself shows), so reconcileLastRun can
+// leave it (#1566).
 // groupsToggled: a person's ⌄ per group key for this session (D29); sel / selecting: the ticked rows (D20).
 // rowsByKey: every top-level and member row of the last paint; memos: runProgress / cost memos per run and group.
 // groupsToggled also holds a stack's open state, `rounds:<run id>` (closed by default); roundsAll: the stacks showing every round.
-const runsUi = { view: loadRunsView(localStorage), collapsed: loadIdSet(RUNS_COLLAPSED_KEY), reveal: '', skipRestore: false,
+const runsUi = { view: loadRunsView(localStorage), collapsed: loadIdSet(RUNS_COLLAPSED_KEY), reveal: '', skipRestore: false, restored: '',
   groupsToggled: new Map(), roundsAll: new Set(), recentShown: RECENT_PAGE, selecting: false, anchorKey: null,
   sel: createRunsSelection(), rowsByKey: new Map(), memos: new Map(), lastModel: null, listCounts: null,
   pendingSelect: null, focusKey: null,   // pendingSelect: the pipeline ids "Tag N runs" (Statistics › Cost) asked to tick
@@ -37210,7 +36637,6 @@ function runsRoundOf(r, h = null) {
 }
 function runsLiveItem(r) {
   const pq = r.pendingQuestion;
-  const next = flagOn('shaperSmallRuns') ? planningStepNext(pq, { plain: stopLead.plain(), criteria: smallRunsAsk(pq) }) : null;
   const g = runsGroupFor({ pipelineId: r.pipelineId || '', projectDir: r.projectDir || '', workspaceId: r.kind === 'workspace-run' ? (r.workspaceId || '') : '', workMode: workModeOf(r) });
   const terminal = RD_TERMINAL.includes(r.status);
   const rec = terminal && r.pipelineId ? rdHistoryRecord(r) : null;
@@ -37220,8 +36646,7 @@ function runsLiveItem(r) {
   return {
     runId: r.runId, pipelineId: r.pipelineId || '', title: r.title, status: r.status,
     // nodeLabel(null, id) returns the raw node id ("n3 review"): name the step only with a manifest.
-    ask: pq != null ? { kind: pq.kind || '', step: pq.nodeId && r.stepper ? nodeLabel(r.stepper, pq.nodeId) : '',
-      outline: !!(pq.plan && (pq.plan.outline || pq.plan.port === 'outline')) } : null,
+    ask: pq != null ? { kind: pq.kind || '', step: pq.nodeId && r.stepper ? nodeLabel(r.stepper, pq.nodeId) : '' } : null,
     pauseReason: r.pauseReason || '', limitEngine: r.limitEngine || null, limitNote: limitRowNote(r), unread: isLingering(r),
     step: r.status === 'running' && pq == null ? (prog && prog.text ? prog.text : runsStepWord(r)) : '',
     progress: prog && !RD_TERMINAL.includes(r.status) ? { fraction: prog.fraction, tone: prog.tone } : null,
@@ -37239,7 +36664,6 @@ function runsLiveItem(r) {
     run: rdModelRun(r), memo: memoFor(r.pipelineId || r.runId),
     // D32: "Cost unknown" for an engine with none. D5: a finished run still live at 0 takes its History row's cost.
     cost: runCostKnown(r.runEngine, r.runEngines) !== 'none' ? memberCostUsd(r.totalCostUsd, rec && rec.totalCostUsd) : null,
-    ...(next ? { next } : {}),   // R-po-4: a planning run's open step, before its feature exists (runs-list.mjs listLine)
   };
 }
 /** A Run-after chain member (scheduler.mjs runChains) has `state` done|current|waiting|failed and `prUrl`, never a
@@ -37293,24 +36717,36 @@ chatDeps.chatRunRows = (refs) => (Array.isArray(refs) ? refs : []).map((ref) => 
   const h = histOf(ref.pipelineId || '');
   return h ? runItemRow({ hist: runsHistItem(h) }) : null;
 });
+/** A group member's PR with the base its group list read for it (a run-groups member's `pr.base`, a chain member's
+ *  `prBase`): the History row's PR may predate that read. Only for the same PR. */
+function withPrBase(pr, m) {
+  const base = (m.pr && m.pr.base) || m.prBase || '';
+  const url = (m.pr && m.pr.url) || m.prUrl || '';
+  return pr && base && !pr.base && (!pr.url || !url || pr.url === url) ? { ...pr, base } : pr;
+}
+/** A member still in this tab's live map: its PR takes the base too. */
+const memberLivePr = (x, m) => (x && x.pr && withPrBase(x.pr, m) !== x.pr ? { ...x, pr: withPrBase(x.pr, m) } : x);
 function memberRun(m) {
   const h = histOf(m.pipelineId);
   // Runs redesign slice 4 (D24): a member's round / Watch PR facts pass through untouched; the run model words them.
   const facts = { round: m.round || (h && h.round) || null, watch: m.watch || (h && h.watch) || null };
   // A chain member carries its PR as `prUrl` (a shared One PR before History has it), a run-groups member as `pr`.
-  if (h) return { status: h.status, pauseReason: h.pauseReason, pr: runPrFor(h, m.pr || (m.prUrl ? { url: m.prUrl } : null)), ...(h.inBase ? { inBase: h.inBase } : {}), ...(h.prUnknown ? { prUnknown: true } : {}), ...(memberPrsOf(h).length ? { memberPrs: memberPrsOf(h) } : {}), ...facts };
+  if (h) return { status: h.status, pauseReason: h.pauseReason, pr: withPrBase(runPrFor(h, m.pr || (m.prUrl ? { url: m.prUrl } : null)), m), ...(h.inBase ? { inBase: h.inBase } : {}), ...(h.prUnknown ? { prUnknown: true } : {}), ...(memberPrsOf(h).length ? { memberPrs: memberPrsOf(h) } : {}),
+    // The group card's time and "Stopped at": the History row's own clock figures (never invented on the member).
+    ...(Number.isFinite(h.elapsedMs) ? { elapsedMs: h.elapsedMs } : Number.isFinite(h.totalActiveMs) && h.totalActiveMs > 0 ? { elapsedMs: h.totalActiveMs } : {}),
+    ...(h.status === 'stopped' && h.mtime ? { stoppedAt: h.mtime } : {}), ...(h.limitResetAt ? { limitResetAt: h.limitResetAt } : {}), ...facts };
   if (m.status) return { status: m.status, pr: runPrFor(null, m.pr), ...facts };
-  return { status: CHAIN_MEMBER_STATUS[m.state] || 'stopped', pr: runPrFor(null, m.prUrl ? { url: m.prUrl } : null), ...facts };
+  return { status: CHAIN_MEMBER_STATUS[m.state] || 'stopped', pr: withPrBase(runPrFor(null, m.prUrl ? { url: m.prUrl } : null), m), ...facts };
 }
 /** A live chain member has no /api/run-groups entry: once it has ended with no History PR, its chain's prUrl fills in. */
 const withChainPr = (x, m) => (x && !x.pr && m.prUrl && isTerminalStatus(x.status) ? { ...x, pr: runPrFor(null, { url: m.prUrl }) } : x);
 
-/** The first candidate (the planning run, then each member in order) whose project the client already knows: its History
- *  row, its live run's `projectDir`, or its ticket's. The arguments for runsGroupFor, or null. Reads loaded state only. */
-function groupProjectAnchor({ planning = null, members = [] } = {}) {
+/** The first member, in order, whose project the client already knows: its History row, its live run's `projectDir`, or
+ *  its ticket's. The arguments for runsGroupFor, or null. Reads loaded state only. */
+function groupProjectAnchor({ members = [] } = {}) {
   const rows = Array.isArray(state.historyAll) ? state.historyAll : [];
   const tickets = schedulesView.isLoaded() ? schedulesView.tickets() : [];
-  for (const c of [planning, ...members]) {
+  for (const c of members) {
     if (!c) continue;
     const pid = c.pipelineId || '';
     if (pid && rows.some((p) => p && p.id === pid && p.projectKey)) return { pipelineId: pid, projectDir: '', workspaceId: '' };
@@ -37321,77 +36757,47 @@ function groupProjectAnchor({ planning = null, members = [] } = {}) {
   }
   return null;
 }
-/** A group (a Run-after chain from schedulesView, or a feature / user group from /api/run-groups) as the list's group
+/** A group (a Run-after chain from schedulesView, or a user group / run sequence from /api/run-groups) as the list's group
  *  item: members carry their raw run from this tab's live map, else memberRun, else their ticket. */
-function runsGroupItem({ id, groupKind, title, members, cost = null, planning = null, smallRuns = false, hold = null, checks = null, next = null, noCriteria = false }) {
+function runsGroupItem({ id, groupKind, title, members, cost = null, stop = null, grow = null, source = null }) {
   // /api/run-groups members carry no projectKey / historyKey (src/core/run-groups.mjs member()), so a finished member's
   // href would fall back to the group page itself: the History row knows the project.
   const histPk = (pid) => (pid ? (((state.historyAll || []).find((p) => p && p.id === pid)) || {}).projectKey || '' : '');
-  const words = smallRuns && flagOn('shaperSmallRuns');
   const items = members.map((m, i) => {
     const r = m.pipelineId ? latestPipelineRun(m.pipelineId) : null;
-    const stopped = !!(r && r.pendingQuestion && r.pendingQuestion.stop);
     const h = histOf(m.pipelineId);
     // An after-ticket has no start time: never pass its AFTER_RUN_AT sentinel (runModel does not read ticket.after).
     // `m.after` (D29): the 1-based position of the member this one runs after (runChains and listRunGroups both send it),
     // so runModel reads "Waiting · starts after run 1"; a timed ticket keeps its start time instead.
     // D2: a live member reads what its run page reads (rdModelRun: History PR, else the stored member PR, D1; Watch PR;
     // inBase). The raw live run carries no PR, so a finished member with failing checks read "Ready to ship".
-    const run = r ? withChainPr(rdModelRun(r), m) : (m.pipelineId ? memberRun(m)
+    const run = r ? memberLivePr(withChainPr(rdModelRun(r), m), m) : (m.pipelineId ? memberRun(m)
       : { ticket: { status: m.ticket ? m.ticket.status : 'scheduled', runAt: m.ticket && !m.ticket.after ? m.ticket.runAt : null,
         // #1096: a chain root that only waits for another run names that run ("starts after <title>").
         after: m.after ? { index: m.after } : m.waitsFor && m.waitsFor.title ? { title: m.waitsFor.title } : null,
-        held: !!(m.ticket && m.ticket.held) } });
+        held: !!(m.ticket && m.ticket.held),
+        // Plan 04 D17: a run sequence's waiting member is started, canceled and changed only from its sequence.
+        ...(groupKind === 'sequence' ? { sequence: true } : {}) } });
     const pk = m.historyKey || m.projectKey || histPk(m.pipelineId);
     const href = r ? `#running/${r.runId}` : m.pipelineId && pk ? `#history/${pk}/${m.pipelineId}`
-      : groupKind === 'feature' ? `#feature/${encodeURIComponent(id)}` : m.ticketId ? '#schedules/once' : '#runs';
+      // Plan 04 C10: a run sequence's waiting member opens the sequence's page, where its tickets are handled.
+      : groupKind === 'sequence' ? `#group/${encodeURIComponent(id)}` : m.ticketId ? scheduleHref({ ticketId: m.ticketId }) : '#runs';
     return { position: m.position || i + 1, title: m.title, adhoc: !!m.adhoc, href, pipelineId: m.pipelineId || (r && r.pipelineId) || null,
+      ...(m.plans ? { plans: true } : {}),       // chat flow C15: a growing sequence's planning run, counted by no reader
       projectKey: m.projectKey || pk || null,   // one ship flow: the chain dialog's GET /api/pr/remotes
       stacks: m.stacks,                         // one ship flow: a chain run started from the previous run's branch
       ticketId: m.ticketId || null, runId: r ? r.runId : '', kind: r ? 'live' : m.pipelineId ? 'hist' : 'sched', run,
       roundOf: m.pipelineId ? runsRoundOf(r, h) : null,   // null for an origin: a member's own rounds fold under it
       memo: memoFor(m.pipelineId || m.ticketId || `${id}:${i}`),
-      // D2: a small-runs member's row says the card's short word (runs-list.mjs cardShortWord), read from its live snapshot.
-      // Its pending question rides along, as the run page's Agents panel attaches it, so a waiting member reads so.
-      // A stopped run without a Care plan says so too; a finished one without either has none and reads `done`.
-      ...(smallRuns && r && ((r.stepper && r.stepper.careRun) || (words && stopped)) ? { snap: { ...snapshotFromState(r), pendingQuestion: r.pendingQuestion || null } } : {}),
-      // The server's slice words; its stop is dropped once this tab's live run asks nothing more (a stale answer).
-      ...(words && m.slice ? { slice: r && !stopped && m.slice.stop ? { ...m.slice, stop: undefined } : m.slice } : {}),
-      // Slice 11 of the small runs (D9): a fix run's cause, in the reader's wording (the list's tooltip and screen reader).
-      ...(words && m.slice && fixCauseText(m.slice.cause) ? { cause: fixCauseText(m.slice.cause, { plain: flagOn('shaperSmallRuns') && stopLead.plain() }) } : {}),
       startedAt: (r && r.startedAt) || (h && h.startedAt) || null,       // D12: the group's dispatch time
       // D32: the member's own cost (a chain's total sums these). D5: max(live, History, the group's stored byPipeline):
       // a finished run in the live map at 0 never wins.
       cost: memberCostUsd(r && r.totalCostUsd, h && h.totalCostUsd, cost && cost.byPipeline ? cost.byPipeline[m.pipelineId] : undefined) };
   });
-  // Slice 4 (D8): a feature's separate planning run, built the way a member is; its memo key is its pipeline id, the
-  // key the list uses for that run, so both read the same fill.
-  const planningItem = planning ? (() => {
-    const r = latestPipelineRun(planning.pipelineId);
-    const hp = histOf(planning.pipelineId);
-    const pk = planning.projectKey || histPk(planning.pipelineId);
-    return { title: 'Planning', pipelineId: planning.pipelineId, runId: r ? r.runId : '', kind: r ? 'live' : 'hist',
-      run: r ? rdModelRun(r) : memberRun(planning), memo: memoFor(planning.pipelineId),
-      href: r ? `#running/${r.runId}` : pk ? `#history/${pk}/${planning.pipelineId}` : `#feature/${encodeURIComponent(id)}`,
-      startedAt: (r && r.startedAt) || (hp && hp.startedAt) || null,
-      cost: memberCostUsd(r && r.totalCostUsd, hp && hp.totalCostUsd, cost && cost.byPipeline ? cost.byPipeline[planning.pipelineId] : undefined) };
-  })() : null;
-  // Slice 11 (R-ux-4): the feature's Verifier rounds (the server's `checks`, flag on), each linked to its run page as a
-  // member is; its cost is the group's stored one (the round was already priced, slice 6).
-  const checkItems = flagOn('shaperSmallRuns') && Array.isArray(checks) ? checks.map((c) => {
-    const r = c.pipelineId ? latestPipelineRun(c.pipelineId) : null;
-    const pk = histPk(c.pipelineId);
-    return { kind: 'check', round: c.round, state: c.state, gaps: c.gaps ?? null, pipelineId: c.pipelineId, runId: r ? r.runId : '',
-      ...(c.outcome ? { outcome: c.outcome } : {}), ...(c.record === false ? { record: false } : {}),   // slice 11 of the small runs (D10)
-      // Slice 9 of the small runs (D6, D9): the fix runs the round follows, and its live run (its row's stage block).
-      ...(c.fixRuns != null ? { fixRuns: c.fixRuns } : {}), ...(r ? { run: rdModelRun(r) } : {}),
-      href: r ? `#running/${r.runId}` : pk ? `#history/${pk}/${c.pipelineId}` : `#feature/${encodeURIComponent(id)}`,
-      cost: cost && cost.byPipeline && typeof cost.byPipeline[c.pipelineId] === 'number' ? cost.byPipeline[c.pipelineId] : null };
-  }) : null;
   const first = members[0] || {};
   let g = runsGroupFor({ pipelineId: first.pipelineId || '', projectDir: first.projectDir || ((first.pipelineId && latestPipelineRun(first.pipelineId)) || {}).projectDir || '', workspaceId: first.workspaceId || '', projectKey: first.projectKey || '' });
   // The first member names nothing (a ticket not started, a run this tab never saw): the earliest known run or ticket does.
-  if (g.key === '') { const a = groupProjectAnchor({ planning, members }); if (a) g = runsGroupFor(a); }
+  if (g.key === '') { const a = groupProjectAnchor({ members }); if (a) g = runsGroupFor(a); }
   // groupProgress keeps the fill monotonic through `memo` (max of every fraction seen). Adding a member lowers the true
   // fraction ((1+f)/2 → (1+f+f')/3), so a memo keyed by the group id alone would pin the old width and the bar would
   // not change (§3.3). The memo is keyed by the member list: monotonic while the membership holds, fresh after a change.
@@ -37399,24 +36805,25 @@ function runsGroupItem({ id, groupKind, title, members, cost = null, planning = 
   // D32: the server's group cost (a run group) or the members' row costs (a chain), live costs on top, held by a memo.
   const liveCost = Object.fromEntries(items.filter((x) => x.kind === 'live' && x.run && typeof x.run.totalCostUsd === 'number')
     .map((x) => [x.pipelineId, x.run.totalCostUsd]));
-  return { id, groupKind, title, members: items, planning: planningItem, groupKey: g.key, groupName: g.name, memo: memoFor(`group:${id}:${sig}`),
-    cost, liveCost, costMemo: memoFor(`cost:${id}:${sig}`), ...(smallRuns ? { smallRuns: true } : {}), ...(noCriteria ? { noCriteria: true } : {}), ...(hold ? { hold } : {}),   // D2 (D1)
-    working: words, plain: words && stopLead.plain(),   // slice 7 (D11): the working words, in the reader's wording
-    ...(checkItems && checkItems.length ? { checks: checkItems } : {}),
-    // One next step (R-po-5, D2): the server's step in the reader's wording; a marked feature with the flag on only.
-    ...(flagOn('shaperSmallRuns') && smallRuns && next ? { next: next[stopLead.plain() ? 'plain' : 'technical'] } : {}) };
+  return { id, groupKind, title, members: items, groupKey: g.key, groupName: g.name, memo: memoFor(`group:${id}:${sig}`),
+    cost, liveCost, costMemo: memoFor(`cost:${id}:${sig}`),
+    ...(stop ? { stop } : {}),     // plan 04 C10: a stopped run sequence's stop, as the server sends it
+    ...(grow ? { grow } : {}),     // chat flow C15: a growing run sequence's growth (its stop's sentence, its count)
+    // A stack's start branch (a run sequence's sourceBranch, an unforked chain's `source`): the last run's PR merged
+    // into it means every run is merged (run-model.mjs groupModel `landed`).
+    ...(source ? { source } : {}) };
 }
 function runsGroupItems() {
   const owned = new Set((state.runGroups || []).flatMap((g) => g.members.flatMap((m) => [m.pipelineId && `p:${m.pipelineId}`, m.ticketId && `t:${m.ticketId}`])).filter(Boolean));
-  const own = (state.runGroups || []).map((g) => runsGroupItem({ id: g.id, groupKind: g.kind, title: g.title, members: g.members, cost: g.cost || null, planning: g.planning || null,
-    smallRuns: g.smallRuns === true, hold: (flagOn('shaperSmallRuns') && g.hold) || null, checks: g.checks || null, next: g.next || null, noCriteria: g.noCriteria === true }));
+  const own = (state.runGroups || []).map((g) => runsGroupItem({ id: g.id, groupKind: g.kind, title: g.title, members: g.members, cost: g.cost || null,
+    stop: g.stop || null, grow: g.grow || null, source: g.kind === 'sequence' ? g.sourceBranch || null : null }));
   // A run group stands for any chain that shares a member with it (a feature's Run-after chain).
   const chains = schedulesView.chains()
     .filter((c) => !c.members.some((m) => owned.has(`p:${m.pipelineId}`) || owned.has(`t:${m.ticketId}`)))
-    .map((c) => runsGroupItem({ id: c.id, groupKind: 'chain', title: c.title, members: c.members }));   // never c.feature (D29)
+    .map((c) => runsGroupItem({ id: c.id, groupKind: 'chain', title: c.title, members: c.members, source: c.source || null }));   // never c.feature (D29)
   return [...own, ...chains];
 }
-/** Shaper features and user groups (D10): reloaded at boot and on run-groups-changed, schedules-changed and
+/** Run groups: user groups and run sequences (D10), reloaded at boot and on run-groups-changed, schedules-changed and
  *  pipelines-changed. A failed load keeps the last list. */
 const runGroupsFlight = createSingleFlight({ run: () => loadRunGroupsOnce() });
 function loadRunGroups() { return runGroupsFlight.call(); }
@@ -37432,16 +36839,17 @@ async function loadRunGroupsOnce() {
   scheduleRunsPaint();
   paintGroupPageNow();
   repaintOpenRunGroupLine();                       // the Group row changes at once after Add to group
+  if (currentView() === 'schedules') schedulesView.repaint();   // the page's run sequences
   pokeAskRuns(null, 'run-groups');                 // Chat cards (a finished one gets no frame) become group cards now
 }
-// ── The group page (runs redesign slice 4, D13 to D17): #feature/ID[/tab] and #group/ID[/tab] ──
+// ── The group page (runs redesign slice 4, D13 to D17): #group/ID[/tab] ──
 // Run 3 (D2): loading / gone / error keep the bar's Back, so a phone is never stranded. Returns the message line.
 function groupMessage(host, cls, text) {
   const back = Object.assign(document.createElement('a'), { className: 'btn btn-sm btn-quiet btn-icon gpage-back', href: '#runs' });
   back.append(icon(document, 'chevron-left', 16));       // slice 2: the run page's 28px Back
   back.setAttribute('aria-label', 'Back to Runs');
   back.title = 'Back to Runs';
-  const bar = Object.assign(document.createElement('div'), { className: 'gpage-bar rd-bar' });
+  const bar = Object.assign(document.createElement('div'), { className: 'gpage-bar' });
   bar.append(back);
   const p = Object.assign(document.createElement('p'), { className: cls, textContent: text });
   keepGroupBack(host, () => host.replaceChildren(bar, p));
@@ -37462,12 +36870,9 @@ el.groupDetail?.addEventListener('click', (e) => {
   e.preventDefault();
   backToRunsList();
 });
-async function mountGroupPage(host, { route, id, tab, reentered = false, at = '' }) {
+function mountGroupPage(host, { route, id, tab }) {
   const fresh = GROUP_PAGE.host !== host || GROUP_PAGE.route !== route || GROUP_PAGE.id !== id;
-  if (fresh || tab !== 'requirements') GROUP_PAGE.at = '';   // slice 6 (D14): another feature or tab drops Mark and ship's reveal
-  if (at === 'ship') GROUP_PAGE.at = 'ship';                  // Shaper slice 7 (D6): #feature/ID/requirements/ship, after the reset
-  if (reentered && host.__gp) { delete host.__gp.__order; delete host.__gp.__roleFilter; }   // small runs slice 10 (D6), Shaper slice 6 (D9): Show order is closed and no role narrows on a return
-  Object.assign(GROUP_PAGE, { host, route, id, tab, reentered, ...(fresh ? { featureId: '', gone: false, failed: false, resolving: false, unmarked: 0, stackedOnly: false, feature: null, requirements: false, memberKey: '', memberPending: '', memberFailed: '' } : {}) });
+  Object.assign(GROUP_PAGE, { host, route, id, tab, ...(fresh ? { resolving: false } : {}) });
   if (fresh) {
     groupMessage(host, 'feature-page-loading', 'Loading group…');
     host.__gp = null;
@@ -37475,120 +36880,34 @@ async function mountGroupPage(host, { route, id, tab, reentered = false, at = ''
     if (!state.runGroupsLoaded) void loadRunGroups();   // a deep link before the boot load: loadRunGroups repaints this page
     // Run-after chains come from schedulesView, which loads only on the Runs and Schedules views. A #group/CHAIN deep
     // link or reload loads it here.
-    if (route === 'group' && !schedulesView.isLoaded()) {
+    if (!schedulesView.isLoaded()) {
       GROUP_PAGE.resolving = true;
       void withWorkspaces().then(() => schedulesView.load()).catch(() => {}).finally(() => {
         if (GROUP_PAGE.id === id && GROUP_PAGE.route === route) { GROUP_PAGE.resolving = false; paintGroupPageNow(); }
       });
     }
-    if (route === 'feature') {
-      // Shaper slice 4 (D18): the Overview card's wording, read once per mount; technical until a plain lead is known.
-      GROUP_PAGE.plain = false;
-      GROUP_PAGE.lead = null;
-      if (flagOn('shaperSmallRuns')) void overviewLeadOf().then((p) => { stopLead.set(p); if (GROUP_PAGE.id === id && (p.plain !== GROUP_PAGE.plain || p.lead !== GROUP_PAGE.lead)) { GROUP_PAGE.plain = p.plain; GROUP_PAGE.lead = p.lead; scheduleGroupPagePaint(); } });
-      // F47: a replaced feature id carries on as the newest one; the route answers the current id, or 404.
-      GROUP_PAGE.resolving = true;
-      const ticket = groupFeatureTicket();
-      const res = await fetch(`/api/shape/features/${encodeURIComponent(id)}`).catch(() => null);
-      if (GROUP_PAGE.id !== id || GROUP_PAGE.route !== route) return;
-      GROUP_PAGE.resolving = false;
-      // A network error or a 5xx is not an answer; only a 404 means gone.
-      GROUP_PAGE.failed = !res || (!res.ok && res.status !== 404);
-      if (res && res.status === 404) GROUP_PAGE.gone = true;
-      else if (res && res.ok) { const f = await res.json().catch(() => ({})); GROUP_PAGE.featureId = f.id || id; GROUP_PAGE.unmarked = unmarkedOf(f); GROUP_PAGE.stackedOnly = stackedOnlyOf(f); if (ticket >= GROUP_PAGE.featureApplied) { GROUP_PAGE.featureApplied = ticket; storeGroupFeature(f); } }
-    }
   }
   paintGroupPageNow();
-}
-/** Shaper small runs s4 (D8, D10): a marked feature's Runs rows take word and mark from runStatus, over the members'
- *  own slices and snapshots (s5 D2: the shared adapter). */
-function featureRowStatus(row) {
-  return memberStatusOf(row.members, { working: true, form: GROUP_PAGE.plain ? 'plain' : 'technical', names: plainRunNames(row.members) });   // slice 8 (D8)
-}
-/** Small runs slice 7 (D9): the marked feature page's state line and need count, from the stored feature view and the
- *  members' live snapshots. */
-function featureLineOf(row) {
-  const snapOf = memberSnapOf(row);
-  return { stateLine: featureStateLine(GROUP_PAGE.feature, { snapOf }), needCount: stopLinesOf(GROUP_PAGE.feature, { snapOf }).length };
-}
-/** Slice 8: the feature page's Shaper view draws the halted run as its described stopped stop, and the group bar's Resume
- *  acts on that run (its current member). */
-function stoppedStopOwnsResume(row) {
-  const c = featureControls(GROUP_PAGE.feature);
-  if (!drawsStoppedStop(c) || !row.model || !Array.isArray(row.model.actions)) return false;
-  const cur = [...(row.planning ? [row.planning] : []), ...row.members].find((mb) => mb.model === row.model.current) || null;
-  return !!cur && cur.position === c.haltedRun.index;
-}
-/** A group row's member snapshots by pipeline id (the feature page's state line, need count and stop list read them). */
-function memberSnapOf(row) {
-  return (pid) => { const mb = row.members.find((x) => x.pipelineId === pid); return (mb && mb.snap) || null; };
-}
-/** Slice 12 (D11): the Runs tab's stop list deps, the Chat card's wiring, built once per group page host. An opened
- *  line's step card answers for that line's live run; a failed line's Resume posts the feature's resume route. `lines`
- *  holds the last painted lines by key, so a delegate follows a resumed run. `focusOut` (D6) only notes the move: the
- *  rows are repainted after the list, so paintGroupPageNow focuses them once the page has painted. */
-function groupStopDeps(gp) {
-  if (gp.__stopDeps) return gp.__stopDeps;
-  const lines = new Map();
-  const live = (key) => { const l = lines.get(key); return l && l.ref ? chatLiveRun(l.ref) : null; };
-  gp.__stopDeps = {
-    lines,
-    focusPending: false,
-    paintQuestion: chatPaintQuestion,
-    releaseQuestion: chatReleaseQuestion,
-    bindQuestion: (qHost, line) => delegateQuestion(qHost, {
-      question: () => { const r = live(line.key); return (r && r.pendingQuestion) || null; },
-      send: (payload) => { const r = live(line.key); if (r) void postAnswer(r, payload); },
-    }),
-    resume: (index) => chatRunControls.featureAct(GROUP_PAGE.featureId || GROUP_PAGE.id, 'resume', { index }),
-    // Slice 8: a marked feature's failed line draws the stopped stop (the Chat card's wiring), read when painted.
-    get describe() { return !!featureControls(GROUP_PAGE.feature)?.describe; },
-    get plain() { return flagOn('shaperSmallRuns') && stopLead.plain(); },
-    get rest() { return !!featureControls(GROUP_PAGE.feature)?.rest; },
-    resumeOf: (index) => haltedResumeOf(featureControls(GROUP_PAGE.feature), index),
-    runTitleOf: (index) => ((GROUP_PAGE.feature && GROUP_PAGE.feature.slices) || []).find((s) => s.index === index)?.title || '',
-    // The feature open when Re-plan was pressed: another one opened during the confirm is never re-planned.
-    replan: async () => {
-      const fid = GROUP_PAGE.featureId || GROUP_PAGE.id;
-      if (!(await confirmModal(REPLAN_CONFIRM))) return { ok: true };
-      if ((GROUP_PAGE.featureId || GROUP_PAGE.id) !== fid) return { ok: false, error: 'This feature is no longer open.' };
-      return chatRunControls.featureAct(fid, 'replan', {});
-    },
-    focusOut: () => { gp.__stopDeps.focusPending = true; },
-    onOpenChange: () => scheduleGroupPagePaint(),   // slice 11 (D7): the head hides its main while a line is open
-  };
-  return gp.__stopDeps;
 }
 function paintGroupPageNow() {
   const { host, route, id, tab } = GROUP_PAGE;
   if (!host || !host.isConnected || host.closest('.view.hidden') || !(el.groupShell && el.groupShell.classList.contains('detail-open'))) return;
-  // Small runs D3: a Requirements deep link keeps "Loading group…" while its feature is fetched (no Runs flash). R-po-1
-  // (D7, A1): with the flag on, every feature address does, so no page paints in the old arrangement (card above the tabs).
-  if (route === 'feature' && (tab === 'requirements' || flagOn('shaperSmallRuns')) && GROUP_PAGE.resolving && !host.__gp) return;
-  const gid = GROUP_PAGE.featureId || id;
-  const it = !GROUP_PAGE.gone && state.runGroupsLoaded ? runsGroupItems().find((g) => g.id === gid) : null;
-  if (!it && !GROUP_PAGE.gone && (state.runGroupsFailed || GROUP_PAGE.failed)) {
+  const it = state.runGroupsLoaded ? runsGroupItems().find((g) => g.id === id) : null;
+  if (!it && state.runGroupsFailed) {
     const p = groupMessage(host, 'feature-page-error', "Could not load this group: Worca's server could not be reached. It loads when the connection is back. ");
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn btn-sm btn-secondary', textContent: 'Try again' });
-    b.addEventListener('click', () => {
-      const { host: h, route: rt, id: gid0, tab: tb } = GROUP_PAGE;
-      GROUP_PAGE.failed = false;
-      void loadRunGroups();
-      // mountGroupPage refetches the feature only when it counts as fresh (a new host, route or id).
-      if (rt === 'feature') { GROUP_PAGE.id = ''; void mountGroupPage(h, { route: rt, id: gid0, tab: tb }); }
-    });
+    b.addEventListener('click', () => { void loadRunGroups(); });
     p.append(b);
     host.__gp = null;
     return;
   }
   if (!it) {
-    // "Gone" only after every source has answered: a frame while the replaced-id lookup or the chains load is in
-    // flight must not flash "no longer exists".
-    if (GROUP_PAGE.gone || (state.runGroupsLoaded && !GROUP_PAGE.resolving)) {
+    // "Gone" only after every source has answered: a frame while the chains load is in flight must not flash
+    // "no longer exists".
+    if (state.runGroupsLoaded && !GROUP_PAGE.resolving) {
       // runChains lists a chain while a member is current or waiting, or (D8) until its PRs end; its id is the root's key.
-      const chain = route === 'group' && /^[pt]:/.test(id);
-      const gone = groupMessage(host, 'feature-page-gone', route === 'feature' ? 'This feature no longer exists.'
-        : chain ? 'This chain has finished. Its runs are in the Runs list.' : 'This group no longer exists.');
+      const chain = /^[pt]:/.test(id);
+      const gone = groupMessage(host, 'feature-page-gone', chain ? 'This chain has finished. Its runs are in the Runs list.' : 'This group no longer exists.');
       gone.append(' ', Object.assign(document.createElement('a'), { href: '#runs', textContent: 'Open the Runs list' }));
       host.__gp = null;
       // Run 3 (D5): #runs never reopens a group that is gone.
@@ -37597,50 +36916,33 @@ function paintGroupPageNow() {
     }
     return;                                        // not loaded yet: "Loading group…" stays; loadRunGroups repaints
   }
-  // Small runs: the runs are done but the feature is not ready to ship (the Verifier checks, asks or stopped): say so, as
-  // the Runs list's held row does, never "Ready to ship".
-  const hold = it.hold || (route === 'feature' && GROUP_PAGE.requirements ? shipWaitText(GROUP_PAGE.feature) : '');
-  const row0 = groupRow(hold ? { ...it, hold } : it, { now: Date.now() });
-  // Slice 8: on the tab that mounts the Shaper view, a marked feature's stopped run is its described stop (Resume and
-  // Re-plan the rest). When the bar's Resume acts on that same run, the bar leaves both out: the Resume shows once.
-  const row = route === 'feature' && tab === (GROUP_PAGE.requirements ? 'requirements' : 'overview') && stoppedStopOwnsResume(row0)
-    ? { ...row0, model: { ...row0.model, actions: row0.model.actions.filter((a) => a !== 'resume' && a !== 'replan') } } : row0;
+  const row = groupRow(it, { now: Date.now() });
   if (!host.__gp) {
     host.__gp = buildGroupPage(document);
-    // Run 4 (D2): a Shaper card set or changed its primary's label: the bar's Answer follows it.
+    // Run 4 (D2): a question card set or changed its primary's label: the bar's Answer follows it.
     host.__gp.addEventListener('step-primary', () => scheduleGroupPagePaint());
     keepGroupBack(host, () => host.replaceChildren(host.__gp));
   }
-  const base = `${route === 'feature' ? '#feature' : '#group'}/${encodeURIComponent(id)}`;
+  const base = `#group/${encodeURIComponent(id)}`;
   // The run page's Logs tab is Expert-only, so the group page offers its Logs (links to those tabs) at Expert too.
   // Run 3 (D15): the group's Labels fact is the read-only union of its members' History labels.
   const labels = [...new Set(row.members.flatMap((mb) => (histOf(mb.pipelineId) || {}).labels || []))].sort();
-  // Slice 6 (D7): in a marked feature's layout, Log (it holds the step log) shows at every level; its Open logs rows stay
-  // Expert-only (`expert`).
-  const layout = route === 'feature' && GROUP_PAGE.requirements;
-  // Slice 12 (D9, D11): the marked feature's open stops, listed first on the Runs tab; while one is listed, the question
-  // slot shows no step card (its line is the way in).
-  const stops = layout ? stopLinesOf(GROUP_PAGE.feature, { snapOf: memberSnapOf(row) }) : null;
-  const stopDeps = layout ? groupStopDeps(host.__gp) : null;
-  if (stopDeps) { stopDeps.lines.clear(); for (const l of stops) stopDeps.lines.set(l.key, l); }
-  const listed = !!stops && stops.some((l) => !l.failed);
-  // Link only a run with its own page: a waiting ticket's href is the feature page (or Schedules), so it stays text.
-  const memberRunHref = (r) => (n) => {
-    const mb = r.members.find((x) => x.position === n);
-    if (!mb) return null;
-    if (mb.runId) return `#running/${mb.runId}`;
-    return mb.href && mb.href.startsWith('#history/') ? mb.href : null;
-  };
   // A member with no run page yet (a waiting ticket) links its row's own href.
   const logsHref = (mb) => {
     const page = mb.runId ? `#running/${mb.runId}` : mb.href || '#runs';
     return mb.runId || page.startsWith('#history/') ? `${page}/details/logs` : page;
   };
-  paintGroupPage(host.__gp, { row, project: row.groupName || '', tab, overview: row.groupKind === 'feature', logs: layout || levelAtLeast('expert'), labels,
-    unmarked: route === 'feature' ? GROUP_PAGE.unmarked : 0, stackedOnly: route === 'feature' && GROUP_PAGE.stackedOnly,
-    requirements: layout, ...(layout ? { shortState: (mb) => memberShortWord(mb, { working: true }), status: featureRowStatus(row), ship: groupShipOf(GROUP_PAGE.feature), ...featureLineOf(row), stops, order: (GROUP_PAGE.feature && GROUP_PAGE.feature.slices) || null,
-      expert: levelAtLeast('expert'), cost: featureCostModel(it, row.costUsd), next: readerStep(GROUP_PAGE.feature && GROUP_PAGE.feature.next), feature: GROUP_PAGE.feature, plain: GROUP_PAGE.plain, lead: GROUP_PAGE.lead,
-      ...(typeof GROUP_PAGE.feature?.hasChat === 'boolean' ? { hasChat: GROUP_PAGE.feature.hasChat } : {}) } : {}) }, {
+  // The facts footer (group card plan): a sequence's own sourceBranch and PR policy come from its /api/run-groups entry; a
+  // chain's start branch from its first member's History row.
+  const serverGroup = (state.runGroups || []).find((g) => g && g.id === id) || null;
+  const firstHist = histOf((row.members.find((mb) => mb.pipelineId) || {}).pipelineId);
+  const facts = serverGroup && serverGroup.kind === 'sequence'
+    ? { sourceBranch: serverGroup.sourceBranch || '', pr: serverGroup.pr || null }
+    : { sourceBranch: (firstHist && (firstHist.sourceBranch || (firstHist.branch && firstHist.branch.source))) || '' };
+  const hhmm = (iso) => { const d = new Date(iso); return Number.isFinite(d.getTime()) ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : ''; };
+  const whenOf = (iso) => { const d = new Date(iso); if (!Number.isFinite(d.getTime())) return ''; return d.toDateString() === new Date().toDateString() ? hhmm(iso) : `${d.toLocaleDateString([], { weekday: 'short' })} ${hhmm(iso)}`; };
+  paintGroupPage(host.__gp, { row, project: row.groupName || '', tab, logs: levelAtLeast('expert'), labels, facts, now: Date.now() }, {
+    at: hhmm, when: whenOf,
     onAction: (aid, b) => groupAction(row, aid, b),
     onMore: (anchor) => openGroupMoreMenu(anchor, row),
     // One ship flow (D11): Create PR / View PR ▾ / View PRs ▾ on the status line, for every group kind.
@@ -37650,268 +36952,32 @@ function paintGroupPageNow() {
       const had = inHead(document.activeElement);
       paintPrCta(slot, { ...(head.cta || { state: 'none' }), onClick: () => groupAction(row, 'ship', null) });
       slot._prMenu = (anchor) => openGroupPrMenu(row, anchor);
-      renderHeadButtons(acts, head, slot, { onHead: (id, b) => (id === 'ship' ? groupAction(row, 'ship', b) : undefined) });
+      renderHeadButtons(acts, head, slot, { onHead: (id, b) => (id === 'ship' ? groupAction(row, 'ship', b)
+        : SEQUENCE_HEAD_VERBS[id] ? answerSequenceStop(row, SEQUENCE_HEAD_VERBS[id], b) : undefined) });
       if (had && !inHead(document.activeElement)) focusGroupHead();
     },
     labelChip: (d, l) => labelChip(d, l, {}),
     onTab: (t) => { location.hash = t === 'runs' ? base : `${base}/${t}`; },
-    mountQuestion: (slot, mb) => paintGroupQuestion(slot, listed ? null : groupAsker(slot, row, mb)),
+    mountQuestion: (slot, mb) => paintGroupQuestion(slot, mb),
     plainQuestion: (slot) => plainFormDrawn(slot, slot && slot.__runId ? runs.get(slot.__runId) : null),
-    ...(stopDeps ? { stopDeps } : {}),
     answerLabel: () => answerLabelOf(host.__gp.querySelector('.gpage-question')),
-    // Slice 11 (d11-2): the footer Resume acts on the group's current member, so it reads that member's slice preview.
-    resumeLabel: () => {
-      if (route !== 'feature') return '';
-      const cur = [...(row.planning ? [row.planning] : []), ...row.members].find((mb) => mb.model === row.model.current) || null;
-      return resumeLabel(resumeAfterOf(GROUP_PAGE.feature && GROUP_PAGE.feature.slices, cur && cur.pipelineId));
-    },
-    // Mount once per feature: paintGroupPageNow runs on every run frame, and a remount would refetch and rebuild the
-    // Shaper view each time.
-    // D10/D12: the group model's footer owns Pause / Stop / Resume, so the Shaper view omits what it already shows; a
-    // change of those actions repaints the view (a same-actions repaint keeps the same .shape-feature node).
-    // Slice 6 (D4): `shipFirst` on the marked feature's Requirements tab; a change of it remounts the view.
-    mountOverview: (h, { shipFirst = false } = {}) => {
-      const omit = (row.model && Array.isArray(row.model.actions)) ? row.model.actions.slice() : [];
-      const changed = String(h.__groupOmit || '') !== String(omit);
-      h.__groupOmit = omit;
-      if (h.__shapeWant !== row.groupId || !(h.__shapeOpts && h.__shapeOpts.inGroup) || !!h.__shapeOpts.shipFirst !== shipFirst) mountShapeFeature(h, row.groupId, { loading: true, inGroup: true, shipFirst,
-        focusFallback: () => (host.__gp ? host.__gp.querySelector('.gpage-more') : null) });   // openGroupMoreMenu's anchor
-      else if (GROUP_PAGE.reentered || changed) paintShapeFeature(h);   // away: the hidden page skipped frames
-      GROUP_PAGE.reentered = false;
-    },
-    // Small runs D3 (D8): a marked feature's Decisions is its decision log; the per-run receipts stay on each run's page.
-    // Deleting the receipts' signature makes an in-flight paintGroupDecisions bail at its own check.
-    // Slice 4 (D1-D6, D8): the tab draws the recorded decisions; its waiting link opens the first open stop on the Runs
-    // tab, else the Verifier's or re-plan's question, else the Ship card.
-    mountDecisions: (h, r) => {
-      if (route === 'feature' && GROUP_PAGE.requirements) {
-        // Only the receipts' signature is dropped; the tab's own keeps a repaint from rebuilding the focused link.
-        if (!h.classList.contains('shape-feature-decisions')) delete h.dataset.sig;
-        paintFeatureDecisions(document, h, GROUP_PAGE.feature, { plain: GROUP_PAGE.plain, runHref: memberRunHref(r),
-          stops: stopLinesOf(GROUP_PAGE.feature, { snapOf: memberSnapOf(row) }),
-          openStop: (key) => {
-            if (location.hash !== base) location.hash = base;
-            groupNextCtx(host.__gp, base).openStop(key);
-          },
-          openShip: () => groupNextCtx(host.__gp, base).openShip('mark') });
-        refetchGroupFeature(r);
-        return;
-      }
-      h.classList.remove('plan-body', 'srows', 'shape-feature-decisions');
-      h.__decisionFold = null;
-      void paintGroupDecisions(h, r);
-    },
-    mountRequirements: (h, r) => {
-      refetchGroupFeature(r);
-      return renderFeatureRequirements(document, GROUP_PAGE.feature, { runHref: memberRunHref(r), plain: GROUP_PAGE.plain });
-    },
-    // Slice 5 (E1-E5): the Log tab, from the stored feature view (refetchGroupFeature keeps it fresh): its events, runs,
-    // rounds and checks newest first, the waiting link the Decisions tab has, and at Expert the Run logs fold.
-    mountStepLog: (h, r) => {
-      refetchGroupFeature(r);
-      if (!GROUP_PAGE.feature) return;
-      paintFeatureLogTab(document, h, GROUP_PAGE.feature, { plain: GROUP_PAGE.plain, expert: levelAtLeast('expert'),
-        timeOf: (at) => whenLabel(at, Date.now(), browserTimeZone()), runTitleOf: (n) => (GROUP_PAGE.feature.slices || []).find((s) => s.index === n)?.title || '',
-        stops: stopLinesOf(GROUP_PAGE.feature, { snapOf: memberSnapOf(row) }),
-        openStop: (key) => {
-          if (location.hash !== base) location.hash = base;
-          groupNextCtx(host.__gp, base).openStop(key);
-        },
-        openShip: () => groupNextCtx(host.__gp, base).openShip('mark'),
-        runLogs: runLogItems(r, logsHref) });
-    },
-    // Slice 11 (D6): the status head's one main acts by its step's `go` (next-step-main.mjs).
-    onNextMain: (step, btn) => runNextMain(step, btn, groupNextCtx(host.__gp, base)),
+    // D15: the Decisions tab draws each member's receipts and away-mode decisions; the per-run receipts stay on each
+    // run's page too.
+    mountDecisions: (h, r) => { void paintGroupDecisions(h, r); },
     logsHref,
   });
-  if (stopDeps && stopDeps.focusPending) {
-    stopDeps.focusPending = false;
-    host.__gp.querySelector('.gpage-runs button, .gpage-runs a[href], .gpage-runs [tabindex]')?.focus();
-  }
-  revealShipCard();
-}
-/** Slice 11 (D2): the reader's wording of a feature's next step (both wordings sent); null with none or the flag off. */
-function readerStep(next) {
-  return flagOn('shaperSmallRuns') && next ? next[stopLead.plain() ? 'plain' : 'technical'] || null : null;
-}
-/** Slice 11 (D6): what the feature page head's main calls per `go` (runNextMain's ctx). Only `act` posts. */
-function groupNextCtx(gp, base) {
-  const fid = GROUP_PAGE.featureId || GROUP_PAGE.id;
-  const mainOf = (n) => (n ? n.querySelector('.stopa-main') || n.querySelector('.plan-actions .btn-primary') : null);
-  return {
-    openShip: (go) => openShipCard(base, { focus: go }),
-    openCreate: (btn) => openFeatureShip(fid, { opener: btn }).then(() => ({ ok: true }), (e) => ({ ok: false, error: `${CREATE_PR_FAILED}: ${e.message}` })),
-    act: (value, body) => chatRunControls.featureAct(fid, value, body),
-    openStop: (key) => {
-      const list = gp.querySelector('.gpage-panel[data-tab="runs"] > ol.chat-rc-stops');
-      if (openStopLine(list, key)) { focusOncePainted(() => mainOf(list.querySelector(`li[data-key="${cssEscape(key)}"]`))); return; }
-      // A stop in the question slot (the Verifier's, the re-plan's Split): show the card and focus that stop's main.
-      showCard(gp);
-      focusOncePainted(() => mainOf(gp.querySelector('.gpage-card .gpage-question:not([hidden])')));
-    },
-    addFixRuns: () => addFixRunsOf(GROUP_PAGE.feature),
-  };
-}
-/** Slice 6 (D14): open the feature's Requirements, then bring its Ship card into view and focus it once it is painted
- *  (revealShipCard); s7's reason link reuses it. Slice 11 (D9): `focus` ('mark' | 'answer') focuses the first open
- *  mark's or note's control instead (firstOpenControl). */
-function openShipCard(base, { focus = '' } = {}) {
-  GROUP_PAGE.at = 'ship';
-  GROUP_PAGE.focus = focus;
-  const target = `${base}/requirements`;
-  if (location.hash === target) scheduleGroupPagePaint();
-  else location.hash = target;
-}
-/** Runs after each group page paint and each paint of its feature view: while Mark and ship's intent is set and the
- *  Ship card is in the open Requirements panel, scroll it to the top, focus it, and clear the intent. */
-function revealShipCard() {
-  if (GROUP_PAGE.at !== 'ship' || !GROUP_PAGE.host || !GROUP_PAGE.host.__gp) return;
-  const card = GROUP_PAGE.host.__gp.querySelector('.gpage-panel[data-tab="requirements"]:not([hidden]) [data-ship-card]');
-  if (!card) return;
-  GROUP_PAGE.at = '';
-  const target = (GROUP_PAGE.focus && firstOpenControl(card, GROUP_PAGE.focus)) || card;
-  GROUP_PAGE.focus = '';
-  card.setAttribute('tabindex', '-1');
-  card.scrollIntoView({ block: 'start' });
-  target.focus({ preventScroll: true });
-  // Shaper slice 7 (D6): the address of a followed reason link drops `/ship`, so the same link works again.
-  if (location.hash.endsWith('/requirements/ship')) {
-    try { window.history.replaceState(null, '', location.hash.slice(0, -'/ship'.length)); } catch { /* sandboxed */ }
-  }
 }
 // Frames arrive in bursts: paint the group page once per microtask. The flag lives on GROUP_PAGE (declared at the
 // top) because History's cached paint can call this during boot, before a `let` down here is initialised.
-/** Shaper requirements s3: a feature's unmarked agreed requirements (0 without a ledger, or with the flag off: the
- *  route then leaves ship.acceptance out). The page header's Create PR locks on it, as the Ship card does. */
-function unmarkedOf(f) {
-  // Feature D1: a small-runs feature's lock is its ledger's waiting ids. Its acceptance also counts the run-owned ids,
-  // which a person can never mark (RUN_OWNED).
-  const sr = f && f.ship && f.ship.smallRuns;
-  if (sr) return sr.blocked && Array.isArray(sr.waiting) ? sr.waiting.length + (sr.unowned || []).length : 0;
-  const a = f && f.ship && f.ship.acceptance; return a && !a.ready ? Math.max(0, (a.total || 0) - (a.marked || 0)) : 0;
-}
-/** Feature D1: a small-runs feature (its marker, whatever the flag says). */
-function smallRunsOf(f) { return !!(f && f.ship && f.ship.smallRuns); }
-/** With the Shaper small runs flag off, a small-runs feature ships a PR per run, so its page never offers One. */
-function stackedOnlyOf(f) { return smallRunsOf(f) && !flagOn('shaperSmallRuns'); }
-// A Labs toggle on an open feature page: the ship line follows at once.
-onFlagChange('shaperSmallRuns', () => {
-  repaintJobs();   // Models › Jobs › Helper jobs lists Guide only while the flag is on
-  if (GROUP_PAGE.route !== 'feature' || !GROUP_PAGE.feature) return;
-  const so = stackedOnlyOf(GROUP_PAGE.feature);
-  if (so !== GROUP_PAGE.stackedOnly) { GROUP_PAGE.stackedOnly = so; scheduleGroupPagePaint(); }
-});
-/** Small runs D3 (D11): the open feature page's feature view. Its Requirements tab exists only for a marked feature with
- *  the flag on (the route sends ship.smallRuns for a marked feature with the flag off too). */
-function storeGroupFeature(f) {
-  GROUP_PAGE.feature = f;
-  GROUP_PAGE.requirements = flagOn('shaperSmallRuns') && smallRunsOf(f);
-}
-/** What the head's Create N PRs reads from a small-runs feature, as the Ship card does: it is locked until the feature is
- *  ready to ship, then by its ledger. */
-function groupShipOf(f) {
-  const sr = f.ship.smallRuns;
-  const wait = shipWaitText(f);
-  return { n: sr.newPrs ?? (sr.order || []).length, blocked: !!wait || !!sr.blocked, reason: wait || sr.reason || '' };
-}
-/** What the Requirements and Decisions tabs and the head paint from: every row's status text, the Care line, the ship
- *  lock and the log. */
-function groupFeatureSig(f) {
-  const sr = f && f.ship && f.ship.smallRuns;
-  return JSON.stringify([sr ? [...(sr.owned || []), ...(sr.confirmed || [])].map((e) => [e.id, e.shown ? e.shown.text : '']) : null,
-    sr && sr.care ? sr.care.line : '', sr ? [shipWaitText(f), !!sr.blocked, sr.reason || '', sr.newPrs ?? (sr.order || []).length] : null, (f && f.log) || [],
-    // Slice 7: what the state line and the need count read (only a view with `asks`: flag on, marked, active).
-    Array.isArray(f && f.asks) ? [f.status, f.asks, (f.slices || []).map((x) => [x.index, x.state, x.nextTurn === true, x.stop || null, !!x.cannotStart,
-      // Slice 8 (d8-10): a resume held or released, or the Resume's preview, keeps the state `paused`.
-      x.heldResume ? x.heldResume.after : null, Number.isInteger(x.resumeAfter) ? x.resumeAfter : null]), f.held ? [f.held.index, f.held.reason || ''] : null] : null,
-    (f && f.next) || null,   // slice 11: the status head's next step
-    // Slice 5 (E2): what the Log tab reads (gated keys: absent with the flag off or for an unmarked feature).
-    (f && f.history) || null, (f && f.logFacts) || null]);
-}
-/** Every feature fetch that may reach GROUP_PAGE takes a rising ticket before it is sent; noteGroupFeatureLock drops an
- *  answer older than the last one applied, so a slow fetch never paints a stale feature over a newer one. */
-function groupFeatureTicket() { return ++GROUP_PAGE.featureSeq; }
-/** The open feature page's lock from a fetched feature view; a change repaints the page header. D3: the view is kept,
- *  and a change of what the Requirements or Decisions tab shows repaints the page too. */
-function noteGroupFeatureLock(f, ticket) {
-  if (GROUP_PAGE.route !== 'feature' || !f || f.id !== GROUP_PAGE.featureId) return;
-  if (ticket < GROUP_PAGE.featureApplied) return;
-  GROUP_PAGE.featureApplied = ticket;
-  const n = unmarkedOf(f);
-  const so = stackedOnlyOf(f);
-  const was = [groupFeatureSig(GROUP_PAGE.feature), GROUP_PAGE.requirements];
-  storeGroupFeature(f);
-  const moved = was[0] !== groupFeatureSig(f) || was[1] !== GROUP_PAGE.requirements;
-  if (n !== GROUP_PAGE.unmarked || so !== GROUP_PAGE.stackedOnly || moved) { GROUP_PAGE.unmarked = n; GROUP_PAGE.stackedOnly = so; scheduleGroupPagePaint(); }
-}
-/** D3 (D11): while Requirements or Decisions shows a marked feature, a member that moves on (its model state) refetches
- *  the feature once per change, as paintGroupDecisions keys on it. The key lives in GROUP_PAGE (one for both tabs),
- *  never in the DOM; the first key after the page's own fetch is seeded without a refetch. A failed refetch keeps the
- *  painted rows and stores no key: the next change retries. */
-function refetchGroupFeature(row) {
-  const key = [...(row.planning ? [row.planning] : []), ...row.members]
-    .map((mb) => `${mb.pipelineId || mb.ticketId || ''}:${mb.model ? mb.model.state : ''}`).join(',');
-  const gp = GROUP_PAGE;
-  if (!gp.memberKey && gp.feature) { gp.memberKey = key; return; }
-  if (gp.memberKey === key || gp.memberPending === key || gp.memberFailed === key) return;
-  const fid = gp.featureId;
-  gp.memberPending = key;
-  const ticket = groupFeatureTicket();
-  void fetch(`/api/shape/features/${encodeURIComponent(fid)}`).then((r) => (r && r.ok ? r.json() : null)).catch(() => null).then((f) => {
-    if (gp.featureId !== fid) return;
-    if (gp.memberPending === key) gp.memberPending = '';
-    if (!f) { gp.memberFailed = key; return; }
-    gp.memberKey = key;
-    gp.memberFailed = '';
-    noteGroupFeatureLock(f, ticket);
-  });
-}
-/** A shape-feature frame (a mark saved here, in Chat or in another tab): re-read the open feature page's lock. A
- *  mounted Overview view of the feature refetches it anyway (refreshShapeFeatures) and notes the lock itself. */
-async function refreshGroupFeatureLock(id) {
-  const fid = GROUP_PAGE.featureId;
-  if (GROUP_PAGE.route !== 'feature' || !fid || (id && id !== fid && id !== GROUP_PAGE.id)) return;
-  for (const [host, hid] of SHAPE_FEATURE_HOSTS) {
-    if (host.isConnected && !host.closest('.view.hidden') && (hid === fid || host.__shapeShown === fid)) return;
-  }
-  const ticket = groupFeatureTicket();
-  const res = await fetch(`/api/shape/features/${encodeURIComponent(fid)}`).catch(() => null);
-  noteGroupFeatureLock(res && res.ok ? await res.json().catch(() => null) : null, ticket);
-}
 function scheduleGroupPagePaint() {
   if (GROUP_PAGE.paintQueued) return;
   GROUP_PAGE.paintQueued = true;
   queueMicrotask(() => { GROUP_PAGE.paintQueued = false; paintGroupPageNow(); });
 }
-/** Whose question the group page shows. A small-runs feature (flag on): an open stop whose answer is not held, the one on
- *  screen first (another run's stop never takes a half-picked one away), whichever member is current, since a run can
- *  stop while another works; else the current member's; else the Verifier's. Any other group: the current member's. */
-function groupAsker(slot, row, mb) {
-  if (!flagOn('shaperSmallRuns') || GROUP_PAGE.route !== 'feature') return mb;
-  const asks = (x) => { const r = x && x.runId ? runs.get(x.runId) : null; return (r && r.pendingQuestion) || null; };
-  if (GROUP_PAGE.requirements) {
-    const open = [...(row.planning ? [row.planning] : []), ...row.members]
-      .filter((x) => { const pq = asks(x); return !!pq && !!pq.stop && !(x.slice && x.slice.stop && x.slice.stop.held); });
-    if (open.length) return open.find((x) => x.runId === slot.__runId) || open[0];
-  }
-  return asks(mb) ? mb : groupVerifierAsk() || mb;
-}
-/** The Verifier's run is no member of its feature's group: with the flag on and no member asking, its open stop is the
- *  feature page's question (a feature no Chat thread started has no other place to answer it). */
-function groupVerifierAsk() {
-  if (!flagOn('shaperSmallRuns') || GROUP_PAGE.route !== 'feature' || !GROUP_PAGE.featureId) return null;
-  for (const r of runs.values()) {
-    const pq = r && r.pendingQuestion;
-    if (!pq || !pq.stop || pq.stop.node !== 'n_verify' || !r.pipelineId) continue;
-    const home = stopHomeFor(r.pipelineId, scheduleGroupPagePaint, pq.id);
-    if (home && home.featureId === GROUP_PAGE.featureId) return { runId: r.runId };
-  }
-  return null;
-}
 /** D12, Known bug 7: the group page's question, answered through the one question delegate. */
 function paintGroupQuestion(slot, mb) {
   const r = mb && mb.runId ? runs.get(mb.runId) : null;
-  if (!r || !r.pendingQuestion) { chatReleaseQuestion(slot); slot.hidden = true; slot.__runId = ''; delete slot.dataset.stop; return; }
+  if (!r || !r.pendingQuestion) { chatReleaseQuestion(slot); slot.hidden = true; slot.__runId = ''; return; }
   if (!slot.querySelector('.qpanel')) slot.appendChild(Object.assign(document.createElement('div'), { className: 'qpanel hidden' }));
   if (!slot.__offQ) {
     // chatLiveRun follows the pipeline's newest run (as chatPaintQuestion does), so an answer after a resume goes to
@@ -37925,30 +36991,37 @@ function paintGroupQuestion(slot, mb) {
   slot.__runId = r.runId;
   slot.__pipelineId = r.pipelineId || '';
   slot.hidden = false;
-  // Small runs: a stop (held or not) is its own head and primary: no ask banner over it (shape-it.css), no bar answer and
-  // no Re-plan in the page's ⋯.
-  if (r.pendingQuestion.stop && flagOn('shaperSmallRuns')) slot.dataset.stop = ''; else delete slot.dataset.stop;
   chatPaintQuestion({ runId: r.runId, pipelineId: r.pipelineId }, slot);
 }
 /** D6: one handler for a group's actions, from the group page and from a group's chat card (chatRunControls.act). */
+/** Plan 04 C10: the group page head's answers to a stopped run sequence → the verb routes of C4. */
+// Chat flow C15: a growing sequence's growth stop adds Build anyway (its Plan again is seq-retry).
+const SEQUENCE_HEAD_VERBS = Object.freeze({ 'seq-cancel': 'cancel', 'seq-skip': 'skip', 'seq-retry': 'retry', 'seq-build': 'build' });
+const SEQUENCE_VERB_FAIL = Object.freeze({ cancel: 'Could not cancel the rest', skip: 'Could not skip', retry: 'Could not retry', build: 'Could not build anyway' });
+/** Posts one answer with no card named (the route flips the sequence's open stop cards itself); a refusal is a toast.
+ *  The button is held while the request is out; the sequence's run-groups-changed frame repaints the head. */
+async function answerSequenceStop(row, verb, btn) {
+  if (btn && btn.disabled) return;
+  if (btn) btn.disabled = true;
+  const res = await fetch(`/api/run-sequences/${encodeURIComponent(row.groupId)}/${verb}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
+  const out = res ? await res.json().catch(() => ({})) : {};
+  if (btn) btn.disabled = false;
+  if (!res || !res.ok) notify({ tone: 'err', title: SEQUENCE_VERB_FAIL[verb], detail: (out && out.error) || (res ? '' : 'Could not reach worca.'), key: 'sequence-stop' });
+}
+
 function groupAction(row, id, btn) {
-  const all = [...(row.planning ? [row.planning] : []), ...row.members];
-  const cur = all.find((mb) => mb.model === row.model.current) || null;
+  const cur = row.members.find((mb) => mb.model === row.model.current) || null;
   const ref = cur ? { runId: cur.runId || null, pipelineId: cur.pipelineId || null, ticketId: cur.ticketId || null, title: cur.title,
     status: (cur.run && cur.run.status) || '' } : {};
   switch (id) {
     case 'stop': case 'archive': return runBulkAction(id, [rowTarget(row)]);
     case 'ship': {
-      // One ship flow: a feature, a chain and a user group ship through the group Create PR dialog.
-      if (row.groupKind === 'feature' || row.groupKind === 'chain' || row.groupKind === 'user') {
-        // The slot's own Create PR passes no button; a head button (a partly shipped group) passes itself.
-        const slot = document.querySelector('#group-detail .gpage-card .rd-pr-slot');
-        return groupShip(row, slot, btn && btn.dataset && btn.dataset.head === 'ship' ? btn : null);
-      }
-      // A feature with the Shaper off: each run ships on its own, so Create PR opens the single-run dialog for the
-      // first ready member.
-      const next = row.members.find((mb) => mb.model && mb.model.state === 'ready') || null;
-      return next ? runAction({ runId: next.runId || null, pipelineId: next.pipelineId || null, title: next.title }, 'ship', btn, next.model) : undefined;
+      // Plan 04 C11: a run sequence opens its own PR; its row offers no Create PR, and a stray press opens nothing.
+      if (row.groupKind === 'sequence') return undefined;
+      // One ship flow: a chain and a user group ship through the group Create PR dialog. The slot's own Create PR
+      // passes no button; a head button (a partly shipped group) passes itself.
+      const slot = document.querySelector('#group-detail .gpage-card .rd-pr-slot');
+      return groupShip(row, slot, btn && btn.dataset && btn.dataset.head === 'ship' ? btn : null);
     }
     case 'open-pr': {
       // QA 7: the group's one PR (groupModel prUrl), else its own or the current member's.
@@ -37961,7 +37034,7 @@ function groupAction(row, id, btn) {
 }
 /** D15: the Decisions tab: per member, its plan / review receipts, then its away-mode decisions. */
 async function paintGroupDecisions(host, row) {
-  const all = [...(row.planning ? [row.planning] : []), ...row.members].filter((mb) => mb.pipelineId);
+  const all = row.members.filter((mb) => mb.pipelineId);
   // The receipts come from the member's raw run (the live run object for a running member), with no fetch.
   const receipts = all.map((mb) => runReceipts(mb.run));
   // The members' states and receipt counts are in the signature: a member that moves on (answers, finishes, passes a
@@ -37981,7 +37054,7 @@ async function paintGroupDecisions(host, row) {
     ul.append(...got.map((t) => Object.assign(document.createElement('li'), { className: 'gpage-receipt', textContent: t })));
     ul.hidden = !got.length;
     sec.append(h3, ul, Object.assign(document.createElement('div'), { className: 'rd-night-asks' }));
-    if (list.length) paintAwayAnswers(sec, list, [], { criteria: flagOn('shaperSmallRuns') && !!groupHomeOf(mb.pipelineId)?.row?.smallRuns });
+    if (list.length) paintAwayAnswers(sec, list, []);
     sec.hidden = false;
     return sec;
   });
@@ -38052,25 +37125,19 @@ function runsSchedItem(t) {
 
 // pipelineId: a live row painted before its id arrived must repaint once it does (selection
 // and the focus fallbacks below match on it).
-// A group line's fraction is patched in place (paintRunsProgress); its presence is structural (the model's state).
+// A ring's fill is patched in place (paintRunsProgress); its form is structural (the model's state).
 // A stack (its line, rounds and open state) repaints when a round arrives, changes or finishes.
 const roundsSig = (r) => (r.rounds && r.rounds.length ? [r.roundsLine || '', r.roundsOwnLine ? 1 : 0, r.rounds.length,
   runsUi.groupsToggled.get(`rounds:${r.roundsId}`) ? 1 : 0, runsUi.roundsAll.has(`rounds:${r.roundsId}`) ? 1 : 0,
   r.rounds.map((rd) => [rd.n, rd.status, rd.words || '', rd.time, rd.href])] : 0);
-const runsRowSig = (r) => {
-  const st = r.kind === 'chain' && r.smallRuns ? memberStatusOf(r.members, { working: !!r.working }) : null;   // s5 (D6): the shared word and mark
-  const shared = (m) => { const x = st(m); return [x ? x.word ?? '' : '', x ? x.mark ?? '' : '']; };
-  return [r.key, r.pipelineId, r.href, r.title, r.model.state, roundsSig(r), r.model.symbol || '', r.model.line, r.model.pulse ? 1 : 0, r.count || '',
-    r.model.pr ? [r.model.pr.id, r.model.pr.word, r.model.pr.title, r.model.pr.icon, r.model.pr.pending ? 1 : 0] : 0, r.model.progress && r.model.progress.mode === 'stages' ? [r.model.progress.stage, r.model.progress.label] : 0,
-    r.activityMs || 0, r.groupName, r.cost ?? null, r.costUsd ?? null, r.needs ? 1 : 0, r.next ? [r.next.kind, r.next.title || ''] : 0,   // slice 11: the next step line
-    r.working ? 1 : 0, r.plain ? 1 : 0,   // slice 7 (D11): the working words and wording
-    r.kind === 'chain' ? [r.open ? 1 : 0, r.members.map((m) => [m.key, m.model.state, m.model.line, m.title, m.href, m.cost ?? null, m.model.symbol || '', roundsSig(m),
-      r.smallRuns ? memberShortWord(m, { working: !!r.working }) || '' : '',   // D2: the member's short word
-      st ? shared(m) : 0, m.cause || '',   // slice 11 of the small runs (D9): the fix run's cause
-      m.model.pr ? [m.model.pr.id, m.model.pr.word, m.model.pr.title, m.model.pr.icon, m.model.pr.pending ? 1 : 0] : 0]),
-    // Slice 11 of the small runs (D10): each check row's words, so an outcome change repaints it.
-    (r.checks || []).map((c) => [c.key, c.state, c.gaps ?? '', c.outcome ? JSON.stringify(c.outcome) : '', c.record === false ? 0 : 1])] : 0, (r.labels || []).join('\n')];
-};
+// A group row paints its words: a new word rebuilds the row. Every row's signature also holds its ring's form and the
+// real step its line names; the ring's fill is not in it (paintRings moves it in place).
+const groupLineSig = (r) => listLine(r, { time: Number.isFinite(r.activityMs) ? rowTime(r.activityMs, Date.now()) : '' });
+const runsRowSig = (r) => [r.key, r.pipelineId, r.href, r.title, r.model.state, roundsSig(r), r.model.symbol || '', r.model.line, r.model.pulse ? 1 : 0, r.kind === 'chain' ? groupLineSig(r) : r.count || '',
+  r.model.pr ? [r.model.pr.id, r.model.pr.word, r.model.pr.title, r.model.pr.icon, r.model.pr.pending ? 1 : 0] : 0, r.ring ? r.ring.form : '', r.stepAt ? [r.stepAt.label, r.stepAt.detail] : 0,
+  r.activityMs || 0, r.groupName, r.cost ?? null, r.costUsd ?? null, r.needs ? 1 : 0,
+  r.kind === 'chain' ? [r.open ? 1 : 0, r.members.map((m) => [m.key, m.model.state, m.model.line, m.title, m.href, m.cost ?? null, m.model.symbol || '', roundsSig(m), m.ring ? m.ring.form : '',
+    m.model.pr ? [m.model.pr.id, m.model.pr.word, m.model.pr.title, m.model.pr.icon, m.model.pr.pending ? 1 : 0] : 0])] : 0, (r.labels || []).join('\n')];
 // Where focus goes back to after the list is rebuilt under it. A row can change key in the
 // rebuild: opening a finished run acknowledges it, and the same paint turns live:<runId> into
 // hist:<projectKey>/<pipelineId>. Its pipeline id carries over, then the selected row stands in;
@@ -38112,11 +37179,11 @@ function paintRunsList() {
   const note = archivedView
     ? (state.historyArchivedError && !histSource.length ? `Could not load archived runs: ${state.historyArchivedError}` : '')
     : (state.historyError && !(state.historyAll || []).length ? `Could not load finished runs: ${state.historyError}` : '');
-  // §5a.2: History has answered once loadHistoryView succeeded (crp.historySeen) or failed (crpHistoryAnswered also
-  // sets crp.historySeen; renderHistoryError paints before that, so historyError is checked too). No helloSeeded:
+  // §5a.2: History has answered once loadHistoryView succeeded (historySeen) or failed (its error exits set
+  // historySeen too; renderHistoryError paints before that, so historyError is checked too). No helloSeeded:
   // an empty History with no hello yet is "No runs yet", and a later hello's live run replaces that note.
   const answered = archivedView ? state.historyArchived !== null || !!state.historyArchivedError
-    : crp.historySeen || !!state.historyError;
+    : historySeen || !!state.historyError;
   const offline = conn.isDown();
   const loading = !answered && !offline;
   // The view survives a reload: a first paint under Show = Archived fetches its feed without a click.
@@ -38146,17 +37213,10 @@ function paintRunsList() {
       // A focused row the repaint drops (E, ⌫, an archive from elsewhere) hands the focus to its next, else previous, neighbour.
       refocus.nearKeys = a.matches('a.runs-row') ? runsRove.around(a) : [];
     }
-    // P2: each group line's current width, by row key, so its rebuilt twin starts where this one is.
-    const lineFrom = new Map();
-    for (const i of host.querySelectorAll('.runs-row-prog > i')) {
-      const k = i.closest('.runs-row')?.dataset.rowKey;
-      if (k && !lineFrom.has(k) && i.style.width) lineFrom.set(k, i.style.width);
-    }
-    host.replaceChildren(...renderRunsList(document, model, { checked, selecting: runsUi.selecting, emptyText: 'No runs yet. Start one from New run.', note, lineFrom,
+    host.replaceChildren(...renderRunsList(document, model, { checked, selecting: runsUi.selecting, emptyText: 'No runs yet. Start one from New run.', note,
       loading, offline, retry: !!note, roundsOpen, roundsAll: runsUi.roundsAll }));
-    if (lineFrom.size) void host.offsetWidth;   // commit the start widths, so the patch below transitions
   }
-  paintRunsProgress(host, model);   // P2/P7: the group lines' fraction, in place
+  paintRunsProgress(host, model);   // the rings' fill, in place
   paintRunsChip(model);
   paintRunsBar();
   paintRunsSelection();   // before the focus restore: its last fallback is the selected row
@@ -38175,16 +37235,10 @@ function paintRunsList() {
   }
   paintLanded(host, runsUi);   // Add to group: the moved row keeps its brief fill across repaints (list-dom.mjs)
 }
-/** P2/P7: move every group line to its fraction IN PLACE — a rebuild would restart the glide. */
+/** Move every ring to its fill IN PLACE: the fill is not in the row signature, so no rebuild would carry it, and a
+ *  rebuild would restart the arc's glide (#1067). */
 function paintRunsProgress(host, model) {
-  // #955: an open group's live members draw the same 3px line as their group row.
-  const rows = model.sections.flatMap((s) => (s.collapsed ? [] : s.rows))
-    .flatMap((r) => (r.kind === 'chain' ? [r, ...(r.open ? r.members || [] : [])] : [r]))
-    .filter((r) => r.model && r.model.progress);
-  for (const r of rows) {
-    // Slice 9 of the small runs (D8): a flag-started feature's line is its feature bar (paintRowLine).
-    for (const line of host.querySelectorAll(`.runs-item[data-row-key="${cssEscape(r.key)}"] > a.runs-row > .runs-row-prog`)) paintRowLine(line, r);
-  }
+  paintRings(host, model);
 }
 // Frames arrive in bursts (one message fans out to several repaint hooks): paint once.
 let runsPaintQueued = false;
@@ -38198,7 +37252,7 @@ function scheduleRunsPaint() {
 function runsSelection() {
   // Run 3 (D4): while a group page is open the pane shows no run, so only its group row is selected.
   const groupOpen = !!(el.groupShell && el.groupShell.classList.contains('detail-open'));
-  if (groupOpen) return { runId: '', pipelineId: '', histKey: '', groupId: GROUP_PAGE.featureId || GROUP_PAGE.id || '' };
+  if (groupOpen) return { runId: '', pipelineId: '', histKey: '', groupId: GROUP_PAGE.id || '' };
   const r = runDetailState.screen ? runs.get(runDetailState.runId) : null;
   return {
     runId: runDetailState.screen ? runDetailState.runId : '',
@@ -38226,7 +37280,7 @@ function paintRunsSelection() {
   }
 }
 
-// Rows are links (#running/<id>, #history/<key>/<id>, #feature/<id>, #schedules) so a modifier click can open a tab;
+// Rows are links (#running/<id>, #history/<key>/<id>, #group/<id>, #schedules) so a modifier click can open a tab;
 // a plain click routes in place. ⌄ opens or closes a group (D29), a project / date head folds, "Show older" pages
 // Recent. The checkbox and the ⋯ button have listeners of their own (below).
 el.runsList?.addEventListener('click', (e) => {
@@ -38479,8 +37533,6 @@ document.getElementById('runs-list-pane')?.addEventListener('keydown', (e) => {
   // A stack's round link, toggle or "+n earlier" sits inside its head's item but names another run: the letter and menu
   // keys (archive, stop, delete, group, ⋯) would act on the head, so they do nothing there. Arrows still move.
   if (RUNS_ROW_ONLY_KEYS.has(action) && t.closest?.('.runs-rounds, .runs-rounds-line')) return;
-  // Slice 11 (D13): a Verifier check row is never selected and has no ⋯: Space and the row keys do nothing there.
-  if ((action === 'toggle' || RUNS_ROW_ONLY_KEYS.has(action)) && t.closest?.('.runs-item.is-check')) return;
   const item = t.closest?.('.runs-item') || null;
   const nav = t.closest?.(RUNS_NAV) || runsRowLink(item);
   e.preventDefault();
@@ -38529,9 +37581,8 @@ document.addEventListener('keydown', (e) => {
 // A11 (spec §3.2): ⌘/Ctrl-click toggles a row and enters selection; Shift-click adds the range from the anchor; a touch
 // long-press starts selecting and swallows its click. None opens the run (list-dom.mjs, shared with the Chats column).
 bindPointerSelect({ list: el.runsList, win: window, visibleKeys: visibleTopKeys,
-  // Slice 11 (D13): a Verifier check row (`check:` key) is never selected, by pointer either.
-  getAnchor: () => runsUi.anchorKey, setAnchor: (k) => { if (!k.startsWith('check:')) runsUi.anchorKey = k; },
-  toggle: (k) => { if (k.startsWith('check:')) return; runsUi.selecting = true; toggleRunsKey(k); },
+  getAnchor: () => runsUi.anchorKey, setAnchor: (k) => { runsUi.anchorKey = k; },
+  toggle: (k) => { runsUi.selecting = true; toggleRunsKey(k); },
   selectRange: (keys) => { runsUi.selecting = true; runsUi.sel.selectAll(keys); paintRunsList(); } });
 
 const selectedTargets = () => [...runsUi.sel.keys()].map((k) => runsUi.rowsByKey.get(k)).filter(Boolean).map(rowTarget);
@@ -38593,6 +37644,9 @@ async function runBulkAction(action, targets = selectedTargets()) {
       const gone = new Set(out.done.map((d) => d.id));
       dropParkedRuns((e) => gone.has(e.pipelineId));
       for (const id of gone) toolPanel?.closeScope({ type: 'run', id });
+      // #1566: a bare #runs must not reopen a removed run, and the Runs page leaves a removed run it shows.
+      forgetRemovedRuns(gone);
+      if (histDetailState && gone.has(histDetailState.id)) goRunsList();
     }
     reloadRunsHistory();
   } catch (e) {
@@ -38627,7 +37681,7 @@ el.runsList?.addEventListener('click', (e) => {
   }
   openMenu({ doc: document, anchor: more, align: 'end', label: `More for ${r.title}`, items: runsRowMenuItems(r, more) });
 });
-/** The row ⋯ items (§3.4, D13): also the group page's ⋯ (run 3, D13), less Select and Open feature. `key` is the
+/** The row ⋯ items (§3.4, D13): also the group page's ⋯ (run 3, D13), less Select. `key` is the
  *  list-keys action that runs the item from the keyboard (issue #948); `hint` shows it. */
 function runsRowMenuItems(r, more) {
   const t = rowTarget(r);
@@ -38658,49 +37712,12 @@ function runsRowMenuItems(r, more) {
     ...(prs.length ? [{ sep: true },
       ...prs.map((p) => ({ label: p.repo ? `${viewPrLabel(p.number)} · ${p.repo}` : viewPrLabel(p.number), onSelect: () => window.open(p.url, '_blank', 'noopener') })),
     ] : prUrl ? [{ label: VIEW_PR_LABEL, onSelect: () => window.open(prUrl, '_blank', 'noopener') }] : []),
-    ...(r.groupKind === 'feature' ? [{ label: 'Open feature', onSelect: () => { location.hash = r.href; } }] : []),
   ];
 }
-/** Run 4 (D18): a feature's own ⋯ items (Re-plan the rest, Cancel the rest, Ask before each run, Open the plan) lead the
- *  group page's header ⋯; the Overview draws no ⋯ of its own (clarify answer 3). Fetched per open: the feature object is
- *  only loaded once Overview is mounted, and the header ⋯ works on every tab. */
-async function groupFeatureMenuItems(anchor, row) {
-  if (row.groupKind !== 'feature') return [];
-  const res = await fetch(`/api/shape/features/${encodeURIComponent(row.groupId)}`).catch(() => null);
-  const f = res && res.ok ? await res.json().catch(() => null) : null;
-  if (!f) { notify({ tone: 'err', title: 'That did not work', detail: "The feature's actions could not be loaded." }); return []; }
-  const c = featureModelOf(f, (pid) => askRunStore.byPipeline(pid)).controls;
-  return featureMenuItems(c, {
-    confirm: confirmModal,
-    openPlan: (cc) => openRunPlan({ pipelineId: cc.planPipelineId }, f.projectKey),
-    act: async (action, body) => {
-      const r = await fetch(`/api/shape/features/${encodeURIComponent(f.id)}/${action}`, { method: 'POST',
-        headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }).catch(() => null);
-      const out = r ? await r.json().catch(() => ({})) : {};
-      const ov = document.querySelector('#group-detail .gpage-overview');
-      if (ov && SHAPE_FEATURE_HOSTS.get(ov)) void paintShapeFeature(ov);
-      return r && r.ok ? { ok: true } : { ok: false, error: out.error || 'That did not work. Try again.' };
-    },
-    fail: (text) => notify({ tone: 'err', title: 'That did not work', detail: text }),
-    noReplan: !!document.querySelector('#group-detail .gpage-question[data-stop]:not([hidden])'),
-  }, anchor);
-}
-async function openGroupMoreMenu(anchor, row) {
-  // A second press while the fetch is pending is ignored (it would queue a toggle that closes the menu again).
-  if (anchor.getAttribute('aria-busy') === 'true') return;
-  let items = runsRowMenuItems(row, anchor).filter((it) => it.label !== 'Select' && it.label !== 'Open feature')
+function openGroupMoreMenu(anchor, row) {
+  const items = runsRowMenuItems(row, anchor).filter((it) => it.label !== 'Select')
     .map(({ hint, ...it }) => it);   // the list keys do not act on the group page: no key hints there
-  // Shaper slice 4 (D21): in the feature layout the head has no View PR ▾, so its items take the View PR items' place.
-  const one = GROUP_PAGE.route === 'feature' && GROUP_PAGE.requirements ? groupPrList(row) : [];
-  if (one.length) items = [...items.filter((it) => !String(it.label || '').startsWith(VIEW_PR_LABEL)), { sep: true },
-    ...(one.length === 1 ? [{ label: viewPrLabel(one[0].number), icon: 'external', onSelect: () => window.open(one[0].url, '_blank', 'noopener') }] : []),
-    ...groupPrMenuItems(row, anchor)];
-  anchor.setAttribute('aria-busy', 'true');
-  let feature;
-  try { feature = await groupFeatureMenuItems(anchor, row); } finally { anchor.removeAttribute('aria-busy'); }
-  if (!anchor.isConnected) return;
-  toggleMenu({ doc: document, anchor, align: 'end', label: `More for ${row.title}`,
-    items: [...feature, ...(feature.length && items.length ? [{ sep: true }] : []), ...items] });
+  toggleMenu({ doc: document, anchor, align: 'end', label: `More for ${row.title}`, items });
 }
 // Add to group (the shared picker, group-add.mjs, decisions 5 and 6): the picker, New group's dialog, the toast with Undo
 // and the focus on the moved run.
@@ -38721,10 +37738,10 @@ function openAddToGroup(anchor, items, rowKey) {
   if (!items.length) return;
   const pids = items.map((x) => x.pipelineId);
   const own = items.length === 1 ? groupOfRun(pids[0])?.id : '';
-  const groups = (state.runGroups || []).filter((g) => g.id !== own).map((g) => {
+  // A run sequence takes no other runs (plan 04 Δ8): the picker never offers one.
+  const groups = (state.runGroups || []).filter((g) => g.id !== own && g.kind !== 'sequence').map((g) => {
     const it = runsGroupItem({ id: g.id, groupKind: g.kind, title: g.title, members: g.members });
-    return { id: g.id, title: g.title, model: groupModel({ kind: g.kind === 'feature' ? 'feature' : 'chain', title: g.title, members: it.members.map((x) => x.run),
-      hold: (flagOn('shaperSmallRuns') && g.hold) || null }) };
+    return { id: g.id, title: g.title, model: groupModel({ kind: 'chain', title: g.title, members: it.members.map((x) => x.run) }) };
   });
   const key = anchor.dataset.rowKey;
   const opener = () => shownEl(key ? el.runsList.querySelector(`.runs-more[data-row-key="${cssEscape(key)}"]`) : null)
@@ -38755,10 +37772,9 @@ async function afterRunsAdd(out, { items, before, opener }) {
   const want = new Set(items.map((x) => x.pipelineId));
   const node = [...el.runsList.querySelectorAll('.runs-item[data-level="member"] > a.runs-row')].find((a) => want.has(a.dataset.pipelineId));
   landOn({ host: el.runsList, rove: runsRove, state: runsUi, node, fallback: () => opener() || roveRunsList() });
-  const skipped = (out.skipped || []).filter((s) => s.reason === 'feature').length;
   const added = Array.isArray(out.added) ? items.filter((x) => out.added.includes(x.pipelineId)) : items;
   notify(addedNotice({ group: (out.group && out.group.title) || '', titles: added.map((x) => x.title), noun: 'run',
-    skipped, skipWhy: 'part of a Shaper feature', undo: out.undo ? () => undoRunsAdd(out.undo, before) : null }));
+    undo: out.undo ? () => undoRunsAdd(out.undo, before) : null }));
 }
 async function undoRunsAdd(token, before) {
   const out = await runsGroupApi('POST', '/api/run-groups/undo', { token });
@@ -38791,7 +37807,10 @@ async function groupCall(url, method, body, ok, what) {
 // exactly one re-fetch, so the last change is never dropped.
 let historyArchivedLoading = false;
 let historyArchivedAgain = false;
+// #1566: state.historyArchived holds the feed's last answer, that answer was a run list, and no newer load has started.
+let historyArchivedFresh = false;
 async function loadHistoryArchived() {
+  historyArchivedFresh = false;
   if (historyArchivedLoading) { historyArchivedAgain = true; return; }
   historyArchivedLoading = true;
   setArchivedLoading(true);
@@ -38799,8 +37818,10 @@ async function loadHistoryArchived() {
     const res = await fetch('/api/history?archived=1');
     const data = await safeJson(res);
     if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
-    state.historyArchived = Array.isArray(data.pipelines) ? data.pipelines.filter(Boolean) : [];
+    const listed = Array.isArray(data && data.pipelines);
+    state.historyArchived = listed ? data.pipelines.filter(Boolean) : [];
     state.historyArchivedError = '';
+    historyArchivedFresh = listed;
   } catch (e) {
     state.historyArchived = state.historyArchived || [];
     state.historyArchivedError = e.message;
@@ -38810,6 +37831,7 @@ async function loadHistoryArchived() {
   }
   if (historyArchivedAgain) { historyArchivedAgain = false; void loadHistoryArchived(); return; }
   paintRunsList();
+  reconcileLastRun();                                    // #1566: an archived memory is decided once both lists are fresh
   // An archived run opened by deep link (before the feed loaded) carries a stub
   // record — no projectDir, no title. Now that the feed landed, repair it.
   refreshHdFromRow();
@@ -38835,8 +37857,7 @@ function applyPendingSelect(answered) {
   const found = new Set();
   for (const [k, r] of runsUi.rowsByKey) {
     if (k.startsWith('member:')) continue;
-    // A chain's planning run sits in r.planning, not in r.members (ui/public/runs-list.mjs:365).
-    const ids = r.kind === 'chain' ? [r.planning?.pipelineId, ...(r.members || []).map((m) => m.pipelineId)] : [r.pipelineId];
+    const ids = r.kind === 'chain' ? (r.members || []).map((m) => m.pipelineId) : [r.pipelineId];
     const hit = ids.filter((id) => id && want.has(id));
     if (!hit.length) continue;
     keys.push(k);
@@ -38974,14 +37995,12 @@ function keepPaneFocus(screen) {
 // State lives HERE rather than in per-painter module globals: the screen element
 // is the identity every painter keys on.
 let runDetailState = { runId: '', screen: null };
-// Chat P4: the run panel's own state (see "Chat P4: the run panel" below). Declared here, beside the
-// screen state it shares, so it is initialised before anything that could paint a run screen runs.
-const crp = { open: false, kind: '', id: '', want: null, waiting: '', historySeen: false, closedHistory: false, opener: null, handOff: false, lastWidth: 0,
-  aside: null, tabId: '', inTab: false, leaving: false };   // aside: the frame, kept when the Run tab moves it; tabId: the chat's Run tab
-const crpHints = new Map();   // pipelineId -> projectKey, from openRunPanel refs: a saved run opens before History lists it
+// History has answered once (its list or an error): the list's empty note then says so, never "Loading". Declared
+// here, so it is initialised before anything that could paint the list runs.
+let historySeen = false;
 
 // ── The remembered run (D6): a bare #runs reopens the run the pane showed last ──
-const RUNS_LAST_KEY = 'worca-cc.runs.last';   // {runId, pipelineId, projectKey} or {group: 'feature/ID'}: what the pane showed last
+const RUNS_LAST_KEY = 'worca-cc.runs.last';   // {runId, pipelineId, projectKey} or {group: 'group/ID'}: what the pane showed last
 function rememberRun(v) {
   try { localStorage.setItem(RUNS_LAST_KEY, JSON.stringify(v)); } catch { /* private mode */ }
 }
@@ -38994,13 +38013,56 @@ function readLastRun() {
 function forgetLastRun() {
   try { localStorage.removeItem(RUNS_LAST_KEY); } catch { /* private mode */ }
 }
+// A bulk Archive / Delete removed these pipelines: forget the memory when it holds one of them (a saved or live
+// memory; a group memory is reconciled by loadRunGroups). By pipeline id only: the bulk answer carries no project key.
+function forgetRemovedRuns(pipelineIds) {
+  const m = readLastRun();
+  if (m && m.pipelineId && new Set(pipelineIds).has(m.pipelineId)) forgetLastRun();
+}
+// Where a saved run stands: 'listed' (History or the Archived feed holds it), 'gone' (both lists are fresh and neither
+// holds it: deleted), or 'unknown' while a list cannot say (the cache paint, a load on its way, a failed or unreadable
+// answer, a change this tab did not reload). Asks for the Archived feed when only it can tell, whatever Show is.
+// Never call it from a painter: it can start a request.
+function savedRunStanding(pipelineId, projectKey) {
+  if (!historyFresh) return 'unknown';
+  const same = (r) => !!r && r.id === pipelineId && (!projectKey || r.projectKey === projectKey);
+  if ((state.historyAll || []).some(same)) return 'listed';
+  if (!historyArchivedFresh) {
+    // null: never loaded, or dropped as stale. A feed that failed stays as it is until the next change reloads it.
+    if (state.historyArchived === null && !historyArchivedLoading) void loadHistoryArchived();
+    return 'unknown';
+  }
+  return (state.historyArchived || []).some(same) ? 'listed' : 'gone';
+}
+// A saved-run memory whose run is gone (deleted elsewhere: another tab, the CLI). False whenever undecided, and for a
+// live run this tab still knows (or before `hello`).
+function savedMemoryGone(m) {
+  if (!m || !m.pipelineId) return false;
+  if (m.runId && !(helloSeeded && !runs.has(m.runId))) return false;
+  return savedRunStanding(m.pipelineId, m.projectKey) === 'gone';
+}
+// After a History (or Archived feed) answer: forget a gone saved memory, and leave the saved-run page the D6 restore
+// opened once ITS run is gone. The memory does not decide the bounce (another tab shares it, and a failed load empties
+// it); a live or group page has its own handling; a route the person typed or clicked is never bounced. Replaces.
+function reconcileLastRun() {
+  if (savedMemoryGone(readLastRun())) forgetLastRun();
+  const want = runsUi.restored;
+  const here = location.hash.slice(1);
+  if (!want || (here !== want && !here.startsWith(want + '/'))) return;
+  const run = want.startsWith('history/') ? parseHistDetailParam(want.slice('history/'.length)) : null;
+  if (!run || savedRunStanding(run.id, run.projectKey) !== 'gone') return;
+  runsUi.restored = '';
+  runsUi.skipRestore = true;
+  replaceRoute('runs');
+}
 // The hash that reopens the remembered run: its live page while this tab knows the run
 // (or before `hello` could say otherwise), else its saved page, else nothing.
 function rememberedRunHash() {
   const m = readLastRun();
   if (!m) return '';
-  if (typeof m.group === 'string' && /^(feature|group)\/[^/]+$/.test(m.group)) return m.group;   // run 3 (D5)
+  if (typeof m.group === 'string' && /^group\/[^/]+$/.test(m.group)) return m.group;   // run 3 (D5)
   if (m.runId && (runs.has(m.runId) || !helloSeeded)) return `running/${m.runId}`;
+  if (savedMemoryGone(m)) { forgetLastRun(); return ''; }   // #1566: neither fresh list holds it
   if (m.pipelineId && m.projectKey) return `history/${m.projectKey}/${m.pipelineId}`;
   forgetLastRun();
   return '';
@@ -39047,22 +38109,8 @@ function backToRunsList() {
   forgetLastRun();
   goRunsList();
 }
-// After Archive (and a Restore on the Runs page) the saved screen is gone: the Runs list on the page; in Chat the
-// run panel closes instead (Chat P4). `screen` is the screen the action was pressed on: a panel screen the user
-// closed or swapped while the request was in flight leaves Chat where it is — never the Runs list, never another
-// run's panel.
-function leaveSavedRun(screen = null) {
-  const fromPanel = screen ? screen.dataset.presentation === 'panel' : !!(histDetailState && histDetailState.host === 'panel');
-  if (fromPanel) {
-    if (histDetailState && histDetailState.host === 'panel' && (!screen || histDetailState.screen === screen)) {
-      // Focus sits on the closed confirm (<body> in a browser) or in the panel: back to the opener, as Close does.
-      // Focus the user moved on while the request was in flight (the composer) stays put.
-      const a = document.activeElement;
-      const aside = document.querySelector('[data-chat-panel]');
-      closeChatRunPanelRoute({ restoreFocus: !a || a === document.body || (!!aside && aside.contains(a)) || !!(a.closest && a.closest('.viewer-modal.hidden')) });
-    }
-    return;
-  }
+// After Archive (and a Restore) the saved screen is gone: the Runs list itself.
+function leaveSavedRun() {
   goRunsList();
 }
 // An open #running/<id> the server does not know (after hello): its saved page when the
@@ -39071,7 +38119,12 @@ function leaveSavedRun(screen = null) {
 function bounceUnknownRun(runId) {
   const m = readLastRun();
   if (m && m.runId === runId) {
-    if (m.pipelineId && m.projectKey) { replaceRoute(`history/${m.projectKey}/${m.pipelineId}`); return; }
+    if (m.pipelineId && m.projectKey) {
+      const saved = `history/${m.projectKey}/${m.pipelineId}`;
+      if (runsUi.restored === `running/${runId}`) runsUi.restored = saved;   // still the restore's page: History may leave it
+      replaceRoute(saved);
+      return;
+    }
     forgetLastRun();
   }
   // §5a.1: an old link in chat history. The server still knows which saved run a chat-started run became.
@@ -39108,21 +38161,12 @@ function rdHash(runId, mode = 'glance', tab = '') {
   return tab ? `running/${runId}/details/${tab}` : `running/${runId}/details`;
 }
 
-// The OPEN live screen's address in `mode`/`tab`: its Runs page route, or — mounted in the Chat run
-// panel — the panel's, which is always Details (Chat P4).
+// The OPEN live screen's address in `mode`/`tab`: its Runs page route.
 function rdScreenHash(mode = 'glance', tab = '') {
-  if (runDetailState.host === 'panel') return runPanel.chatPanelHash(crpThreadParam(), runDetailState.runId, tab);
   return rdHash(runDetailState.runId, mode, tab);
 }
-// A Details-tab hop on the open live screen. The page routes it (Back walks glance <-> Details); the
-// panel has no glance, so it opens the tab and swaps its address in place.
+// A Details-tab hop on the open live screen. The page routes it (Back walks glance <-> Details).
 function rdGoDetails(tab = '') {
-  const screen = runDetailState.screen;
-  if (runDetailState.host === 'panel') {
-    if (screen) setRdMode(screen, 'details', tab, { focus: false });
-    try { window.history.replaceState(null, '', `#${rdScreenHash('details', tab)}`); } catch { /* sandboxed */ }
-    return;
-  }
   location.hash = rdHash(runDetailState.runId, 'details', tab);
 }
 
@@ -39178,11 +38222,9 @@ function setRdMode(screen, mode, tab = '', { focus = true } = {}) {
   }
 }
 
-// `host: 'panel'` mounts the screen in the Chat run panel instead of the Runs page (Chat P4).
-function openRunDetail(runId, { instant = false, host: where = 'page' } = {}) {
+function openRunDetail(runId, { instant = false } = {}) {
   forgetNoRunChats();                                   // run 07 (D4): ask again whether a chat follows a run
-  const panel = where === 'panel';
-  const host = panel ? crpMountHost() : el.runDetail;
+  const host = el.runDetail;
   const shell = el.runShell;
   if (!host || !shell) return;
 
@@ -39192,9 +38234,9 @@ function openRunDetail(runId, { instant = false, host: where = 'page' } = {}) {
   host.scrollTop = 0;                       // a prior visit's scroll must not carry over
   const screen = $('#run-detail-tpl').content.firstElementChild.cloneNode(true);
   host.appendChild(screen);
-  runDetailState = { runId, screen, host: panel ? 'panel' : 'page' };
-  // The panel has no glance, so there is no page title to watch (the bar never repeats the name there).
-  if (panel) presentRunScreenInPanel(screen); else { barIntoHeader(screen); watchPageTitle(screen, 'rd'); }
+  runDetailState = { runId, screen };
+  barIntoHeader(screen);
+  watchPageTitle(screen, 'rd');
   toolPanel?.syncIcons();                   // the bar's tool icons (issue 1064)
 
   screen.querySelector('.rd-back').addEventListener('click', () => backToRunsList());
@@ -39300,8 +38342,7 @@ function openRunDetail(runId, { instant = false, host: where = 'page' } = {}) {
   // module state at CLICK time, so a detail->detail hop can never stop the run
   // that was open when the listener was bound.
   screen.querySelector('.rd-stop').addEventListener('click', () => {
-    // Chat P4: a Stop confirmed from the run panel hands focus back to the panel (crpAfterStop).
-    openStopModal({ runId: runDetailState.runId, ...(runDetailState.host === 'panel' ? { onStopped: crpAfterStop } : {}) });
+    openStopModal({ runId: runDetailState.runId });
   });
   // Away mode on this run (POST /api/run/night). Reads the run at CHANGE time, like Stop; the run id is
   // captured before the POST, since the user may open another run while it is in flight.
@@ -39361,7 +38402,7 @@ function openRunDetail(runId, { instant = false, host: where = 'page' } = {}) {
   const rdArchive = screen.querySelector('.rd-archive');
   rdArchive.addEventListener('click', () => {
     const cur = runs.get(runId);
-    void archiveRunFlow({ btn: rdArchive, rec: cur && rdArchiveRecord(cur), run: cur, screen, onGone: () => leaveLiveRun(screen) });
+    void archiveRunFlow({ btn: rdArchive, rec: cur && rdArchiveRecord(cur), run: cur, screen, onGone: () => leaveLiveRun() });
   });
 
   const r = runs.get(runId);
@@ -39373,8 +38414,6 @@ function openRunDetail(runId, { instant = false, host: where = 'page' } = {}) {
   }
   if (r) loadNightDecisions(r);
 
-  // Chat P4: the run panel is not the Runs page — no pane to open, no focus hand-off, no remembered run.
-  if (panel) return;
   if (instant) holdRunsAnim();
   shell.classList.add('detail-open');                  // #run-shell: "the live detail is open"
   host.setAttribute('aria-hidden', 'false');
@@ -39388,7 +38427,6 @@ function openRunDetail(runId, { instant = false, host: where = 'page' } = {}) {
 }
 
 function closeRunDetail({ instant = false } = {}) {
-  if (runDetailState.host === 'panel') return;   // Chat P4: the panel owns the screen (closeChatRunPanel)
   const shell = el.runShell;
   const host = el.runDetail;
   if (!shell || !host) return;
@@ -39420,8 +38458,8 @@ function closeRunDetail({ instant = false } = {}) {
   // The slide: empty the screen once the pane has slid out (or after the fallback; jsdom and
   // reduced motion never fire transitionend). transitionend bubbles: guard target + property.
   const pane = el.runsPane;
-  // Chat P4: a screen the run panel mounted meanwhile is not this host's, so the page host still empties.
-  const clear = () => { if (!runDetailState.screen || runDetailState.host === 'panel') { destroyGraphMounts(host); host.innerHTML = ''; } };
+  // A run re-opened during the slide keeps its screen: only an empty page host is cleared.
+  const clear = () => { if (!runDetailState.screen) { destroyGraphMounts(host); host.innerHTML = ''; } };
   if (!pane) { clear(); return; }
   const onEnd = (e) => {
     if (e.target !== pane || e.propertyName !== 'transform') return;
@@ -39434,7 +38472,7 @@ function closeRunDetail({ instant = false } = {}) {
 }
 
 // Run 3 (D2): the group page's shell in the Runs pane, the twin of openRunDetail / closeRunDetail.
-function openGroupPane(route, id, tab, { reentered = false, at = '' } = {}) {
+function openGroupPane(route, id, tab) {
   const shell = el.groupShell;
   const host = el.groupDetail;
   if (!shell || !host) return;
@@ -39444,14 +38482,14 @@ function openGroupPane(route, id, tab, { reentered = false, at = '' } = {}) {
   shell.classList.add('detail-open');
   syncRunsPane();
   rememberRun({ group: `${route}/${encodeURIComponent(id)}` });
-  void mountGroupPage(host, { route, id, tab, reentered, at });
+  mountGroupPage(host, { route, id, tab });
   if (!wasOpen && runsLayout() === 'slide') queueMicrotask(() => host.querySelector('.gpage-back')?.focus({ preventScroll: true }));
 }
 function closeGroupPane({ instant = false } = {}) {
   const shell = el.groupShell;
   const host = el.groupDetail;
   if (!shell || !host || !shell.classList.contains('detail-open')) return;
-  const key = GROUP_PAGE.featureId || GROUP_PAGE.id;
+  const key = GROUP_PAGE.id;
   const slide = runsLayout() === 'slide';
   host.setAttribute('aria-hidden', 'true');
   if (slide && !instant) {
@@ -39474,7 +38512,6 @@ function paintRunDetail(r) {
   paintRdBanners(screen, r);
   paintRdGraph(screen, r);
   paintRdQuestions(screen, r);
-  paintShaperWait(screen, r);
   paintRdGlance(screen, r);
   paintNightDecisions(screen, r);
 }
@@ -39592,591 +38629,16 @@ function paintAwayAnswers(sec, decisions, steps = [], { criteria = false } = {})
   }
 }
 
-// ── Chat P4: the run panel ──────────────────────────────────────────────────
-// The Chat page's right panel ([data-chat-panel], worca Chat P1) re-hosts the two run-detail screens
-// above — the live run (.rd, runDetailState) and the saved run (.hd, histDetailState) — in a `panel`
-// presentation: Details only, the bar on top. They stay singletons: the state object names its host
-// ('page' | 'panel'), every tab hop, hand-off and reload keeps to that host, and showView takes the
-// screen back from whichever side a route leaves. Address: #chat/<thread|new>/run/<runId|pipelineId>
-// [/<tab>]; tab hops replace it in place; Close and Escape step back to #chat/<thread>.
-
-// The thread half of the current #chat address ('new' for a chat with no thread yet).
-function crpThreadParam() {
-  const [view, param] = parseHash();
-  return view === 'chat' ? runPanel.panelThread(param) : 'new';
-}
-// The Chat view with its run panel open: live frames, History reloads and a waiting route reach the
-// panel the way they reach the Runs page.
-function crpShowsRun() { return currentShownView === 'chat' && crp.open; }
-// The run the panel shows, for its row in the Chats column (a pure read; null while the panel waits on a route).
-chatDeps.openRunRef = () => (crpShowsRun() && !crp.waiting && crp.id ? { kind: crp.kind, id: crp.id } : null);
-
-/** The panel's elements, its shell built on first use (null before the Chat page exists). */
-function crpEls() {
-  // The frame is moved into the tool panel's Run tab while it shows there (tool-run.mjs), so it is kept, not looked up.
-  if (!crp.aside || (!crp.aside.isConnected && !crp.inTab)) crp.aside = document.querySelector('[data-chat-panel]') || crp.aside;
-  const aside = crp.aside;
-  if (!aside) return null;
-  let root = aside.querySelector(':scope > .crp');
-  if (!root) {
-    root = runPanel.buildPanelShell(document);
-    aside.appendChild(root);
-    // The live screen's delegated controls (answers, cost buttons), as on #run-detail.
-    root.querySelector('.crp-host').addEventListener('click', onRdDelegatedClick);
-    root.addEventListener('click', (e) => {
-      const b = e.target.closest && e.target.closest('.crp-close, .crp-full');
-      if (!b || !root.contains(b)) return;
-      if (b.classList.contains('crp-close')) closeChatRunPanelRoute({ restoreFocus: true });
-      else crpOpenFullPage();
-    });
-    // A browser blurs a focused control the moment it is disabled (Submit's busy state, Resume's, Pause's) — long
-    // before the hand-off or resume swap — and focus falls to <body>. Keep it in the panel (keepPaneFocus's rule on
-    // the Runs page); focus that moved on to another element is left alone.
-    root.addEventListener('focusout', (e) => {
-      if (!e.target || !e.target.disabled) return;
-      queueMicrotask(() => {
-        if (crp.open && (!document.activeElement || document.activeElement === document.body)) aside.focus({ preventScroll: true });
-      });
-    });
-  }
-  return { aside, page: aside.closest('[data-chat-page]') || document.querySelector('[data-chat-page]'), root, host: root.querySelector('.crp-host') };
-}
-/** Where openRunDetail / openHistDetail mount a `host: 'panel'` screen (builds the shell). */
-function crpMountHost() { const els = crpEls(); return els ? els.host : null; }
-/** The panel's screen host when its shell exists — never builds it. */
-function crpBuiltHost() { return (crp.aside && crp.aside.querySelector('.crp-host')) || document.querySelector('[data-chat-panel] .crp-host'); }
-
-// The panel presentation of a run screen: Details only (no glance), with the panel's own Open full page
-// and Close at the end of its bar. Panel and page are one layout (run page restyle run 07, D7): only the live screen's
-// waiting question moves under the Details header, answerable from every tab (paintRdQuestions finds it through the
-// screen); the saved screen gets no panel head. On both screens the finished run's buttons (run 10) leave the bar's row
-// for their own row under the state line. The cost, error and network notices are the Overview's row that needs
-// you and Time and Cost its Progress numerals, as on the page. CSS dresses the rest (style.css "Chat P4: run panel").
-function presentRunScreenInPanel(screen) {
-  screen.dataset.presentation = 'panel';
-  const live = screen.classList.contains('rd');
-  const header = live ? screen.querySelector('.rd-header') : null;
-  const ask = live ? screen.querySelector('.rd-questions') : null;
-  if (header && ask) {
-    const head = document.createElement('div');
-    head.className = 'crp-head';
-    head.appendChild(ask);
-    header.after(head);
-  }
-  const end = screen.querySelector('.rd-bar-end');
-  if (end) end.appendChild(runPanel.buildPanelBarButtons(document));
-  // Run page restyle 10 (C1): the finished run's buttons leave the bar's one row for their own wrapping row right under
-  // the header's state line, on both screens, once (the same node: the PR slot keeps its state; barIntoHeader, the only
-  // other mover, runs on the full page alone).
-  const result = end && end.querySelector(':scope > .rd-bar-result');
-  const stateLine = screen.querySelector(':is(.rd-header,.hd-header) > .run-state-line');
-  if (result && stateLine) (stateLine.nextElementSibling?.classList.contains('tag-line') ? stateLine.nextElementSibling : stateLine).after(result);
-  // Below a 560px panel the bar goes icon-only (style.css): Stop, the one bar button with neither a title nor an
-  // aria-label, keeps its own label as a tooltip.
-  for (const stop of screen.querySelectorAll('.rd-stop, .hd-stop')) if (!stop.title) stop.title = stop.textContent.trim();
-}
-
-// P1 owns the history column: askPanel.setHistoryOpen sets chat-page[data-history] (the source of truth), the
-// toggle and the scrim. persist:false — the panel's fold is not the user's choice.
-function crpSetHistory(open) {
-  if (askPanel) askPanel.setHistoryOpen(open, { persist: false });
-}
-
-// Show the panel frame (once per opening): the slot un-hides, the page says so, the history column folds
-// below PANEL_HISTORY_MIN (back on close; also when the window narrows past it while open), and focus moves in
-// (back to the opener on close).
-function crpOpenFrame(els) {
-  crp.waiting = '';
-  runPanel.setPanelNotice(els.root, '');
-  if (crp.open) return;
-  crp.open = true;
-  const a = document.activeElement;
-  crp.opener = a && a !== document.body ? a : null;
-  els.aside.setAttribute('aria-label', runPanel.PANEL_STRINGS.region);
-  els.aside.tabIndex = -1;
-  // A chat with a thread shows its run in the tool panel's Run tab (tool-run.mjs, which un-hides the frame in the tab);
-  // a new chat (no thread yet) keeps the panel beside the conversation until its first send gives it one.
-  if (crpShowTab()) return;
-  els.aside.hidden = false;
-  const page = els.page;
-  crp.lastWidth = window.innerWidth || 0;
-  if (page) {
-    page.dataset.panel = 'open';
-    if (crp.lastWidth < runPanel.PANEL_HISTORY_MIN) crpFoldHistory(page);
-  }
-  crpSyncSheet();   // a full-screen sheet: the page behind it goes inert
-  if (typeof els.aside.focus === 'function') els.aside.focus({ preventScroll: true });
-}
-
-// The tool panel's Run tab (tool-run.mjs): a run opened in a chat with a thread shows there, beside the chat, as one of
-// the panel's tabs. One Run tab per chat (the address names one run): it is opened, or picked again, with the run's title.
-function crpThreadId() { const t = crpThreadParam(); return t && t !== 'new' ? t : ''; }
-function crpTitle(id) {
-  const r = id ? (runs.get(id) || latestPipelineRun(id, { currentBoot: true })) : null;
-  if (r && r.title) return r.title;
-  const row = id ? ((state.historyAll || []).find((p) => p && p.id === id) || (state.historyArchived || []).find((p) => p && p.id === id)) : null;
-  return (row && row.title) || '';
-}
-function crpShowTab() {
-  const thread = crpThreadId();
-  if (!thread || !toolPanel || !toolPanel.registry.get('run')) return false;
-  crp.inTab = true;
-  const want = crp.want || {};
-  void toolPanel.openIn('run', { type: 'chat', id: thread }, { runId: want.id || '', tab: want.tab || '', title: crpTitle(want.id || '') }, { match: () => true })
-    .then((t) => { if (t && t.id) crp.tabId = t.id; });
-  return true;
-}
-/** The Run tab came on screen: focus moves into the run; picked again in the strip (the address had stepped back to the
- *  chat), it routes to its run. */
-function crpTabShown(tab) {
-  crp.tabId = tab.id;
-  crp.inTab = true;
-  const id = tab.state && typeof tab.state.runId === 'string' ? tab.state.runId : '';
-  if (crp.open) { const els = crpEls(); if (els && typeof els.aside.focus === 'function') els.aside.focus({ preventScroll: true }); return; }
-  if (!id) return;
-  const hash = runPanel.chatPanelHash(crpThreadParam(), id, String(tab.state.tab || ''));
-  if (location.hash.slice(1) !== hash) location.hash = hash;
-}
-/** The Run tab left the screen (another tab, its ×, the panel hidden, another chat): the run screen closes and the
- *  address steps back to the chat; the tab itself stays unless it was closed. */
-function crpTabLeft() {
-  if (crp.leaving || !crp.open) return;
-  crp.leaving = true;
-  try { closeChatRunPanelRoute({ restoreFocus: false }); } finally { crp.leaving = false; }
-}
-
-// Fold an open history column beside the panel and remember to bring it back on close (closeChatRunPanel: never
-// below P1's overlay breakpoint).
-function crpFoldHistory(page) {
-  if (!page || page.dataset.history !== 'open') return;
-  crp.closedHistory = true;
-  crpSetHistory(false);
-  // The user re-opening the column beside the panel ends the fold: Close then leaves it as the user last set it.
-  const MO = window.MutationObserver;
-  if (!crp.historyMo && typeof MO === 'function') {
-    crp.historyMo = new MO(() => { if (crp.open && page.dataset.history === 'open') crp.closedHistory = false; });
-    crp.historyMo.observe(page, { attributes: true, attributeFilter: ['data-history'] });
-  }
-}
-// The window narrowing past PANEL_HISTORY_MIN with the panel open folds the column too — on the crossing only, so a
-// column the user re-opens beside the panel stays open.
-window.addEventListener('resize', () => {
-  if (!crp.open) return;
-  const was = crp.lastWidth;
-  crp.lastWidth = window.innerWidth || 0;
-  if (was >= runPanel.PANEL_HISTORY_MIN && crp.lastWidth < runPanel.PANEL_HISTORY_MIN) crpFoldHistory(crpEls()?.page);
-});
-
-// The Stop dialog asks about ONE run (openStopModal stamps dataset.runId or dataset.pipelineId). It closes with
-// the panel's screen only when it is about that screen's run: a dialog opened from another run's chat card
-// stays up, and its POST may be in flight.
-function crpCloseStopFor(pipelineId, runId = '') {
-  const m = document.getElementById('stop-modal');
-  if (!m || m.classList.contains('hidden')) return;
-  const rid = m.dataset.runId || '';
-  const pid = m.dataset.pipelineId || '';
-  const about = (!!runId && rid === runId)
-    || (!!pipelineId && (pid === pipelineId || (!!rid && ((runs.get(rid) || {}).pipelineId || '') === pipelineId)));
-  if (about) closeStopModal();
-}
-
-// Tear down whatever screen the panel holds: its own modals, its Actions controllers and graph mounts, and
-// the singleton state that pointed into it.
-function crpUnmount(els = crpEls()) {
-  if (runDetailState.host === 'panel') {
-    const r = runs.get(runDetailState.runId);
-    crpCloseStopFor((r && r.pipelineId) || '', runDetailState.runId);
-    runDetailState = { runId: '', screen: null };
-  }
-  if (histDetailState && histDetailState.host === 'panel') {
-    crpCloseShipItFor(histDetailState.id);
-    closeReportModal();
-    crpCloseStopFor(histDetailState.id);
-    histDetailState = null;
-    hdCommentState = null;
-  }
-  closeMenus();                                    // a ⋯ menu left open does not outlive the Chat panel
-  closeCostPop();
-  const host = els && els.host;
-  if (host && host.firstChild) {
-    destroyActionsIn(host);
-    destroyGraphMounts(host);
-    host.replaceChildren();
-  }
-  crp.kind = '';
-  crp.id = '';
-}
-
-// Show `target` ({kind:'live', runId} | {kind:'saved', projectKey, id}) on `tab`. The same screen only
-// switches tab; another one replaces whatever the panel held. `replace` rewrites the address in place
-// (a finished run's saved id, a hand-off, a resume).
-function crpShow(target, tab = '', { replace = false } = {}) {
-  const els = crpEls();
-  if (!els) return;
-  // A swap removes the screen focus sat in (a hand-off, a resume follow): focus stays in the panel, never <body> —
-  // keepPaneFocus's rule on the Runs page.
-  const had = document.activeElement;
-  const focusIn = !!had && had !== document.body && els.host.contains(had);
-  const id = target.kind === 'saved' ? target.id : target.runId;
-  const key = runPanel.panelTabFor(target.kind, tab);
-  if (replace) { try { window.history.replaceState(null, '', `#${runPanel.chatPanelHash(crpThreadParam(), id, key)}`); } catch { /* sandboxed */ } }
-  crpOpenFrame(els);
-  if (target.kind === 'live') {
-    const same = runDetailState.host === 'panel' && !!runDetailState.screen && runDetailState.runId === id;
-    if (!same) { crpUnmount(els); openRunDetail(id, { host: 'panel' }); }
-    const screen = runDetailState.host === 'panel' ? runDetailState.screen : null;
-    if (screen) {
-      setRdMode(screen, 'details', key, { focus: false });
-      if (key === 'qa') scrollToQuestions(screen);   // "Answer": the waiting question, when there is one
-      else if (key) crpRevealTabs(screen);           // a routed tab (Expand → Workflow) under a waiting question
-    }
-  } else {
-    const same = !!histDetailState && histDetailState.host === 'panel' && histDetailState.key === target.projectKey && histDetailState.id === id;
-    if (!same) {
-      crpUnmount(els);
-      openHistDetail({ projectKey: target.projectKey, id, workspace: String(target.projectKey).startsWith('workspaces/'), mode: 'details', tab: key }, { host: 'panel' });
-    }
-    if (histDetailState && histDetailState.host === 'panel' && histDetailState.screen) setHdMode(histDetailState.screen, 'details', key, { focus: false });
-  }
-  if (focusIn && !had.isConnected && typeof els.aside.focus === 'function') els.aside.focus({ preventScroll: true });
-  crp.kind = target.kind;
-  crp.id = id;
-  if (crp.inTab) crpShowTab();   // the Run tab follows the run it shows: its title and its address
-  // A usage-limit pause's "Resume at" reads the resume tickets, which only the Runs views and Schedules load: Chat
-  // boots without them, and a second resume for a run that already has one booked is refused. s2 (D2): the load also
-  // ends the route's pending state, so the open run's head and route repaint with the landing branch.
-  if (!schedulesView.isLoaded()) void withWorkspaces().then(() => schedulesView.load()).then(() => { routeChainsSettled = true; repaintOpenRunGroupLine(); repaintLimitNotices(); });
-  // P1: the page context moved — a boot deep link resolving, a hand-off or a resume follow write no hash, so the
-  // composer's own hashchange refresh (its MCP preview) never runs for them.
-  if (askPanel && typeof askPanel.contextChanged === 'function') askPanel.contextChanged();
-  askPanel?.runPanelChanged?.();   // the Chats column lights the run's row
-}
-
-// A route the panel cannot show yet ('pending': before hello / History) or at all ('missing'): the frame
-// opens with a one-line notice and its own Close; crpRetryPending tries again as rows arrive.
-function crpWait(kind) {
-  const els = crpEls();
-  if (!els) return;
-  crpUnmount(els);
-  crpOpenFrame(els);
-  crp.waiting = kind;
-  runPanel.setPanelNotice(els.root, kind === 'pending' ? runPanel.PANEL_STRINGS.loading : runPanel.PANEL_STRINGS.missing);
-  askPanel?.runPanelChanged?.();
-}
-
-// What a panel id names (routeRunDetail's rules, plus pipeline ids): a run this tab knows — its saved
-// run once finished and listed —, a live run of that pipeline, a History row (active or archived), a
-// row an openRunPanel ref vouched for, or nothing yet ('pending' until hello and History have answered).
-function crpResolve(id) {
-  const r = runs.get(id);
-  if (r) {
-    const row = rdSavedRow(r);
-    return row ? { kind: 'saved', projectKey: row.projectKey, id: r.pipelineId } : { kind: 'live', runId: id };
-  }
-  // The pipeline's current lineage (latestPipelineRun, D23): never a superseded paused copy the Map lists first, nor
-  // a run a restarted server no longer knows (its saved row offers the working Resume).
-  const best = latestPipelineRun(id, { currentBoot: true });
-  if (best && !RD_TERMINAL.includes(best.status)) return { kind: 'live', runId: best.runId };
-  const match = (p) => p && p.id === id && p.projectKey;
-  const row = (state.historyAll || []).find(match) || (state.historyArchived || []).find(match);
-  if (row) return { kind: 'saved', projectKey: row.projectKey, id };
-  if (crpHints.has(id)) return { kind: 'saved', projectKey: crpHints.get(id), id };
-  if (best) return { kind: 'live', runId: best.runId };   // finished here, its row not listed yet
-  return { kind: helloSeeded && crp.historySeen ? 'missing' : 'pending' };
-}
-
-// chatPanelRouter (P1 calls it from enterChatView): ['<id>', '<tab>'?] opens or re-tabs the panel; []
-// closes it. The id is a run id or a pipeline id; a route that resolves to another id (a finished run's
-// saved row) has its address replaced in place.
-function routeChatRunPanel(segments) {
-  const [id = '', tab = ''] = (Array.isArray(segments) ? segments : []).map((s) => String(s || ''));
-  if (!id) {
-    // Back or a bare #chat: a focus inside the panel (or lost with it) goes back to the opener, as Close does.
-    const a = document.activeElement;
-    const aside = document.querySelector('[data-chat-panel]');
-    closeChatRunPanel({ restoreFocus: !a || a === document.body || (!!aside && aside.contains(a)) });
-    return;
-  }
-  crp.want = { id, tab };
-  const target = crpResolve(id);
-  if (target.kind === 'live' || target.kind === 'saved') {
-    // A finished run opened here is acknowledged, as opening it on the Runs page is (showView 'running'): its result
-    // is on screen, so its live row gives way to its saved one and a failure leaves Needs you.
-    const seen = runs.get(target.kind === 'live' ? target.runId : id) || (target.kind === 'saved' ? latestPipelineRun(target.id, { currentBoot: true }) : null);
-    if (seen && !isPaused(seen) && (seen._finished || isTerminalStatus(seen.status))) acknowledgeRun(seen.runId);
-    const shown = target.kind === 'saved' ? target.id : target.runId;
-    crpShow(target, tab, { replace: shown !== id });
-    return;
-  }
-  crpWait(target.kind);
-}
-
-// Close the panel without touching the address: the router does this for #chat/<thread>, showView when a
-// route leaves Chat. closeChatRunPanelRoute (Close, Escape) also steps the address back to the thread.
-function closeChatRunPanel({ restoreFocus = false } = {}) {
-  crp.want = null;
-  crp.waiting = '';
-  const holds = runDetailState.host === 'panel' || (!!histDetailState && histDetailState.host === 'panel');
-  if (!crp.open && !holds) return;
-  const els = crpEls();
-  crpUnmount(els);
-  crp.open = false;
-  askPanel?.runPanelChanged?.();
-  // Shown in the tool panel's Run tab: a close from the address (Back, Escape, leaving Chat) closes that tab too; a tab
-  // that left the screen itself (crpTabLeft) stays in the strip.
-  if (crp.inTab) {
-    const tabId = crp.tabId;
-    crp.inTab = false;
-    if (!crp.leaving && tabId && toolPanel) { crp.leaving = true; void Promise.resolve(toolPanel.closeTab(tabId)).finally(() => { crp.leaving = false; }); crp.tabId = ''; }
-  }
-  crpSyncSheet();   // the page behind a sheet takes focus again, before the hand-back below
-  if (els) {
-    runPanel.setPanelNotice(els.root, '');
-    els.aside.hidden = true;
-    const page = els.page;
-    if (page) {
-      page.dataset.panel = 'closed';
-      // Never below P1's overlay breakpoint: there the column is an overlay (with a scrim), which only the user opens.
-      if (crp.closedHistory && page.dataset.history === 'closed' && (window.innerWidth || 0) >= runPanel.PANEL_HISTORY_OVERLAY_BELOW) crpSetHistory(true);
-    }
-  }
-  crp.closedHistory = false;
-  const back = crp.opener;
-  crp.opener = null;
-  if (restoreFocus) {
-    // No opener to go back to (a route opened the panel, or it is gone): the chat's composer, never the hidden panel.
-    const to = back && back.isConnected ? back : document.querySelector('[data-chat-page] textarea.ask-input');
-    if (to && typeof to.focus === 'function') to.focus({ preventScroll: true });
-  }
-}
-function closeChatRunPanelRoute(opts = {}) {
-  const to = runPanel.chatThreadHash(crpThreadParam());
-  closeChatRunPanel(opts);
-  if (location.hash.slice(1) !== to) location.hash = to;
-}
-
-// "Open full page": the run's own page on the same tab — the live run's, else the saved run's. Leaving
-// Chat closes the panel first (showView), so the page takes the screen over.
-function crpOpenFullPage() {
-  if (runDetailState.host === 'panel' && runDetailState.screen) {
-    location.hash = rdHash(runDetailState.runId, 'details', runPagePart(runDetailState.screen, 'details'));
-    return;
-  }
-  if (histDetailState && histDetailState.host === 'panel' && histDetailState.screen) {
-    location.hash = hdHash(histDetailState, 'details', runPagePart(histDetailState.screen, 'details'));
-  }
-}
-
-// A panel route that waited for hello or History rows (crpWait) — or named a run not found then —
-// resolves again whenever they change.
-function crpRetryPending() {
-  if (!crp.waiting || !crp.want || !crpShowsRun()) return;
-  routeChatRunPanel([crp.want.id, crp.want.tab]);
-}
-// History answered with an error. paintHistory never runs on those exits, so a waiting route settles here:
-// an id still unknown is "Could not find this run", never a spinner forever.
-function crpHistoryAnswered() {
-  crp.historySeen = true;
-  crpRetryPending();
-}
-
-// The open live screen's Pause/Resume toggle — the busy-state carrier — wherever the screen lives.
+// The open live screen's Pause/Resume toggle — the busy-state carrier.
 function rdOpenPauseBtn() {
   return (runDetailState && runDetailState.screen && runDetailState.screen.querySelector('.rd-pause')) || null;
 }
 
-// A finished live run in the panel becomes its saved run there, on the same tab, its address replaced in
-// place — rdHandOffToSaved's rule, kept inside the panel.
-function crpHandOff() {
-  if (runDetailState.host !== 'panel' || !runDetailState.screen) return;
-  const r = runs.get(runDetailState.runId);
-  const row = rdSavedRow(r);
-  if (!row) return;
-  acknowledgeRun(r.runId);   // its result is on screen: the live row gives way to the saved one
-  crpShow({ kind: 'saved', projectKey: row.projectKey, id: r.pipelineId }, runPagePart(runDetailState.screen, 'details'), { replace: true });
-}
-
-// The Ship it dialog asks about ONE run (openShipItModal stamps dataset.pipelineId). It closes with the panel's saved
-// screen only when it is about that run: one a chat card opened for another run (openShipItFor) stays up.
-function crpCloseShipItFor(pipelineId) {
-  const m = document.getElementById('shipit-modal');
-  if (m && !m.classList.contains('hidden') && !!pipelineId && m.dataset.pipelineId === pipelineId) closeShipItModal();
-}
-
-// Where a resume lands. A run panel that held the resumed run follows it to the new run id — whoever pressed
-// Resume: its own buttons, or a chat run card (P3, navigate:false). Otherwise `navigate` (P3, default true)
-// hops to the Runs page, except on the Chat view, which never leaves for a resume.
-function landOnResumedRun(runId, { fromRunId = '', pipelineId = '', navigate = true } = {}) {
-  const live = !!fromRunId && runDetailState.host === 'panel' && runDetailState.runId === fromRunId;
-  const saved = !!pipelineId && !!histDetailState && histDetailState.host === 'panel' && histDetailState.id === pipelineId;
-  if (live || saved) {
-    const screen = live ? runDetailState.screen : histDetailState.screen;
-    crpShow({ kind: 'live', runId }, runPagePart(screen, 'details'), { replace: true });
-    return;
-  }
+// Where a resume lands: `navigate` (P3, default true) hops to the Runs page, except on the Chat view, which never
+// leaves for a resume (a chat run card resumes with navigate:false).
+function landOnResumedRun(runId, { navigate = true } = {}) {
   if (navigate && currentShownView !== 'chat') location.hash = `running/${runId}`;
 }
-
-// A Stop confirmed from the panel's own bar: its busy confirm lost the focus and its dialog hid, so focus sits on
-// <body> (a browser) or on the hidden button (jsdom). Bring it back to the panel the user was in.
-function crpAfterStop() {
-  if (!crpShowsRun()) return;
-  const a = document.activeElement;
-  const m = document.getElementById('stop-modal');
-  const aside = document.querySelector('[data-chat-panel]');
-  if (aside && (!a || a === document.body || (!!m && m.contains(a)))) aside.focus({ preventScroll: true });
-}
-
-// Escape closes the run panel — pressed inside it, or with focus nowhere — unless something on top owns
-// the key: a composer popover (askPanel.ownsKey first — P1 never claims a target inside the panel), a modal
-// or a running guide (the top-bar search's own test; P5's artifact popup is a .viewer-modal), an open split
-// or ⋯ menu, the cost breakdown, or a comment draft. DOCUMENT capture, like the run pages' own Escape arms —
-// never window capture: P5's popup listens in window capture, closes itself and stops the event, so it
-// always runs first.
-document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || !crpShowsRun()) return;
-  if (mobileNavOpen) return;                         // the phone nav drawer's own Escape listener closes it
-  if (askPanel && askPanel.ownsKey(e)) return;
-  const els = crpEls();
-  const t = e.target;
-  if (!els || (t && t !== document.body && t !== document.documentElement && !els.aside.contains(t))) return;
-  if (document.querySelector('.viewer-modal:not(.hidden), dialog[open], .guide-layer')) return;
-  // A field keeps its draft. Escape typed in an answer, a comment, a log search or a select — or on any control of a
-  // waiting question, a comment composer or the row's Ask for changes field, whose draft lives beside it — never closes
-  // the panel (closing empties the screen and loses the text). The Workflow tab's step log drawer owns its Escape too
-  // (it closes itself).
-  if (t && typeof t.closest === 'function' && (t.closest('.hd-cmt-composer, .qpanel, .wf-log-drawer, .ask-changes')
-    || t.matches('input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable="true"]'))) return;
-  // An open Resume split menu: its own Escape closes it when focus is inside it; from anywhere else in the panel,
-  // close it here (and only it).
-  const menu = els.aside.querySelector('.btn-split-menu:not([hidden])');
-  if (menu) {
-    if (t && menu.contains(t)) return;
-    menu.hidden = true;
-    const more = menu.parentElement && menu.parentElement.querySelector('.btn-split-more');
-    if (more) { more.setAttribute('aria-expanded', 'false'); more.focus({ preventScroll: true }); }
-    e.preventDefault();
-    return;
-  }
-  if (closeCostPop({ focusTrigger: true })) return;
-  e.preventDefault();
-  closeChatRunPanelRoute({ restoreFocus: true });
-}, true);
-
-// R4: the Chat page's context follows the run in the panel — P1's getPageContext spreads this into
-// {view:'chat'}; with no panel there is no run context.
-function chatRunPanelContext() {
-  if (!crpShowsRun()) return {};
-  if (runDetailState.host === 'panel' && runDetailState.screen) {
-    const r = runs.get(runDetailState.runId);
-    return r ? liveRunContext({}, r, runDetailState.screen, 'details') : {};
-  }
-  if (histDetailState && histDetailState.host === 'panel' && histDetailState.screen) {
-    const p = { projectKey: histDetailState.key, id: histDetailState.id, workspace: String(histDetailState.key).startsWith('workspaces/') };
-    return savedRunContext({}, p, histDetailState.screen, 'details');
-  }
-  return {};
-}
-
-// chatDeps.openRunPanel (CONTRACT §3/§6): ref = {runId?, pipelineId?, projectKey?, workspaceId?},
-// opts = {tab?, threadId?}. A live run opens by its run id (a pipeline id finds its live run); anything else by its
-// pipeline id, whose project key is remembered so the saved run opens before History lists it. `threadId` opens the
-// panel beside that chat (the Chat home's run tile: the chat that follows the run); else beside the chat on screen.
-function openChatRunPanel(ref = {}, { tab = '', threadId = null } = {}) {
-  // D23 first: a chat card's ref carries BOTH ids (run-card.mjs runRefOf), and its run id may be a superseded paused
-  // copy or a run a restarted server no longer knows. The pipeline id names the current lineage.
-  let id = '';
-  const best = ref && ref.pipelineId ? latestPipelineRun(ref.pipelineId, { currentBoot: true }) : null;
-  if (best && !RD_TERMINAL.includes(best.status)) id = best.runId;   // D23: the pipeline's going lineage
-  const r0 = !id && ref && ref.runId ? runs.get(ref.runId) : null;
-  if (r0 && !r0.staleBoot) id = r0.runId;                            // a run this server knows (a finished one hands off)
-  if (!id && ref && ref.pipelineId) id = ref.pipelineId;             // the saved run
-  if (!id && ref && ref.runId) id = ref.runId;   // not in this tab yet: the route waits for hello
-  if (!id) return;
-  // A card pressed while the panel already shows a run: Close and Escape hand focus back to THIS card, and focus
-  // moves into the panel again (crpOpenFrame does both only when the panel first opens).
-  const from = document.activeElement;
-  const open = crp.open ? crpEls() : null;
-  if (open && from && from !== document.body && !open.aside.contains(from)) {
-    crp.opener = from;
-    if (typeof open.aside.focus === 'function') open.aside.focus({ preventScroll: true });
-  }
-  const key = (ref && ref.projectKey) || (ref && ref.workspaceId ? `workspaces/${ref.workspaceId}` : '');
-  if (ref && ref.pipelineId && key) crpHints.set(ref.pipelineId, key);
-  // "Open run" (no tab) on the run the panel already shows: it stays on its tab, and the address gains no entry
-  // (a tab-less push would keep the screen as it is, so Back would step to it and change nothing).
-  if (!tab && crp.open && crp.id) {
-    const t = crpResolve(id);
-    if ((t.kind === 'saved' ? t.id : t.runId) === crp.id) return;
-  }
-  const hash = runPanel.chatPanelHash(threadId && CHAT_THREAD_RE.test(threadId) ? threadId : crpThreadParam(), id, String(tab || ''));
-  if (location.hash.slice(1) === hash) { routeChatRunPanel(runPanel.panelSegments(hash.slice('chat/'.length))); return; }
-  location.hash = hash;
-}
-
-// In the panel the waiting question sits ABOVE the tabs (presentRunScreenInPanel), so a long one pushes a routed
-// tab's content out of view: Expand → Workflow showed the question, never the graph. Scroll the Details pane until
-// the tab row is at its top — only while a question shows (the row is sticky, so once stuck this is a no-op).
-function crpRevealTabs(screen) {
-  const ask = screen.querySelector('.crp-head > .rd-questions');
-  const pane = screen.querySelector('.rd-details');
-  const tabs = screen.querySelector('.rd-tabs');
-  if (!ask || ask.hidden || !pane || !tabs) return;
-  const by = tabs.getBoundingClientRect().top - pane.getBoundingClientRect().top;
-  if (by > 0) pane.scrollTop += by;
-}
-
-// Below 900px the panel is a full-screen sheet (style.css). While it is open the page behind it is inert, so Tab
-// never walks the controls it covers — the phone drawer's rule (setMobileNavOpen). Only what this set made inert is
-// released. jsdom has no matchMedia: there the sheet never applies.
-const CRP_SHEET_QUERY = '(max-width:900px)';
-const CRP_BEHIND_SHEET = '#side-rail, #topnav, body > .term-pane, [data-chat-page] > :not([data-chat-panel])';
-function crpSheetOn() {
-  if (crp.sheetMq === undefined) {
-    let mq = null;
-    try { mq = typeof window.matchMedia === 'function' ? window.matchMedia(CRP_SHEET_QUERY) : null; } catch { mq = null; }
-    crp.sheetMq = mq;
-    if (mq && typeof mq.addEventListener === 'function') mq.addEventListener('change', crpSyncSheet);
-  }
-  return !!(crp.sheetMq && crp.sheetMq.matches);
-}
-function crpSyncSheet() {
-  const held = (crp.inerted ||= []);
-  if (crp.open && !crp.inTab && crpSheetOn()) {   // the Run tab is the tool panel's: its own narrow sheet applies
-    const had = document.activeElement;
-    for (const n of document.querySelectorAll(CRP_BEHIND_SHEET)) {
-      if (n.hasAttribute('inert')) continue;
-      n.setAttribute('inert', '');
-      held.push(n);
-    }
-    // The window narrowed into the sheet while focus sat behind it (the composer): inert drops it to <body> in a
-    // browser, and typing goes nowhere. Keep it in the sheet.
-    const aside = document.querySelector('[data-chat-panel]');
-    if (had && had !== document.body && aside && !aside.contains(had) && held.some((n) => n.contains(had))) aside.focus({ preventScroll: true });
-    return;
-  }
-  for (const n of held.splice(0)) n.removeAttribute('inert');
-}
-
-// P1 declares the seams this panel fills (chatPanelRouter, chatPanelContext, chatDeps): wire them once
-// this module has finished evaluating — whatever order P1 put its declarations in — then route a boot
-// deep link (#chat/<thread>/run/<id>) the Chat view opened before the router existed.
-function installChatRunPanel() {
-  chatPanelRouter = routeChatRunPanel;
-  chatPanelContext = chatRunPanelContext;
-  // Ask worca beside the page (L9): a run card in the side column opens the run's own page (no run panel in 440px);
-  // where the column covers the page it steps aside so that page shows (uncover).
-  chatDeps.openRunPanel = (ref, opts) => {
-    if (askPanel?.host?.() !== 'dock') return openChatRunPanel(ref, opts);
-    askSide?.uncover();
-    return chatOpenRunPage(ref, opts);
-  };
-  if (typeof window !== 'undefined') window.__np = Object.assign(window.__np || {}, { routeChatRunPanel, closeChatRunPanel, chatRunPanelContext, openChatRunPanel });
-  const [view, param] = parseHash();
-  const segs = view === 'chat' && currentShownView === 'chat' ? runPanel.panelSegments(param) : [];
-  if (segs.length && !crp.open) routeChatRunPanel(segs);
-}
-queueMicrotask(installChatRunPanel);
 
 // ── The glance: status line, trail, sheet ───────────────────────────────────
 // Everything on it is derived from the run model on each frame (run-glance.mjs), so
@@ -40267,7 +38729,7 @@ function rdModelRun(r) {
     ? { ...base, ...(pr ? { pr } : {}), ...(watch ? { watch } : {}), ...(memberPrs.length ? { memberPrs } : {}), ...(inBase ? { inBase } : {}),
       ...(prUnknown ? { prUnknown } : {}), ...merge } : base;
 }
-const rdModel = (r) => runModel(rdModelRun(r), { memo: memoFor(r.pipelineId || r.runId), smallRunsOn: flagOn('shaperSmallRuns') });
+const rdModel = (r) => runModel(rdModelRun(r), { memo: memoFor(r.pipelineId || r.runId) });
 /** Run page restyle run 07 (C13): the run PAGE's model. History rows never carry `watch`, so the page reads Needs you
  *  from a stopped watch through the PR status cache, keyed on the History record's scope (as headFactsOf builds it,
  *  never the live run's own projectKey). Page only: rdModelRun, rdModel and histRun feed the Runs list and stay. */
@@ -40278,7 +38740,7 @@ function withPrWatch(run, scope) {
 }
 function rdPageModel(r) {
   const rec = r && r.pipelineId && isTerminalStatus(r.status) ? rdHistoryRecord(r) : null;
-  return runModel(withPrWatch(rdModelRun(r), rec ? { id: rec.id, projectKey: rec.projectKey } : null), { memo: memoFor(r.pipelineId || r.runId), smallRunsOn: flagOn('shaperSmallRuns') });
+  return runModel(withPrWatch(rdModelRun(r), rec ? { id: rec.id, projectKey: rec.projectKey } : null), { memo: memoFor(r.pipelineId || r.runId) });
 }
 /** `r` is the live run from `runs` (never paintRdGlance's rdGlanceRun display copy), so the memo and the PR lookup
  *  key on the real run. Returns the model, which paintRdGlance's is-link toggle reads. */
@@ -40333,10 +38795,9 @@ function rdArchiveRecord(r) {
     ? { id: r.pipelineId, title: r.title, projectKey: `workspaces/${r.workspaceId}`, target: 'workspace' }
     : { id: r.pipelineId, title: r.title, projectKey: historyKeyForRun(r), projectDir: r.projectDir };
 }
-// After Archive on the live page: the Chat panel closes (as Close does); the Runs page shows the list itself.
-function leaveLiveRun(screen) {
-  if (screen.dataset.presentation === 'panel') closeChatRunPanelRoute({ restoreFocus: true });
-  else goRunsList();
+// After Archive on the live page: the Runs page shows the list itself.
+function leaveLiveRun() {
+  goRunsList();
 }
 function paintRdActions(screen, r, m = rdPageModel(r)) {
   const bar = screen.querySelector('.rd-bar-end');
@@ -40353,7 +38814,7 @@ function paintRdActions(screen, r, m = rdPageModel(r)) {
     pool: [pause, stop],                                  // a "Pause" left from a run that has ended is hidden
     // Slice 2: Archive and Report live in the ⋯ (runMoreItems); slice 3: the head actions in the card head (run-head.mjs).
     // Run page restyle 09 (D23): the waiting question's card, above the tabs on every tab, holds the view's one primary,
-    // on the full page and in the Chat panel alike: the bar has no Answer in either host.
+    // so the bar has no Answer.
     skip: [...MENU_ACTIONS, ...HEAD_ACTIONS, 'answer'],
     // The model reads pausing as paused, but chatRunControls.resume does nothing while the run is still live.
     disable: { 'ask-changes': "Ask for changes from the run's chat", ...(st === 'pausing' ? { resume: 'Pausing…' } : {}) },
@@ -40381,10 +38842,9 @@ function paintGroupLine(el, pipelineId, title, home) {
   b.addEventListener('click', () => openAddToGroup(b, [{ pipelineId, title }]));
   el.replaceChildren(none, b);
 }
-/** Run 3 (D6): the breadcrumb, from the run's group, and the facts rows' hidden state. The breadcrumb is the split
- *  layout's alone: the Chat run panel keeps none (its "Runs" crumb would leave Chat). The run head has no kind chip. */
+/** Run 3 (D6): the breadcrumb, from the run's group, and the facts rows' hidden state. The run head has no kind chip. */
 function paintRunPlace(screen, home) {
-  paintCrumbs(screen.querySelector(':is(.rd-bar,.hd-bar) .rd-crumbs'), screen.dataset.presentation === 'panel' ? [] : runCrumbs(home));
+  paintCrumbs(screen.querySelector(':is(.rd-bar,.hd-bar) .rd-crumbs'), runCrumbs(home));
   syncFacts(screen.querySelector('.rd-glance .rd-kv'));
 }
 /** The open run page's Group row (and status), repainted after the groups reload or the level changes. */
@@ -40392,7 +38852,6 @@ function repaintOpenRunGroupLine() {
   if (runDetailState && runDetailState.screen) {
     const r = runs.get(runDetailState.runId);
     if (r) paintRdStatus(runDetailState.screen, r);
-    if (r && flagOn('shaperSmallRuns')) rdUpdateSections(r);   // slice 7 (D9): the Agents rows read the feature's mark, known once the groups load
   }
   const hd = histDetailState;
   if (hd && hd.screen && hd.record) {
@@ -40564,7 +39023,7 @@ function paintRunKindChip(meta, mode) {
 }
 
 // The full page puts no controls above the run's title: the bar's controls (Run after, Pause/Resume, Stop, ⋯) end the
-// header's title row. The bar keeps Back (slide layout) and the breadcrumb. The Chat run panel keeps them in its bar.
+// header's title row. The bar keeps Back (slide layout) and the breadcrumb.
 function barIntoHeader(screen) {
   const end = screen.querySelector(':scope > :is(.rd-bar,.hd-bar) > .rd-bar-end');
   const row = screen.querySelector('.rd-row1, .hd-row1');
@@ -40624,8 +39083,8 @@ async function runDimsFor(projectDir, workspace) {
 }
 
 /**
- * The tag line under a run page's state line (both pages, and the Chat run panel: same templates). `screen` holds the
- * line; get() answers the run's current { tags, labels }; patch(p) stores a confirmed change on that source.
+ * The tag line under a run page's state line (both pages: same templates). `screen` holds the line; get() answers the
+ * run's current { tags, labels }; patch(p) stores a confirmed change on that source.
  */
 function paintRunTagLine(screen, { pipelineId, projectDir, workspace, get, patch }) {
   const host = screen && screen.querySelector('.tag-line');
@@ -40692,11 +39151,8 @@ function paintRdCards(screen, r, m = null) {
     ticking: (g.status === 'running' || g.status === 'starting') && g.pendingQuestion == null,
     changes,
   }, { duration: fmtDuration, usd: fmtUsd }));
-  // Shaper slice 8 (G11): an answer held for another run's turn is no open question: the card reads as a parked run's.
-  const held = flagOn('shaperSmallRuns') && !!(g.pendingQuestion && g.pendingQuestion.stop)
-    && !!sliceInfoFor(r.pipelineId, () => rdRepaintOpenGlance(r.pipelineId))?.stop?.held;
   paintRovNow(screen.querySelector('.rov-pair > .rov-now'), nowModel(
-    { steps: g.steps, stepper: g.stepper, active: g.active, pendingQuestion: held ? null : g.pendingQuestion, status: held ? 'paused' : g.status },
+    { steps: g.steps, stepper: g.stepper, active: g.active, pendingQuestion: g.pendingQuestion, status: g.status },
     { state: m ? m.state : '', models: nowModelLabels(g.stepper, g.runEngine, g.steps), now: Date.now(), roles: m ? m.roles : null,
       setup: { workMode: workModeOf(r), preflight: preflightOpen(g), stage: g.setupStage } }), { duration: fmtDuration });
   // Run 08 (C7): Result, once the run finished its work. A row whose data has not landed is left out: rdLoadData repaints
@@ -40920,10 +39376,6 @@ function headFactsOf(screen, rec, { m, mode, gitChrome, folder, canTry, tryIt = 
   const source = (rec && rec.sourceBranch) || liveSource || '';
   const home = groupHomeOf((rec && rec.id) || pipelineId);
   const group = routeGroupOf(home, { sourceBranch: source, histOf });
-  // Shaper small runs s5 (D10): a marked feature's member reads its head from the shared run status.
-  const sliceStatus = home && home.row && home.row.smallRuns && home.member && home.member.slice
-    ? memberStatusOf(home.row.members, { working: true, form: stopLead.plain() ? 'plain' : 'technical', names: plainRunNames(home.row.members) })(home.member) : null;   // slice 8 (D8)
-  const sliceWork = sliceStatus && home.member.snap ? runWorking(home.member.snap) : null;   // slice 7 (D12): the head's stage and step
   const prExempt = knownPrExempt((rec && rec.id) || pipelineId);
   // Run page restyle run 08 (C8): the route's PR stop reads the run's saved PR policy (undefined until it is read) and
   // the outcome it shows.
@@ -40941,12 +39393,10 @@ function headFactsOf(screen, rec, { m, mode, gitChrome, folder, canTry, tryIt = 
     // s2: the route's own-branch row and its place in a feature or chain (read-only, from loaded data).
     branch: (rec && rec.branch) || liveBranch || '',
     group,
-    sliceStatus,
-    sliceWork,
     groupPending: !group && routeGroupsPending(),   // D2: never guess the landing branch before the groups answer
     pr: own, prInput: glancePrInput(rec), prStatus, watch: (rec && rec.watch) || null,
     prExempt,   // C5: a Verifier's route says why it opens no PR
-    prAuto, prOutcome: prAutoOutcome(prAuto, document),
+    prAuto, prOutcome: prAutoOutcome(prAuto),
     mock: !!(rec && rec.mock),
     canCreatePr: !!rec && prExempt !== 'verify' && histPrEligible(rec) && !(own && open) && !recHasNoRemote(rec),
     noRemote: !!rec && recHasNoRemote(rec),
@@ -40964,7 +39414,7 @@ function headFactsOf(screen, rec, { m, mode, gitChrome, folder, canTry, tryIt = 
 }
 
 // D2/D7: the chains come from the Runs-section entry load (showView, RUNS_VIEWS holds `running` and `history`) or, in
-// Chat, the run panel's and chatRunControls.groupOf's loads; each sets this when it settles, success or not
+// Chat, chatRunControls.groupOf's load; each sets this when it settles, success or not
 // (schedulesView.load() catches its own errors and resolves) and repaints the open run's head.
 let routeChainsSettled = false;
 /** D2: true until both group sources have answered once (loadRunGroups sets runGroupsLoaded on every outcome). */
@@ -41004,12 +39454,10 @@ function runLineFor(f, head) {
   const end = lineEndOf(f, head);
   const rows = Array.isArray(run.steps) ? run.steps : [];
   const last = rows.length ? rows[rows.length - 1] : null;
-  // Shaper slice 8 (G11): the words of an answer held for another run's turn; the line then reads no open question.
-  const held = f.sliceStatus && f.sliceStatus.heldAnswer === true ? String(f.sliceStatus.word || '') : '';
   const sig = JSON.stringify([graph.key, rows.length, last ? last.executionId : null, last ? last.status : null,
-    run.status, f.m.state, !!f.m.prNeeds, f.m.line, end, held]);
+    run.status, f.m.state, !!f.m.prNeeds, f.m.line, end]);
   const id = f.pipelineId || run.pipelineId || run.runId || '';
-  return runLines.get(id, run._decorSeq || 0, sig, () => runLine({ run, model: f.m, end, graph, ...(held ? { held } : {}) }));
+  return runLines.get(id, run._decorSeq || 0, sig, () => runLine({ run, model: f.m, end, graph }));
 }
 
 /** Slice 3: the card's status line, head buttons and route. `h`: the page's calls (headHandlers). The header's state
@@ -41021,7 +39469,7 @@ function paintRunHead(screen, f, h) {
   const head = headModel(f);
   const runLineNow = runLineFor(f, head);
   const legacy = !runLineNow || !runLineNow.steps.length;
-  const m = sliceHeadModel(head.status ? { ...f.m, ...head.status, lineSaysState: false } : f.m, f.sliceStatus, f.sliceWork);
+  const m = head.status ? { ...f.m, ...head.status, lineSaysState: false } : f.m;
   const route = routeModel(f);
   const home = screen.querySelector('.rd-sheet-head');
   // `screen` is the saved page's glance: the header is the run screen's.
@@ -41036,9 +39484,8 @@ function paintRunHead(screen, f, h) {
   paintRunLine(screen.querySelector('.rov-lead > .rov-line'), legacy ? null : runLineNow);
   // Its headline: the line's words, or the page model's word for a line with no steps (its own would read "Starting"
   // for the whole run, while R1 keeps the progress in the old bar).
-  // Shaper slice 8 (G11): a held answer (sliceHeadModel's `still`) reads its words here too, never "Waiting for you".
   paintRovHeadline(screen.querySelector('.rov-lead'), { state: f.m.state, tone: legacy ? '' : runLineNow.tone,
-    headline: m.still === true ? { title: m.word, sub: '', href: '' } : legacy ? { title: f.m.word, sub: '', href: '' } : runLineNow.headline });
+    headline: legacy ? { title: f.m.word, sub: '', href: '' } : runLineNow.headline });
   // R1 (D23): the bar the old status block showed, for a line with no steps only. On the live page it keeps its focus
   // stop ("Run progress", which opens its Advanced breakdown from the keyboard) while it shows, on every head paint;
   // once the line hides it, nothing in it takes the focus (I16). The saved page never had the stop.
@@ -41049,7 +39496,7 @@ function paintRunHead(screen, f, h) {
     else if (oldBar.hidden && oldBar.hasAttribute('tabindex')) { oldBar.removeAttribute('tabindex'); oldBar.removeAttribute('aria-label'); }
   }
   // Run page restyle 10 (C6): the finished run's buttons and the PR control are the header's group (.rd-bar-result: the
-  // bar's row on the full page, under the state line in the chat panel), so they are found from the root, never the glance.
+  // bar's row), so they are found from the root, never the glance.
   const group = root ? root.querySelector('.rd-bar-result') : null;
   const slot = group ? group.querySelector(':scope > .rd-pr-slot') : null;
   const c = head.cta;
@@ -41337,7 +39784,7 @@ function needAsk(r, pq) {
     answerable: !(pq.kind === 'prototype' || pq.stop) };
 }
 /** C3 `kept`: the head's kept work (screen._headKept) as the row reads it. */
-const needKept = (k) => (k ? { provisional: !!k.provisional,
+const needKept = (k) => (k ? { provisional: !!k.provisional, notWritten: !!k.notWritten,
   patch: k.recovery && k.recovery.href ? { href: k.recovery.href, download: k.recovery.download || '' } : null } : null);
 /** C3 `pr`: the run's own pull request (never a workspace's), with the model's conflicts / failing reason. */
 function needPr(f) {
@@ -41379,8 +39826,7 @@ function rovNeedFacts(screen, f, extra = {}) {
     const files = Array.isArray(r.execEnvReview) ? r.execEnvReview.filter((x) => x && typeof x.path === 'string') : [];
     const nw = r.networkWait && typeof r.networkWait === 'object' ? r.networkWait : null;
     return { ...common, status,
-      // Shaper slice 8 (G11): an answer held for another run's turn is no open question, so the row does not ask.
-      ask: r.pendingQuestion && !(f.sliceStatus && f.sliceStatus.heldAnswer === true) ? needAsk(r, r.pendingQuestion) : null,
+      ask: r.pendingQuestion ? needAsk(r, r.pendingQuestion) : null,
       pause: NEED_PARKED.has(status) ? needPause(r, status, r.stepper) : null,
       end: RD_TERMINAL.includes(status) ? needEnd(g, { by: needStopBy(r.lastAction), finishedAtMs: r.finishedAtMs }) : null,
       base: null,
@@ -41478,7 +39924,7 @@ function rovNeedAfter(host, need, h) {
 }
 
 /** D4: the chat that follows a run, by pipeline id: a thread id, null (none follows it) or a read in flight, which the
- *  facts read as undefined. One read per pipeline (the slice's thread, else findFollowingThread); `repaint` runs when it
+ *  facts read as undefined. One read per pipeline (findFollowingThread); `repaint` runs when it
  *  lands. A null is dropped when a run screen opens again (forgetNoRunChats). */
 const RUN_CHATS = new Map();
 const RUN_CHAT_PENDING = Symbol('run-chat-pending');
@@ -41486,7 +39932,7 @@ function runChatFor(pid, repaint) {
   if (!pid) return null;
   if (!RUN_CHATS.has(pid)) {
     RUN_CHATS.set(pid, RUN_CHAT_PENDING);
-    void featureHomeFor({ pipelineId: pid }).then((home) => (home && home.threadId) || null, () => null).then((id) => {
+    void findFollowingThread((...a) => fetch(...a), { pipelineId: pid }).then((id) => id || null, () => null).then((id) => {
       RUN_CHATS.set(pid, typeof id === 'string' && CHAT_THREAD_RE.test(id) ? id : null);
       if (typeof repaint === 'function') repaint();
     });
@@ -41519,14 +39965,13 @@ function askChangesFlow(pid, threadId, row) {
 }
 
 /** The row's Answer: live, the question card above the tabs (its own primary takes the focus); saved, the run's live
- *  page, or the Chat panel's live run. Never runAction: from a .hd its answerOrApprove can reach the hidden live screen. */
+ *  page. Never runAction: from a .hd its answerOrApprove can reach the hidden live screen. */
 function needAnswer(screen) {
   if (screen.classList.contains('rd')) { scrollToQuestions(screen); return; }
   const rec = hdCurrentRecord(null);
   const t = rec ? hdLiveRun(rec) : null;
   if (!t) return;
-  if (screen.dataset.presentation === 'panel') openChatRunPanel({ runId: t.runId, pipelineId: t.pipelineId, projectKey: rec.projectKey || '' });
-  else location.hash = rdHash(t.runId);
+  location.hash = rdHash(t.runId);
 }
 
 /** C4: what the row's controls run, for the run on `screen` (`h`: headHandlers' object). No new endpoint. */
@@ -42100,7 +40545,8 @@ function paintRdHead(screen, r, m = rdPageModel(r)) {
     m: pageModel(m), mode, gitChrome: gitOn() && isGitRun(r), kept, repaint,
     // A live run has no History row yet: the state frame keeps its branch record and the sticky source (onState).
     liveSource: r.branchSource || (r.branch && typeof r.branch === 'object' && r.branch.source) || '',
-    liveBranch: (r.branch && typeof r.branch === 'object' && r.branch.feature) || r.branchFeature || '',
+    // 07-3 C14: a run that changed nothing keeps its feature name, but its branch was dropped at teardown.
+    liveBranch: (r.branch && typeof r.branch === 'object' && !r.branch.branchDeleted && r.branch.feature) || (r.branch && r.branch.branchDeleted ? '' : r.branchFeature) || '',
     pipelineId: r.pipelineId || '',
     run: terminal ? rdGlanceRun(r) : r,                 // S15: an ended run seen only through hello reads its saved ledger
     // Run page restyle 09 (C4): the state line names the project and when the run started.
@@ -42142,8 +40588,11 @@ function paintRdResult(screen, r) {
 // replaces the panel's own header row (title + count badge).
 function askHeading(r, pq) {
   const who = pq.nodeId ? nodeLabel(r.stepper, pq.nodeId) : '';
-  // A step card says its title once, in its own head (shaper-cards D16).
-  if (isStepCard(pq, r, true)) return stepTitle(pq, who);
+  // A card with its own head (the agreement, the gate, the recovery) says its title there too (shaper-cards D16).
+  if (ownHead(pq)) {
+    const k = askKindOf(pq);
+    return k === 'gate' ? gateTitle(who) : k === 'recovery' ? recoveryTitle(who) : AGREEMENT_TITLE;
+  }
   const n = Array.isArray(pq.questions) ? pq.questions.length : (Array.isArray(pq.issues) ? pq.issues.length : 1);
   switch (pq.kind) {
     case 'workflow': return 'Review the workflow';
@@ -42152,20 +40601,6 @@ function askHeading(r, pq) {
       if (!who) return n > 1 ? `${n} questions` : 'A question';
       return n > 1 ? `${n} questions from ${who}` : `A question from ${who}`;
   }
-}
-
-/** D30, run 4 D1: a shaped run waiting on Shaper's own step puts its card first; style.css hides the status card and the
- *  graph until it is answered. */
-function paintShaperWait(screen, r) {
-  const glance = screen.querySelector('.rd-glance');
-  const host = screen.querySelector('.rd-questions');
-  if (!glance || !host) return;
-  // Slice 8 (D5, D6): a held answer is one receipt line, not a question, so the status card and its still bar stay.
-  const pq = r.pendingQuestion;
-  const info = flagOn('shaperSmallRuns') && pq && pq.stop ? sliceInfoFor(r.pipelineId, () => { if (glance.isConnected) paintShaperWait(screen, r); }) : null;
-  const wait = info && info.stop && info.stop.held ? null : shaperWait(r, true);
-  if (wait) glance.dataset.shaperWait = wait;
-  else delete glance.dataset.shaperWait;
 }
 
 function paintRdQuestions(screen, r) {
@@ -42202,19 +40637,10 @@ function paintRdQuestions(screen, r) {
   // handle.relayout()). Inside a hidden host clientWidth is 0, so the flow would lay
   // out at the 702 default and the ResizeObserver would re-lay it a frame later — a
   // visible flash on top of the wr-rise entry. The card path already un-hides first.
-  // C1 (R-ux-2): with no ask open, the step area draws the Prototype step's working moment (the Chat card's paint).
-  const proto = pq ? null : rdPrototypeWork(r);
-  if (proto && panel) {
-    host.hidden = false;
-    const h0 = host.querySelector('.rd-ask-head');
-    if (h0) h0.textContent = '';
-    paintPrototypeWork(panel, r, proto);
-    return;
-  }
   host.hidden = pq == null;                    // drives the wr-rise entry
   const head = host.querySelector('.rd-ask-head');
   // A step card carries its own head (title + chip): the run page's heading stays empty for it (shaper-cards D16).
-  if (head) head.textContent = pq && !isStepCard(pq, r, true) ? askHeading(r, pq) : '';
+  if (head) head.textContent = pq && !ownHead(pq) ? askHeading(r, pq) : '';
   if (panel && panel.dataset.qid !== key) {
     renderQpanel(r, host);                     // host contains the .qpanel node
     // Stamp '' rather than deleting: `clearQpanel` already removed the attribute,
@@ -42300,7 +40726,7 @@ function paintRdWorktreeNotice(screen, r) {
     if (open && runDetailState.runId === r.runId) paintRdBanners(open, r);
   };
   // Slice 3 (D13): the card head carries Discard · Apply to branch, the route the patch and the commands.
-  screen._headKept = model && model.kind === 'retained' ? { provisional: !!model.provisional,
+  screen._headKept = model && model.kind === 'retained' ? { provisional: !!model.provisional, notWritten: model.members.every((m) => m.code === 'not_written'),
     recovery: r.pipelineId ? recoveryLinkOf(r.projectDir || null, rdNoticeCarrier(r), model) : null, commands: retainedCommands(model),
     onApply: (btn) => applyRetainedFlow(btn, rdNoticeCarrier(r), model, () => { r._retainedApplied = true; repaint(); }),
     onDiscard: (btn) => discardRetainedWorktree(btn, r.projectDir || null, rdNoticeCarrier(r), () => { r._retainedDiscarded = true; repaint(); }) } : null;
@@ -42312,8 +40738,7 @@ function paintRdWorktreeNotice(screen, r) {
 // Delegated controls on the rebuilt parts of the detail screen. #run-detail is a
 // static node, so one listener survives every repaint. The direct bindings in
 // openRunDetail cover only the template's OWN, never-replaced controls. C8b: ONE
-// delegated listener per host — #run-detail binds it below; the Chat run panel's
-// host binds the same function (crpEls, Chat P4).
+// delegated listener — #run-detail binds it below.
 function onRdDelegatedClick(e) {
   const r = runs.get(runDetailState.runId);
   if (!r) return;
@@ -42503,15 +40928,7 @@ function paintRdHeader(screen, r) {
   // label and disabled state exactly as the busy path set them.
   const lbl = pauseBtn.querySelector('.rd-btn-label');
   const busy = !lbl;
-  // Slice 8 (d8-6): a paused shape run's Resume names the run it would wait for (paintResumeAfter).
-  if (lbl && paused && flagOn('shaperSmallRuns') && r.pipelineId) {
-    paintResumeAfter(lbl, r.pipelineId, () => {
-      const cur = runDetailState.screen === screen ? runs.get(runDetailState.runId) : null;
-      if (cur && cur.pipelineId === r.pipelineId) paintRdHeader(screen, cur);
-    });
-  } else if (lbl) lbl.textContent = paused ? 'Resume' : 'Pause';
-  // Slice 16 (D10): More ways to resume says the run waits for its turn, from the same slice info.
-  paintMenuTurn(screen.querySelector('.rd-resume-menu'), lbl && paused ? heldTurnOf(r.pipelineId) : null);
+  if (lbl) lbl.textContent = paused ? 'Resume' : 'Pause';
   // A total-budget pause is 403'd by the server until the window resets or the
   // limit is raised, so Resume is disabled up front.
   const totalBlocked = paused && r.pauseReason === 'cost_total' && budgetState.budget?.blocked;
@@ -42606,11 +41023,14 @@ function runsNeedsInput() {
     history: Array.isArray(state.historyAll) ? state.historyAll : [],
     active: liveRuns().map((r) => ({ runId: r.runId })),
     designs: flagOn('design') ? designActivity.items() : [],
-    // Slice 7 (owner direction): a feature held for your confirmation counts in the Runs badge, flag on only.
-    // Activity's lists and count read needsYouItems / activityCounts: they leave out a run held for its turn (slice 16)
-    // and ignore the held-for-confirmation groups.
-    groups: flagOn('shaperSmallRuns') ? state.runGroups || [] : [],
+    // Plan 04 Δ1: a stopped run sequence needs you (one stop, one item).
+    groups: needsYouGroups(),
   };
+}
+/** The run groups the Needs you and Activity lists read: the run sequences (a stopped one needs you). */
+function needsYouGroups() {
+  const all = Array.isArray(state.runGroups) ? state.runGroups : [];
+  return all.filter((g) => g && g.kind === 'sequence');
 }
 function runsNeedsCount() {
   return countNeedsYou(runsNeedsInput());
@@ -42715,34 +41135,21 @@ const gs = { status: null, settled: false, guide: null, spot: null, seq: 0, navi
 let gsPillHost = null;
 let gsWelcomeUnbind = null;
 let setupDialog = null;
-/** The ready screen's facts, in three calls: Setup is finished, the Claude sign-in is read fresh, then the level view.
- *  Null when the first or the last call fails; the screen is then a plain one. */
+/** The ready screen's facts: Setup is marked finished, the Claude sign-in is read fresh, then `missing` names what is
+ *  still open (`['provider']` while no model provider is signed in). Null when marking Setup finished fails. */
 async function finishSetup() {
   if (!(await setOnboardingPrefs({ setupFinished: true }))) return null;
   await loadOnboarding({ recheck: true });
-  let view;
-  try { view = await fetchWorcaLevel(); } catch (e) { console.warn(`setup: could not read your level: ${e.message}`); return null; }
-  if (!view || typeof view !== 'object') return null;
-  const held = view.level?.index ?? 0;
-  const lv = view.celebration?.index === 1 ? view.celebration : null;
-  const next = (Array.isArray(view.ladder) ? view.ladder : []).find((l) => l.index === (lv ? 2 : held + 1));
-  return {
-    earned: !!lv, held,
-    level: lv ? { index: lv.index, name: lv.name, avatar: lv.avatar, hue: lv.hue } : null,
-    missing: Array.isArray(view.setup?.missing) ? view.setup.missing : [],
-    nextName: lv ? (view.nextLevel?.name ?? null) : null,
-    nextNeeds: lv && next ? next.items.filter((i) => !i.done).map((i) => i.label) : [],
-  };
+  return { missing: gs.status && gs.status.providerSignedIn === false ? ['provider'] : [] };
 }
 /** The setup assistant (D18). A second open while one is up moves it to `step` instead. */
 function openSetup({ entry = 'rerun', step = 'check', team = null, teamHash = null } = {}) {
   if (setupDialog) { setupDialog.goTo(step); return; }
   setMobileNavOpen(false);
-  const deps = { finishSetup, levelIndex: () => (worca.state.view ? (worca.state.view.level?.index ?? 0) : null) };
+  const deps = { finishSetup };
   setupDialog = openSetupAssistant({ doc: document, entry, step, team, deps, onClose: (how, { applied = false, next, readyShown = false, finishing = false } = {}) => {
     setupDialog = null;
     if (next) location.hash = next;
-    queueMicrotask(worca.maybeDialog);   // after the branch below has shown (or not shown) the first-run welcome
     // A7: a first start always continues to the welcome; a finished re-run that applied something ends on the
     // doors, and a Finish with nothing applied goes back to the page; a fix-it run (entry 'fix') returns to
     // the page it came from (product-1-2).
@@ -42846,7 +41253,7 @@ function paintOnboarding() {
   paintShelf();
   const pill = gsEnsurePillHost();
   if (pill) {
-    renderGettingStartedPill(pill, gs.status, () => showView('getting-started'), worca.state.view);
+    renderGettingStartedPill(pill, gs.status, () => showView('getting-started'));
     pill.querySelector('.gs-pill')?.classList.toggle('active', currentShownView === 'getting-started');
   }
   paintGsSettings();
@@ -42868,7 +41275,6 @@ function paintShelf({ entering = false } = {}) {
     hideLabel: gs.status.hidden ? 'Show in sidebar' : 'Hide from sidebar',
     animate: appearing,
     level: currentLevel(),
-    worcaLevel: worca.state.view,
   });
 }
 
@@ -42892,7 +41298,7 @@ function paintGsSettings() {
   if (!btn || !gs.status) return;
   const { done, total } = { done: doneCount(gs.status), total: GETTING_STARTED_STEPS.length };
   btn.textContent = gs.status.hidden ? 'Show again' : 'Open checklist';
-  const pillText = gsPillText(gs.status, worca.state.view);
+  const pillText = gsPillText(gs.status);
   setGsSettingsMsg(`${gs.status.hidden ? 'Hidden from the sidebar' : 'In the sidebar'} · ${done} of ${total} done${pillText ? ` · ${pillText}` : ''}`);
 }
 // Settings › General › Setup assistant: Run setup (AC-4.4).
@@ -42921,7 +41327,7 @@ function showWelcome({ force = false } = {}) {
   gs.welcomeShown = true;
   if (gsWelcomeUnbind) { gsWelcomeUnbind(); gsWelcomeUnbind = null; }   // A6: never two sets of door listeners
   setMobileNavOpen(false);   // a phone drawer opened before the onboarding fetch landed must not stay up behind the dialog
-  const close = () => { modal.classList.add('hidden'); if (gsWelcomeUnbind) { gsWelcomeUnbind(); gsWelcomeUnbind = null; } worca.maybeDialog(); };
+  const close = () => { modal.classList.add('hidden'); if (gsWelcomeUnbind) { gsWelcomeUnbind(); gsWelcomeUnbind = null; } };
   gsWelcomeUnbind = bindWelcome(modal, {
     win: window,
     onDoor: (step) => { close(); setOnboardingPrefs({ welcomeSeen: true }); startGuide(step); },
@@ -43466,7 +41872,6 @@ function endGuide() {
   gs.guide = null;
   clearInterval(gs.poll); gs.poll = 0;
   for (const t of GS_WATCH_EVENTS) document.removeEventListener(t, gsOnPageChange, true);
-  queueMicrotask(worca.maybeDialog);   // a guide that ended frees a waiting level dialog (unless a new guide already lit)
 }
 // A guide's next hop is a pure function of the page and of what this run has passed, so
 // ANY interaction the user makes (typing the prompt, flipping Mock, a nav click) can move
@@ -43596,7 +42001,7 @@ function onboardingViewChanged(name) {
   document.querySelector('.gs-pill')?.classList.toggle('active', name === 'getting-started');
 }
 
-void loadOnboarding().finally(() => { gs.settled = true; worca.maybeDialog(); });   // the first answer (or its failure) lets the worca dialog know what the first-run welcome will do
+void loadOnboarding().finally(() => { gs.settled = true; });
 void paintTeamNotice();
 
 const views = $$('.view');
@@ -43633,11 +42038,11 @@ const navLinks = $$('.nav button[data-nav], #acct-settings');
 // guardrails LEFT this array: it is a Settings tab now, reached as #settings/guardrails
 // (old addresses redirect — see MOVED_ROUTES). The Add-ons pages went the other way:
 // Settings tabs once, pages of their own now (Providers then became a tab of Models).
-const VIEW_NAMES = ['chat', 'design', 'new', 'getting-started', 'runs', 'running', 'schedules', 'history', 'stats', 'team-metrics', 'team-policy', 'workflows', 'requirements', 'workspaces', 'workspace-create', 'projects', 'settings', 'marketplace', 'connectors', 'models', 'profile', 'feature', 'group'];
-// One Runs page, five route names: the bare list (#runs), the two run routes every deep link already uses
-// (#running/<id>…, #history/<projectKey>/<id>…) and the group page's two (#feature/<id>…, #group/<id>…, run 3 D1).
-// All five render the `data-view="runs"` section and light the one Runs nav button.
-const RUNS_VIEWS = new Set(['runs', 'running', 'history', 'feature', 'group']);
+const VIEW_NAMES = ['chat', 'design', 'new', 'getting-started', 'runs', 'running', 'schedules', 'history', 'stats', 'team-metrics', 'team-policy', 'workflows', 'requirements', 'workspaces', 'workspace-create', 'projects', 'settings', 'marketplace', 'connectors', 'models', 'group'];
+// One Runs page, four route names: the bare list (#runs), the two run routes every deep link already uses
+// (#running/<id>…, #history/<projectKey>/<id>…) and the group page's (#group/<id>…, run 3 D1).
+// All four render the `data-view="runs"` section and light the one Runs nav button.
+const RUNS_VIEWS = new Set(['runs', 'running', 'history', 'group']);
 // The Add-ons pages (sidebar group "Add-ons"): Settings tabs once, pages of their own now.
 const ADDON_VIEWS = ['marketplace', 'connectors', 'models'];
 const viewSection = (name) => (RUNS_VIEWS.has(name) ? 'runs' : name);
@@ -43719,7 +42124,6 @@ const levelListeners = [];
 function onLevelChange(fn) { levelListeners.push(fn); }
 document.addEventListener('worca:level', () => {
   paintLevelBanner();
-  paintModeBanner();             // a suggestion at or below the new mode is no longer due
   paintSideEdges();              // rows came or went
   for (const fn of levelListeners) { try { fn(currentLevel()); } catch (e) { console.warn('[worca] level repaint failed', e); } }
 });
@@ -43770,6 +42174,8 @@ function settingsParamFor(tab, sub = '') {
 }
 // null for a page's own address; otherwise the [view, param] an old one means now.
 function redirectRoute(view, param = '') {
+  // The old Shaper's feature page is gone: #feature/<id> (a link in an old chat or notice) opens the Runs list.
+  if (view === 'feature') return ['runs', ''];
   const path = param ? `${view}/${param}` : view;
   for (const [from, to] of Object.entries(MOVED_ROUTES)) {
     if (path !== from && !path.startsWith(`${from}/`)) continue;
@@ -43808,8 +42214,6 @@ let currentSettingsTab = null;
 
 function showView(name, param = '') {
   if (name !== 'new' || !newPipelinePrefill) state.pinWorkflowId = null;   // U-T4: Run it once's pin lasts only for that New run (a hand-off sets it again)
-  // Runs redesign slice 4 (D16): #feature/ID is the group page; a bare #feature goes to Chat.
-  if (name === 'feature' && !param) return showView('chat', '');
   if (name === 'group' && !param) return showView('runs', '');
   // A caller that still names a Settings tab that became a page ('settings' + 'providers…')
   // lands on that page: parseSettingsParam would read the unknown tab as General.
@@ -43821,8 +42225,9 @@ function showView(name, param = '') {
   if (name === 'requirements' && !flagOn('requirements')) return showView('chat', '');
   // Design too: a deep link while the design flag is off lands on Chat.
   if (name === 'design' && !flagOn('design')) return showView('chat', '');
-  // A bare #design is the design start with every design shown. The address is swapped, as #running's below, so Back
-  // does not land on #design and come back here; the nested call finds the hash already right and pushes nothing.
+  // A bare #design is the Chat home's Design tab with Your designs open (the #chat/new/design/all alias, which
+  // enterChatView swaps for #chat). The address is swapped, as #running's below, so Back does not land on #design and
+  // come back here; the nested call finds the hash already right and pushes nothing.
   if (name === 'design' && !param) {
     if (/^#design\/?$/.test(location.hash)) {
       try { window.history.replaceState(null, '', '#chat/new/design/all'); } catch { /* sandboxed */ }
@@ -43849,13 +42254,16 @@ function showView(name, param = '') {
     if (!runsUi.skipRestore && (!RUNS_VIEWS.has(currentShownView) || runsLayout() === 'split')) {
       const want = rememberedRunHash();
       if (want) {
+        runsUi.restored = want;   // reconcileLastRun leaves this page if both lists say its run is gone
         try { window.history.replaceState(null, '', `#${want}`); } catch { /* sandboxed */ }
         const i = want.indexOf('/');
         return showView(want.slice(0, i), want.slice(i + 1));
       }
     }
+    runsUi.restored = '';   // the list itself shows: a run opened from it is the person's own route
   } else {
     runsUi.skipRestore = false;
+    if ((param ? `${name}/${param}` : name) !== runsUi.restored) runsUi.restored = '';   // the restore's own re-entry keeps it
   }
   if (name === 'projects' || name === 'new') void refreshGit();
   // #report-modal is a top-level `position:fixed;inset:0` overlay that owns Escape while
@@ -43906,8 +42314,7 @@ function showView(name, param = '') {
   // so there the close is instant, as before.
   if (currentShownView === 'history' && name !== 'history') closeHistDetail({ instant: name !== 'runs' });
   // Run 3 (D2): the group page's pane, the same way.
-  const groupRoute = (n) => n === 'feature' || n === 'group';
-  if (groupRoute(currentShownView) && !groupRoute(name)) closeGroupPane({ instant: name !== 'runs' });
+  if (currentShownView === 'group' && name !== 'group') closeGroupPane({ instant: name !== 'runs' });
   // Same for the Projects track: leaving must not park a project page mid-slide behind the next
   // view, and its Memory controller must not outlive the view.
   if (currentShownView === 'projects' && name !== 'projects') closeProjDetail({ instant: true });
@@ -43923,9 +42330,6 @@ function showView(name, param = '') {
     closeStopModal();
     closeRunDetail({ instant: name !== 'runs' });
   }
-  // Chat P4: the run panel may hold one of the two run-detail singletons. Any other view takes it back
-  // first, so a page route (#running/…, #history/…, "Open full page") never finds the panel's screen.
-  if (currentShownView === 'chat' && name !== 'chat') closeChatRunPanel();
   // Canonicalise the Settings param before the hash sync below: General is always
   // plain '#settings', and an unknown tab (#settings/bogus) falls back to it
   // rather than sticking a dead segment in the URL.
@@ -43934,10 +42338,10 @@ function showView(name, param = '') {
     param = settingsParamFor(tab, sub);
   }
   const prevView = currentShownView;
-  if (prevView === 'new' && name !== 'new') { setFormMsg(''); clearRerun(); newFormVisit++; }
+  if (prevView === 'new' && name !== 'new') { setFormMsg(''); clearRerun(); state.askLink = null; newFormVisit++; }
   if (name !== 'new') newPipelinePrefill = null;   // a prefill (a Rerun, an Ask handoff) is for the New run it opened, not a later visit
-  // The schedule sheet and the Start menu are body-level overlays of the view that opened them.
-  if (prevView !== name) { closeScheduleSheet(); closeStartMenu(); }
+  // The schedule sheet, the schedule dialog and the Start menu are body-level overlays of the view that opened them.
+  if (prevView !== name) { closeScheduleSheet(); closeScheduleDialog(); closeStartMenu(); }
   currentShownView = name;
   searchUnlock.routed(name, param);
   paintLevelBanner();
@@ -43962,7 +42366,7 @@ function showView(name, param = '') {
 
   views.forEach((v) => v.classList.toggle('hidden', v.dataset.view !== viewSection(name)));
   paintNav(name, param);
-  // The design start and a design chat are Design routes: their How it works is the Design guide.
+  // A design chat is a Design route: its How it works is the Design guide.
   howItWorks.syncRoute(isDesignRoute(name, param) ? 'design' : name);
   setMobileNavOpen(false);   // any route (a drawer tap, back/forward, a deep link) puts the drawer away
   // Any route puts the Actions flyout away (a click inside it already did).
@@ -44002,12 +42406,9 @@ function showView(name, param = '') {
       }
     } else if (name === 'history') {
       routeHistoryDetail(param, { instant: entering });
-    } else if (name === 'feature' || name === 'group') {
-      const [rawId, tab = 'runs', third] = String(param).split('/');
-      // Shaper slice 7 (D6): only #feature/ID/requirements/ship reveals the Ship card; any other third segment is ignored.
-      const at = name === 'feature' && tab === 'requirements' && third === 'ship' ? 'ship' : '';
-      // Coming back from another view: the hidden page skipped frames, so the Overview's Shaper view repaints (D14).
-      openGroupPane(name, decodeURIComponent(rawId), tab, { reentered: prevView !== 'feature' && prevView !== 'group', at });
+    } else if (name === 'group') {
+      const [rawId, tab = 'runs'] = String(param).split('/');
+      openGroupPane(name, decodeURIComponent(rawId), tab);
     }
     paintRunsList();
     syncRunsPane();
@@ -44017,7 +42418,14 @@ function showView(name, param = '') {
   else requirementsView.leave();   // the Feature chat phone sheet and an export dialog make the page inert; leaving the view puts it back
   if (name === 'design') void designView.show(param);
   else designView.leave();
-  if (name === 'schedules') { schedulesView.showTab(param); void withWorkspaces().then(() => schedulesView.load()); }
+  if (name === 'schedules') {
+    // #schedules/t:<id> and /s:<id> open one row; the old tab links (once, repeating, activity) land on the page, and
+    // activity goes to Done. Run groups too: the page draws run sequences from state.runGroups.
+    const r = parseScheduleParam(param);
+    if (r.legacy) window.history.replaceState(null, '', '#schedules');
+    schedulesView.show(r);
+    void Promise.all([withWorkspaces(), loadRunGroups()]).then(() => schedulesView.load());
+  }
   if (name === 'team-metrics') {
     // #team-metrics/timeline opens the Timeline tab. Switching tabs inside the page only repaints:
     // the records are the same, so there is nothing to fetch again.
@@ -44086,9 +42494,6 @@ function showView(name, param = '') {
       });
     }
   }
-  worca.onRouteChange();   // a level dialog waiting for a result route (Runner) or a settled route
-  if (prevView !== name) worca.onViewShown(name);   // once per navigation, not per repaint: Statistics, Team metrics and Team policy feed the level
-  if (name === 'profile') worca.showProfile(document.getElementById('profile-level-host'), () => currentShownView === 'profile');   // #profile/level
   if (name === 'new') {
     loadTaskSources(); applyBudgetToNewView(); refreshMentionHighlights();
     restoreNewRunAttach();
@@ -44098,12 +42503,14 @@ function showView(name, param = '') {
     // Drop the per-id workflow memo on every (re-)entry so a workflow re-saved
     // in the Workflows view repaints with its new topology rather than the cached one.
     state.workflowCache = {};
-    // #new/schedule (Schedules › Schedule a run): the sheet opens first, the task comes after.
-    // The hash is then plain #new, so Back and a reload never re-open it.
+    // #new/schedule (Schedules › New schedule): the New schedule dialog over New run. The hash is then plain #new,
+    // so Back and a reload never re-open it.
     if (param === 'schedule') {
       try { window.history.replaceState(null, '', '#new'); } catch { /* ignore */ }
-      document.querySelector('.view[data-view="new"]')?.classList.add('sched-first');   // no empty form behind the sheet
-      setTimeout(() => { void openScheduleForNew(); }, 0);
+      document.querySelector('.view[data-view="new"]')?.classList.add('sched-first');   // no empty form behind the dialog
+      // A Schedules page example card: its task and its time seed the dialog; the New run form is left alone.
+      const ex = takeScheduleExample();
+      setTimeout(() => { void openNewScheduleDialog(ex); }, 0);
     }
     if (param.startsWith('after/')) {
       const ref = param.slice('after/'.length);
@@ -44164,7 +42571,6 @@ function showSettingsTab(param = '') {
   if (tab === 'presets') void loadPresetsView();
   if (tab === 'automations') void loadAutomationsView();
   if (tab === 'ask') void paintAskMcpBlock(document.getElementById('ask-mcp-host'), { api: mcpApi });
-  if (tab === 'ask') chatRoleRow.refresh();
   if (tab === 'guardrails') loadGuardrailsView(sub);
   if (tab === 'memory') loadMemoryTab(sub);
   if (tab === 'experimental') loadFlagsTab(sub);
@@ -44421,12 +42827,11 @@ for (const t of ['input', 'change', 'click']) {
   document.getElementById('run-form')?.addEventListener(t, () => setTimeout(paintHiddenSettings, 0));
 }
 
-/** A design lives on the Chat page: a new design's start (#chat/new/design) and a chat whose design is on screen are
- *  Design routes. Only How it works follows this (the sidebar has no Design row). */
+/** A design lives on the Chat page: a chat whose design is on screen (or still loading) is a Design route; the Chat
+ *  home, its Design tab included, is Chat's. Only How it works follows this (the sidebar has no Design row). */
 function isDesignRoute(name, param) {
   if (name !== 'chat') return false;
   const p = String(param || '');
-  if (/^new\/design(?:\/|$)/.test(p)) return true;
   const thread = p.split('/')[0];
   // A design chat still loading reads its chats-list row, so the Design guide stays from one design chat to the next.
   return Boolean(thread && (designStudio?.threadId === thread || askPanel?.designChatLoading(thread)));
@@ -44490,8 +42895,9 @@ function activityRuns() {
     history: (Array.isArray(state.historyAll) ? state.historyAll : []).filter(Boolean).map(runsHistItem),
     active: liveRuns().sort(cmpTabRuns).map(runsLiveItem),
     designs: flagOn('design') ? designActivity.items() : [],
-    // Slice 16: a run held for its turn is not in Needs you, as on the Runs badge (flag on only).
-    groups: flagOn('shaperSmallRuns') ? state.runGroups || [] : [],
+    // Plan 04 Δ1: a stopped run sequence needs you (one stop, one item), as on the Runs badge.
+    groups: needsYouGroups(),
+    placeOf: (x) => runsGroupFor({ projectDir: x.projectDir || '', workspaceId: x.workspaceId || '', projectKey: x.projectKey || '' }).name,
   };
 }
 activityMenu = $('#topnav-activity') ? createActivityMenu({
@@ -44615,27 +43021,21 @@ if (_timerTick && typeof _timerTick.unref === 'function') _timerTick.unref();
 
 // ---- worca Chat (CONTRACT §3): the Chat page's route and the seams other plans plug into ----------------------
 const CHAT_THREAD_RE = /^ask_[0-9a-f]{8}$/;
-/** #chat → home (a new chat) · #chat/<threadId> → that chat · #chat/<threadId|new>/run/<runId>[/<tab>] → P4's panel
- *  over it ('new' = no chat yet). A first segment that is no chat id (a typo, a stale link) is home, and the
- *  address says so. Any route without run segments closes the panel route. */
+/** #chat → home (a new chat) · #chat/<threadId> → that chat. The old run panel address, the chat's id (or 'new')
+ *  followed by `run`, the run's id and a tab, is replaced by the run's own page (C14, redirectOldRunAddress). A first
+ *  segment that is no chat id (a typo, a stale link) is home, and the address says so. */
 function enterChatView(param = '', prevView = null) {
   const parts = String(param || '').split('/').filter(Boolean);
   const head = parts[0] || '';
   let threadId = CHAT_THREAD_RE.test(head) ? head : null;
   // Home's own address is #chat: a typo'd or stale chat id, and a bare #chat/new (the worca logo), land there.
   // Every swap below also moves the Workflows view's Back target (showView recorded the address before the swap).
-  // #chat/new/design (the Chat home's Design tab): a new design chat; #chat/new/design/all shows every design. Any other tail
-  // (a hand-typed address) is the plain start, and the address says so: Show all designs and a tile that cannot be read
-  // act on the start's own two addresses only (designStartRoute, openDesignChat).
-  const designStart = head === 'new' && parts[1] === 'design' && flagOn('design');
-  const designAll = designStart && parts.length === 3 && parts[2] === 'all';
-  const designParam = designAll ? 'new/design/all' : 'new/design';
-  if (designStart && String(param) !== designParam) {
-    try { window.history.replaceState(null, '', `#chat/${designParam}`); } catch { /* sandboxed */ }
-    wfvReturn = `chat/${designParam}`;
-    parts.length = designAll ? 3 : 2;
-  }
-  if (head && !threadId && !designStart && (head !== 'new' || parts[1] !== 'run')) {
+  // #chat/new/design and any tail after it (the chats list's New design, a hand-typed address) is an alias: the Chat
+  // home, a new chat, the Design tab in front; #chat/new/design/all (and #design, showView) opens Your designs too.
+  // The swap below makes every one of them #chat, flag on or off; no format is armed.
+  const designAlias = head === 'new' && parts[1] === 'design' && flagOn('design');
+  const designAll = designAlias && parts.length === 3 && parts[2] === 'all';
+  if (head && !threadId && (head !== 'new' || parts[1] !== 'run')) {
     try { window.history.replaceState(null, '', '#chat'); } catch { /* sandboxed */ }
     wfvReturn = 'chat';
     parts.length = 0;
@@ -44654,33 +43054,67 @@ function enterChatView(param = '', prevView = null) {
       wfvReturn = `chat/${pick}`;
     }
   }
-  askPanel?.open({ threadId });
-  if (designStart) askPanel?.startDesign({ all: designAll });
+  askPanel?.open({ threadId });     // from a chat: a new chat (the home); on the home a no-op, so a draft and a chip stay
+  if (designAlias) chatHome?.showDesign({ designs: designAll });
   if (chatComposerAdd) {
     const add = chatComposerAdd;
     chatComposerAdd = null;
     chatAddToComposer(add);
   }
-  // The New run link's entry: consumed on ANY Chat entry, so a stale one (home never reached) can't arm a later visit.
-  if (pendingShapeEntry) {
-    const { text } = pendingShapeEntry;
-    pendingShapeEntry = null;
-    if (!threadId && chatIntent.set('shape', { focus: true }) && text) chatPrefill(text);
+  if (parts[1] === 'run' && parts[2]) redirectOldRunAddress(parts[2], parts[3] || '');
+}
+// C14: the old run panel address becomes the run's own page, swapped in place (no new history entry) once
+// GET /api/ask/runs/<id> answers: a live run its Running page, a saved run its History page. A run that is gone, or a
+// read that fails, lands on the chat (#chat with no chat yet). An address that left the old run address while the
+// read was out is left alone; a second route of the same address (a hashchange echo) shares the first read.
+let oldRunRead = '';
+function oldRunAddress() {
+  const [view, param] = parseHash();
+  const parts = String(param || '').split('/').filter(Boolean);
+  return view === 'chat' && parts[1] === 'run' && parts[2] ? { thread: CHAT_THREAD_RE.test(parts[0]) ? parts[0] : '', id: parts[2] } : null;
+}
+function redirectOldRunAddress(id, tab) {
+  const from = location.hash;
+  if (oldRunRead === from) return;
+  oldRunRead = from;
+  void fetch(`/api/ask/runs/${encodeURIComponent(id)}`)
+    .then((res) => (res.ok ? safeJson(res) : null))
+    .catch(() => null)
+    .then((data) => {
+      if (oldRunRead === from) oldRunRead = '';
+      const at = oldRunAddress();
+      if (!at || at.id !== id) return;
+      const to = runPageHashOf(data, tab, id) || (at.thread ? `chat/${at.thread}` : 'chat');
+      location.replace(`#${to}`);
+    });
+}
+/** The run page a GET /api/ask/runs/<id> answer names: the live run's Running page, else the saved run's History page
+ *  (a workspace run's key is `workspaces/<key>`); '' when it names neither. `tab` is the Details tab asked for
+ *  (Running calls Q&A `qa`, History `clarify`). */
+function runPageHashOf(data, tab = '', id = '') {
+  const live = data && data.live && typeof data.live.runId === 'string' ? data.live.runId : '';
+  if (live) {
+    const t = tab === 'clarify' ? 'qa' : tab;
+    return rdHash(live, t ? 'details' : 'glance', t);
   }
-  if (typeof chatPanelRouter === 'function') {
-    try { chatPanelRouter(parts[1] === 'run' ? parts.slice(2) : []); } catch (e) { console.warn('[worca] the chat panel route failed', e); }
-  }
+  const s = data && data.state && typeof data.state === 'object' ? data.state : null;
+  if (!s) return '';
+  const key = s.target === 'workspace' && s.workspaceKey ? `workspaces/${s.workspaceKey}` : (s.projectKey || '');
+  const pid = typeof s.id === 'string' && s.id ? s.id : id;
+  if (!key || !pid) return '';
+  const t = tab === 'qa' ? 'clarify' : tab;
+  return hdHash({ projectKey: key, id: pid }, t ? 'details' : 'glance', t);
 }
 /** The panel moved to another chat (a History row, New chat, a first send, a deleted chat): the address follows —
  *  pushed, so Back returns to the previous chat, or swapped (`replace`: a first send, a chat that is gone). Only
  *  while Chat shows; the echo (hashchange → enterChatView → open) is a no-op for the chat already shown. */
 function chatRoute(threadId, { replace = false, design = false } = {}) {
   if (currentShownView !== 'chat') return;
-  // A swapped address keeps an open run panel's tail (P4): #chat/new/run/<id>/logs → #chat/<id>/run/<id>/logs.
+  // A swapped address keeps an old run address's tail while its redirect reads the run (C14): the chat part moves.
   const [, cur] = parseHash();
   const parts = String(cur || '').split('/');
   const tail = replace && parts[1] === 'run' ? `/${parts.slice(1).join('/')}` : '';
-  // design: a new design's start (the chats list's New under View › Show › Designs), as the Design tab opens it.
+  // design: the chats list's New under View › Show › Designs, the alias of the Chat home's Design tab (enterChatView).
   const target = design ? 'chat/new/design' : threadId ? `chat/${threadId}${tail}` : (tail ? `chat/new${tail}` : 'chat');
   if (location.hash.slice(1) === target) return;
   if (replace) {
@@ -44759,7 +43193,7 @@ function openChat({ text = '', threadId = null, quote = null } = {}) {
     else document.querySelector('#ask-side [data-chat-page] textarea.ask-input')?.focus();
     return;
   }
-  // Already on Chat and no chat named: stay put, the address too — a run panel open over the chat must not close.
+  // Already on Chat and no chat named: stay put, the address too — the chat on screen stays.
   if (!(currentShownView === 'chat' && !id)) {
     const target = id ? `chat/${id}` : 'chat';
     chatEntryPending = !id;                    // a bare #chat from an entry point reopens the LAST chat (enterChatView)
@@ -44770,21 +43204,40 @@ function openChat({ text = '', threadId = null, quote = null } = {}) {
   }
   chatAddToComposer({ quote, text });
 }
-/** chatDeps.openRunPanel's P1 default (P4 swaps in the panel): the run's own page — Running while this tab has the
- *  run, else its History page. `opts.tab` opens that Details tab (Running calls Q&A `qa`, History `clarify`). */
-function chatOpenRunPage(ref = {}, opts = {}) {
+/** chatDeps.openRun (C14): a run from a chat opens on the Runs page. The run: the pipeline's going run of this boot
+ *  (D23: never a superseded paused copy, never a run a restarted server lost), else the run id while this server still
+ *  knows it, else the saved run. A saved run's key is the ref's, else its History row's, else the one
+ *  GET /api/ask/runs/<pipelineId> names (a widget row's ref carries none); a run nobody knows opens nothing. `opts.tab`
+ *  opens that Details tab (Running calls Q&A `qa`, History `clarify`). Where the side column covers the page, it steps
+ *  aside after, so the page shows. */
+function openRun(ref = {}, opts = {}) {
   const r = ref && typeof ref === 'object' ? ref : {};
   const tab = opts && typeof opts.tab === 'string' ? opts.tab : '';
-  const live = (r.pipelineId && latestPipelineRun(r.pipelineId)) || (r.runId && runs.get(r.runId)) || null;
-  if (live && live.runId) {
-    const t = tab === 'clarify' ? 'qa' : tab;
-    location.hash = rdHash(live.runId, t ? 'details' : 'glance', t);
+  const land = (hash) => {
+    if (!hash) return;
+    location.hash = hash;
+    askSide?.uncover?.();
+  };
+  const best = r.pipelineId ? latestPipelineRun(r.pipelineId, { currentBoot: true }) : null;
+  const known = r.runId ? runs.get(r.runId) : null;
+  const id = best && !RD_TERMINAL.includes(best.status) ? best.runId : (known && !known.staleBoot ? known.runId : '');
+  const liveTab = tab === 'clarify' ? 'qa' : tab;
+  if (id) { land(rdHash(id, liveTab ? 'details' : 'glance', liveTab)); return; }
+  if (!r.pipelineId) {
+    if (r.runId) land(rdHash(r.runId, liveTab ? 'details' : 'glance', liveTab));
     return;
   }
-  const key = r.workspaceId ? `workspaces/${r.workspaceId}` : (r.projectKey || '');
-  const t = tab === 'qa' ? 'clarify' : tab;
-  if (r.pipelineId && key) { location.hash = hdHash({ projectKey: key, id: r.pipelineId }, t ? 'details' : 'glance', t); return; }
-  if (r.runId) location.hash = rdHash(r.runId, tab ? 'details' : 'glance', tab === 'clarify' ? 'qa' : tab);
+  const match = (p) => p && p.id === r.pipelineId && p.projectKey;
+  const row = (state.historyAll || []).find(match) || (state.historyArchived || []).find(match);
+  const key = r.workspaceId ? `workspaces/${r.workspaceId}` : (r.projectKey || (row && row.projectKey) || '');
+  const savedTab = tab === 'qa' ? 'clarify' : tab;
+  if (key) { land(hdHash({ projectKey: key, id: r.pipelineId }, savedTab ? 'details' : 'glance', savedTab)); return; }
+  // A page moved to while the run is read keeps the screen: the answer opens nothing then.
+  const from = location.hash;
+  void fetch(`/api/ask/runs/${encodeURIComponent(r.pipelineId)}`)
+    .then((res) => (res.ok ? safeJson(res) : null))
+    .catch(() => null)
+    .then((data) => { if (location.hash === from) land(runPageHashOf(data, tab, r.pipelineId)); });
 }
 // Test hook (worca Chat): the seams as an in-app caller sees them; P4 assigns the two hooks directly in app.js.
 if (typeof window !== 'undefined') {
@@ -44792,8 +43245,6 @@ if (typeof window !== 'undefined') {
     chat: {
       deps: chatDeps, enterChatView, openChat, getPageContext, getPageChips, getPageScope, paintChatUnread,
       get askSide() { return askSide; },
-      setPanelRouter(fn) { chatPanelRouter = typeof fn === 'function' ? fn : null; },
-      setPanelContext(fn) { chatPanelContext = typeof fn === 'function' ? fn : null; },
     },
   });
 }
@@ -44827,7 +43278,7 @@ function runPagePart(screen, mode) {
 }
 
 // The run-page half of the page context for an open live screen: its ids, the part on screen and the
-// Diff file (#running/… and the Chat run panel share it, Chat P4).
+// Diff file (#running/…).
 function liveRunContext(ctx, r, screen, mode) {
   ctx.runId = r.runId;
   if (r.pipelineId) ctx.pipelineId = r.pipelineId;
@@ -44874,13 +43325,9 @@ function savedRunContext(ctx, p, screen, mode) {
 function getPageContext() {
   const [view, param] = parseHash();
   const ctx = { view: VIEW_NAMES.includes(view) ? view : 'chat' };
-  // worca Chat R4: on the Chat page "Auto" follows the run open in its panel (P4's chatPanelContext); with no panel
-  // there is no page context at all — never the dropdown fallback below.
-  if (ctx.view === 'chat') {
-    let panel = null;
-    try { panel = typeof chatPanelContext === 'function' ? chatPanelContext() : null; } catch { panel = null; }
-    return { view: 'chat', ...(panel && typeof panel === 'object' ? panel : {}) };
-  }
+  // worca Chat R4: the Chat page has no page context (a run opens on the Runs page, C14) — never the dropdown
+  // fallback below.
+  if (ctx.view === 'chat') return { view: 'chat' };
   if (ctx.view === 'running' && param) {
     const parts = runDetailParts(param);   // `<id>` or `<id>/details/<tab>`
     const runId = parts.runId;
@@ -44979,6 +43426,7 @@ function getPageScope(ctx) {
 
 function openNewPipeline(prefill) {
   newPipelinePrefill = prefill || null;
+  state.askLink = null;   // a card link belongs to the hand-off that brought it (applyAskPrefill sets it again)
   // Run tags (#718): marked dirty, so the project defaults loaded by the prefill's project switch keep off them.
   if (prefill?.tags?.length) runTagInput.set(prefill.tags, { dirty: true });
   // hash already #new fires no hashchange — call showView directly (the
@@ -45005,12 +43453,16 @@ async function applyAskPrefill() {
   if (!p) return;
   const visit = newFormVisit;   // a rerun hold belongs to this visit of the form only
   newPipelinePrefill = null;
+  // 05-6: a chat card's link, for this visit only (leaving the form, another hand-off or a start drops it).
+  state.askLink = p.askLink && typeof p.askLink.threadId === 'string' && typeof p.askLink.cardId === 'string'
+    ? { threadId: p.askLink.threadId, cardId: p.askLink.cardId } : null;
   state.pinWorkflowId = p.pinWorkflow ? p.workflowId : null;
   const targetLoad = setRunTarget(p.target === 'workspace' ? 'workspace' : p.target === 'none' ? 'none' : 'project');
   // The card's engine pick (none: the defaults the project change loads decide). Touched, so they keep off it.
   if (p.engine) { state.engineTouched = true; setRunEngine(p.engine); }
-  // pick the source from the prefill (a Markdown handoff, else the prompt) — the three-step reset of the segment handler
-  const src = typeof p.promptMarkdown === 'string' ? 'markdown' : 'prompt';
+  // pick the source from the prefill (a plan, a Markdown handoff, else the prompt) — the three-step reset of the segment handler
+  const hasPlan = !!(p.plan || p.planShow);   // a Rerun whose plan is gone sends only planShow: the Plan source, asking for one
+  const src = hasPlan ? 'plan' : typeof p.promptMarkdown === 'string' ? 'markdown' : 'prompt';
   state.activePluginSource = null;
   el.sourceRadios.forEach((r) => { r.checked = r.value === src; });
   document.querySelectorAll('#source-seg button[data-src]').forEach((b) => {
@@ -45042,8 +43494,13 @@ async function applyAskPrefill() {
   } else if (p.pinWorkflow) await targetLoad;   // U-T4: its config tail must land before the chosen workflow is set
   // The card's Runs in pick, AFTER the target change (it clears the touched flag); touched, so the defaults keep off it.
   if (p.execEnv) { state.execEnvTouched = true; setRunExecEnv(p.execEnv); }
+  // Its engine again, for the same reason: the change cleared engineTouched, and its defaults read would swap it (05-6).
+  if (p.engine) { state.engineTouched = true; setRunEngine(p.engine); }
   el.prompt.value = src === 'prompt' ? (p.prompt || '') : '';
   if (el.promptMarkdown) el.promptMarkdown.value = src === 'markdown' ? p.promptMarkdown : el.promptMarkdown.value;
+  // The plan, and the request beside it in the pane's own field (never the Prompt field), on every way back in.
+  planPane.set(hasPlan ? p.plan || null : null, hasPlan && p.planShow ? p.planShow : {});
+  planRequestEl.value = hasPlan ? (p.prompt || '') : '';
   refreshMentionHighlights();
   const titleInput = document.getElementById('title');
   if (titleInput) titleInput.value = p.title || '';
@@ -45091,7 +43548,70 @@ async function applyAskPrefill() {
     }
   }
   if (p.sameAsSource && el.sameAsSource) { el.sameAsSource.checked = true; paintSameAsSource(); }
+  await applyCardSettings(p, visit);
   if (p.rerun) await applyRerun(p.rerun, visit);
+}
+
+/** A card's own picks (what its Start sends) over the preset applyPreset just put on the form (M10): the preset fills
+ *  the rest. A pick that differs from the preset marks it modified, as the person changing it would. */
+async function applyPicksOverPreset(c, visit) {
+  const s = (state.preset && state.preset.setup) || {};
+  let differs = false;
+  if (c.workflowId && c.workflowId !== state.workflowId) { differs = true; await loadWorkflowsInto(c.workflowId); }
+  if (visit !== newFormVisit) return;
+  if (c.guardrailsId && el.guardrailsSelect && el.guardrailsSelect.value !== c.guardrailsId) {
+    differs = true;
+    await loadGuardrailsInto(c.guardrailsId);
+  }
+  if (visit !== newFormVisit) return;
+  if (c.engine && c.engine !== state.engine) { differs = true; state.engineTouched = true; setRunEngine(c.engine); }
+  if (c.execEnv && c.execEnv !== state.execEnv) { differs = true; state.execEnvTouched = true; setRunExecEnv(c.execEnv); }
+  if (Array.isArray(c.tags) && JSON.stringify(c.tags) !== JSON.stringify(s.tags || [])) { differs = true; applyRunTagsFromPreset(c.tags); }
+  if (state.runTarget === 'workspace') {
+    const byKey = c.sourceBranchByKey || {};
+    for (const sel of el.wsSourceBranches ? el.wsSourceBranches.querySelectorAll('select.ws-src-select') : []) {
+      const want = byKey[sel.dataset.projectKey];
+      if (want && sel.value !== want) { differs = true; setSelectValueAdding(sel, want); }
+    }
+  } else if (c.sourceBranch && el.sourceBranch && el.sourceBranch.value !== c.sourceBranch) {
+    differs = true;
+    setSelectValueAdding(el.sourceBranch, c.sourceBranch);
+  }
+  if (c.sameAsSource && el.sameAsSource && !el.sameAsSource.checked) { el.sameAsSource.checked = true; paintSameAsSource(); }
+  else if (c.featureBranch && el.featureBranch) el.featureBranch.value = c.featureBranch;
+  if (differs) notePresetChange();
+}
+
+/** The rest of a chat card's settings (05-6, C14), after the fields applyAskPrefill fills: its preset (which wins over a
+ *  models hold, so the card sends none with it), its PR choice and its schedule (a card's hand-off owns both: one that
+ *  names neither leaves neither from an earlier card), and the chat's requirements where that flag is on. */
+async function applyCardSettings(p, visit) {
+  const card = !!state.askLink;
+  if (p.presetId) {
+    if (!state.presets.some((x) => x && x.id === p.presetId)) await loadPresets();
+    if (visit !== newFormVisit || currentShownView !== 'new') return;
+    await applyPreset(p.presetId);
+    if (visit !== newFormVisit || currentShownView !== 'new') return;
+    await applyPicksOverPreset(p.overPreset || {}, visit);
+    if (visit !== newFormVisit || currentShownView !== 'new') return;
+  }
+  if (p.pr && typeof p.pr === 'object') runPrFields().apply(p.pr);
+  else if (card && !state.preset) runPrFields().apply(null);
+  if (p.schedule || card) {
+    const { sourceFromPrevious: chains, ...pick } = p.schedule || {};
+    setPendingSchedule(p.schedule ? pick : null);
+    // An after-run card that does not chain keeps its own source branch: a new pick defaults to the run before it.
+    if (pick.after && !chains) {
+      if (state.runTarget === 'workspace' && el.wsSourcePrevious) el.wsSourcePrevious.dataset.off = '1';
+      else if (p.sourceBranch && el.sourceBranch) setSelectValueAdding(el.sourceBranch, p.sourceBranch);
+      syncPreviousBranchEverywhere();
+    }
+  }
+  const reqs = Array.isArray(p.requirements) ? p.requirements.filter((r) => r && Number.isInteger(r.seq)) : [];
+  if (reqs.length && flagOn('requirements')) {
+    newRunAttachStore.replace({ items: reqs.map((r) => ({ seq: r.seq })), scope: newRunAttachStore.get().scope });
+    restoreNewRunAttach();   // the server names each one (and its state) in place of the bare seq
+  }
 }
 
 // ---- Run presets (#712, docs/run-presets.md) --------------------------------
@@ -45456,7 +43976,10 @@ async function applyRerun(r, visit) {
   const held = { runId: r.runId, label: r.label, setup: structuredClone(r.setup || {}), unrecorded: !r.setup, broken: [...r.broken], modified: false, applying: true };
   state.rerun = held;
   try {
-    if (r.setup) await applySetupToForm(held.setup);
+    // A chat card's models (05-6) are a hold with no run id over a form its prefill already filled: the setup names only
+    // the models, so laying it over the form would reset the card's engine, workflow, guardrails and PR choice.
+    if (r.setup && r.runId) await applySetupToForm(held.setup);
+    else if (r.setup) await renderWorkflowConfig(state.workflowId);
   } finally {
     held.applying = false;
   }
@@ -45965,8 +44488,8 @@ const bootTarget = storedTarget === 'workspace' || storedTarget === 'none' ? sto
 if (bootTarget !== 'project') setRunTarget(bootTarget);
 else if (!storedTarget) bootProjects.then(() => { if (state.projectsLoaded && !state.projects.length && !localStorage.getItem(LAST_TARGET_KEY)) setRunTarget('none', { persist: false }); });
 // worca Chat P2 (CONTRACT §2/§4): the chat's action cards, registered before the chat mounts, and the ONE Ship it opener
-// — the pull-request card's button (P1's card ctx calls chatDeps.openShipIt with the card's ask link), run cards and the
-// run panel (no link). chatDeps is P1's top-level const; openShipItFor is a hoisted function declaration.
+// — the pull-request card's button (P1's card ctx calls chatDeps.openShipIt with the card's ask link) and run cards (no
+// link). chatDeps is P1's top-level const; openShipItFor is a hoisted function declaration.
 registerChatActionCards();
 chatDeps.openShipIt = openShipItFor;
 // Projects, any way P4: the scope menu's "Add project…" — P2: the dialog opens on New, and the project it adds becomes
@@ -45979,6 +44502,9 @@ function scopeChatTo(project) {
 registerScopeSwitchCard();
 registerEnvironmentCard();   // the environment card: a project's spec, build or sandbox settings (docs/environment-spec.md)
 registerQuestionCard();   // freeform chat D5: the ask_question card (Open in worca parity)
+// Plan 06 (C8): a run's question as its own card, drawn and answered by the run page's own renderers through the chat
+// run card's controls (v3 Δ6: chatRunControls.answer is the chat's delegate; a .qpanel's buttons send nothing alone).
+registerRunQuestionCard({ controls: { paintQuestion: chatPaintQuestion, releaseQuestion: chatReleaseQuestion, answer: (ref, id, payload) => chatRunControls.answer(ref, id, payload) } });
 // A chat's design cards (rounds, design questions, sound): drawn by the design open beside the chat (designChatHost).
 const designChatCards = registerDesignChatCards({ doc: document, studio: () => designStudio?.studio || null, enabled: () => flagOn('design') });
 // The chat files card (show_files) and its built-in file renderers, registered before the chat mounts too.
@@ -45998,20 +44524,18 @@ const chatHomeTimers = {
 };
 const chatIntent = installIntentAddon({ onSend: () => { chatHome?.armFlip(); } });
 // The Design cards' format chip (chat/design-format.mjs): registered right after the intent chip, before the chat mounts.
-// A design send starts a design through the Design start path (startDesign), never a chat message.
+// A design send starts a design through library.mjs startDesign, never a chat message.
 const chatDesignFormat = installDesignFormatAddon({
   enabled: () => flagOn('design'),
   start: ({ kind, text, projectKey, files, fast, models, pictures, engine }) => startDesign({ doc: document, fetch: (...a) => fetch(...a), navigate: (h) => { location.hash = h; },
     kind, text, projectKey, files, ...(fast === undefined ? {} : { fast, models, pictures, engine }) }),
-  // The gear beside the armed chip: the design start's own (design/start-settings.mjs, one session state with it).
-  settings: (doc, { projectKey }) => createDesignStartSettings({ doc, win: window, fetch: (...a) => fetch(...a), projectKey }),
+  // The gear beside the model while a format is armed (the composer's end slot): Build fast, the models and Pictures
+  // (design/start-settings.mjs, one session state); its panel opens up, end-aligned.
+  settings: (doc, { projectKey }) => createDesignStartSettings({ doc, win: window, fetch: (...a) => fetch(...a), projectKey, mode: 'up-end' }),
 });
 // One chip at a time: a format clears the intent and the reverse; the hero names the format's verb.
 chatDesignFormat.onChange(() => { if (chatDesignFormat.current()) chatIntent.clear(); chatHome?.setDesignVerb(!!chatDesignFormat.current()); });
 chatIntent.onChange(() => { if (chatIntent.current()) chatDesignFormat.clear(); });
-const chatRole = installRolePicker({ intent: chatIntent });
-installGuideLine({ intent: chatIntent });
-const chatRoleRow = mountRoleSetting(document.getElementById('chatRoleHost'), chatRole, { doc: document });
 
 // ── Chat home (worca Chat P6) ──────────────────────────────────────────────────────────────────────────────
 // The hero, quick actions, Needs you / Running / Recent chats / Workflows and the promos, inside the Chat page's
@@ -46047,6 +44571,8 @@ function mountChatHome() {
       presets: chatHomePresets,
       usePreset: (id) => void usePresetOnNewRun(id),   // Settings › Presets' Use path (D14)
       pins: loadHomePins,
+      fetch: (...a) => fetch(...a),   // Your designs: the designs list (GET /api/design)
+      openDesign: designNavigate,     // a design tile opens its design's chat
     },
   });
 }
@@ -46145,8 +44671,8 @@ function chatHomeHistory() {
   };
   return chatHomeHistMemo;
 }
-/** Runs that finished in THIS tab and History does not list as done yet: History reloads only on the Runs page or
- *  the run panel (finishRun, pipelines-changed), so the run the user just watched finish on the home would be missing
+/** Runs that finished in THIS tab and History does not list as done yet: History reloads only on the Runs page
+ *  (finishRun, pipelines-changed), so the run the user just watched finish on the home would be missing
  *  from the Explain-a-diff picker until then. Newest first. */
 function chatHomeFinishedHere(hist) {
   const out = [];
@@ -46197,9 +44723,20 @@ function chatPrefill(text) {
 // Mounted HERE, above the boot route, so a boot on Chat (the default) opens it at once. Extension registrations
 // (registerChatCard / registerComposerAddon, worca Chat CONTRACT §2) must run above this line. The panel fetches
 // only when Chat first shows (or on a hello for an open chat).
+// A chat's widgets beside the conversation (docs/chat.md, "Widgets on screen").
+const chatWidgetsHost = createChatWidgets({
+  fetch: (...a) => fetch(...a), storage: localStorage, now: () => Date.now(), runStore: askRunStore,
+  controls: chatRunControls,     // a followed run's card (chat flow C12): Resume, Create PR, and whether a PR host exists
+  openFile: (run, path, list) => chatDeps.openArtifact({ pipelineId: run }, { relPath: path }, list),   // a run card's files (C8)
+  openRun: (ref) => chatDeps.openRun(ref),
+  openGroup: (id) => { askSide?.uncover?.(); location.hash = `#group/${encodeURIComponent(id)}`; },
+  openAttachment: (threadId, att) => chatDeps.openFiles({ threadId, index: 0,
+    items: [{ attId: att.id, name: att.name, bytes: att.bytes, kind: att.kind }] }),
+  notify: (o) => notify(o),
+});
 askPanel = createAskPanel({
   doc: document,
-  designChat: designChatHost,   // a design chat's dock and a new design's start (docs/design.md, "In the chat")
+  designChat: designChatHost,   // a design chat's dock (docs/design.md, "In the chat")
   win: window,
   fetch: (...args) => fetch(...args),
   // Shared terminal (#574): a click on a command card's folder shows its tab in the pane below (Ask's own commands never do).
@@ -46222,8 +44759,6 @@ askPanel = createAskPanel({
   // it opens at that list; every other sign-in opens at step 1 with the harness picked.
   // A model added there becomes the chat's pick on the way back.
   openAddModel: (engine) => { askSide?.uncover(); addModelOn(engine, { onAdded: (ids) => askPanel?.pickAddedModel(ids, engine) }); },
-  // The run card's model pickers read readiness (status words, broker locks) from the same cache as the resume menus.
-  engineRows: readyEngineRows,
   loadMarkdown: loadAskMarkdown,
   hljsLoader: diffHljsLoader,
   storage: localStorage,
@@ -46234,6 +44769,7 @@ askPanel = createAskPanel({
   createVoice: (hooks) => createVoiceController({ win: window, doc: document, fetch: (...args) => fetch(...args), ...hooks }),
   // worca Chat (CONTRACT §3): the mutable deps later plans swap, the address, the Chat row's dot.
   chatDeps,
+  chatWidgets: chatWidgetsHost,
   onRoute: chatRoute,
   onUnread: paintChatUnread,
   summariseCommands: () => chatSummariesPref,
@@ -46360,7 +44896,7 @@ else showView(VIEW_NAMES.includes(bootView) ? bootView : 'chat', VIEW_NAMES.incl
 refreshAllCounts();
 refreshBudget();
 startBudgetTick();
-void loadWhoami().then(worca.boot);
+void loadWhoami();
 void refreshVersionStatus();   // sidebar "Update available" marker (#841)
 // ...and again when the tab regains focus, so a tab left open for days still sees a new release. A GET
 // only: the server's cache decides whether npm is asked.
@@ -46401,7 +44937,8 @@ designKind = createDesignKind({ doc: document, studioFor: (tid) => (designStudio
   // A Design tab of another design brought forward makes it the chat's active design (the ask panel's focus chain).
   onFocus: (tid, id) => (askPanel ? askPanel.focusDesign(tid, id) : Promise.resolve({ ok: false, code: 'NOT_HERE' })) });
 toolKinds.register(designKind);
-toolKinds.register(createRunKind({ frame: () => crpEls()?.aside || null, onShown: crpTabShown, onLeft: crpTabLeft }));   // a run opened in a chat
+// Test hook: the kinds the tool panel offers (C14: no run kind).
+if (typeof window !== 'undefined') window.__np = Object.assign(window.__np || {}, { toolKinds: () => toolKinds.list().map((k) => k.kind) });
 toolKinds.register(createFilesKind({ doc: document, fetch: (...args) => fetch(...args),
   previewDeps: () => ({ ...artifactViewerDeps(), hljsLoader: diffHljsLoader }) }));
 // Changes is turned off (see the import above): not registered, so no icon, + row, shortcut or tab.
@@ -46430,7 +44967,7 @@ const overviewDeps = {
   openService: (s) => openServiceInBrowser(s),
   showSession: (id) => toolPanel?.showSession(id),
   go: (hash) => { window.location.hash = hash; },
-  openRun: (ref, opts) => chatDeps.openRunPanel(ref, opts),   // a chat's run row: the run cards' opener (the chat's Run tab)
+  openRun: (ref, opts) => chatDeps.openRun(ref, opts),   // a chat's run row: the run cards' opener (the Runs page, C14)
   openInPanel: (o) => chatDeps.openInPanel(o),
   openFiles: (o) => chatDeps.openFiles(o),
   openOutFile: (threadId, path) => openChatFile({ threadId, path, root: 'out' }),

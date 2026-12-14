@@ -47,23 +47,24 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 | `ui/public/chat/ask-worca.css` | 4 |
 | `ui/public/chat/auto-proposal.css` | 52 |
 | `ui/public/chat/card-nesting.css` | 5 |
-| `ui/public/chat/chat-action.css` | 109 |
+| `ui/public/chat/chat-action.css` | 111 |
 | `ui/public/chat/chat-moments.css` | 46 |
 | `ui/public/chat/chat-artifacts.css` | 135 |
 | `ui/public/chat/chat-connectivity.css` | 9 |
 | `ui/public/chat/chat-home.css` | 126 |
 | `ui/public/chat/chat-pinpoint.css` | 160 |
-| `ui/public/chat/chat-run-card.css` | 166 |
-| `ui/public/chat/chat-run-panel.css` | 92 |
+| `ui/public/chat/chat-run-card.css` | 73 |
+| `ui/public/chat/chat-run-cards.css` | 94 |
 | `ui/public/chat/chat-scope.css` | 41 |
 | `ui/public/chat/chat-shell.css` | 149 |
+| `ui/public/chat/chat-widgets.css` | 86 |
 | `ui/public/chat/chat.html` | 3 |
 | `ui/public/chat/group-dialog.css` | 6 |
 | `ui/public/chat/metrics-card.css` | 58 |
 | `ui/public/chat/ref-chips.css` | 17 |
-| `ui/public/chat/run-card-sections.css` | 9 |
-| `ui/public/chat/run-progress.css` | 173 |
+| `ui/public/chat/run-progress.css` | 124 |
 | `ui/public/chat/run-proposal.css` | 127 |
+| `ui/public/chat/run-proposal-card.css` | 49 |
 | `ui/public/chat/workflow-card.css` | 253 |
 | `ui/routes/chat/ask.mjs` | 270 |
 | `ui/routes/chat/groups.mjs` | 136 |
@@ -72,6 +73,7 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 | `ui/routes/chat/thread-cards.mjs` | 794 |
 | `ui/routes/chat/thread-turns.mjs` | 363 |
 | `ui/routes/chat/threads.mjs` | 384 |
+| `ui/routes/chat/widgets.mjs` | 58 |
 
 ## new-run
 
@@ -90,9 +92,11 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 
 | File | Lines |
 |---|---|
+| `ui/public/ask/ask-cards.css` | 69 |
 | `ui/public/runs/agent-pills.css` | 58 |
 | `ui/public/runs/ask-forms.css` | 244 |
 | `ui/public/runs/cost-pause.css` | 23 |
+| `ui/public/runs/group-host.css` | 10 |
 | `ui/public/runs/group-page.css` | 118 |
 | `ui/public/runs/header-badges.css` | 19 |
 | `ui/public/runs/live-log.css` | 31 |
@@ -101,7 +105,9 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 | `ui/public/runs/reduced-motion.css` | 5 |
 | `ui/public/runs/report-modal.css` | 55 |
 | `ui/public/runs/report.html` | 56 |
+| `ui/public/runs/run-bar-controls.css` | 20 |
 | `ui/public/runs/run-detail.css` | 79 |
+| `ui/public/runs/run-facts.css` | 21 |
 | `ui/public/runs/run-flow-decor.css` | 35 |
 | `ui/public/runs/run-graph.css` | 112 |
 | `ui/public/runs/run-page-gate.css` | 60 |
@@ -129,6 +135,8 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 | `ui/routes/runs/publish.mjs` | 117 |
 | `ui/routes/runs/report.mjs` | 95 |
 | `ui/routes/runs/run-groups.mjs` | 185 |
+| `ui/routes/runs/run-sequences.mjs` | 77 |
+| `ui/routes/runs/run-tasks.mjs` | 21 |
 | `ui/routes/runs/runs.mjs` | 403 |
 
 ## history
@@ -144,6 +152,7 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 | `ui/public/history/history-detail-meta.css` | 162 |
 | `ui/public/history/history-detail-overview.css` | 54 |
 | `ui/public/history/history-detail-pr.css` | 200 |
+| `ui/public/history/release-row.css` | 10 |
 | `ui/public/history/shipit.html` | 128 |
 | `ui/routes/history/branches-and-push.mjs` | 121 |
 | `ui/routes/history/history.mjs` | 207 |
@@ -174,7 +183,7 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 |---|---|
 | `ui/public/artifacts/markdown-body.css` | 13 |
 | `ui/public/artifacts/office-lite.css` | 35 |
-| `ui/public/artifacts/per-step.css` | 66 |
+| `ui/public/artifacts/per-step.css` | 26 |
 | `ui/public/artifacts/saved-markdown-viewer.html` | 18 |
 | `ui/public/artifacts/saved-markdown.css` | 20 |
 
@@ -343,10 +352,23 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 
 | File | Lines |
 |---|---|
+| `src/core/after-options.mjs` | 119 |
+| `src/core/schedule-chains.mjs` | 68 |
+| `src/core/schedule-history.mjs` | 160 |
+| `tools/verify-schedule-dialog-cdp.mjs` | 664 |
 | `ui/public/scheduled-runs/run-rows.css` | 28 |
-| `ui/public/scheduled-runs/scheduled-runs.css` | 150 |
-| `ui/public/scheduled-runs/schedules.html` | 26 |
-| `ui/routes/scheduled-runs/schedules.mjs` | 271 |
+| `ui/public/scheduled-runs/schedule-calendar.mjs` | 108 |
+| `ui/public/scheduled-runs/schedule-dialog-words.mjs` | 193 |
+| `ui/public/scheduled-runs/schedule-dialog.css` | 88 |
+| `ui/public/scheduled-runs/schedule-dialog.mjs` | 625 |
+| `ui/public/scheduled-runs/schedule-links.mjs` | 34 |
+| `ui/public/scheduled-runs/schedule-model.mjs` | 544 |
+| `ui/public/scheduled-runs/schedule-words.mjs` | 307 |
+| `ui/public/scheduled-runs/scheduled-runs.css` | 89 |
+| `ui/public/scheduled-runs/schedules-page.css` | 156 |
+| `ui/public/scheduled-runs/schedules.html` | 24 |
+| `ui/routes/scheduled-runs/schedule-page.mjs` | 88 |
+| `ui/routes/scheduled-runs/schedules.mjs` | 280 |
 
 ## ui-levels ([ui-levels.md](ui-levels.md))
 
@@ -368,16 +390,6 @@ and pinned routes). See [split-by-feature.md](split-by-feature.md).
 |---|---|
 | `ui/public/requirements/requirements.css` | 829 |
 | `ui/public/requirements/requirements.html` | 10 |
-
-## shape ([shape-it-first.md](shape-it-first.md))
-
-| File | Lines |
-|---|---|
-| `ui/public/shape/feature.html` | 2 |
-| `ui/public/shape/shape-it.css` | 441 |
-| `ui/routes/shape/features.mjs` | 143 |
-| `ui/routes/shape/note-answers.mjs` | 41 |
-| `ui/routes/shape/note-fix-runs.mjs` | 50 |
 
 ## mcp-servers ([mcp-servers.md](mcp-servers.md))
 

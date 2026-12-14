@@ -5,6 +5,7 @@ import { useTempHome } from './helpers/temp-home.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { recordArtifact } from '../src/core/artifacts.mjs';
 import { getDb } from '../src/core/db.mjs';
+import { addV60Shaper } from './helpers/upgrade-snapshot.mjs';
 
 useTempHome(after);
 
@@ -42,15 +43,39 @@ test('recordArtifact re-attributes a rewritten file to the latest writer', async
   assert.equal(rows[0].created_at, first, 'created_at is first-seen and never moves');
 });
 
-// Shaper slice 16: the one owner of the audit record's size cap, asked before a writer hands over a record.
-test('R-qa-11: metaFits is true for a 4096-character record, false for 4097, and true for no record', async () => {
-  const { metaFits } = await import('../src/core/artifacts.mjs');
-  assert.equal(typeof metaFits, 'function', 'artifacts.mjs exports metaFits');
-  const sized = (n) => ({ facts: 'x'.repeat(n - JSON.stringify({ facts: '' }).length) });
-  assert.equal(JSON.stringify(sized(4096)).length, 4096);
-  assert.deepEqual([metaFits(sized(4096)), metaFits(sized(4097))], [true, false]);
-  // What is stored as NULL has no size to exceed.
-  for (const meta of [null, undefined, 'x'.repeat(5000), 7, ['x'.repeat(5000)]]) assert.equal(metaFits(meta), true, typeof meta);
+// Plan 08 (08-11): a run record no longer carries the old Shaper's parts. An audit row's `meta` is never written
+// (whatever a caller passes), and the run's `shapeStats` / `runSize` neither reach their columns nor come back.
+// 08-12a: a fresh home no longer has those columns; an older home keeps them, unread.
+const columnsOf = (table) => getDb().prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+
+test('an audit row stores no meta: a meta option is ignored, the line and actor are written', async () => {
+  assert.equal(columnsOf('pipeline_events').includes('meta'), false, 'a fresh home has no meta column (08-12a)');
+  const mod = await import('../src/core/artifacts.mjs');
+  assert.equal('metaFits' in mod, false, 'the size cap of the record is gone');
+  const { id, dir } = await seedPipeline(process.cwd(), { title: 'M', status: 'done' });
+  const meta = { v: 1, kind: 'decision', by: 'you', source: 'stop', facts: { option: 'another' } };
+  await mod.appendAudit(dir, 'Gate **another** by ann.', { actor: 'ann', meta });
+  mod.appendAuditById(id, 'Stopped to ask.', { meta });
+  const rows = getDb().prepare('SELECT text, actor FROM pipeline_events WHERE pipeline_id = ? ORDER BY id').all(id);
+  assert.deepEqual(rows.map((r) => ({ ...r })), [
+    { text: 'Gate **another** by ann.', actor: 'ann' },
+    { text: 'Stopped to ask.', actor: null },
+  ]);
+});
+
+test('writeState writes no shape_stats or run_size, and rowToState reads no shapeStats', async () => {
+  const { readPipelineStateById } = await import('../src/core/artifacts.mjs');
+  assert.deepEqual(columnsOf('pipelines').filter((c) => c === 'shape_stats' || c === 'run_size'), [], 'a fresh home has neither column (08-12a)');
+  addV60Shaper(getDb());                     // an older home: the columns are there
+  const { id } = await seedPipeline(process.cwd(), { title: 'S', status: 'done',
+    shapeStats: { questions: { asked: 2, skipped: 0 } }, runSize: 'M' });
+  const row = getDb().prepare('SELECT shape_stats, run_size FROM pipelines WHERE id = ?').get(id);
+  assert.deepEqual({ ...row }, { shape_stats: null, run_size: null });
+  // A row an older build wrote keeps its column; nothing reads it back into the run's state.
+  getDb().prepare('UPDATE pipelines SET shape_stats = ?, run_size = ? WHERE id = ?').run('{"questions":{"asked":1}}', 'S', id);
+  const st = readPipelineStateById(id);
+  assert.equal('shapeStats' in st, false);
+  assert.equal('runSize' in st, false);
 });
 
 test('recordArtifact without attribution never erases the attribution already there', async () => {

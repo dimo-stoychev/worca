@@ -21,6 +21,7 @@ import { normalizingOnEvent } from './engines/claude-events.mjs';
 import { resolveModelEnv } from './config.mjs';
 import { normalizeMeta } from './agent-registry.mjs';
 import { validateMetaV2 } from '../shared/graph/agent-meta.mjs';
+import { coerceDraftIcon } from '../shared/graph/agent-icon.mjs';
 
 const SYSTEM_PROMPT =
   'You are an expert at writing agent system prompts and machine-readable agent metadata ' +
@@ -102,7 +103,9 @@ class AgentGen extends EventEmitter {
       this._setPhase('finalize', 'validating the draft…');
       // Authoritative read-back (the off-pipeline generator pattern).
       const markdown = metaOnly ? this.userMarkdown : await readFile(this.mdPath, 'utf8');
-      const rawMeta = JSON.parse(await readFile(this.metaPath, 'utf8'));
+      // The model's icon is coerced, never refused (nobody picked it): bare path data or an
+      // <svg> wrapper becomes a clean fragment or no icon, and an image is never its to author.
+      const rawMeta = coerceDraftIcon(JSON.parse(await readFile(this.metaPath, 'utf8')));
       if (!Number.isFinite(Number(rawMeta?.order))) rawMeta.order = 99;
       // The SAME gate the store applies on save: a draft that breaks a port rule
       // must fail here, naming every rule, instead of 400-ing after the user has
@@ -190,8 +193,9 @@ class AgentGen extends EventEmitter {
       'engine synthesizes an await gate on every agent node; never declare it.\n' +
       'Runner obligations: "verifier" MUST declare "verdict": { "filename": "<basename>" }; ' +
       '"clarifier" MUST declare at least one json output; "producer" just writes its outputs.\n' +
-      'Optional agent fields: "color" (green|peach|red|blue|violet|amber), "icon" (inline SVG ' +
-      'path), "sideEffect": "code", "scope": "project"|"workspace-only", "domain", "order", ' +
+      'Optional agent fields: "color" (green|peach|red|blue|violet|amber), "icon" (an inline SVG ' +
+      'fragment of <path>/<circle>/<line>… elements in a 24x24 viewBox, no <svg> wrapper, no colours, ' +
+      'no class/style), "sideEffect": "code", "scope": "project"|"workspace-only", "domain", "order", ' +
       '"fanOut", "asksQuestions"/"questionsLocked"/"questionsDefault", "requiresSkills": [..], ' +
       '"promptHints", "wantsRequest", "workspaceFanOut", "workspaceStrategy": ' +
       '"explore"|"task"|"review", "workspaceVariantOf": "<agentKey>" (requires scope ' +

@@ -703,3 +703,22 @@ test('e2e run events: a failing started comment warns, never fails the run, and 
   assert.doesNotMatch(warn.text, /Report result/, 'the retry button cannot re-post a start');
   assert.deepEqual(calls.map((c) => c.status), ['completed']);
 });
+
+test('a run whose branch was dropped as unchanged (07-3 C14): no report names the gone branch', async () => {
+  const calls = [];
+  setMockSourceResponses({ reportResult: (args) => { calls.push(args); return { ok: true }; } });
+  const p = await seedDonePluginPipeline();
+  const setBranch = (b) => getDb().prepare('UPDATE pipelines SET branch = ? WHERE id = ?').run(JSON.stringify(b), p.id);
+  // Control: the same row with its branch kept names it, so the assertions below can see a leak.
+  setBranch({ source: 'dev', feature: 'fix/login', branchKept: true });
+  assert.deepEqual(await retryWriteback(p.id), { ok: true });
+  assert.ok(calls.at(-1).summary.includes('- Branch: `fix/login`'), 'a kept branch is reported');
+
+  setBranch({ source: 'dev', feature: 'fix/login', branchKept: false, branchDeleted: { reason: 'unchanged', at: '2026-12-04T00:00:00Z' } });
+  assert.deepEqual(await retryWriteback(p.id), { ok: true });
+  assert.deepEqual(await reportRunEvent(p.id, 'pr-opened', { prUrl: 'https://x.test/pull/7', draft: false }), { ok: true });
+  for (const c of calls.slice(-2)) {
+    assert.doesNotMatch(c.summary, /fix\/login/, `${c.status}: no text names the dropped branch`);
+    assert.doesNotMatch(JSON.stringify(c.links), /fix\/login/, `${c.status}: no link names it`);
+  }
+});

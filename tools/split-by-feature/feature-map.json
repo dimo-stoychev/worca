@@ -63,6 +63,7 @@
         "artifact": "artifacts",
         "artifacts": "artifacts",
         "telemetry": "artifacts",
+        "tasks": "run-tasks",
         "ask-files": "artifacts",
         "artifact-raw": "artifacts",
         "live-diff": "artifacts",
@@ -76,6 +77,7 @@
         "rename": "labels-and-tags",
         "tag-dimensions": "labels-and-tags",
         "run-groups": "run-groups",
+        "run-sequences": "run-sequences",
         "combine": "run-groups",
         "ship": "run-groups",
         "members": "run-groups",
@@ -136,10 +138,6 @@
         "models": "config",
         "exec-envs": "exec-env",
         "exec-env": "exec-env"
-      },
-      "shape": {
-        "pipelines": "features",
-        "plans": "features"
       },
       "new-run": {
         "source-bindings": "sources",
@@ -935,7 +933,7 @@
       {
         "section": "^Design$",
         "selectors": [
-          ":is(.ask-card,.chat-rc,.shape-feature)"
+          ":is(.ask-card,.chat-rc)"
         ],
         "feature": "chat",
         "name": "card-nesting"
@@ -1067,6 +1065,7 @@
         "/api/resume",
         "/api/drain",
         "/api/run-groups",
+        "/api/run-sequences",
         "/api/run-links",
         "/api/chains",
         "/api/pipelines",
@@ -1378,17 +1377,6 @@
       "html": []
     },
     {
-      "name": "worca-levels",
-      "doc": "docs/worca-levels.md",
-      "routes": [],
-      "css": [
-        "^Worca level"
-      ],
-      "html": [
-        "<!-- ===== VIEW: PROFILE"
-      ]
-    },
-    {
       "name": "ui-levels",
       "doc": "docs/ui-levels.md",
       "routes": [],
@@ -1415,19 +1403,6 @@
       "css": [],
       "html": [
         "<!-- ===== VIEW: REQUIREMENTS"
-      ]
-    },
-    {
-      "name": "shape",
-      "doc": "docs/shape-it-first.md",
-      "routes": [
-        "/api/shape"
-      ],
-      "css": [
-        "^Shape it first"
-      ],
-      "html": [
-        "<!-- ===== VIEW: FEATURE"
       ]
     },
     {

@@ -25,8 +25,8 @@ import { claimRunDir, claimRunExtras, shareFailureReason } from './agent-pool.mj
 import { branchExists, diffShortstat, anyPrHost, commitsAhead, withRefSnapshot } from './git-info.mjs';
 import { readPrStatusFor } from './pr-status-read.mjs';
 import { getDb, tx } from './db.mjs';
-import { cleanOutcome } from './shape/rounds.mjs';
-import { rollupMemberPrs, workspaceMembers, changedFileCount } from './workspace-prs.mjs';
+import { cleanOutcome } from './run-rounds.mjs';
+import { rollupMemberPrs, workspaceMembers, changedFileCount, liveFeature } from './workspace-prs.mjs';
 import { RUN_LOG_FILE } from './run-log.mjs';
 import { readRunLedger } from './metrics/ledger.mjs';
 import { readPolicyState } from './policy/state.mjs';
@@ -38,7 +38,8 @@ import { insertRunTags, readRunTags, readTagsFor } from './run-tags-store.mjs';
 import { insertRunLabels, readLabelsFor, readRunLabels } from './run-labels-store.mjs';
 import { workInBase } from './in-base.mjs';
 import { readNightDecisions } from './night/store.mjs';
-import { planVersionOf } from '../shared/shape/run-facts.mjs';
+import { planVersionOf } from '../shared/plan-version.mjs';
+import { parsePlanRef, planCopyName } from '../shared/plan-input.mjs';
 
 // ── DB row <-> state object mapping (Phase 3) ──────────────────────────────────
 // JSON columns are TEXT; (de)serialize at THIS boundary only. Reads are fail-safe:
@@ -1212,6 +1213,8 @@ export async function readPromptFile(projectDir, promptFile) {
  * @param {string|null} [opts.runSetup] JSON of the run's setup (pipelines.run_setup, v62); never on the state object
  * @param {object|null} [opts.prAuto] the run's PR-when-done decision (pipelines.pr_auto, v86); same rule as runSetup
  * @param {string|null} [opts.rerunOf] the id of the run this one was copied from (pipelines.rerun_of); same rule as runSetup
+ * @param {object|null} [opts.planRef] the plan the run was given (pipelines.plan_ref, plan 03 C4: PlanRef); its copy, the
+ *   extra named planCopyName(planRef.sha256), is indexed as kind `plan` in place of `extra`
  * @param {string[]} [opts.extras]    paths to extra files copied into dir/extras
  * @param {string} [opts.title]       human title (defaults to derived text)
  * @param {string} [opts.workspaceKey]   opt-in: route to the workspace store
@@ -1219,13 +1222,13 @@ export async function readPromptFile(projectDir, promptFile) {
  * @param {string} [opts.workspaceName]
  * @param {string} [opts.workspaceDescription]  frozen verbatim (no cap)
  * @param {Array<{projectKey,projectDir,projectName}>} [opts.projects]  sorted members
- * @returns {Promise<{id:string, dir:string, promptText:string}>}
+ * @returns {Promise<{id:string, dir:string, promptText:string, planRef:object|null}>}
  */
 export async function createPipeline(projectDir, opts = {}) {
   const {
     prompt, promptFile, extras = [], title, isTest = false,
     promptText: precomputedPromptText = null, sourceType = null, sourceMeta = null,
-    guardrailsId = null, startedBy = null, startedBySource = null, prWatchRunId = null, tags = [], labels = [], runSetup = null, prAuto = null, rerunOf = null,
+    guardrailsId = null, startedBy = null, startedBySource = null, prWatchRunId = null, tags = [], labels = [], runSetup = null, prAuto = null, rerunOf = null, planRef = null,
     workspaceKey = null, workspaceId = null, workspaceName = null,
     workspaceDescription = '', projects = null,
   } = opts;
@@ -1379,16 +1382,18 @@ export async function createPipeline(projectDir, opts = {}) {
   // no more state.json on disk. writeState also seeds the dir->id cache
   // (rememberDir) so appendAudit resolves this run without any call-site change
   // (A4). recordArtifact runs AFTER the row exists (FK -> pipelines).
-  await writeState(dir, state, { prWatchRunId, runSetup, prAuto, isTest, rerunOf, extrasNames: [...new Set(copiedExtras.map((rel) => basename(rel)))] });   // two sources with one name share one file
+  await writeState(dir, state, { prWatchRunId, runSetup, prAuto, isTest, rerunOf, planRef, extrasNames: [...new Set(copiedExtras.map((rel) => basename(rel)))] });   // two sources with one name share one file
   // Run tags (#718): written once, after the row exists (FK) and after writeState's tx has
   // committed (tx cannot nest). writeState updates never touch them.
   insertRunTags(id, tags);
   insertRunLabels(id, labels);   // s2: an inherited run's labels, written once like its tags
   recordArtifact(id, 'prompt', 'prompt.md');
   if (workspaceKey) recordArtifact(id, 'workspace-description', 'workspace-description.md');
-  for (const rel of copiedExtras) recordArtifact(id, 'extra', rel);
+  // Plan 03 (C4): the plan's copy is one of the run's attached files, indexed once, as `plan`.
+  const planCopy = planRef ? join('extras', planCopyName(planRef.sha256)) : null;
+  for (const rel of copiedExtras) recordArtifact(id, rel === planCopy ? 'plan' : 'extra', rel);
 
-  return { id, dir, promptText };
+  return { id, dir, promptText, planRef: planRef || null };
 }
 
 function firstMeaningfulLine(text) {
@@ -1411,11 +1416,11 @@ function firstMeaningfulLine(text) {
  * ~20 orchestrator call sites need no edit (A4).
  * @param {string} pipelineDir
  * @param {string} markdownLine
- * @param {{actor?: string|null, meta?: object|null}} [opts] who acted, and the feature log's record (Shaper D7)
+ * @param {{actor?: string|null}} [opts] who acted
  * @returns {Promise<void>}
  */
-export async function appendAudit(pipelineDir, markdownLine, { actor = null, meta = null } = {}) {
-  appendAuditById(resolvePipelineId(pipelineDir), markdownLine, { actor, meta });
+export async function appendAudit(pipelineDir, markdownLine, { actor = null } = {}) {
+  appendAuditById(resolvePipelineId(pipelineDir), markdownLine, { actor });
 }
 
 /**
@@ -1423,21 +1428,15 @@ export async function appendAudit(pipelineDir, markdownLine, { actor = null, met
  * `actor` = who did it (identity.mjs; 'local' allowed), stored in its own column always;
  * the line's text names the person only when they are not 'local' (byActor), so the
  * History view and the markdown export read "Paused by ada@example.com." Best-effort.
- * `meta` (Shaper D7): a plain object stored as JSON in its own column (the feature log's record); over
- * META_MAX characters it is stored without its `facts`. Anything else stores NULL, the INSERT as before.
  */
-export function appendAuditById(id, markdownLine, { actor = null, meta = null } = {}) {
+export function appendAuditById(id, markdownLine, { actor = null } = {}) {
   if (!id) return;
   const ts = new Date().toISOString();
   const text = String(markdownLine ?? '').trim();
   const who = typeof actor === 'string' && actor ? actor.slice(0, 200) : null;
   try {
-    const record = metaJson(meta);
     tx(() => {
-      if (record) {
-        getDb().prepare('INSERT INTO pipeline_events (pipeline_id, ts, text, actor, meta) VALUES (?, ?, ?, ?, ?)')
-          .run(id, ts, text, who, record);
-      } else if (who) {
+      if (who) {
         getDb().prepare('INSERT INTO pipeline_events (pipeline_id, ts, text, actor) VALUES (?, ?, ?, ?)')
           .run(id, ts, text, who);
       } else {
@@ -1446,23 +1445,6 @@ export function appendAuditById(id, markdownLine, { actor = null, meta = null } 
       }
     });
   } catch { /* audit is best-effort; never break a run on a logging failure */ }
-}
-
-const META_MAX = 4096;
-/** The stored text of an audit row's `meta`: JSON of a plain object (without `facts` when over META_MAX), else null. */
-function metaJson(meta) {
-  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
-  const json = JSON.stringify(meta);
-  if (json.length <= META_MAX) return json;
-  const rest = { ...meta };
-  delete rest.facts;
-  return JSON.stringify(rest);
-}
-
-/** True when metaJson stores `meta` whole (its facts kept); what it stores as NULL has no size and fits. */
-export function metaFits(meta) {
-  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return true;
-  return JSON.stringify(meta).length <= META_MAX;
 }
 
 /** Resolve the 8-hex pipeline id for a run dir: cache hit, else parse the basename. */
@@ -1511,7 +1493,7 @@ function rememberDir(dir, id) { if (dir && id) _dirIdCache.set(resolve(dir), id)
  * @param {object} stateObj
  * @returns {Promise<object>}
  */
-export async function writeState(pipelineDir, stateObj, { prWatchRunId = null, runSetup = null, prAuto = null, isTest = false, rerunOf = null, extrasNames = null } = {}) {
+export async function writeState(pipelineDir, stateObj, { prWatchRunId = null, runSetup = null, prAuto = null, isTest = false, rerunOf = null, planRef = null, extrasNames = null } = {}) {
   const obj = { ...stateObj, updatedAt: new Date().toISOString() };
   const id = obj.id;
   if (!id) return obj; // pre-id state (constructor default): nothing to persist yet
@@ -1521,12 +1503,12 @@ export async function writeState(pipelineDir, stateObj, { prWatchRunId = null, r
       INSERT INTO pipelines (id, project_key, workspace_key, target, title, base_name,
         date_prefix, status, phase, cycle, started_at, updated_at, total_cost_usd,
         total_active_ms, prompt, branch, workspace_meta, stepper, tools, resume_point,
-        source_type, source_ref, guardrails_id, outcome, human_hours, started_by, started_by_source, shape_stats, run_size, run_setup, review_stats, pr_auto, rerun_of, extras_names, is_test,
+        source_type, source_ref, guardrails_id, outcome, human_hours, started_by, started_by_source, run_setup, review_stats, pr_auto, rerun_of, plan_ref, extras_names, is_test,
         elapsed_ms, elapsed_since, finished_at)
       VALUES (@id,@project_key,@workspace_key,@target,@title,@base_name,@date_prefix,
         @status,@phase,@cycle,@started_at,@updated_at,@total_cost_usd,@total_active_ms,
         @prompt,@branch,@workspace_meta,@stepper,@tools,@resume_point,
-        @source_type,@source_ref,@guardrails_id,@outcome,@human_hours,@started_by,@started_by_source,@shape_stats,@run_size,@run_setup,@review_stats,@pr_auto,@rerun_of,@extras_names,@is_test,
+        @source_type,@source_ref,@guardrails_id,@outcome,@human_hours,@started_by,@started_by_source,@run_setup,@review_stats,@pr_auto,@rerun_of,@plan_ref,@extras_names,@is_test,
         COALESCE(@elapsed_ms, 0),@elapsed_since,
         CASE WHEN @status = 'done' THEN @updated_at END)
       ON CONFLICT(id) DO UPDATE SET
@@ -1541,13 +1523,12 @@ export async function writeState(pipelineDir, stateObj, { prWatchRunId = null, r
         resume_point=excluded.resume_point,
         outcome=excluded.outcome,
         finished_at=CASE WHEN excluded.status='done' THEN COALESCE(pipelines.finished_at, excluded.updated_at) ELSE pipelines.finished_at END,
-        shape_stats=COALESCE(excluded.shape_stats, shape_stats),
         review_stats=COALESCE(excluded.review_stats, review_stats),
-        run_size=COALESCE(excluded.run_size, run_size),
         base_name=COALESCE(excluded.base_name, base_name),
         date_prefix=COALESCE(excluded.date_prefix, date_prefix)
     `).run({ ...toPipelineRow(obj), run_setup: typeof runSetup === 'string' ? runSetup : null, pr_auto: prAuto ? JSON.stringify(prAuto) : null,
       rerun_of: typeof rerunOf === 'string' ? rerunOf : null,
+      plan_ref: planRef ? JSON.stringify(planRef) : null,   // plan 03 C4: written once, like rerun_of
       extras_names: Array.isArray(extrasNames) ? JSON.stringify(extrasNames) : null, is_test: isTest ? 1 : null });
 
     // A Watch PR fix run (#619): ownership lands in the same transaction that creates the row.
@@ -1673,10 +1654,12 @@ export function persistPrState(pipelineId, pr) {
       try { wasDraft = !!(was?.pr_verdict && JSON.parse(was.pr_verdict).draft); } catch { /* unreadable: not a draft */ }
       changed = !was || was.pr_url !== pr.url || (was.pr_state ?? 'OPEN') !== (pr.state ?? 'OPEN')
         || (!!pr.verdict && !!pr.verdict.draft !== wasDraft);   // Draft to Ready changes the chip too
+      // pr_base names the base of the recorded PR: another PR (a new URL) starts without one.
       getDb().prepare(
-        `UPDATE pipelines SET pr_url = ?, pr_number = ?, pr_state = ?, pr_checked_at = ?,
+        `UPDATE pipelines SET pr_base = CASE WHEN pr_url = ? THEN pr_base ELSE NULL END,
+           pr_url = ?, pr_number = ?, pr_state = ?, pr_checked_at = ?,
            pr_verdict = COALESCE(?, pr_verdict) WHERE id = ?`,
-      ).run(pr.url, pr.number ?? null, pr.state ?? 'OPEN', new Date().toISOString(),
+      ).run(pr.url, pr.url, pr.number ?? null, pr.state ?? 'OPEN', new Date().toISOString(),
         pr.verdict ? JSON.stringify(pr.verdict) : null, pipelineId);   // the verdict is written when the lookup read one, kept otherwise
     });
     if (changed) tellPrRecorded(pipelineId, null);
@@ -1691,19 +1674,31 @@ export function persistPrState(pipelineId, pr) {
  * @param {string} pipelineId
  * The stored CI verdict (pr_verdict: draft / reviewDecision / mergeable / checks) is spread onto the PR, and `fixing`
  * says a Watch PR fix run is live on it right now (runs redesign §2.1a, D31).
- * @returns {{ url:string, number:(number|null), state:string, draft?, reviewDecision?, mergeable?, checks?, fixing? }|null}
+ * `base` is the branch the PR merges into, once it was read (pr_base; pr-base.mjs).
+ * @returns {{ url:string, number:(number|null), state:string, draft?, reviewDecision?, mergeable?, checks?, fixing?, base? }|null}
  */
 export function readPrState(pipelineId) {
   if (!pipelineId) return null;
   try {
-    const row = getDb().prepare('SELECT pr_url, pr_number, pr_state, pr_verdict FROM pipelines WHERE id = ?').get(pipelineId);
+    const row = getDb().prepare('SELECT pr_url, pr_number, pr_state, pr_verdict, pr_base FROM pipelines WHERE id = ?').get(pipelineId);
     if (!row || !row.pr_url) return null;
     let v = null;
     try { v = row.pr_verdict ? JSON.parse(row.pr_verdict) : null; } catch { v = null; }
-    // `fixing` only when true, so every caller's existing deepEqual on a PR with no verdict and no fix run holds.
+    // `fixing` and `base` only when set, so every caller's existing deepEqual on a PR with no verdict and no fix run holds.
     return { url: row.pr_url, number: row.pr_number ?? null, state: row.pr_state ?? 'OPEN', ...(v || {}),
+      ...(row.pr_base ? { base: row.pr_base } : {}),
       ...(watchActive(getWatch(row.pr_url)) ? { fixing: true } : {}) };
   } catch { return null; }
+}
+
+/** The base of a run's recorded PR, written once it was read from the host (pr-base.mjs). Only for the PR the row
+ *  still names. Never touches updated_at. @returns {boolean} written */
+export function persistPrBase(pipelineId, prUrl, base) {
+  if (!pipelineId || !prUrl || typeof base !== 'string' || !base) return false;
+  try {
+    return getDb().prepare('UPDATE pipelines SET pr_base = ? WHERE id = ? AND pr_url = ? AND pr_base IS NOT ?')
+      .run(base, pipelineId, prUrl, base).changes > 0;
+  } catch { return false; }
 }
 
 /**
@@ -2135,9 +2130,6 @@ function toPipelineRow(o) {
     guardrails_id: o.guardrailsId ?? null,
     started_by: o.startedBy ?? null,
     started_by_source: o.startedBySource ?? null,
-    // Shaper D28: a writer without them (an unshaped run, a pre-results persist) keeps the column (COALESCE)
-    shape_stats: o.shapeStats ? s(o.shapeStats) : null,
-    run_size: o.runSize ?? null,
     // #990 s6: the run's per-role review counts, never finding prose; a persist without rounds keeps the column (COALESCE)
     review_stats: (() => { const r = runReviewStats(o.roleReviews); return r ? s(r) : null; })(),
     // §5.9 outcome: the derived run-level v2 facts, so a rehydrated state matches
@@ -2600,7 +2592,10 @@ function wireRoundOf(m) {
 
 async function rowToHistoryEntry(row, repoDir = null, opts = {}) {
   const branchObj = j(row.branch, null);
-  const feature = branchObj?.feature ?? (typeof branchObj === 'string' ? branchObj : null);
+  // 07-3 C14: a single run that changed nothing keeps its feature name in the record, but its branch was dropped at
+  // teardown: the entry names no branch (as membersOfRow's branchOf), so nothing offers or diffs a branch that is gone.
+  const dropped = !!branchObj?.branchDeleted && row.target !== 'workspace';
+  const feature = dropped ? null : branchObj?.feature ?? (typeof branchObj === 'string' ? branchObj : null);
   const source = branchObj?.source ?? null;
   const results = opts.lite ? null : await readResultsJson(row.dir);
   const frozen = frozenDiffCounts(results);
@@ -2962,7 +2957,7 @@ export function prTargetsOfRun(pipelineId) {
     }
   }
   const branch = j(row.branch, null);
-  const head = branch?.feature ?? (typeof branch === 'string' ? branch : null);
+  const head = branch && typeof branch === 'object' ? liveFeature(branch) : (typeof branch === 'string' ? branch : null);   // 07-3 C14
   const projectDir = isWs ? readStoreMeta(row.workspace_key)?.projectPaths?.[0] : projectDirOfRow(row);
   return projectDir && head ? [{ projectDir, head, prUrl: row.pr_url || null }] : [];
 }
@@ -3112,6 +3107,12 @@ function stepRowToStep(r) {
  */
 export const bareWorkspaceKey = (row) => (row.workspace_key ? String(row.workspace_key).replace(/^workspaces\//, '') : null);
 
+/** Plan 03 C4: a run's PlanRef as its state shows it, with the source run (`resolveRerunOf`) when it came from one.
+ *  One shape for rowToState and the live harness. */
+export function planRefState(ref) {
+  return { ...ref, ...(ref.run ? { source: resolveRerunOf(ref.run) } : {}) };
+}
+
 /**
  * Rerun: the run a rerun was copied from, as the run page links it. `exists` is false for a deleted run (its row is
  * anonymised, so no title or key is given) and for an id with no row; an archived source still exists and opens.
@@ -3196,9 +3197,11 @@ function rowToState(row) {
   state.runEngine = runEngineOfRow(row);
   const runEngines = runEnginesOfRow(row);
   if (runEngines) state.runEngines = runEngines;
-  // Shaper D28: only a shaped run carries shapeStats (run_size is write-only: Statistics reads the column)
-  if (row.shape_stats) state.shapeStats = j(row.shape_stats, null);
   if (row.rerun_of) state.rerunOf = resolveRerunOf(row.rerun_of);   // one lookup, only for a rerun; a source never lists its reruns
+  if (row.plan_ref) {   // plan 03 C4: the plan the run was given; an unreadable value reads as none
+    const ref = parsePlanRef(row.plan_ref);
+    if (ref) state.planRef = planRefState(ref);
+  }
   const execEnv = execEnvOfRow(row);
   if (execEnv) state.execEnv = execEnv;
   const outcome = j(row.outcome, null);

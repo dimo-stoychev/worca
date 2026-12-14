@@ -4,7 +4,7 @@ import { notify, cardAlert } from './feedback.mjs';
 import { mountExecEnvPanel } from './exec-env-project-view.mjs';
 import { tagLevel } from './ui-level.mjs';
 import { ENGINE_NAMES } from '../../src/shared/engine-switch.mjs';
-import { PR_OPEN_LABELS, PR_SLICES_LABELS } from '../../src/shared/pr-auto.mjs';
+import { PR_OPEN_LABELS } from '../../src/shared/pr-auto.mjs';
 import { mountFixedBranchPicker } from './source-branch-picker.mjs';
 import { CHAT_SOURCE_BRANCH_ID, CHAT_SOURCE_BRANCH_FIXED_ID, CHAT_SOURCE_BRANCH_SETTING, CHAT_SOURCE_BRANCH_LABELS, CHAT_SOURCE_BRANCH_INFO, SOURCE_BRANCH_TEXT } from '../../src/shared/chat-source-branch.mjs';
 
@@ -17,8 +17,6 @@ const labelled = (labels) => Object.entries(labels).map(([value, label]) => ({ v
 const PR_FIELDS = [
   { id: 'pr.open', label: 'When a run finishes', kind: 'select', options: labelled(PR_OPEN_LABELS), format: (v) => PR_OPEN_LABELS[v] ?? null,
     hint: 'New runs of this project create this PR when they finish with work committed. A run can choose otherwise on the New run form.' },
-  { id: 'pr.slices', label: 'Shaper features', kind: 'select', options: labelled(PR_SLICES_LABELS), format: (v) => PR_SLICES_LABELS[v] ?? null,
-    hint: 'When Shaper plans a run in slices: a stacked PR per slice, or one PR when the feature is done.' },
   { id: 'watchNewPrs', label: 'Watch new pull requests', kind: 'select',
     options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }],
     toValue: (value) => value === 'on', fromValue: (value) => (value ? 'on' : 'off'), format: (value) => (value ? 'On' : 'Off'),
@@ -60,7 +58,7 @@ export function mountProjectSettings(host, { projectKey, projectDir, fetchFn = (
     execEnvPanel?.stop(); execEnvPanel = null;
     current = data; host.replaceChildren(); const field = (id) => ({ own: data.own[id], inherited: inheritedOf(data.layers[id]) }); const roles = data.roles || [];
     const models = makeCard(doc, 'models', 'Engine and models'); tagLevel(models.card, 'advanced'); const ids = ['run.engine']; for (const engine of ENGINE_NAMES) { for (const role of roles) ids.push(`models.${engine}.steps.${role.key}`); if (HELPER_ENGINES.includes(engine)) for (const job of JOBS) ids.push(utilityId(engine, job)); }
-    renderEngineSection(models.body, { level: 'project', roles, catalog, fields: Object.fromEntries(ids.map((id) => [id, field(id)])), jobs: { claude: JOBS, codex: JOBS, cursor: [], goose: [], opencode: [] }, status: models.msg, onTest, notes: { claude: 'Claude step models set here apply to the Default workflow; other workflows keep their own node picks.' } }); host.append(models.card);
+    renderEngineSection(models.body, { level: 'project', roles, catalog, fields: Object.fromEntries(ids.map((id) => [id, field(id)])), jobs: { claude: JOBS, codex: JOBS, cursor: [], gemini: [], goose: [], opencode: [] }, status: models.msg, onTest, notes: { claude: 'Claude step models set here apply to the Default workflow; other workflows keep their own node picks.' } }); host.append(models.card);
     for (const spec of PROJECT_CARDS) {
       const item = makeCard(doc, spec.key, spec.title); tagLevel(item.card, spec.minLevel);
       for (const row of spec.fields) {

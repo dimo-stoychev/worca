@@ -332,9 +332,9 @@
               <div id="securityStatusBody"><p class="hint">Checking…</p></div>
             </section>
 
-            <!-- Secret vault (docs/secrets.md, the secretVault flag): state, key store, counts by kind, last check and the
-                 actions, painted by settings/secret-vault-card.mjs. Hidden with the flag off (data-flag). -->
-            <section class="card settings-card" id="secret-vault-card" data-min-level="simple" data-flag="secretVault" hidden>
+            <!-- Secret vault (docs/secrets.md): state, key store, counts by kind, last check and the actions, painted by
+                 settings/secret-vault-card.mjs. -->
+            <section class="card settings-card" id="secret-vault-card" data-min-level="simple">
               <div class="card-head"><div class="label-row"><h2>Secret vault</h2>
                 <button type="button" class="info-tip" aria-label="About the secret vault">i<span class="tip-content hidden">
                   Encrypts the keys and tokens Worca saves, with a key the OS key store holds. It protects copies of Worca's files. It is not a sandbox: an agent that runs as you can still reach the key store.
@@ -669,7 +669,7 @@
               <div class="drows">
               <label class="field drow switch-drow" for="prAutoDescribe">
                 <span class="drow-label">Draft the PR description with AI automatically
-                  <button type="button" class="info-tip" aria-label="About drafting the PR description automatically">i<span class="tip-content hidden">Each time the Create PR dialog opens, Worca runs the PR description model to draft the description, as if you had pressed Generate. You can stop it, edit the draft or generate again.</span></button>
+                  <button type="button" class="info-tip" aria-label="About drafting the PR description automatically">i<span class="tip-content hidden">Each time the Create PR dialog opens, Worca runs the PR description model to draft the description, as if you had pressed Generate. You can stop it, edit the draft or generate again. A draft you have not edited is written again when you pick another target branch.</span></button>
                 </span>
                 <span class="drow-control"><input id="prAutoDescribe" data-setting="autoGeneratePrDescription" class="sw-input" type="checkbox" role="switch"><span class="switch" aria-hidden="true"></span></span>
               </label>
@@ -949,6 +949,7 @@
             <section class="card settings-card" id="ask-engine-card" data-min-level="simple">
               <div class="card-head"><div class="label-row"><h2>Engine &amp; models</h2></div></div>
               <div id="ask-engine-root" class="drows"></div>
+              <small class="hint">Cursor and Antigravity (AGY) are not offered in Chat: Cursor has no verified shell/file lockdown, and Antigravity cannot disable its built-in web search (<code>search_web</code>), <code>schedule</code>, or user MCP servers.</small>
               <!-- One Save per card, bottom right; the line beside it counts the unsaved changes (or says Saved.). -->
               <div class="add-project-actions engine-save-row" style="margin-top:14px"><small class="hint" id="askEngineMsg"></small><button type="button" id="askEngineSave" class="btn btn-primary btn-sm">Save</button></div>
             </section>
@@ -961,20 +962,6 @@
                 <span class="drow-label" id="chatLinksInPanelLabel">Open chat links in the panel</span>
                 <small class="hint drow-help">File paths and web links in the chat's answers open in a tab of the tool panel beside the chat. Off: web links open a new browser tab and file paths stay text.</small>
                 <span class="drow-control" id="chatLinksInPanelHost"></span>
-              </div>
-              </div>
-            </section>
-            <!-- Shaper ask screens: who is asking, one row as on the Worca root folder card: the label with its stage chip
-                 and info tip, and in the control the composer role picker's own menu (the button is painted by
-                 mountRoleSetting under the flag only; saves on pick). -->
-            <section class="card settings-card" id="chat-role-card" data-min-level="simple" data-flag="shaperSmallRuns">
-              <div class="drows">
-              <div class="field drow">
-                <div class="label-row drow-label">
-                  <label for="chatRolePick" data-flag-chip="shaperSmallRuns">Your role</label>
-                  <button type="button" class="info-tip" aria-label="About your role">i<span class="tip-content hidden">Who is asking in the Shaper. Worca words its questions for you.</span></button>
-                </div>
-                <span class="drow-control" id="chatRoleHost"></span>
               </div>
               </div>
             </section>
@@ -1020,6 +1007,12 @@
               <!-- Ask next-prompt suggestions (ghost text after each reply): rendered by chat-settings-view.mjs; saved with
                    this card's Save button. -->
               <div class="field drow drow-stack" id="ask-suggestions-host"></div>
+              <!-- Start runs without asking (chat flow C1): rendered by chat-settings-view.mjs; saved with this card's
+                   Save button. No flag: it shows wherever the card does. -->
+              <div class="field drow drow-stack" id="ask-run-start-host"></div>
+              <!-- Reply when a run asks or ends (plan 06 C16): rendered by chat-settings-view.mjs; saved with
+                   this card's Save button. -->
+              <div class="field drow drow-stack" id="ask-run-replies-host"></div>
               <!-- Ask web access (off by default): rendered by chat-settings-view.mjs; saved with this
                    card's Save button, and only when one of its fields was touched. -->
               <div class="field drow drow-stack" id="ask-web-host"></div>

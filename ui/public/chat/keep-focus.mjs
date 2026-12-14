@@ -1,5 +1,5 @@
-// ui/public/chat/keep-focus.mjs — Chat keeps the control the user is in (#958). Lifted from the live run card's S9
-// focus keeping (run-card.mjs kept/keptRestore) and the question card's copy (question.mjs keepFocus): ask-panel
+// ui/public/chat/keep-focus.mjs — Chat keeps the control the user is in (#958). Lifted from the old live run card's S9
+// focus keeping (its kept/keptRestore) and the question card's copy (question.mjs keepFocus): ask-panel
 // installs it ONCE on the transcript column, so every row and every card keeps its focused control across a repaint.
 
 /**

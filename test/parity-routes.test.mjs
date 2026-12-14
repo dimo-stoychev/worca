@@ -127,13 +127,3 @@ test('listRoutes: a server that throws at load is one short "failed to load" err
   });
 });
 
-// R-arch-6 (example): the parity route check passes with the new route listed in its class.
-test('route classes: the Story\'s write route is listed as a probe, with why a probe is safe', () => {
-  const key = 'POST /api/shape/pipelines/:pid/story';
-  const real = listRoutes({ kind: 'tree', root: new URL('..', import.meta.url).pathname }).map((r) => `${r.method} ${r.path}`);
-  assert.ok(real.includes(key), `${key} is a route of the server`);
-  assert.equal(ROUTE_CLASSES[key]?.class, 'probe');
-  assert.match(ROUTE_CLASSES[key].reason, /requireFlag\('shaperSmallRuns'\) answers 404/);
-  assert.match(ROUTE_CLASSES[key].reason, /STORY_NOT_OPEN/);
-});
-

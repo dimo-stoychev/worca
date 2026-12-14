@@ -302,6 +302,9 @@ test('smart naming on: a derived name that already exists gets the short run id;
   await withFlag(true, async () => {
     const repo = await freshRepo();
     const first = await branchOf(repo, { branch: { source: 'main' } });
+    // C14 (07-3): the first run stopped before it wrote anything, so its empty branch was dropped; make it exist again.
+    assert.ok(!branchList(repo).includes(first.feature));
+    spawnSync('git', ['-C', repo, 'branch', first.feature, 'main']);
     assert.ok(branchList(repo).includes(first.feature));
     const second = await branchOf(repo, { branch: { source: 'main' } });
     assert.notEqual(second.feature, first.feature);

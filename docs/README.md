@@ -7,7 +7,6 @@ Start with the [project README](../README.md) for what Worca is and a quick star
 - [Install](install.md): npm, requirements, the container image and a hosted setup; running the web UI ([which setup fits you](choose-a-setup.md))
 - [Getting started](getting-started.md): the welcome dialog, the Getting started checklist and its spotlight guides
 - [UI levels](ui-levels.md): Simple, Advanced and Expert: what each interface mode shows, and where every element sits
-- [Worca levels](worca-levels.md): the five levels that show how far into Worca you have got, how to reach each one and where to see yours
 - [CLI](cli.md): common commands, exit codes and the `/worca` skill for Claude Code
 - [Why Worca](why-worca.md): the eight differentiators, and the use cases each one unlocks
 - [Architecture](ARCHITECTURE.md): the whole stack in one picture, and how Auto picks a run's topology
@@ -21,8 +20,9 @@ Start with the [project README](../README.md) for what Worca is and a quick star
 - [Workflows, agents and scripts](workflows.md): the built-in agents, the workflow editor and composer chat, sharing, and the Presentation, Architecture (C4) and Promo video workflows
 - [Scripts](scripts.md): script cards that run your own program instead of an agent, the Library's Scripts tab, testing a script by itself
 - [Run presets](run-presets.md): a named New run setup you pick instead of filling the form
-- [Shaper](shape-it-first.md): plan a task with Worca before it builds, in Chat, and cut a large one into slices
+- [Shaper](workflows.md#shaper): a built-in workflow that turns a large task into plans and changes no code
 - [Scheduled runs](scheduled-runs.md): start a run later, once or on a repeat, from the web UI, the CLI or the API
+- [Run sequences](run-sequences.md): 2 to 20 runs for one project, each started on the branch of the one before
 - [Git event automations](git-automations.md): start a workflow when an issue is opened or a pull request is created, and Auto-handle (Labs)
 - [Sessions](sessions.md): run 2–4 consecutive agent steps in one session; off by default, the **One session** switch in Labs
 - [Design](design.md): describe a web page, document, presentation or video in a chat and agents build it in front of you (beta)

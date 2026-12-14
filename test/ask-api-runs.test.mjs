@@ -67,7 +67,10 @@ test('GET /api/ask/runs/:id: a live runId or pipeline id resolves through the ru
     for (const key of ['uuid-LIVE', id]) {
       const body = await (await fetch(`${base}/api/ask/runs/${key}`)).json();
       assert.equal(body.state.id, id);
-      assert.deepEqual(body.live, { runId: 'uuid-LIVE', status: 'running' }, `${key}: the live lineage, not the settled twin inserted first`);
+      // Chat flow C7: the entry's own facts ride along; this entry holds no orchestrator state, question or tool line.
+      assert.deepEqual(body.live, { runId: 'uuid-LIVE', status: 'running', activity: {}, asking: null, error: null, setupStage: null,
+        execEnvWaiting: null, lastAction: null, pauseReason: null, limitResetAt: null, elapsedMs: null, elapsedSince: null },
+      `${key}: the live lineage, not the settled twin inserted first`);
     }
   } finally { mod.runs.delete(entry.id); mod.runs.delete(stale.id); }
 });

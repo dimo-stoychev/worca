@@ -7,15 +7,15 @@ import { rm, readFile, writeFile } from 'node:fs/promises';
 import { readdirSync, statSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runMock, mockChecklistPrefixes, mockPlanMarkdown } from '../src/core/engines/mock.mjs';
-import { perspectivesBlock } from '../src/shared/shape/perspectives.mjs';
-import { extractChecklist } from '../src/shared/shape/checklist.mjs';
+import { extractChecklist } from '../src/shared/review/checklist.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
 const scratch = [];
 const tmp = async () => { const d = tmpDir('worca-mock-cl-'); scratch.push(d); return d; };
 after(async () => { for (const d of scratch) await rm(d, { recursive: true, force: true }); });
 
-const BLOCK = perspectivesBlock(['product', 'architect', 'qa']);
+// The checklist lines a Perspectives block asked for (its builder left with the old Shaper, plan 08 08-12a).
+const BLOCK = '## Perspectives\n\n- Architect: `R-arch-1`, `R-arch-2`, …\n- QA: `R-qa-1`, `R-qa-2`, …\n\n';
 const markers = (o) => Object.entries(o).map(([k, v]) => `${k}: ${v}`).join('\n');
 
 test('mockChecklistPrefixes reads the prefixes a Perspectives block asks for', () => {

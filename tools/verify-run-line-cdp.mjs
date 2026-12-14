@@ -89,7 +89,6 @@ const post = async (url, body) => {
 };
 // The Welcome dialog is aria-modal: up, it would hide the bar from the accessibility tree.
 await post('/api/onboarding', { welcomeSeen: true });
-await post('/api/worca-level/ack', { what: 'welcome' });
 
 // ---- the states: [name, the canvas sheet its shots answer, runLine's input]
 const act = (...ids) => ids.map((executionId) => ({ nodeId: executionId.split(':')[1], executionId }));

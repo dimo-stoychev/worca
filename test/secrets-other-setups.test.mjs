@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { vaultUnavailableHere, CONTAINER_TEXT, DOCTOR_CONTAINER_LINE } from '../src/core/secrets/place.mjs';
-import { secretVaultEnabled, vaultInUse, vaultNotAvailableHere } from '../src/core/secrets/flag.mjs';
+import { secretVaultEnabled, vaultInUse } from '../src/core/secrets/flag.mjs';
 import { secretsStatus, statusLines, doctorLine } from '../src/core/secrets/status.mjs';
 import { cmdSecrets } from '../src/cli/secrets.mjs';
 import { saveProxyLogin, proxyLoginLiteral, PROXY_LOGIN_FILE, saveProxyLoginHash } from '../src/core/proxy-credentials.mjs';
@@ -43,15 +43,13 @@ test('place: each container marker means "not available here"; a native install 
   assert.match(CONTAINER_TEXT, /credential broker/);
 });
 
-test('flag on in a container: the vault is not enabled, not in use, and says so', async () => {
+test('vault setting on in a container: the vault is not on, not in use', async () => {
   await vaultOn(() => withEnv({ WORCA_CONTAINER: '1' }, () => {
     assert.equal(secretVaultEnabled(), false);
     assert.equal(vaultInUse({ home: dir }), false);
-    assert.equal(vaultNotAvailableHere(), true);
   }));
   await vaultOn(() => {
     assert.equal(secretVaultEnabled(), true, 'native: on');
-    assert.equal(vaultNotAvailableHere(), false);
   });
 });
 
@@ -77,7 +75,7 @@ test('worca secrets in a container: status says so and points to the broker; the
   }
 });
 
-test('proxy login in a container: flag on, the login is saved plain and no vault entry is made', async () => {
+test('proxy login in a container: setting on, the login is saved plain and no vault entry is made', async () => {
   const home = mkdtempSync(join(dir, 'box-'));
   await vaultOn(async () => {
     await saveProxyLogin(LOGIN, { home, env: { WORCA_CONTAINER: '1' } });

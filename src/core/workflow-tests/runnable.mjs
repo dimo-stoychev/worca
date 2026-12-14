@@ -28,6 +28,13 @@ export function snapshotBeforeWrite(id, changes, opts) {
 /** The workflow as a run of it uses it (see runnableOf). */
 export async function readRunnableWorkflow(id, o) { return runnableOf(await readWorkflow(id), o); }
 
+/** readRunnableWorkflow for a check made before a run starts (chat flow C15): the template the run will use, or null when
+ *  there is none to run (no row, or a live version that is gone: NOT_FOUND). Never the draft row while a live version is
+ *  in use. */
+export async function readRunTemplate(id) {
+  try { return await readRunnableWorkflow(id); } catch (err) { if (err && err.code === 'NOT_FOUND') return null; throw err; }
+}
+
 /** readRunnableWorkflow over a template already read (readWorkflow / listWorkflows output). Synchronous.
  *  `use`: 'live' (default; the version in use when the workflowTests flag is on, else the row), 'draft' (the row),
  *  or n > 0 (that named version). Built-ins and plugin rows are never versioned. The result carries `versionNo`.

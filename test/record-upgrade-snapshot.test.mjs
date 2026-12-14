@@ -60,3 +60,12 @@ test('scrubSnapshot: no title, prompt, free text, path, branch or original id su
   const text = JSON.stringify(scrubSnapshot(RAW));
   for (const leak of ['Secret', 'secret', 'ACME', '/Users/x', 'realorg', '18-10-26-', 'proj-9f']) assert.ok(!text.includes(leak), leak);
 });
+
+test('scrubSnapshot: the old Shaper tables are read only when the database has them', () => {
+  const { shape_features: _f, shape_feature_slices: _s, ...rest } = RAW.tables;
+  const s = scrubSnapshot({ ...RAW, tables: rest });
+  assert.equal('shape_features' in s.tables, false);
+  assert.equal('shape_feature_slices' in s.tables, false);
+  assert.equal(s.tables.pipelines.length, 2);
+  assert.deepEqual(s.tables.schedules, []);
+});

@@ -14,6 +14,7 @@ import { applyModelChange, defaultModelDeps, validateModelChange } from '../src/
 import { createAskTools } from '../src/core/ask/tools.mjs';
 import { ASK_SYSTEM_RULES } from '../src/core/ask/prompt.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { copilotBlockHost } from '../src/shared/ghe-host.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
 const LLAMA = { provider: 'openai', api: 'openai-chat', model: 'qwen', baseUrl: 'http://127.0.0.1:8080/v1', capabilities: { maxPromptTokens: 65536, maxOutputTokens: 8192 } };
@@ -38,7 +39,7 @@ function fixture({ globals = [], plugins = [], policy = [], env = {}, providers 
       if (!Object.keys(next.env).length) delete next.env;
       return next;
     },
-    updateProvider: async (n, p, o) => { calls.push(['provider', n, p, o]); const next = { ...cfg(n) }; for (const [k, v] of Object.entries(p)) { if (v === null || v === '') delete next[k]; else next[k] = v; } return next; },
+    updateProvider: async (n, p, o) => { calls.push(['provider', n, p, o]); const next = { ...cfg(n) }; for (const [k, v] of Object.entries(p)) { if (v === null || v === '') delete next[k]; else next[k] = v; } if (n === 'copilot' && copilotBlockHost(next) !== copilotBlockHost(cfg(n))) delete next.githubToken; return next; },   // as the real setter: a host move signs out
     providerConfig: cfg, providerReadiness: ready, modelRefs: refs, envHas: (k) => k in env,
     copilotModels: async () => copilot,
     openRouterConfig: orCfg,
@@ -221,6 +222,22 @@ test('provider: base URL / key reference / concurrency validate; sign-in fields 
   assert.match(r.card.warnings.join(' '), /\$\{ANTH_KEY\} is not set/);
   r = await validate({ kind: 'provider', provider: 'groq', set: { maxConcurrent: 2 } });
   assert.deepEqual(r.errors, ['provider must be one of copilot, openai, anthropic, openrouter']);
+});
+
+test('provider copilot: the card carries the sign-in its warning is about, and Apply sends it with the write', async () => {
+  const SIGNED_IN = { githubToken: 'gho_x', login: 'ada' };
+  await checkRows([
+    { name: 'a host move while signed in: the card agrees to sign out that account', from: SIGNED_IN, set: { accountType: 'ghe-com', enterpriseHost: 'acme.ghe.com' }, agreed: { host: 'github.com', login: 'ada' } },
+    { name: 'signed out: it agrees to sign out nobody', from: {}, set: { accountType: 'business' }, agreed: null },
+    { name: 'no host move: it agrees to sign out nobody', from: SIGNED_IN, set: { maxConcurrent: 3 }, agreed: null },
+  ].map((c) => ({ name: c.name, run: async () => {
+    const { validate } = fixture({ providers: { copilot: c.from } });
+    const r = await validate({ kind: 'provider', provider: 'copilot', set: c.set });
+    assert.deepEqual(r.card.change.agreedSignOut, c.agreed);
+    const sent = [];
+    await applyModelChange(r.card, { patchProvider: async (n, s) => { sent.push([n, s]); } });
+    assert.deepEqual(sent, [['copilot', { ...r.card.change.set, agreedSignOut: c.agreed }]]);
+  } })));
 });
 
 test('provider openrouter: its own row, card and errors — the key only as ${VAR}, a dry run for the rows', async () => {
@@ -580,12 +597,13 @@ test('propose provider copilot on a GHE.com tenant: card rows show both fields; 
     { field: 'GHE.com host', before: null, after: 'acme.ghe.com' },
   ]);
   assert.deepEqual(r.card.warnings, []);
-  assert.deepEqual(r.card.change, { provider: 'copilot', set: { accountType: 'ghe-com', enterpriseHost: 'acme.ghe.com' } });
+  assert.deepEqual(r.card.change, { provider: 'copilot', set: { accountType: 'ghe-com', enterpriseHost: 'acme.ghe.com' }, agreedSignOut: null });
   // Signed in: the host change drops the sign-in, and the card says so.
   writeFileSync(file, JSON.stringify({ providers: { copilot: { githubToken: 'gho_x', login: 'octo' } } }));
   r = await propose({ accountType: 'ghe-com', enterpriseHost: 'acme.ghe.com' });
   assert.equal(r.ok, true);
   assert.ok(r.card.warnings.includes('changing the GitHub host signs out of GitHub Copilot; the user signs in again under Models › Providers'), JSON.stringify(r.card.warnings));
+  assert.deepEqual(r.card.change.agreedSignOut, { host: 'github.com', login: 'octo' });
   // The token is not settable here, and the file is untouched by the dry runs.
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { providers: { copilot: { githubToken: 'gho_x', login: 'octo' } } });
   // A same-type change keeps the sign-in: no warning.

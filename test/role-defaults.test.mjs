@@ -15,8 +15,8 @@ test('Claude Code defaults: Opus 5.5 / Sonnet 5.5 / Haiku 5.5, no effort', () =>
   assert.equal(CLAUDE_ROLE_DEFAULTS.deep.effort, undefined);
 });
 
-test('Codex defaults derive by tier: gpt-5.6-sol / gpt-6.1-sol / gpt-6-luna; the tiebreak keeps codex\'s own default', () => {
-  assert.deepEqual(deriveCodexRoleDefaults(), { deep: { model: 'gpt-5.6-sol' }, everyday: { model: 'gpt-6.1-sol' }, quick: { model: 'gpt-6-luna' } });
+test('Codex defaults derive by tier: gpt-5.6-sol / gpt-6.2-sol / gpt-6-luna; the tiebreak keeps codex\'s own default', () => {
+  assert.deepEqual(deriveCodexRoleDefaults(), { deep: { model: 'gpt-5.6-sol' }, everyday: { model: 'gpt-6.2-sol' }, quick: { model: 'gpt-6-luna' } });
   assert.equal(deriveCodexRoleDefaults(), deriveCodexRoleDefaults(), 'memoised for the default args');
   assert.equal(deriveCodexRoleDefaults(undefined, { prefer: null }).everyday.model, 'gpt-6-sol', 'without prefer the id order decides');
   assert.deepEqual(deriveCodexRoleDefaults(['gpt-6-astra', 'gpt-6-luna']), { quick: { model: 'gpt-6-luna' } }, 'a tier with no model leaves its role out; premium never');
@@ -42,7 +42,7 @@ test('signed out, other harnesses and unknown roles have no default', () => {
 test('roleDefaultsPayload: { claude:{deep:{model},…}, codex:{…} }', () => {
   assert.deepEqual(roleDefaultsPayload(), {
     claude: { deep: { model: 'claude-opus-5-5' }, everyday: { model: 'claude-sonnet-5-5' }, quick: { model: 'claude-haiku-5-5' } },
-    codex: { deep: { model: 'gpt-5.6-sol' }, everyday: { model: 'gpt-6.1-sol' }, quick: { model: 'gpt-6-luna' } },
+    codex: { deep: { model: 'gpt-5.6-sol' }, everyday: { model: 'gpt-6.2-sol' }, quick: { model: 'gpt-6-luna' } },
   });
 });
 

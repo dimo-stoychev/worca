@@ -26,9 +26,8 @@ const { addProject } = await import('../src/core/projects.mjs');
 const { getDb, _resetForTests } = await import('../src/core/db.mjs');
 const { projectKey } = await import('../src/core/store.mjs');
 const { HELPER_JOBS, DESIGN_JOBS } = await import('../src/shared/model-jobs.mjs');
-const { roleOfJob, jobSlot, SLOT_ROLES } = await import('../src/shared/model-roles.mjs');
+const { roleOfJob } = await import('../src/shared/model-roles.mjs');
 const { JOB_LABELS, DESIGN_ROW_LABELS, utilityId } = await import('../ui/public/engine-settings-view.mjs');
-const { setFlags } = await import('../src/core/flags.mjs');
 
 after(() => {
   _resetForTests();
@@ -64,34 +63,10 @@ test('model-jobs: the helper and Design job tables match the Settings rows they 
   assert.deepEqual(DESIGN_JOBS.map((j) => [j.key, j.label]), Object.entries(DESIGN_ROW_LABELS));
 });
 
-test('R-arch-7: the Guide helper job: Claude only, the quick role, shown with shaperSmallRuns, stored under guideModel', () => {
-  const job = HELPER_JOBS.claude.find((j) => j.key === 'guide');
-  assert.ok(job, 'HELPER_JOBS.claude has "guide"');
-  assert.deepEqual({ ...job }, { key: 'guide', label: 'Refiner', settingId: 'models.claude.utility.guide', role: 'quick', flag: 'shaperSmallRuns', offLabel: 'Guide' });
-  assert.equal(JOB_LABELS.guide, 'Refiner');
-  assert.equal(jobSlot('claude', 'guide'), 'guideModel');
-  assert.equal(SLOT_ROLES.guideModel, 'quick');
-  assert.equal(HELPER_JOBS.codex.some((j) => j.key === 'guide'), false);
-});
-
-// A saved guide pick is listed with the flag off too: m7 is the top-level pick, m8 a nested utility pick.
-const GUIDE_PICKS = { guideModel: { model: 'm7', effort: 'high' }, utilityModels: { claude: { guide: { model: 'm8' } } } };
-const usesOf = (id) => (modelUses({ projects: false })[id] || []).map((u) => [u.kind, u.engine, u.key, u.label]);
-
-test('modelUses / clearModelUses: flag off, the guide pick is a use named "Guide", and a clear removes it', async (t) => {
-  writeSettings(GUIDE_PICKS);
-  t.after(() => setFlags({ shaperSmallRuns: null }));
-  await setFlags({ shaperSmallRuns: false });
-  for (const id of ['m7', 'm8']) assert.deepEqual(usesOf(id), [['helper', 'claude', 'guide', 'Guide']], id);
-  assert.equal(await clearModelUses('m7'), 1);
-  assert.equal('guideModel' in readBack(), false);
-});
-
-test('modelUses: with shaperSmallRuns on, the guide pick is a use named "Refiner"', async (t) => {
-  writeSettings(GUIDE_PICKS);   // before setFlags: it rewrites the file that holds the stored flags
-  t.after(() => setFlags({ shaperSmallRuns: null }));
-  await setFlags({ shaperSmallRuns: true });
-  for (const id of ['m7', 'm8']) assert.deepEqual(usesOf(id), [['helper', 'claude', 'guide', 'Refiner']], id);
+// Plan 08 (08-12a): the guide job is gone, so an old saved top-level guideModel pick is no use of a model any more.
+test('modelUses: an old saved guideModel pick is no use', () => {
+  writeSettings({ guideModel: { model: 'm7', effort: 'high' } });
+  assert.equal(modelUses({ projects: false }).m7, undefined);
 });
 
 test('modelUses: every user-level job naming a model, keyed by the lower-cased id, with its label', () => {

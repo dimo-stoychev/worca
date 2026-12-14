@@ -5,7 +5,7 @@
 // signature (inode, size, mtime in ns) changes, so another process's atomic write is seen on the next read. It never
 // calls the OS store. With no reader installed a reference resolves to '' with code `locked`, and a changed vault
 // file calls the registered stale hook once per signature (settings-vault.mjs re-primes off the sync path).
-// Resolution does not check the flag: a primed process keeps resolving if the flag is turned off while it runs.
+// Resolution does not check the setting: a primed process keeps resolving if the vault is turned off while it runs.
 import { statSync } from 'node:fs';
 import { isVaultRef, refId } from './refs.mjs';
 
@@ -59,6 +59,17 @@ export function clearSettingsVaultReader({ file } = {}) {
   cache = null;
   if (file) watched = file;
   seen = watched ? signature(watched) : undefined;
+}
+
+/**
+ * Watch a home that has no vault file yet, with no reader and no store call: the first reference read after the file
+ * appears calls `hook`. A reader already installed stays as it is.
+ */
+export function watchSettingsVaultFile(file, hook) {
+  if (reader) return;
+  watched = file;
+  seen = 'none';   // a file that appeared since the caller looked counts as a change
+  staleHook = hook;
 }
 
 /** Register the hook called (once per vault file signature) when a reference is read with no reader installed. */

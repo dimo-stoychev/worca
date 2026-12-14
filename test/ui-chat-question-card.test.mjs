@@ -76,33 +76,3 @@ test('app.js registers the question card before the chat mounts (D5 Open in worc
   const at = src.indexOf('\nregisterQuestionCard();');
   assert.ok(at > 0 && at < src.indexOf('\naskPanel = createAskPanel({'), 'registered before createAskPanel runs');
 });
-
-const SHAPE_CHOICE = { kind: 'card', id: 'card_0000000c', state: 'proposed', card: { type: 'question', answer: 'choice', flow: 'shape-choice',
-  heading: 'Your turn: plan it first?', question: 'This looks like a big task. Use Shaper?',
-  why: 'Shaper settles the open decisions, then splits the work into small stories you approve before anything is built.',
-  options: [{ id: 'use_shaper', label: 'Use Shaper', description: 'questions, then stories to approve' }, { id: 'run_as_is', label: 'Run as is', description: 'straight to building' }] } };
-
-test('the plan-it-first card: heading, question, why line, both tiles with their sub lines; a pick posts { choice }', async () => {
-  const { ctx, posts } = ctxOf();
-  const { el } = buildQuestionCard(SHAPE_CHOICE, ctx);
-  assert.equal(el.querySelector('.chat-rc-q-head').textContent, 'Your turn: plan it first?');
-  assert.equal(el.querySelector('.qtext-t').textContent, 'This looks like a big task. Use Shaper?');
-  assert.match(el.querySelector('.qwhy').textContent, /^Shaper settles the open decisions, then splits the work into small stories/);
-  const opts = [...el.querySelectorAll('.qopt')];
-  assert.deepEqual(opts.map((o) => [o.querySelector('.chat-q-opt-label').textContent, o.querySelector('.chat-q-opt-sub').textContent]),
-    [['Use Shaper', 'questions, then stories to approve'], ['Run as is', 'straight to building']]);
-  assert.match(el.textContent, /0 of 1 answered/);
-  const go = el.querySelector('[data-qpanel-submit]');
-  assert.equal(go.textContent, 'Answer');
-  opts[1].click(); go.click(); await tick();
-  assert.deepEqual(posts, [['card_0000000c', { choice: 'run_as_is' }]]);
-});
-
-test('the plan-it-first card answered reads "Answered: Run as is"; a card without heading or why reads "Your turn" with no why line', () => {
-  const { ctx } = ctxOf();
-  const answered = buildQuestionCard({ ...SHAPE_CHOICE, state: 'answered', card: { ...SHAPE_CHOICE.card, choice: 'run_as_is' } }, ctx).el;
-  assert.match(answered.textContent, /Answered: Run as is/);
-  const plain = buildQuestionCard(CHOICE, ctx).el;
-  assert.equal(plain.querySelector('.chat-rc-q-head').textContent, 'Your turn');
-  assert.equal(plain.querySelector('.qwhy'), null);
-});

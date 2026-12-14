@@ -386,15 +386,15 @@ test('raw previews mount their element; a second viewer replaces the first; Tab 
   assert.equal(p.doc.querySelector('.apv'), null, 'navigating away closes it');
 });
 
-test('a hash rewrite in the same place keeps the popup; another view, another run\'s page or another run in the Chat panel closes it', async () => {
+test('a hash rewrite in the same place keeps the popup; another view or another run\'s page closes it', async () => {
   const p = page();
   const go = (hash) => { p.win.history.replaceState(null, '', hash); p.win.dispatchEvent(new p.win.Event('hashchange')); };
-  p.win.history.replaceState(null, '', '#chat/new/run/r1/artifacts');
+  p.win.history.replaceState(null, '', '#chat/new');
   await p.open({ artifact: { kind: 'x', relPath: 'notes.txt' } }).ready;
-  go('#chat/ask_00000001/run/r1/logs');
-  assert.ok(p.doc.querySelector('.apv'), 'the chat got its id and the panel changed tab: still the same place');
-  go('#chat/ask_00000001/run/r2');
-  assert.equal(p.doc.querySelector('.apv'), null, 'another run in the panel closes it');
+  go('#chat/ask_00000001');
+  assert.ok(p.doc.querySelector('.apv'), 'the chat got its id on its first send: still the same place');
+  go('#runs');
+  assert.equal(p.doc.querySelector('.apv'), null, 'another view closes it');
 
   p.win.history.replaceState(null, '', '#running/r1/details/artifacts');
   await p.open({ artifact: { kind: 'x', relPath: 'notes.txt' } }).ready;
@@ -1107,12 +1107,11 @@ test('the HEAD that clears an image also sizes a row that came without one', asy
   assert.deepEqual(p.calls, ['HEAD /raw/shots/s1.png'], 'one request');
 });
 
-test('routeKeyOf reads the run after the thread id, whatever the thread is called; a run page is its run', async () => {
+test('routeKeyOf: Chat is its view, whichever chat; a run page is its run', async () => {
   const { routeKeyOf } = await import('../ui/public/artifacts/viewer.mjs');
   const at = (hash) => routeKeyOf({ location: { hash } });
-  assert.equal(at('#chat/run/run/r1/logs'), 'chat|r1');
-  assert.notEqual(at('#chat/run/run/r1'), at('#chat/run/run/r2'));
-  assert.equal(at('#chat/ask_00000001/run/r1/artifacts'), 'chat|r1');
+  assert.equal(at('#chat/ask_00000001'), 'chat');
+  assert.equal(at('#chat/new'), at('#chat/ask_00000001'), 'a chat getting its id stays in place');
   assert.equal(at('#running/r1/details/artifacts'), 'running|r1');
   assert.equal(at('#running/r1'), at('#running/r1/details/logs'), 'a run page is its run: the glance and every Details tab');
   assert.notEqual(at('#running/r1'), at('#running/r2'));

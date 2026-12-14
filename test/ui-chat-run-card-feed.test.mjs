@@ -1,13 +1,16 @@
-// test/ui-chat-run-card-feed.test.mjs — worca Chat P3: the controller that keeps chat run cards fed (run store frames,
-// the tick, the REST hydrate and the finished-run facts) and its registration as the chat's `progress` card.
+// test/ui-chat-run-card-feed.test.mjs — what keeps a run's line in the chat fed (chat flow plan C18): the run store's
+// frames, the panel's one-second tick, the server's reads of a run this tab gets no frames for and of a finished run's
+// facts (chat/run-source.mjs), through the line's card (chat/run-line-row.mjs buildRunLineCard) and its registration as
+// the chat's `progress` card (registerChatRunLine); and the panel keeping the line's focused button across a repaint.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { checkRows } from './helpers/rows.mjs';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { snapshotFromState } from '../ui/public/ask-run-card.mjs';
-import { createRunCardController, registerChatRunCard, PROGRESS_REHYDRATE_MS } from '../ui/public/chat/run-card.mjs';
-import { chatCardBuilder, _resetChatExtensions } from '../ui/public/chat/extensions.mjs';
+import { buildRunLineCard, registerChatRunLine } from '../ui/public/chat/run-line-row.mjs';
+import { RUN_REREAD_MS } from '../ui/public/chat/run-source.mjs';
+import { _resetChatExtensions } from '../ui/public/chat/extensions.mjs';
 import { makePanel } from './helpers/ask-panel-harness.mjs';
 
 const trackDom = useDomRelease(afterEach);
@@ -21,8 +24,11 @@ const STATE = (over = {}) => ({ id: 'abcd1234', title: 'Fix login', projectKey: 
   steps: [step({ executionId: 'x:n_plan:1', nodeId: 'n_plan', ordinal: 1, status: 'running' })], active: [{ nodeId: 'n_plan', executionId: 'x:n_plan:1' }],
   totalCostUsd: 0.1, totalActiveMs: 5000, startedAt: '2026-09-07T10:00:00Z', ...over });
 const liveSnap = (over = {}, stateOver = {}) => ({ ...snapshotFromState(STATE(stateOver), { now: 0 }), source: 'live', runId: 'run-uuid-1', ...over });
+const doneSnap = (over = {}) => liveSnap({ status: 'done', terminal: true, active: [], ...over }, { status: 'done', active: [] });
 const BLOCK = { kind: 'card', id: 'card_00000001', state: 'tracked', card: { type: 'progress', pipelineId: 'abcd1234', runId: 'run-uuid-1', projectKey: 'proj-00000001', title: 'Fix login', label: 'proj' } };
 const settle = async (n = 3) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
+const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+const RESULTS = { filesChanged: 1, additions: 2, deletions: 0, checks: 0, topFiles: [{ path: 'a.mjs', additions: 2, deletions: 0, status: 'M' }] };
 
 function fakeStore() {
   const snaps = new Map();
@@ -35,446 +41,318 @@ function fakeStore() {
     poke(runId, type = 'state') { for (const fn of [...subs]) fn(runId, type); },
   };
 }
-function env(fetchHandler = null) {
+/** The cards' ctx over a fetch that answers `handler(url)`; `hold()` makes the next reads wait for `release()`. */
+function env(handler = null) {
   const dom = trackDom(new JSDOM('<!doctype html><html><body></body></html>'));
   const fetches = [];
+  let gate = null;
+  const answer = (u) => (handler ? handler(u) : { ok: false, status: 404, json: async () => ({}) });
   const ctx = { doc: dom.window.document, win: dom.window,
-    fetch: (u) => { fetches.push(String(u)); return Promise.resolve(fetchHandler ? fetchHandler(String(u)) : { ok: false, status: 404, json: async () => ({}) }); },
-    openRunPanel: () => {}, openArtifact: () => {}, announce: () => {} };
-  return { dom, doc: dom.window.document, ctx, fetches };
+    fetch: (u) => {
+      const url = String(u);
+      fetches.push(url);
+      if (!gate) return Promise.resolve(answer(url));
+      return gate.promise.then(() => answer(url));
+    },
+    openRun: () => {}, announce: () => {} };
+  return { dom, doc: dom.window.document, ctx, fetches,
+    hold() { let release; gate = { promise: new Promise((r) => { release = r; }) }; gate.release = release; },
+    async release() { const g = gate; gate = null; g.release(); await settle(); } };
 }
-const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+/** One line card, built and on the page. */
+function line(e, block, { store = fakeStore(), controls = {}, now } = {}) {
+  const built = buildRunLineCard(block, e.ctx, { controls, runStore: store, ...(now ? { now } : {}) });
+  e.doc.body.appendChild(built.el);
+  const q = (sel) => built.el.querySelector(sel);
+  return { built, store, q, state: () => q('.rpc-line').dataset.state, word: () => q('.rpc-line-word').textContent };
+}
 
-test('controller: a card goes live from the run store, repaints on frames (never on log lines), reads the finished run\'s facts once', async () => {
+test('the line goes live from the run store, repaints on frames (never on log lines), reads the finished run\'s facts once; its card leaves the registry and the store with dispose', async () => {
+  _resetChatExtensions();
   const store = fakeStore();
   store.snaps.set('run-uuid-1', liveSnap());
-  const extras = { results: { filesChanged: 1, additions: 2, deletions: 0, checks: 0, topFiles: [{ path: 'a.mjs', additions: 2, deletions: 0, status: 'M' }] }, artifacts: [], moreArtifacts: false, pr: null };
-  const { doc, ctx, fetches } = env((u) => (u === '/api/ask/runs/abcd1234' ? ok({ state: STATE({ status: 'done', active: [] }), live: null, extras }) : null));
-  const ctl = createRunCardController({ controls: { prHost: () => true }, runStore: store, tickMs: 0 });
-  const built = ctl.build(BLOCK, ctx);
-  doc.body.appendChild(built.el);
-  assert.equal(built.el.querySelector('.chat-rc-status').dataset.state, 'working');
-  assert.deepEqual(fetches, [], 'a run in the live map is never fetched');
-  assert.equal(typeof built.handle.relayout, 'function');
-  assert.equal(built.handle.parts.graph, built.el.querySelector('.chat-rc-well'));
-  store.snaps.set('run-uuid-1', liveSnap({ status: 'done', terminal: true, active: [] }, { status: 'done', active: [] }));
+  const e = env((u) => (u === '/api/ask/runs/abcd1234' ? ok({ state: STATE({ status: 'done', active: [] }), live: null, extras: { results: RESULTS, artifacts: [], moreArtifacts: false, pr: null } }) : null));
+  const reg = registerChatRunLine({ controls: {}, runStore: store });
+  const built = reg.build(BLOCK, e.ctx);
+  e.doc.body.appendChild(built.el);
+  const state = () => built.el.querySelector('.rpc-line').dataset.state;
+  assert.equal(state(), 'working');
+  assert.deepEqual(e.fetches, [], 'a run in the store is never fetched at build');
+  assert.equal(reg.size(), 1);
+  store.snaps.set('run-uuid-1', doneSnap());
   store.poke('run-uuid-1', 'log');
   await settle();
-  assert.equal(built.el.querySelector('.chat-rc-status').dataset.state, 'working', 'a log line repaints nothing');
-  store.poke('run-uuid-1', 'done');
-  await settle();
-  assert.equal(built.el.querySelector('.chat-rc-status').dataset.state, 'ready');
-  assert.deepEqual(fetches, ['/api/ask/runs/abcd1234'], 'the finished run\'s facts, once');
-  assert.equal(built.el.querySelector('.chat-rc-res-title').textContent, 'Clean: no blocking issues flagged', 'REST facts merged into the live snapshot');
-  assert.equal(built.el.querySelector('.chat-rc-file-path').textContent, 'a.mjs');
+  assert.equal(state(), 'working', 'a log line repaints nothing');
   store.poke('run-uuid-1', 'state');
   await settle();
-  assert.equal(fetches.length, 1, 'not again for the same terminal status');
+  assert.equal(state(), 'ready');
+  assert.deepEqual(e.fetches, ['/api/ask/runs/abcd1234'], 'the finished run\'s facts, once');
+  store.poke('run-uuid-1', 'state');
+  await settle();
+  assert.equal(e.fetches.length, 1, 'not again for the same finished status');
+  store.poke('run-uuid-1', 'done');
+  await settle();
+  assert.equal(e.fetches.length, 2, 'a `done` frame reads again: run-harness writes results.json after the status');
   built.dispose();
-  assert.equal(ctl.size, 0);
-  assert.equal(store.subs.size, 0, 'the last card going away unsubscribes');
+  assert.equal(reg.size(), 0);
+  assert.equal(store.subs.size, 0, 'the card going away unsubscribes');
+  _resetChatExtensions();
 });
 
-test('controller: REST hydration for runs this tab gets no frames for — on build, then every 30 s while shown; junk never paints', async () => {
+test('a run this tab gets no frames for: read at build, then every 30 s on the panel\'s tick; junk and a failed read never paint over the line', async () => {
   await checkRows([
-    { name: 'build hydrates, the tick re-hydrates only after PROGRESS_REHYDRATE_MS, and a hidden card is skipped', run: async () => {
+    { name: 'build reads; the tick reads again only once RUN_REREAD_MS passed', run: async () => {
       let t = 1000;
-      const store = fakeStore();
-      const { doc, ctx, fetches } = env(() => ok({ state: STATE({ status: 'running' }), live: null, extras: null }));
-      const ctl = createRunCardController({ controls: {}, runStore: store, tickMs: 0, now: () => t });
-      const built = ctl.build(BLOCK, ctx);
-      doc.body.appendChild(built.el);
+      const e = env(() => ok({ state: STATE({ status: 'running' }), live: null, extras: null }));
+      const l = line(e, BLOCK, { now: () => t });
       await settle();
-      assert.equal(fetches.length, 1);
-      assert.equal(built.el.querySelector('.chat-rc-status').dataset.state, 'working', 'painted from REST');
-      ctl.tick();
-      assert.equal(fetches.length, 1, 'not yet due');
-      t += PROGRESS_REHYDRATE_MS;
-      const wrapper = doc.createElement('section');
-      wrapper.className = 'view hidden';
-      doc.body.appendChild(wrapper);
-      wrapper.appendChild(built.el);
-      ctl.tick();
-      assert.equal(fetches.length, 1, 'a card on a hidden view is not polled');
-      doc.body.appendChild(built.el);
-      ctl.tick();
+      assert.equal(e.fetches.length, 1);
+      assert.equal(l.state(), 'working', 'painted from the server');
+      l.built.handle.tick();
       await settle();
-      assert.equal(fetches.length, 2, 'due and shown: re-hydrated');
-      ctl.destroy();
+      assert.equal(e.fetches.length, 1, 'not yet due');
+      t += RUN_REREAD_MS - 1;
+      l.built.handle.tick();
+      await settle();
+      assert.equal(e.fetches.length, 1, 'still not due');
+      t += 1;
+      l.built.handle.tick();
+      await settle();
+      assert.equal(e.fetches.length, 2, 'due: read again');
+      l.built.dispose();
     } },
-    { name: 'a junk 200 (no envelope) never paints; a failed hydrate keeps the last paint', run: async () => {
-      const store = fakeStore();
-      const { doc, ctx } = env(() => ok({ config: {} }));
-      const ctl = createRunCardController({ controls: {}, runStore: store, tickMs: 0 });
-      const built = ctl.build(BLOCK, ctx);
-      doc.body.appendChild(built.el);
+    { name: 'a 200 without the envelope never paints: Starting, the card\'s own title', run: async () => {
+      const e = env(() => ok({ config: {} }));
+      const l = line(e, BLOCK);
       await settle();
-      assert.equal(built.el.querySelector('.chat-rc-status').dataset.state, 'starting');
-      assert.equal(built.el.querySelector('.ask-rc-title').textContent, 'Fix login', 'the identity title');
-      ctl.destroy();
+      assert.equal(l.state(), 'starting');
+      assert.equal(l.q('.rpc-line-title').textContent, 'Fix login');
+      l.built.dispose();
     } },
-  ]);
-});
-
-test('controller: a started run proposal learns its pipeline id from the store, or from the thread\'s run links (ctx.runLinkFor); a failed launch shows its reason', async () => {
-  await checkRows([
-    { name: 'from the store', run: async () => {
-      const store = fakeStore();
-      const { doc, ctx, fetches } = env();
-      const ctl = createRunCardController({ controls: {}, runStore: store, tickMs: 0 });
-      const built = ctl.build({ kind: 'card', id: 'card_2', state: 'started', runId: 'run-uuid-9', card: { projectKey: 'proj-00000001', projectName: 'proj', title: 'Fix login' } }, ctx);
-      doc.body.appendChild(built.el);
-      assert.deepEqual(fetches, [], 'no pipeline id yet: nothing to fetch');
-      store.snaps.set('run-uuid-9', liveSnap({ runId: 'run-uuid-9' }));
-      store.poke('run-uuid-9');
-      await settle();
-      assert.equal(built.el.querySelector('.ask-rc-sub').textContent, 'proj');
-      assert.equal(built.el.querySelector('.chat-rc-where').title, 'Run abcd1234');
-      ctl.destroy();
-    } },
-    { name: 'from the run links after a reload (P1 ctx.runLinkFor), then REST', run: async () => {
-      const store = fakeStore();
-      const { doc, ctx, fetches } = env(() => ok({ state: STATE({ status: 'done', active: [] }), live: null, extras: null }));
-      ctx.runLinkFor = ({ cardId }) => (cardId === 'card_3' ? { runId: 'run-uuid-3', pipelineId: 'abcd1234' } : null);
-      const ctl = createRunCardController({ controls: {}, runStore: store, tickMs: 0 });
-      const built = ctl.build({ kind: 'card', id: 'card_3', state: 'started', runId: 'run-uuid-3', card: { projectKey: 'proj-00000001', projectName: 'proj' } }, ctx);
-      doc.body.appendChild(built.el);
-      await settle();
-      assert.deepEqual(fetches, ['/api/ask/runs/abcd1234']);
-      assert.equal(built.el.querySelector('.chat-rc-status').dataset.state, 'ready');
-      ctl.destroy();
-    } },
-    { name: 'a failed launch', run: async () => {
-      const { doc, ctx } = env();
-      const ctl = createRunCardController({ controls: {}, runStore: fakeStore(), tickMs: 0 });
-      const built = ctl.build({ kind: 'card', id: 'card_4', state: 'failed', runId: 'run-uuid-4', error: 'Preflight failed', card: { projectKey: 'p' } }, ctx);
-      doc.body.appendChild(built.el);
-      assert.equal(built.el.querySelector('.ask-rc-reason').textContent, 'Run failed: Preflight failed');
-      ctl.destroy();
-    } },
-  ]);
-});
-
-test('controller: the first load says loading, deleted or unreachable; a painted card keeps its paint (§5a.2)', async () => {
-  const LOADING = 'Loading run…';
-  const DELETED = 'This run was deleted. The chat keeps what was said about it.';
-  const UNREACHABLE = "Could not load this run: Worca's server could not be reached. The card fills in when it is back.";
-  const reasonOf = (built) => { const r = built.el.querySelector('.ask-rc-reason'); return r.hidden ? '' : r.textContent; };
-  const card = (handler, { now } = {}) => {
-    const { doc, ctx } = env(handler);
-    const ctl = createRunCardController({ controls: {}, runStore: fakeStore(), tickMs: 0, ...(now ? { now } : {}) });
-    const built = ctl.build(BLOCK, ctx);
-    doc.body.appendChild(built.el);
-    return { ctl, built };
-  };
-  await checkRows([
-    { name: 'in flight: Loading run…', run: async () => {
-      const { ctl, built } = card(() => new Promise(() => {}));
-      await settle();
-      assert.equal(reasonOf(built), LOADING);
-      ctl.destroy();
-    } },
-    { name: 'a 404: the run was deleted', run: async () => {
-      const { ctl, built } = card(() => ({ ok: false, status: 404, json: async () => ({}) }));
-      await settle();
-      assert.equal(reasonOf(built), DELETED);
-      ctl.destroy();
-    } },
-    { name: 'a network error: unreachable', run: async () => {
-      const { ctl, built } = card(() => Promise.reject(new TypeError('Failed to fetch')));
-      await settle();
-      assert.equal(reasonOf(built), UNREACHABLE);
-      ctl.destroy();
-    } },
-    { name: 'painted, then the server goes: the last paint stays, no reason', run: async () => {
-      let t = 1000;
-      let up = true;
-      const { ctl, built } = card(() => (up ? ok({ state: STATE({ status: 'running' }), live: null, extras: null }) : Promise.reject(new TypeError('Failed to fetch'))), { now: () => t });
-      await settle();
-      assert.equal(built.el.querySelector('.chat-rc-status').dataset.state, 'working');
-      up = false;
-      t += PROGRESS_REHYDRATE_MS;
-      ctl.tick();
-      await settle();
-      assert.equal(built.el.querySelector('.chat-rc-status').dataset.state, 'working', 'the last paint stays');
-      assert.equal(reasonOf(built), '');
-      ctl.destroy();
-    } },
-    { name: 'unreachable, then the next hydrate answers: the line goes and the card paints', run: async () => {
+    { name: 'a read that throws (offline): the next due tick reads again and paints', run: async () => {
       let t = 1000;
       let up = false;
-      const { ctl, built } = card(() => (up ? ok({ state: STATE({ status: 'running' }), live: null, extras: null }) : Promise.reject(new TypeError('Failed to fetch'))), { now: () => t });
+      const e = env(() => { if (!up) throw new Error('offline'); return ok({ state: STATE({ status: 'running' }), live: null, extras: null }); });
+      const l = line(e, BLOCK, { now: () => t });
       await settle();
-      assert.equal(reasonOf(built), UNREACHABLE);
+      assert.equal(e.fetches.length, 1);
+      assert.equal(l.state(), 'starting');
       up = true;
-      t += PROGRESS_REHYDRATE_MS;
-      ctl.tick();
+      t += RUN_REREAD_MS;
+      l.built.handle.tick();
       await settle();
-      assert.equal(reasonOf(built), '');
-      assert.equal(built.el.querySelector('.chat-rc-status').dataset.state, 'working');
-      ctl.destroy();
+      assert.equal(e.fetches.length, 2);
+      assert.equal(l.state(), 'working');
+      l.built.dispose();
+    } },
+    { name: 'the tick never reads a run that is live in this tab, and repaints its state from the store', run: async () => {
+      let t = Date.parse('2026-09-07T10:00:05Z');
+      const store = fakeStore();
+      const snap = liveSnap();
+      store.snaps.set('run-uuid-1', { ...snap, run: { ...snap.run, elapsedMs: 5000, elapsedSince: t } });
+      const e = env();
+      const l = line(e, BLOCK, { store, now: () => t });
+      assert.equal(l.state(), 'working');
+      store.snaps.set('run-uuid-1', { ...snap, status: 'paused', run: { ...snap.run, status: 'paused' } });
+      t += 60_000 + RUN_REREAD_MS;
+      l.built.handle.tick();
+      await settle();
+      assert.deepEqual(e.fetches, [], 'never read');
+      assert.equal(l.state(), 'paused', 'the line moved on the tick');
+      l.built.dispose();
     } },
   ]);
 });
 
-test('registerChatRunCard registers the controller\'s builder as the chat `progress` card', () => {
-  _resetChatExtensions();
-  const ctl = registerChatRunCard({ controls: {}, runStore: fakeStore(), tickMs: 0 });
-  assert.equal(chatCardBuilder('progress'), ctl.build);
-  _resetChatExtensions();
-});
-
-test('controller: the finished run\'s facts are re-read on the `done` frame — run-harness persists status done before results.json', async () => {
-  const store = fakeStore();
-  store.snaps.set('run-uuid-1', liveSnap());
-  const extras = { results: { filesChanged: 1, additions: 2, deletions: 0, checks: 0, topFiles: [{ path: 'a.mjs', additions: 2, deletions: 0, status: 'M' }] }, artifacts: [], moreArtifacts: false, pr: null };
-  let ready = false;   // results.json lands between the `state` (status done) frame and the `done` frame
-  const { doc, ctx, fetches } = env((u) => (u === '/api/ask/runs/abcd1234' ? ok({ state: STATE({ status: 'done', active: [] }), live: null, extras: ready ? extras : { results: null, artifacts: [], moreArtifacts: false, pr: null } }) : null));
-  const ctl = createRunCardController({ controls: { prHost: () => true }, runStore: store, tickMs: 0 });
-  const built = ctl.build(BLOCK, ctx);
-  doc.body.appendChild(built.el);
-  store.snaps.set('run-uuid-1', liveSnap({ status: 'done', terminal: true, active: [] }, { status: 'done', active: [] }));
-  store.poke('run-uuid-1', 'state');
-  await settle();
-  assert.equal(fetches.length, 1);
-  assert.equal(built.el.querySelector('.chat-rc-file-path'), null, 'no results.json yet');
-  ready = true;
-  store.poke('run-uuid-1', 'done');
-  await settle();
-  assert.equal(fetches.length, 2, 'the done frame re-reads the facts');
-  assert.equal(built.el.querySelector('.chat-rc-file-path').textContent, 'a.mjs');
-  built.dispose();
-});
-
-test('controller: a `done` frame that lands while the early read is still in flight reads again once it settles', async () => {
-  const store = fakeStore();
-  store.snaps.set('run-uuid-1', liveSnap());
-  const extras = { results: { filesChanged: 1, additions: 2, deletions: 0, checks: 0, topFiles: [{ path: 'a.mjs', additions: 2, deletions: 0, status: 'M' }] }, artifacts: [], moreArtifacts: false, pr: null };
-  let n = 0, release = null;
-  const { doc, ctx, fetches } = env(() => {
-    n += 1;
-    if (n === 1) return new Promise((r) => { release = () => r(ok({ state: STATE({ status: 'running' }), live: null, extras: null })); });
-    return ok({ state: STATE({ status: 'done', active: [] }), live: null, extras });
-  });
-  const ctl = createRunCardController({ controls: { prHost: () => true }, runStore: store, tickMs: 0 });
-  const built = ctl.build(BLOCK, ctx);
-  doc.body.appendChild(built.el);
-  store.snaps.set('run-uuid-1', liveSnap({ status: 'done', terminal: true, active: [] }, { status: 'done', active: [] }));
-  store.poke('run-uuid-1', 'state');
-  await settle();
-  store.poke('run-uuid-1', 'done');
-  await settle();
-  release();
-  await settle(6);
-  assert.equal(fetches.length, 2);
-  assert.equal(built.el.querySelector('.chat-rc-file-path').textContent, 'a.mjs');
-  built.dispose();
-});
-
-test('controller: a finished run paints from its persisted state once read — the hello stub (no steps) never shows every node skipped', async () => {
-  const store = fakeStore();
-  // after a reload: this tab's model of a finished run is the hello stub — status done, no steps
-  store.snaps.set('run-uuid-1', liveSnap({ status: 'done', terminal: true, active: [] }, { status: 'done', active: [], steps: [], totalActiveMs: 0 }));
-  const { doc, ctx } = env((u) => (u === '/api/ask/runs/abcd1234' ? ok({ state: STATE({ status: 'done', active: [], steps: [step({ executionId: 'x:n_plan:1', nodeId: 'n_plan', ordinal: 1 }), step({ executionId: 'x:n_impl:1', nodeId: 'n_impl', ordinal: 1 })] }), live: null, extras: null }) : null));
-  const ctl = createRunCardController({ controls: { prHost: () => true }, runStore: store, tickMs: 0 });
-  const built = ctl.build(BLOCK, ctx);
-  doc.body.appendChild(built.el);
-  await settle();
-  assert.equal(built.el.querySelector('.chat-rc-status').dataset.state, 'ready', 'the persisted state: a finished run');
-  assert.equal(built.el.querySelectorAll('.chat-rc-graph .node.is-skipped').length, 0);
-  built.dispose();
-});
-
-test('controller: a finished run whose facts were not readable yet is read ONE more time after rehydrateMs — never polled', async () => {
-  let t = 1000;
-  const { doc, ctx, fetches } = env(() => ok({ state: STATE({ status: 'done', active: [] }), live: null, extras: { results: null, artifacts: [], moreArtifacts: false, pr: null } }));
-  const ctl = createRunCardController({ controls: {}, runStore: fakeStore(), tickMs: 0, now: () => t });
-  const built = ctl.build(BLOCK, ctx);
-  doc.body.appendChild(built.el);
-  await settle();
-  assert.equal(fetches.length, 1);
-  ctl.tick();
-  assert.equal(fetches.length, 1, 'not before rehydrateMs');
-  t += PROGRESS_REHYDRATE_MS;
-  ctl.tick();
-  await settle();
-  assert.equal(fetches.length, 2, 'the one late read');
-  t += PROGRESS_REHYDRATE_MS;
-  ctl.tick();
-  await settle();
-  assert.equal(fetches.length, 2, 'and no poll after it');
-  ctl.destroy();
-});
-
-test('controller: the 1 s tick repaints a live card from the store; a 200 for ANOTHER pipeline never paints', async () => {
+test('the line\'s identity: a run id learns its pipeline id from the store; a run link names it before the first read', async () => {
   await checkRows([
-    { name: 'tick', run: async () => {
+    { name: 'from the store: the finished run is read by its pipeline id', run: async () => {
       const store = fakeStore();
-      store.snaps.set('run-uuid-1', liveSnap({ elapsedMs: 5000 }));
-      const { doc, ctx } = env();
-      const ctl = createRunCardController({ controls: {}, runStore: store, tickMs: 0 });
-      const built = ctl.build(BLOCK, ctx);
-      doc.body.appendChild(built.el);
-      assert.equal(built.el.querySelector('.ask-rc-time').textContent, '5s');
-      store.snaps.set('run-uuid-1', liveSnap({ elapsedMs: 65000 }));   // the clock moved; no frame
-      ctl.tick();
-      assert.equal(built.el.querySelector('.ask-rc-time').textContent, '1m 5s');
-      ctl.destroy();
-    } },
-    { name: 'another pipeline\'s state', run: async () => {
-      const { doc, ctx } = env(() => ok({ state: STATE({ id: 'ffff0000', title: 'Someone else' }), live: null, extras: null }));
-      const ctl = createRunCardController({ controls: {}, runStore: fakeStore(), tickMs: 0 });
-      const built = ctl.build(BLOCK, ctx);
-      doc.body.appendChild(built.el);
+      const e = env(() => ok({ state: STATE({ status: 'done', active: [] }), live: null, extras: null }));
+      store.snaps.set('run-uuid-9', doneSnap({ runId: 'run-uuid-9' }));
+      const l = line(e, { kind: 'card', id: 'card_2', state: 'started', runId: 'run-uuid-9', card: { projectKey: 'proj-00000001', title: 'Fix login' } }, { store });
       await settle();
-      assert.equal(built.el.querySelector('.ask-rc-title').textContent, 'Fix login');
-      assert.equal(built.el.querySelector('.chat-rc-status').dataset.state, 'starting');
-      ctl.destroy();
+      assert.deepEqual(e.fetches, ['/api/ask/runs/abcd1234']);
+      l.built.dispose();
+    } },
+    { name: 'from the run links after a reload (ctx.runLinkFor): the first read goes by the pipeline id', run: async () => {
+      const e = env((u) => (u === '/api/ask/runs/abcd1234' ? ok({ state: STATE({ status: 'done', active: [] }), live: null, extras: null }) : { ok: false, status: 404, json: async () => ({}) }));
+      e.ctx.runLinkFor = ({ cardId }) => (cardId === 'card_3' ? { runId: 'run-uuid-3', pipelineId: 'abcd1234', status: 'done' } : null);
+      const l = line(e, { kind: 'card', id: 'card_3', state: 'started', runId: 'run-uuid-3', card: { projectKey: 'proj-00000001', title: 'Fix login' } });
+      await settle();
+      assert.deepEqual(e.fetches, ['/api/ask/runs/abcd1234'], 'a live run id that is gone would answer 404');
+      assert.equal(l.state(), 'ready');
+      l.built.dispose();
     } },
   ]);
 });
 
-test('controller: a REST read taken before a resume (interrupted) never paints over the new lineage\'s end', async () => {
-  const extras = { results: { filesChanged: 1, additions: 2, deletions: 0, checks: 0, topFiles: [{ path: 'a.mjs', additions: 2, deletions: 0, status: 'M' }] }, artifacts: [], moreArtifacts: false, pr: null };
+test('a finished run\'s facts: a `done` frame or the person\'s Stop while a read is out reads once more after it; a store-finished run settles on a reconnect hello', async () => {
   await checkRows([
-    { name: 'the end\'s terminal `state` frame (before `done`) paints the new lineage, and reads its facts', run: async () => {
+    { name: 'a `done` frame while the facts read is out', run: async () => {
       const store = fakeStore();
-      let rest = { state: STATE({ status: 'interrupted', active: [] }), live: null, extras: null };   // after a server restart
-      const { doc, ctx, fetches } = env((u) => (u === '/api/ask/runs/abcd1234' ? ok(rest) : null));
-      const ctl = createRunCardController({ controls: { prHost: () => true }, runStore: store, tickMs: 0 });
-      const built = ctl.build(BLOCK, ctx);
-      doc.body.appendChild(built.el);
+      store.snaps.set('run-uuid-1', liveSnap());
+      const e = env(() => ok({ state: STATE({ status: 'done', active: [] }), live: null, extras: null }));
+      const l = line(e, BLOCK, { store });
+      e.hold();
+      store.snaps.set('run-uuid-1', doneSnap());
+      store.poke('run-uuid-1', 'state');
       await settle();
-      assert.equal(built.el.dataset.runStatus, 'interrupted');
-      store.snaps.set('run-new', liveSnap({ runId: 'run-new' }));          // resumed from the card: a new lineage
-      store.poke('run-new', 'state');
+      assert.equal(e.fetches.length, 1, 'the facts read is out');
+      store.poke('run-uuid-1', 'done');
       await settle();
-      store.snaps.set('run-new', liveSnap({ runId: 'run-new', status: 'done', terminal: true, active: [] }, { status: 'done', active: [] }));
-      store.poke('run-new', 'state');
+      assert.equal(e.fetches.length, 1, 'held: no second read in parallel');
+      await e.release();
       await settle();
-      assert.equal(built.el.dataset.runStatus, 'done', 'the new lineage\'s end, not the interrupted read');
-      assert.equal(built.el.querySelector('.chat-rc-foot').hidden, true, 'no Resume on a finished run');
-      rest = { state: STATE({ status: 'done', active: [] }), live: null, extras };
-      store.poke('run-new', 'done');
-      await settle();
-      assert.equal(built.el.querySelector('.chat-rc-file-path').textContent, 'a.mjs');
-      assert.equal(fetches.length, 3, 'build, the terminal status, the done frame');
-      ctl.destroy();
+      assert.equal(e.fetches.length, 2, 'read once more after it');
+      l.built.dispose();
     } },
-    { name: 'a socket gap: the reconnect hello alone (no `state`/`done` frame) still reads the end', run: async () => {
+    { name: 'Stop on a paused run while a read is out', run: async () => {
+      let t = 1000;
+      let status = 'paused';
+      const e = env(() => ok({ state: STATE({ status, active: [] }), live: null, extras: null }));
+      const stops = [];
+      const l = line(e, BLOCK, { now: () => t, controls: { stop: (ref, done) => stops.push(done) } });
+      await settle();
+      assert.equal(l.state(), 'paused');
+      const stop = l.q('.rpc-line-stop');
+      assert.equal(stop.hidden, false, 'a paused run stops');
+      e.hold();
+      t += RUN_REREAD_MS;
+      l.built.handle.tick();
+      await settle();
+      assert.equal(e.fetches.length, 2, 'a re-read is out');
+      stop.click();
+      status = 'stopped';
+      stops[0]();
+      await settle();
+      assert.equal(e.fetches.length, 2, 'held');
+      await e.release();
+      await settle();
+      assert.equal(e.fetches.length, 3, 'the stop is read once that read ends');
+      assert.equal(l.state(), 'stopped');
+      l.built.dispose();
+    } },
+    { name: 'a reconnect hello alone (a frame with no run id) settles a store-finished run', run: async () => {
       const store = fakeStore();
-      let rest = { state: STATE({ status: 'interrupted', active: [] }), live: null, extras: null };
-      const { doc, ctx, fetches } = env((u) => (u === '/api/ask/runs/abcd1234' ? ok(rest) : null));
-      const ctl = createRunCardController({ controls: { prHost: () => true }, runStore: store, tickMs: 0 });
-      const built = ctl.build(BLOCK, ctx);
-      doc.body.appendChild(built.el);
-      await settle();
-      store.snaps.set('run-new', liveSnap({ runId: 'run-new' }));
-      store.poke('run-new', 'state');
-      await settle();
-      rest = { state: STATE({ status: 'done', active: [] }), live: null, extras };   // it ended while the socket was down
-      store.snaps.set('run-new', liveSnap({ runId: 'run-new', status: 'done', terminal: true, active: [] }, { status: 'done', active: [] }));
+      store.snaps.set('run-uuid-1', liveSnap());
+      const e = env(() => ok({ state: STATE({ status: 'done', active: [] }), live: null, extras: null }));
+      const l = line(e, BLOCK, { store });
+      store.snaps.set('run-uuid-1', doneSnap());
       store.poke(null, 'hello');
       await settle();
-      assert.equal(built.el.dataset.runStatus, 'done');
-      assert.equal(built.el.querySelector('.chat-rc-res-title').textContent, 'Clean: no blocking issues flagged');
-      assert.equal(fetches.length, 2);
-      ctl.destroy();
+      assert.equal(l.state(), 'ready');
+      assert.equal(e.fetches.length, 1);
+      l.built.dispose();
     } },
   ]);
 });
 
-test('controller: a stopped run whose read raced its results.json gets the ONE late read too (no `done` frame reached the tab)', async () => {
-  let t = 1000, ready = false;
-  const extras = { results: { filesChanged: 1, additions: 2, deletions: 0, checks: 0, topFiles: [{ path: 'a.mjs', additions: 2, deletions: 0, status: 'M' }] }, artifacts: [], moreArtifacts: false, pr: null };
-  const store = fakeStore();
-  store.snaps.set('run-uuid-1', liveSnap());
-  const { doc, ctx, fetches } = env(() => ok({ state: STATE({ status: ready ? 'stopped' : 'running' }), live: null, extras: ready ? extras : null }));
-  const ctl = createRunCardController({ controls: {}, runStore: store, tickMs: 0, now: () => t });
-  const built = ctl.build(BLOCK, ctx);
-  doc.body.appendChild(built.el);
-  store.snaps.set('run-uuid-1', liveSnap({ status: 'stopped', terminal: true, active: [] }, { status: 'stopped', active: [] }));
-  store.poke('run-uuid-1', 'state');                                  // the row still reads running: no facts yet
-  await settle();
-  assert.equal(fetches.length, 1);
-  ready = true;
-  t += PROGRESS_REHYDRATE_MS;
-  ctl.tick();
-  await settle();
-  assert.equal(fetches.length, 2, 'the one late read');
-  assert.equal(built.el.querySelector('.chat-rc-file-path').textContent, 'a.mjs');
-  ctl.destroy();
-});
-
-test('controller: the tick never reads a run that is live in this tab', async () => {
-  let t = 1000;
-  const store = fakeStore();
-  store.snaps.set('run-uuid-1', liveSnap());
-  const { doc, ctx, fetches } = env();
-  const ctl = createRunCardController({ controls: {}, runStore: store, tickMs: 0, now: () => t });
-  const built = ctl.build(BLOCK, ctx);
-  doc.body.appendChild(built.el);
-  ctl.tick();
-  t += PROGRESS_REHYDRATE_MS;
-  ctl.tick();
-  await settle();
-  assert.deepEqual(fetches, []);
-  ctl.destroy();
-});
-
-test('controller: a REST read older than the store\'s finished run never repaints it as running', async () => {
-  const store = fakeStore();
-  store.snaps.set('run-uuid-1', liveSnap({ status: 'done', terminal: true, active: [] }, { status: 'done', active: [] }));
-  const { doc, ctx } = env(() => ok({ state: STATE({ status: 'running' }), live: null, extras: null }));
-  const ctl = createRunCardController({ controls: {}, runStore: store, tickMs: 0 });
-  const built = ctl.build(BLOCK, ctx);
-  doc.body.appendChild(built.el);
-  await settle();
-  assert.equal(built.el.querySelector('.chat-rc-status').dataset.state, 'ready');
-  ctl.destroy();
-});
-
-test('controller: a `done` frame re-reads only the cards of THAT run; the late read is only for a finished run whose facts are missing (never an interrupted one, never one that has them)', async () => {
-  const store = fakeStore();
-  store.snaps.set('run-uuid-1', liveSnap({ status: 'done', terminal: true, active: [] }, { status: 'done', active: [] }));
-  const one = env((u) => (u === '/api/ask/runs/abcd1234' ? ok({ state: STATE({ status: 'done', active: [] }), live: null, extras: null }) : null));
-  const ctl = createRunCardController({ controls: {}, runStore: store, tickMs: 0 });
-  const built = ctl.build(BLOCK, one.ctx);
-  one.doc.body.appendChild(built.el);
-  await settle();
-  assert.equal(one.fetches.length, 1);
-  store.poke('run-uuid-OTHER', 'done');
-  await settle();
-  assert.equal(one.fetches.length, 1, 'another run finishing re-reads nothing here');
-  ctl.destroy();
-  const FACTS = { results: { filesChanged: 0, additions: 0, deletions: 0, checks: 0, topFiles: [] }, artifacts: [], moreArtifacts: false, pr: null };
-  for (const [state, extras] of [[STATE({ status: 'interrupted', active: [] }), null], [STATE({ status: 'done', active: [] }), FACTS]]) {
+test('a finished run whose facts were not readable yet gets ONE late read after RUN_REREAD_MS, never a poll; an interrupted run or one with facts gets none', async () => {
+  const late = async (status, { results = null } = {}) => {
     let t = 1000;
-    const { doc, ctx, fetches } = env(() => ok({ state, live: null, extras }));
-    const c2 = createRunCardController({ controls: {}, runStore: fakeStore(), tickMs: 0, now: () => t });
-    const b2 = c2.build(BLOCK, ctx);
-    doc.body.appendChild(b2.el);
+    const e = env(() => ok({ state: STATE({ status, active: [] }), live: null, extras: results ? { results, artifacts: [], moreArtifacts: false, pr: null } : null }));
+    const l = line(e, BLOCK, { now: () => t });
     await settle();
-    t += PROGRESS_REHYDRATE_MS;
-    c2.tick();
-    await settle();
-    assert.equal(fetches.length, 1, `${state.status}${extras ? ' with its facts' : ''}: read once`);
-    c2.destroy();
-  }
+    const n = [e.fetches.length];
+    for (const step of [RUN_REREAD_MS, RUN_REREAD_MS, RUN_REREAD_MS]) {
+      t += step;
+      l.built.handle.tick();
+      await settle();
+      n.push(e.fetches.length);
+    }
+    l.built.dispose();
+    return n;
+  };
+  await checkRows([
+    ...['done', 'stopped', 'error'].map((status) => ({ name: `${status}, no facts: one late read`, run: async () => {
+      assert.deepEqual(await late(status), [1, 2, 2, 2]);
+    } })),
+    { name: 'interrupted: none', run: async () => { assert.deepEqual(await late('interrupted'), [1, 1, 1, 1]); } },
+    { name: 'done with its facts: none', run: async () => { assert.deepEqual(await late('done', { results: RESULTS }), [1, 1, 1, 1]); } },
+  ]);
 });
 
-test('S9: the control the user is in, inside the card, keeps the focus (and its value) when ask-panel repaints the card\'s row — Chrome restores the caret with the focus (#958: the panel\'s one column watcher)', async () => {
+test('an `artifact` frame re-reads a finished run with no project (its work/ files are indexed at teardown), never a project run', async () => {
+  const run = async (noProject) => {
+    const store = fakeStore();
+    const extra = noProject ? { projectKey: null, projectDir: null, workMode: 'none' } : {};
+    store.snaps.set('run-uuid-1', doneSnap(extra));
+    const e = env(() => ok({ state: STATE({ status: 'done', active: [], ...extra }), live: null, extras: null }));
+    const l = line(e, BLOCK, { store });
+    await settle();
+    const before = e.fetches.length;
+    store.poke('run-uuid-1', 'artifact');
+    await settle();
+    l.built.dispose();
+    return e.fetches.length - before;
+  };
+  assert.equal(await run(true), 1);
+  assert.equal(await run(false), 0);
+});
+
+test('the line keeps its last words: a run the store dropped and the server answers with junk still says what it last said (D24)', async () => {
+  const store = fakeStore();
+  store.snaps.set('run-uuid-1', liveSnap());
+  const e = env(() => ok({ junk: true }));
+  const l = line(e, BLOCK, { store });
+  const word = l.word();
+  assert.equal(l.state(), 'working');
+  store.snaps.delete('run-uuid-1');
+  store.poke('run-uuid-1', 'state');
+  l.built.handle.linkChanged(true);
+  await settle();
+  assert.equal(l.state(), 'working', 'never back to Starting');
+  assert.equal(l.word(), word);
+  l.built.dispose();
+});
+
+test('before the first snapshot the line has no Stop: Starting, and a run link\'s status (paused) only words it', async () => {
+  const stops = [];
+  const controls = { stop: (ref) => stops.push(ref) };
+  const e = env();
+  const l = line(e, BLOCK, { controls });
+  assert.equal(l.state(), 'starting');
+  assert.equal(l.q('.rpc-line-stop').hidden, true);
+  l.built.dispose();
+  const e2 = env();
+  e2.ctx.runLinkFor = () => ({ runId: 'run-uuid-1', pipelineId: 'abcd1234', status: 'paused' });
+  const l2 = line(e2, BLOCK, { controls });
+  assert.equal(l2.state(), 'paused', 'the link words it');
+  assert.equal(l2.q('.rpc-line-stop').hidden, true, 'never a Stop that acts before the run is known');
+  l2.q('.rpc-line-stop').click();
+  assert.deepEqual(stops, []);
+  l2.built.dispose();
+});
+
+test('registerChatRunLine: refreshPipeline reads every finished line of that run again, never another run\'s; a card patch reaches the same element', async () => {
+  _resetChatExtensions();
+  const e = env((u) => ok({ state: STATE({ id: u.endsWith('beef0001') ? 'beef0001' : 'abcd1234', status: 'done', active: [] }), live: null, extras: null }));
+  const reg = registerChatRunLine({ controls: {}, runStore: fakeStore() });
+  const a = reg.build(BLOCK, e.ctx);
+  const b = reg.build({ ...BLOCK, id: 'card_00000002', card: { ...BLOCK.card, pipelineId: 'beef0001', runId: 'run-uuid-2', title: 'Other' } }, e.ctx);
+  e.doc.body.append(a.el, b.el);
+  await settle();
+  assert.deepEqual(e.fetches.sort(), ['/api/ask/runs/abcd1234', '/api/ask/runs/beef0001']);
+  reg.refreshPipeline('abcd1234');
+  await settle();
+  assert.equal(e.fetches.filter((u) => u.endsWith('abcd1234')).length, 2, 'that run, read again');
+  assert.equal(e.fetches.filter((u) => u.endsWith('beef0001')).length, 1, 'never another run');
+  const el = a.el;
+  a.handle.blockChanged({ ...BLOCK, card: { ...BLOCK.card, title: 'Fix the login' } });
+  assert.equal(a.el, el, 'the same element');
+  assert.equal(a.el.querySelector('.rpc-line-title').textContent, 'Fix the login');
+  a.dispose();
+  b.dispose();
+  assert.equal(reg.size(), 0);
+  _resetChatExtensions();
+});
+
+test('S9: the line\'s button the user is in keeps the focus when ask-panel repaints the line\'s row (#958: the panel\'s one column watcher)', async () => {
   _resetChatExtensions();
   const store = fakeStore();
-  const ask = { id: 'q-1', kind: 'questions', nodeId: 'n_plan', questions: [{ id: 'q1', question: 'Which database?', options: [] }] };
-  store.snaps.set('run-uuid-1', liveSnap({ pendingQuestion: ask }));
-  // The run page renderer's stand-in: a free-text field, mounted once per question (chatPaintQuestion's identity rule).
-  const controls = { releaseQuestion: () => {}, paintQuestion: (ref, host) => {
-    const panel = host.querySelector('.qpanel');
-    if (!panel.querySelector('input')) { panel.innerHTML = '<input class="qfree" type="text">'; panel.classList.remove('hidden'); }
-    return { id: 'q-1', kind: 'clarify', heading: 'A question from Planner', step: 'Planner' };
-  } };
-  const ctl = registerChatRunCard({ controls, runStore: store, tickMs: 0 });
+  store.snaps.set('run-uuid-1', liveSnap());
+  registerChatRunLine({ controls: {}, runStore: store });
   const TID = 'ask_00000001';
   const snap = { thread: { id: TID, title: 'T', createdAt: 't', updatedAt: 't', model: null, effort: null, sessionId: null, context: null, totals: {} },
     messages: [{ id: 'askm_00000001', threadId: TID, seq: 1, role: 'assistant', text: '', blocks: [BLOCK], status: 'done', createdAt: 't' }],
@@ -484,12 +362,13 @@ test('S9: the control the user is in, inside the card, keeps the focus (and its 
   ctx.panel.open();
   for (let i = 0; i < 6; i++) await ctx.tick();
   ctx.flush();
-  const card = ctx.doc.querySelector('.chat-rc');
-  const field = card.querySelector('.chat-rc-q .qfree');
-  assert.ok(field, 'the question field is in the card');
+  const card = ctx.doc.querySelector('.rpc-card.rpc-run-line');
+  assert.ok(card, 'the registered line card');
+  const field = card.querySelector('.rpc-line-act');
+  assert.ok(field, 'View run');
   let seq = 1;
-  // #958: a new thread row no longer moves the card (rows reconcile). The card's own message comes again with a fresh
-  // notice: its tail re-renders and re-appends the cached card inside its row, a real move.
+  // #958: the card's own message comes again with a fresh notice: its tail re-renders and re-appends the cached card
+  // inside its row, a real move.
   const newRow = async () => {
     seq += 1;
     ctx.panel.pushServerFrame({ type: 'ask-message', threadId: TID,
@@ -498,10 +377,8 @@ test('S9: the control the user is in, inside the card, keeps the focus (and its 
     await ctx.tick();
   };
   await checkRows([
-    { name: 'a new row: the field keeps the focus, its value and its selection', run: async () => {
+    { name: 'a new row: the button keeps the focus', run: async () => {
       field.focus();
-      field.value = 'Postgres 16';
-      field.setSelectionRange(3, 5);
       const row = card.parentNode;
       const removed = [];
       const mo = new ctx.window.MutationObserver((rs) => { for (const r of rs) removed.push(...r.removedNodes); });
@@ -511,8 +388,6 @@ test('S9: the control the user is in, inside the card, keeps the focus (and its 
       assert.ok(removed.includes(card), 'the card really moved: it was taken out of its row');
       assert.equal(card.parentNode, row, 'and put back into the same row');
       assert.equal(ctx.doc.activeElement, field);
-      assert.deepEqual([field.selectionStart, field.selectionEnd], [3, 5]);
-      assert.equal(field.value, 'Postgres 16');
     } },
     { name: 'a blur by code is not undone by an unrelated change; after a press elsewhere a new row leaves the focus alone', run: async () => {
       field.focus();
@@ -534,7 +409,7 @@ test('S9: the control the user is in, inside the card, keeps the focus (and its 
       await newRow();
       assert.equal(ctx.doc.activeElement, input);
     } },
-    { name: 'a field that cannot take the focus (busy) ends the watch: enabled again, the next row leaves the focus alone', run: async () => {
+    { name: 'a button that cannot take the focus (busy) ends the watch: enabled again, the next row leaves the focus alone', run: async () => {
       ctx.doc.activeElement.blur();
       field.focus();
       field.disabled = true;
@@ -552,35 +427,35 @@ test('S9: the control the user is in, inside the card, keeps the focus (and its 
       await newRow();
       assert.notEqual(ctx.doc.activeElement, field);
     } },
-    { name: 'focused again after a watch ended: the field is kept again', run: async () => {
+    { name: 'focused again after a watch ended: the button is kept again', run: async () => {
       ctx.doc.activeElement.blur();
       field.focus();
       await newRow();
       assert.equal(ctx.doc.activeElement, field);
     } },
-    { name: 'Chrome\'s blur while ask-panel moves the card (focusout, no relatedTarget, the field still connected) does not end the watch', run: async () => {
+    { name: 'Chrome\'s blur while ask-panel moves the card (focusout, no relatedTarget, the button still connected) does not end the watch', run: async () => {
       ctx.doc.activeElement.blur();
       field.focus();
       field.dispatchEvent(new ctx.window.FocusEvent('focusout', { bubbles: true, relatedTarget: null }));   // jsdom fires none on a move
       await newRow();
       assert.equal(ctx.doc.activeElement, field);
     } },
-    { name: 'a press inside the field (moving the caret) keeps the watch', run: async () => {
+    { name: 'a press inside the button keeps the watch', run: async () => {
       ctx.doc.activeElement.blur();
       field.focus();
       field.dispatchEvent(new ctx.window.Event('pointerdown', { bubbles: true }));
       await newRow();
       assert.equal(ctx.doc.activeElement, field);
     } },
-    { name: 'a press on the card outside the field (its title) ends the watch: the blur that follows is not undone', run: async () => {
+    { name: 'a press on the line outside the button (its title) ends the watch: the blur that follows is not undone', run: async () => {
       ctx.doc.activeElement.blur();
       field.focus();
-      card.querySelector('.ask-rc-title').dispatchEvent(new ctx.window.Event('pointerdown', { bubbles: true }));
+      card.querySelector('.rpc-line-title').dispatchEvent(new ctx.window.Event('pointerdown', { bubbles: true }));
       field.blur();
       await newRow();
       assert.notEqual(ctx.doc.activeElement, field);
     } },
-    { name: 'a focus the page moved elsewhere while the card was out ends the watch: that control losing the focus later leaves the field alone', run: async () => {
+    { name: 'a focus the page moved elsewhere while the card was out ends the watch: that control losing the focus later leaves the button alone', run: async () => {
       ctx.doc.activeElement.blur();
       field.focus();
       const input = ctx.doc.querySelector('textarea.ask-input');
@@ -616,144 +491,5 @@ test('S9: the control the user is in, inside the card, keeps the focus (and its 
     } },
   ]);
   ctx.panel.destroy();
-  ctl.destroy();
   _resetChatExtensions();
-});
-
-test('controller: a failed (error) run whose read raced its results.json gets the ONE late read too — run-harness builds the results between the `error` state and `done`', async () => {
-  let t = 1000, ready = false;
-  const extras = { results: { filesChanged: 1, additions: 2, deletions: 0, checks: 0, topFiles: [{ path: 'a.mjs', additions: 2, deletions: 0, status: 'M' }] }, artifacts: [], moreArtifacts: false, pr: null };
-  const store = fakeStore();
-  store.snaps.set('run-uuid-1', liveSnap());
-  const { doc, ctx, fetches } = env(() => ok({ state: STATE({ status: ready ? 'error' : 'running' }), live: null, extras: ready ? extras : null }));
-  const ctl = createRunCardController({ controls: {}, runStore: store, tickMs: 0, now: () => t });
-  const built = ctl.build(BLOCK, ctx);
-  doc.body.appendChild(built.el);
-  store.snaps.set('run-uuid-1', liveSnap({ status: 'error', terminal: true, active: [] }, { status: 'error', active: [] }));
-  store.poke('run-uuid-1', 'state');                                  // the row still reads running: no facts yet
-  await settle();
-  assert.equal(fetches.length, 1);
-  ready = true;
-  t += PROGRESS_REHYDRATE_MS;
-  ctl.tick();
-  await settle();
-  assert.equal(fetches.length, 2, 'the one late read');
-  assert.equal(built.el.querySelector('.chat-rc-file-path').textContent, 'a.mjs');
-  ctl.destroy();
-});
-
-test('controller: a card\'s own Stop / Create PR re-reads EVERY card of that run — a second card of a saved paused run hears no frame', async () => {
-  let status = 'paused';
-  const { doc, ctx, fetches } = env((u) => (u === '/api/ask/runs/abcd1234' ? ok({ state: STATE({ status, active: [] }), live: null, extras: null }) : null));
-  const stops = [];
-  const ctl = createRunCardController({ controls: { prHost: () => true, stop: (ref, onStopped) => { stops.push(ref.pipelineId); status = 'stopped'; onStopped(); } }, tickMs: 0 });
-  const a = ctl.build(BLOCK, ctx);
-  const b = ctl.build({ ...BLOCK, id: 'card_00000002', state: 'started', runId: 'run-uuid-1', card: { type: 'progress', pipelineId: 'abcd1234', title: 'Fix login' } }, ctx);
-  const other = ctl.build({ ...BLOCK, id: 'card_00000003', card: { ...BLOCK.card, pipelineId: 'beef0001', runId: 'beef0001' } }, ctx);
-  doc.body.append(a.el, b.el, other.el);
-  await settle();
-  assert.deepEqual([a.el.dataset.runStatus, b.el.dataset.runStatus], ['paused', 'paused']);
-  const before = fetches.filter((u) => u === '/api/ask/runs/beef0001').length;
-  a.el.querySelector('.chat-rc-stop').click();
-  await settle();
-  assert.deepEqual(stops, ['abcd1234']);
-  assert.deepEqual([a.el.dataset.runStatus, b.el.dataset.runStatus], ['stopped', 'stopped'], 'the other card of the run no longer offers Resume');
-  assert.equal(fetches.filter((u) => u === '/api/ask/runs/beef0001').length, before, 'a card of another run is not re-read');
-  ctl.destroy();
-});
-
-test('controller: a card\'s own Stop that lands while a read is in flight is read again once that read ends (never dropped)', async () => {
-  let status = 'paused';
-  let hold = null;
-  const { doc, ctx, fetches } = env((u) => {
-    if (u !== '/api/ask/runs/abcd1234') return null;
-    const body = ok({ state: STATE({ status, active: [] }), live: null, extras: null });   // the row as it reads NOW
-    return hold ? hold.then(() => body) : body;
-  });
-  let t = 0;
-  const ctl = createRunCardController({ controls: { stop: (ref, onStopped) => { status = 'stopped'; onStopped(); } }, now: () => t, tickMs: 0 });
-  const built = ctl.build(BLOCK, ctx);
-  doc.body.appendChild(built.el);
-  await settle();
-  assert.equal(built.el.dataset.runStatus, 'paused');
-  let release;
-  hold = new Promise((r) => { release = r; });
-  t += PROGRESS_REHYDRATE_MS;
-  ctl.tick();                                          // the 30 s re-read leaves while the row still reads paused
-  assert.equal(fetches.length, 2);
-  built.el.querySelector('.chat-rc-stop').click();     // stopped on the server while that read is out
-  hold = null;
-  release();
-  await settle(6);
-  assert.equal(fetches.length, 3, 'the refresh reads again once the in-flight read ends');
-  assert.equal(built.el.dataset.runStatus, 'stopped');
-  ctl.destroy();
-});
-
-test('controller: a finished run without a project re-reads its facts on the artifact frames its teardown sends after `done`', async () => {
-  const store = fakeStore();
-  const NP = { projectKey: 'no-project-00000000', projectDir: '/h/.worca-cc/runs/abcd1234/work', workMode: 'none', branch: { workMode: 'none', runRootMode: 'detached' } };
-  store.snaps.set('run-uuid-1', liveSnap({ status: 'done', terminal: true, active: [] }, { status: 'done', active: [], ...NP }));
-  let harvested = false;
-  const extras = () => ({ results: null, moreArtifacts: false, pr: null,
-    artifacts: harvested ? [{ kind: 'work', relPath: 'work/deck.html', bytes: 86016, nodeId: null, cycle: null }] : [], artifactsTotal: harvested ? 1 : 0 });
-  const { doc, ctx, fetches } = env((u) => (u === '/api/ask/runs/abcd1234' ? ok({ state: STATE({ status: 'done', active: [], ...NP }), live: null, extras: extras() }) : null));
-  const ctl = createRunCardController({ controls: { prHost: () => true }, runStore: store, tickMs: 0 });
-  const built = ctl.build(BLOCK, ctx);
-  doc.body.appendChild(built.el);
-  store.poke('run-uuid-1', 'done');
-  await settle(6);
-  const n = fetches.length;
-  assert.equal(built.el.querySelector('.chat-rc-arts-list'), null, 'the teardown has not indexed work/ yet');
-  harvested = true;
-  store.poke('run-uuid-1', 'artifact');
-  await settle(6);
-  assert.equal(fetches.length, n + 1, 'the artifact frame re-reads the facts, once');
-  assert.equal(built.el.querySelector('.chat-rc-arts-list .cap').textContent, 'Artifacts · 1');
-  store.snaps.set('run-uuid-1', liveSnap({ status: 'done', terminal: true, active: [] }, { status: 'done', active: [] }));
-  store.poke('run-uuid-1', 'artifact');
-  await settle(6);
-  built.dispose();
-});
-
-test('controller: a fix card\'s outcome patch reaches the same card element (handle.blockChanged), with the pipeline id', async () => {
-  const store = fakeStore();
-  const { doc, ctx } = env();
-  const ctl = createRunCardController({ runStore: store, tickMs: 0 });
-  const FIX = { ...BLOCK, card: { ...BLOCK.card, pipelineId: null, fix: { prUrl: 'https://x/pull/7', triggerLabel: 'Failing checks' } } };
-  const built = ctl.build(FIX, ctx);
-  doc.body.appendChild(built.el);
-  assert.equal(typeof built.handle.blockChanged, 'function');
-  built.handle.blockChanged({ ...FIX, card: { ...FIX.card, pipelineId: 'abcd1234', fix: { ...FIX.card.fix, outcome: { kind: 'failed', reason: 'fix-failed' } } } });
-  assert.equal(built.el.querySelector('.chat-rc-fix-out').textContent, 'Not pushed: the fix run failed');
-  assert.ok(built.el.querySelector('.chat-rc-where').title.includes('abcd1234'), 'the pipeline id from the patch, in the tooltip');
-  assert.ok(!built.el.textContent.includes('#abcd1234'), 'run 4 D20: never in visible text');
-  built.dispose(); ctl.destroy();
-});
-
-test('panel: a PR fix-run card on a system row renders as the chat run card; its outcome frame repaints the same element', async () => {
-  _resetChatExtensions();
-  const store = fakeStore();
-  registerChatRunCard({ runStore: store, tickMs: 0 });
-  const TID = 'ask_00000002';
-  const FIX = { kind: 'card', id: 'card_0000f001', state: 'tracked', card: { type: 'progress', pipelineId: null, runId: 'run-uuid-1', projectKey: 'proj-00000001',
-    workspaceId: null, title: 'Fix PR #7 feedback', label: 'proj', status: 'starting', fix: { prUrl: 'https://x/pull/7', triggerLabel: 'Failing checks' } } };
-  const row = (blocks) => ({ id: 'askm_0000f001', threadId: TID, seq: 2, role: 'system', text: 'PR watch started a fix run on https://x/pull/7: Failing checks', blocks, status: null, createdAt: 't' });
-  const snap = { thread: { id: TID, title: 'T', createdAt: 't', updatedAt: 't', model: null, effort: null, sessionId: null, context: null, totals: {} },
-    messages: [row([FIX])], attachments: [], runLinks: [{ runId: 'run-uuid-1', pipelineId: null, cardId: 'card_0000f001', status: 'starting', phase: null }], worktrees: [], inFlight: null };
-  const ctx = makePanel({ fetchHandler: (url) => ({ ok: true, status: 200, json: async () => (url.startsWith(`/api/ask/threads/${TID}`) ? snap : {}) }) });
-  ctx.storage.setItem('worca-cc.ask.thread', TID);
-  ctx.panel.open();
-  for (let i = 0; i < 6; i++) await ctx.tick();
-  ctx.flush();
-  const card = ctx.doc.querySelector('.ask-msg-system .chat-rc');
-  assert.ok(card, 'the card renders on the system row');
-  assert.equal(card.querySelector('.kind-chip').hidden, true, 'a fix run is a single run: no chip (#959)');
-  assert.deepEqual([...card.querySelector('.chat-rc-fix').children].slice(0, 3).map((n) => n.textContent), ['PR fix run', '·', 'Failing checks']);
-  const settled = { ...FIX, card: { ...FIX.card, pipelineId: 'abcd1234', fix: { ...FIX.card.fix, outcome: { kind: 'pushed', sha: 'abc1234', stopped: null, fixRuns: 1 } } } };
-  ctx.panel.pushServerFrame({ type: 'ask-message', threadId: TID, message: row([settled]), unread: true });
-  ctx.flush();
-  const again = ctx.doc.querySelector('.ask-msg-system .chat-rc');
-  assert.equal(again, card, 'blockChanged kept the element');
-  assert.equal(again.querySelector('.chat-rc-fix-out').textContent, 'Pushed the fix (abc1234)');
 });

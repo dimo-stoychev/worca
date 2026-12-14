@@ -35,9 +35,9 @@
 //     (9b) the .xrow drawer + log narrowing, and the (1*)(2)(3)(4a) CSS text and
 //          band-count math                      -> test/ui-run-hosts.test.mjs
 //     (9a) the node axis on the Logs tab bar    -> test/ui-log-filter-node-axis.test.mjs
-//     (10) the row that needs you in a 320px Chat run panel: its words and controls, the run's
-//          numerals and the panel's buttons      -> test/ui-run-overview-page.test.mjs, ui-chat-panel-view
-//          (what only a browser shows: nothing reaches past the panel, one button component)
+//     (10) the row that needs you on a 320px saved run page: its words and controls, the run's
+//          numerals and the screen's buttons     -> test/ui-run-overview-page.test.mjs
+//          (what only a browser shows: nothing reaches past the screen, one button component)
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -857,10 +857,10 @@ try {
     head.endReached === true && quiet.need === 'warnings' && quiet.hidden === false && quiet.display !== 'none'
     && quiet.text === 'finished at quiescence — End not reached' && quiet.afterHidden === true, quiet);
 
-  // (10) Run page restyle run 07: a long row in a 320px Chat run panel (below 900px the panel is the whole screen). A
-  // paused run whose cost pause is the row (case 3), with a cost and a time for both numerals: no shown element inside
-  // the panel reaches past its edge (the panel clips what does, so it would be cut off), and its buttons are the one
-  // component (the runs list proof's audit, serialized into the page).
+  // (10) Run page restyle run 07: a long row on a 320px saved run page (a run opened from a chat opens here too since
+  // the chat flow's C14). A paused run whose cost pause is the row (case 3), with a cost and a time for both numerals:
+  // no shown element inside the screen reaches past its edge, and its buttons are the one component (the runs list
+  // proof's audit, serialized into the page).
   const { getDb } = await import(new URL('../src/core/db.mjs', import.meta.url).href);
   const { projectKey } = await import(new URL('../src/core/store.mjs', import.meta.url).href);
   const { writeStoreMeta } = await import(new URL('../src/core/artifacts.mjs', import.meta.url).href);
@@ -871,27 +871,27 @@ try {
     cycle, started_at, updated_at, total_cost_usd, total_active_ms, branch, resume_point) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(id, pkey, 'project', title, status, status, 0, seededAt, seededAt, extra.cost || 0, extra.activeMs || 0,
       JSON.stringify({ source: 'main', feature: `feat/${id}` }), extra.pauseReason ? JSON.stringify({ pauseReason: extra.pauseReason }) : null);
-  seed('rm000010', 'paused', 'A paused run whose cost pause the row says, in a narrow Chat run panel',
+  seed('rm000010', 'paused', 'A paused run whose cost pause the row says, on a narrow run page',
     { pauseReason: 'cost_pipeline', cost: 12.34, activeMs: 83_000 });
   getDb().prepare("UPDATE pipelines SET elapsed_ms = 83000 WHERE id = 'rm000010'").run();
   await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 800, deviceScaleFactor: 1, mobile: false });
-  await go('chat/new/run/rm000010');
-  await until(`document.querySelector('[data-chat-panel] .crp-host > .hd .rov-lead > .rov-need[data-need="cost"]:not([hidden])')`, 'the cost row in the panel');
-  await settle('panel row');
-  const panel10 = await ev(`(()=>{const root=document.querySelector('[data-chat-panel]');const box=root.getBoundingClientRect();
+  await go(`history/${pkey}/rm000010`);
+  await until(`document.querySelector('#hist-detail .hd .rov-lead > .rov-need[data-need="cost"]:not([hidden])')`, 'the cost row on the run page');
+  await settle('narrow row');
+  const row10 = await ev(`(()=>{const root=document.querySelector('#hist-detail .hd');const box=root.getBoundingClientRect();
     const past=[...root.querySelectorAll('*')].filter((el)=>{if(!el.getClientRects().length)return false;const b=el.getBoundingClientRect();
       return b.width>0&&b.height>0&&(b.left<box.left-0.5||b.right>box.right+0.5);})
       .slice(0,6).map((el)=>({cls:String(el.className).slice(0,60),left:Math.round(el.getBoundingClientRect().left),right:Math.round(el.getBoundingClientRect().right)}));
-    const need=root.querySelector('.crp-host > .hd .rov-lead > .rov-need');
-    const nums=[...root.querySelectorAll('.crp-host > .hd .rov-lead .rov-num')].map((n)=>[n.dataset.num,(n.querySelector('dd')||{dataset:{}}).dataset.text||'']);
+    const need=root.querySelector('.rov-lead > .rov-need');
+    const nums=[...root.querySelectorAll('.rov-lead .rov-num')].map((n)=>[n.dataset.num,(n.querySelector('dd')||{dataset:{}}).dataset.text||'']);
     return {width:Math.round(box.width),past,need:need&&need.dataset.need,text:need&&need.querySelector('.rov-need-text').textContent,
-      acts:need?[...need.querySelectorAll('[data-act]')].map((b)=>b.dataset.act):[],nums,crpHead:!!root.querySelector('.crp-head')};})()`);
-  const audit10 = await ev(`(${auditButtons})(document.querySelector('[data-chat-panel]'), ${JSON.stringify(BUTTON_SPEC)}, null)`);
-  const numOf = (id) => (panel10.nums.find((n) => n[0] === id) || [])[1] || '';
-  check(10, '10 panel row: a cost pause in a 320px Chat run panel — nothing past the panel, both numerals, the one button',
-    panel10.width === 320 && panel10.need === 'cost' && panel10.text === 'Pipeline cost limit reached' && panel10.acts.includes('cost-override')
-    && panel10.past.length === 0 && numOf('time') !== '' && numOf('cost') === '$12.34' && panel10.crpHead === false && audit10.length === 0,
-    { panel10, audit10: audit10.slice(0, 6) });
+      acts:need?[...need.querySelectorAll('[data-act]')].map((b)=>b.dataset.act):[],nums};})()`);
+  const audit10 = await ev(`(${auditButtons})(document.querySelector('#hist-detail .hd'), ${JSON.stringify(BUTTON_SPEC)}, null)`);
+  const numOf = (id) => (row10.nums.find((n) => n[0] === id) || [])[1] || '';
+  check(10, '10 narrow row: a cost pause on a 320px saved run page — nothing past the screen, both numerals, the one button',
+    row10.width > 0 && row10.width <= 320 && row10.need === 'cost' && row10.text === 'Pipeline cost limit reached' && row10.acts.includes('cost-override')
+    && row10.past.length === 0 && numOf('time') !== '' && numOf('cost') === '$12.34' && audit10.length === 0,
+    { row10, audit10: audit10.slice(0, 6) });
 
   check('console', 'no page errors or exceptions', errors.length === 0, errors.slice(0, 5));
 } catch (e) {

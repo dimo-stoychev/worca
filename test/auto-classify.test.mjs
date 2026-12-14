@@ -10,7 +10,7 @@ import {
 } from '../src/core/auto/classify.mjs';
 import { normalizeShape, SHAPE_LIMITS } from '../src/shared/graph/assemble.mjs';
 import { loadAgentRegistry } from '../src/core/agent-registry.mjs';
-import { WORKSPACE_GUIDE } from '../src/core/auto/recipes.mjs';
+import { WORKSPACE_GUIDE, RECIPE_SHAPES, givenPlanShape } from '../src/core/auto/recipes.mjs';
 
 const REG = loadAgentRegistry(undefined, { userAgentsDir: null, includePlugins: false });
 const MODELS = [{ id: 'claude-opus-5-5', label: 'Opus 5.5', efforts: ['medium', 'high', 'max'] }, { id: 'claude-sonnet-5', label: 'Sonnet 5', efforts: ['medium', 'high'] }];
@@ -37,7 +37,7 @@ test('agentVocabulary: placeable project agents in registry order; sidecar + fro
   // (domainOk in classify.mjs); the seven presentation agents are filtered out.
   const v = agentVocabulary(REG, { domain: 'coding' });
   assert.deepEqual(v.map((a) => a.key), ['clarify', 'planner', 'refiner', 'decomposer', 'implementer', 'reviewer', 'manualTestsChecklist', 'manualWebUiTesting', 'planReviewer', 'memoryDefragmenter',
-    'requirementsDrafter', 'requirementsReviewer', 'requirementsRefiner', 'testWriter']);
+    'testWriter']);
   assert.ok(!v.some((a) => a.key === 'workspaceScanner' || a.key === 'workspaceReviewer'), 'placeable:false and workspace-only are out');
   const web = v.find((a) => a.key === 'manualWebUiTesting');
   assert.equal(web.verifier, true);
@@ -441,4 +441,34 @@ test('a locked-down chat\'s classifier (askLockdown) runs on its engine through 
   assert.equal(o.envScrub, true);
   assert.equal(o.mcpConfigPath, undefined);
   assert.deepEqual(o.tools, []);
+});
+
+test('givenPlan: the recipe Implement + review the plan with no spawn', async () => {
+  let spawned = 0;
+  const run = async () => { spawned += 1; return { text: reply(GOOD), exitCode: 0 }; };
+  const r = await classifyTask(base({ givenPlan: true, taskText: '# Billing page\n\n1. Add the route.', model: 'claude-sonnet-5' }), { run });
+  assert.equal(spawned, 0, 'deps.run is never called');
+  assert.deepEqual(r.shape.stages.map((s) => s.agent), ['implementer', 'reviewer']);
+  assert.equal(r.shape.taskKind, 'plan-complete-detailed');
+  assert.equal(r.shape.name, 'Implement + review the plan');
+  assert.equal(r.shape.reasoning, 'The run was given a plan to build as written.');
+  assert.ok(r.shape.signals.some((s) => / agent cards read$/.test(s)), 'the cards signal is stamped as on every answer');
+  assert.equal(r.costUsd, 0);
+  assert.equal(r.attempts, 0);
+  assert.deepEqual(r.warnings, []);
+  assert.equal(r.raw, '');
+  assert.equal(r.model, 'claude-sonnet-5');
+  // Before the mock arm: a mock run given a plan gets the same recipe, not the heuristics' pick for a short text.
+  const m = await classifyTask(base({ givenPlan: true, mock: true, taskText: 'tiny' }), { run });
+  assert.equal(m.shape.taskKind, 'plan-complete-detailed');
+  assert.equal(spawned, 0);
+  const g = givenPlanShape();
+  g.stages.push({ agent: 'planner' });
+  assert.equal(givenPlanShape().stages.length, 2, 'a fresh copy every call');
+  assert.equal(RECIPE_SHAPES.find((x) => x.id === 'plan-complete-detailed').shape.reasoning, undefined, 'the recipe itself is untouched');
+  // givenPlan false is today's path: the classifier runs.
+  const { run: run2, calls } = fakeRun([reply(GOOD)]);
+  const r2 = await classifyTask(base({ givenPlan: false }), { run: run2 });
+  assert.equal(calls.length, 1);
+  assert.equal(r2.shape.taskKind, 'prompt');
 });

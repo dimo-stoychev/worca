@@ -126,6 +126,7 @@ const DARK_ONLY = [   // light fails these today (spec §7.4 baseline); dark mus
   ['--amber-ink', '--amber-wash', 4.5], ['--seq', '--panel', 3], ['--seq', '--canvas-2', 3],
   ['--ink-3', '--hover', 4.5], ['--ink-3', '--menu', 4.5], ['--menu', '--panel', 1.05],   // a hovered row's meta; the menu a step off its panel (its --line-2 edge and shadow do the rest)
   ['--line-2', '--panel', 1.5], ['--amber-wash', '--panel', 1.08], ['--surface', '--field', 1.1], ['--panel', '--bg', 1.1],
+  ['--group-line', '--panel', 3],   // the chat's agents line: its tree characters and the band that sweeps its words
 ];
 test('theme: light and dark arms clear the spec minimums', async () => {
   await checkRows(['light', 'dark'].map((which) => ({ name: `theme: ${which} arms clear the spec minimums`, run: () => {
@@ -150,13 +151,4 @@ test('theme: no colour literal outside the token blocks (spec §4.2; Task 2 code
     if (m) offenders.push(`${m.join(' ')}  ←  ${b.slice(0, 110).replace(/\s+/g, ' ')}`);
   }
   assert.deepEqual(offenders, []);
-});
-
-// Shaper slice 16 (R-qa-5's example): a row on the page ground reads "failed" in --red-ink-strong at 5.08:1.
-test('s16 R-qa-5 example: on the light page the "failed" row word is --red-ink-strong, 5.08:1 on --bg ("waiting for you": --amber-ink-strong, 5.38:1)', () => {
-  for (const [mark, token, ratio] of [['failed', '--red-ink-strong', '5.08'], ['ask', '--amber-ink-strong', '5.38']]) {
-    const word = ruleBody(`.chat-rc-members .run-member[data-mark="${mark}"] .run-member-state`);
-    assert.equal(word?.match(/(?:^|;)\s*color:\s*([^;]+)/)?.[1].trim(), `var(${token})`, mark);
-    assert.equal(contrast(arm(token, 'light'), arm('--bg', 'light')).toFixed(2), ratio, token);
-  }
 });

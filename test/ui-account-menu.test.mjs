@@ -8,7 +8,7 @@ import { JSDOM } from 'jsdom';
 import { BUDGET_WARN_AT } from '../ui/public/stats-view.mjs';
 import {
   spendRing, ringDash, spendPeriod, renderSpendCard, RING_R, MINI_R, INNER_R, ringSvg,
-  personInitials, describeAccount, accountLabel, paintAccountCorner, paintIdentityCard, paintAwayRow, paintAppearanceIcon, renderLevelCard, renderNoLevelCard,
+  personInitials, describeAccount, accountLabel, paintAccountCorner, paintIdentityCard, paintAwayRow, paintAppearanceIcon,
 } from '../ui/public/account-menu.mjs';
 import { describeAwayRow } from '../src/shared/away-mode/describe.mjs';
 import { createLevelController, levelMenuHtml, LEVEL_SHORT, LEVEL_INFO, UI_LEVELS } from '../ui/public/ui-level.mjs';
@@ -16,8 +16,6 @@ import { freeDailyRow } from '../ui/public/openrouter-free-view.mjs';
 import { ICONS } from '../ui/public/icons.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { readStyleCss } from '../src/core/read-style-css.mjs';
-import { readIndexHtml } from '../src/core/read-index-html.mjs';
-import { readFileSync } from 'node:fs';
 
 const doc = new JSDOM('<!doctype html><body></body>').window.document;
 // Local-calendar bounds, as costWindowStart/End build them, so the month reads the same in every zone.
@@ -219,9 +217,9 @@ test('accountLabel: who, then away, a block and the usage rings, then what the m
   assert.equal(accountLabel(local, { budget: { ...NO_LIMIT, blocked: true } }).title,
     'Profile: spend, away mode, interface mode and settings · new runs blocked', 'a block is named even without a limit');
   const usageParts = ['Session · Codex: 86%, resets 14:50', 'Week · Claude Code: 73%, resets Mon 09:00'];
-  assert.equal(accountLabel(local, { away: true, budget: { ...LIMIT, blocked: true }, usageParts, level: 'Curious' }).label,
-    'Profile · away · new runs blocked · Session · Codex: 86%, resets 14:50; Week · Claude Code: 73%, resets Mon 09:00 · Curious: spend, usage, away mode, interface mode and settings',
-    'order: away, blocked, usage, level; the menu names usage while it shows');
+  assert.equal(accountLabel(local, { away: true, budget: { ...LIMIT, blocked: true }, usageParts }).label,
+    'Profile · away · new runs blocked · Session · Codex: 86%, resets 14:50; Week · Claude Code: 73%, resets Mon 09:00: spend, usage, away mode, interface mode and settings',
+    'order: away, blocked, usage; the menu names usage while it shows');
 });
 
 test('paintAccountCorner: initials, the short name, the ring and the away dot; names stay text', async () => {
@@ -252,20 +250,13 @@ test('paintAccountCorner: initials, the short name, the ring and the away dot; n
         assert.equal(/\$/.test(btn.getAttribute('aria-label')), false, 'no spend amount');
       }
     } },
-    { name: 'with a level avatar image: blocked and usage parts in the title, no title when there are none', run: () => {
+    { name: 'the title is the label\'s title: a block and the usage parts ride in it', run: () => {
       const doc = shell();
       const btn = doc.getElementById('side-acct');
-      const avatar = { src: '/levels/curious.svg', alt: 'Curious' };
-      paintAccountCorner(btn, describeAccount(null), { budget: { ...NO_LIMIT, blocked: true }, avatar });
-      assert.match(btn.getAttribute('aria-label'), /new runs blocked · Curious/);
-      assert.equal(btn.title, 'new runs blocked');
-      paintAccountCorner(btn, describeAccount(null), { avatar, usageParts: ['Session · Codex: 86%, resets 14:50'] });
-      assert.equal(btn.title, 'Session · Codex: 86%, resets 14:50');
-      assert.match(btn.getAttribute('aria-label'), /Session · Codex: 86%, resets 14:50 · Curious: spend, usage,/);
-      paintAccountCorner(btn, describeAccount(null), { budget: { ...LIMIT, blocked: true }, avatar, usageParts: ['Session · Codex: 86%, resets 14:50'] });
-      assert.equal(btn.title, 'new runs blocked · Session · Codex: 86%, resets 14:50');
-      paintAccountCorner(btn, describeAccount(null), { avatar });
-      assert.equal(btn.hasAttribute('title'), false);
+      const usageParts = ['Session · Codex: 86%, resets 14:50'];
+      paintAccountCorner(btn, describeAccount(null), { budget: { ...LIMIT, blocked: true }, usageParts });
+      assert.equal(btn.title, accountLabel(describeAccount(null), { budget: { ...LIMIT, blocked: true }, usageParts }).title);
+      assert.match(btn.title, /new runs blocked · Session · Codex: 86%, resets 14:50$/);
     } },
     { name: 'ringSvg and INNER_R are exported for usage-view.mjs', run: () => {
       assert.equal(INNER_R, 14);
@@ -458,119 +449,16 @@ test('a failed save while the dialog is up shows its own line and does not call 
   assert.deepEqual(errs, [], 'report: false — the caller says why itself (a tour\'s start opens the dialog)');
 });
 
-// ── Your level: the account menu row and the Profile route ──────────────────────
-
-const LEVEL_VIEW = { level: { index: 2, name: 'Swimmer' } };
-const APP_JS = readFileSync(new URL('../ui/public/app.js', import.meta.url), 'utf8');
-
-const RUNNER_VIEW = {
-  level: { index: 2, name: 'Runner', avatar: '/assets/worca-levels/runner.svg' },
-  nextLevel: { name: 'Hooked' }, top: false, progress: { done: 1, total: 4, unit: 'done' },
-};
-const TOP_VIEW = { level: { index: 5, name: 'Worcaholic', avatar: '/assets/worca-levels/worcaholic.svg' }, top: true, progress: null };
-
-const RICH_VIEW = {
-  ...RUNNER_VIEW,
-  level: { ...RUNNER_VIEW.level, tagline: 'Runs things' },
-  next: [
-    { label: 'Open Runs', hint: 'See your runs', href: '#runs', done: false },
-    { label: 'Done already', hint: 'x', href: '#chat', done: true },
-    { label: 'Elsewhere', hint: 'off-site', href: 'https://example.com', done: false },
-    { label: 'Try chat', hint: 'Ask once', href: '#chat', done: false },
-    { label: 'Third', hint: 'z', href: '#stats', done: false },
-  ],
-};
-const textOf = (el) => el.textContent.replace(/\s+/g, ' ').trim();
-
-test('level card is the compact button: avatar, name, "View level", then "To <Next>" with the count and a small bar', () => {
-  const card = renderLevelCard(doc, RICH_VIEW);
-  assert.equal(card.tagName, 'BUTTON');
-  assert.equal(card.id, 'acct-level-card');
-  assert.equal(card.getAttribute('role'), 'menuitem');
-  assert.ok(card.classList.contains('wl-card'));
-  assert.deepEqual([card.dataset.nav, card.dataset.hash], ['profile', 'profile/level'], 'one click goes to the Profile level page');
-  const img = card.querySelector('.wl-card-head img.wl-card-ava');
-  assert.deepEqual([img.getAttribute('src'), img.getAttribute('alt'), img.getAttribute('width')], ['/assets/worca-levels/runner.svg', '', '22']);
-  assert.equal(card.querySelector('.wl-card-name').textContent, 'Runner');
-  assert.equal(card.querySelector('.wl-card-go').textContent, 'View level');
-  assert.equal(card.querySelector('.wl-card-next').textContent, 'To Hooked');
-  assert.equal(card.querySelector('b.wl-card-prog').textContent, '1 of 4');
-  const seg = card.querySelector('.wl-seg');
-  assert.equal(seg.dataset.size, 'sm');
-  assert.equal(seg.getAttribute('aria-hidden'), 'true');
-  assert.equal(card.querySelectorAll('.wl-seg-i[data-done]').length, 1);
-  assert.equal(card.getAttribute('aria-label'), 'Runner, to Hooked, 1 of 4 done. View level');
-  assert.equal(card.querySelector('a, [role="menuitem"]'), null, 'no links or inner items: the card is the one item');
-  assert.doesNotMatch(textOf(card), /Next:|Level 2 of 5|Runs things|Open Runs|See your level in Profile|Try next|first steps/);
-});
-
-test('level card: a days unit shows "12 of 30 days"; the top level shows the top note with no row or bar', () => {
-  const days = renderLevelCard(doc, { ...RUNNER_VIEW, progress: { done: 12, total: 30, unit: 'days' } });
-  assert.match(days.querySelector('.wl-card-prog').textContent, /^12 of 30 days$/);
-  const top = renderLevelCard(doc, TOP_VIEW);
-  assert.equal(top.querySelector('.wl-card-top').textContent, "You've reached the top level.");
-  assert.equal(top.querySelector('.wl-card-row'), null);
-  assert.equal(top.querySelector('.wl-seg'), null);
-  assert.equal(top.getAttribute('aria-label'), "Worcaholic, you've reached the top level. View level");
-  assert.equal(top.dataset.hash, 'profile/level');
-});
-
-test('level card: nothing to show without a level view', () => {
-  assert.equal(renderLevelCard(doc, null), null);
-  assert.equal(renderLevelCard(doc, {}), null);
-  assert.equal(renderLevelCard(doc, { level: null }), null);
-});
-
-test('no-level card shows initials and the finish-setup prompt (R-po-27)', () => {
-  let finished = 0;
-  const card = renderNoLevelCard(doc, { initials: 'AL', missing: ['setup'], onFinishSetup: () => { finished += 1; } });
-  assert.equal(card.id, 'acct-level-card');
-  assert.equal(card.getAttribute('role'), 'none');
-  assert.ok(card.classList.contains('wl-card'));
-  assert.equal(card.querySelector('.wl-card-head .wl-menu-ava').textContent, 'AL');
-  assert.equal(card.querySelector('.wl-hc-head, .wl-hc-ava'), null, 'the compact look, not the big header');
-  assert.match(textOf(card), /Finish setup to earn your first level\./);
-  const items = [...card.querySelectorAll('[role="menuitem"]')];
-  assert.deepEqual(items.map((b) => b.textContent), ['Finish setup']);
-  items[0].click();
-  assert.equal(finished, 1);
-});
-
-test('provider-missing variant names the missing sign-in (R-po-25)', () => {
-  const calls = [];
-  const card = renderNoLevelCard(doc, { initials: 'AL', missing: ['provider'], onFinishSetup: () => calls.push('finish'), onSignIn: () => calls.push('sign-in') });
-  assert.match(textOf(card), /Sign in to a model provider to earn your first level\./);
-  assert.doesNotMatch(textOf(card), /Finish setup/);
-  const items = [...card.querySelectorAll('[role="menuitem"]')];
-  assert.deepEqual(items.map((b) => b.textContent), ['Sign in to a model']);
-  items[0].click();
-  assert.deepEqual(calls, ['sign-in']);
-  const both = renderNoLevelCard(doc, { initials: 'AL', missing: ['setup', 'provider'], onFinishSetup() {}, onSignIn() {} });
-  assert.match(textOf(both), /Finish setup to earn your first level\./, 'more than the provider missing: the setup prompt');
-});
-
-test('the level card is the account menu\'s first item and never joins the mode pickers (R-po-1)', async () => {
-  const { createWorcaLevelWiring } = await import('../ui/public/worca-level/app-wiring.mjs');
+test('the mode pickers hold exactly Simple / Advanced / Expert', () => {
   const dom = new JSDOM(`<!doctype html><html data-level="advanced"><body><div id="acct-menu" role="menu"><div class="msect" role="group">${LEVEL_SHELL}</div></div>` +
     '<div id="mode-modal" class="viewer-modal hidden"><div id="mode-cards"></div><small id="mode-msg" class="hint"></small><button type="button" id="mode-done">Done</button></div></body></html>');
   const d = dom.window.document;
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => ({ ok: true, json: async () => RUNNER_VIEW });
-  try {
-    const wiring = createWorcaLevelWiring({ trigger: d.createElement('button'), menu: d.getElementById('acct-menu'), repaint() {}, isSettled: () => false, setupOpen: () => false, doc: d });
-    await wiring.boot();
-    await wiring.boot();
-  } finally { globalThis.fetch = realFetch; }
-  const card = d.getElementById('acct-level-card');
-  assert.equal(d.querySelectorAll('#acct-level-card').length, 1, 'a re-render replaces it, never duplicates');
-  assert.equal(d.getElementById('acct-menu').firstElementChild, card, 'the first item of the menu, not inside a section');
   const ctl = createLevelController({ doc: d, save: async (l) => ({ ok: true, level: l }) });
   ctl.paint();
   ctl.open(null);
   const names = (sel) => [...d.querySelectorAll(sel)].map((o) => o.querySelector('.lv-opt-name, .lv-name, h3, strong')?.textContent.trim());
   assert.deepEqual(names('#lvl-menu [data-level-choice]'), ['Simple', 'Advanced', 'Expert']);
   assert.equal(d.querySelectorAll('#mode-cards [data-level-choice]').length, 3);
-  for (const host of ['#lvl-menu', '#mode-cards']) assert.doesNotMatch(d.querySelector(host).textContent, /Runner|Hooked|Curious|Council|Worcaholic/, `${host} lists modes only`);
 });
 
 test('paintAppearanceIcon: fills the placeholder from ICONS.appearance, once', () => {
@@ -589,26 +477,25 @@ test('paintAppearanceIcon: fills the placeholder from ICONS.appearance, once', (
   assert.doesNotThrow(() => paintAppearanceIcon(null));
 });
 
-test('the profile route: VIEW_NAMES lists it', () => {
-  const names = APP_JS.match(/const VIEW_NAMES = \[([^\]]*)\];/)[1];
-  assert.match(names, /'profile'/);
-});
-
-test('the profile route: the shell declares one ungated data-view="profile" section holding the level host', () => {
-  const dom = new JSDOM(`<!doctype html><body>${readIndexHtml()}</body>`);
-  const sections = dom.window.document.querySelectorAll('section[data-view="profile"]');
-  assert.equal(sections.length, 1);
-  assert.equal(sections[0].hasAttribute('data-min-level'), false, 'reachable in Simple mode');
-  assert.ok(sections[0].querySelector('#profile-level-host'));
-});
-
-test('showView("profile") hands the level host to the wiring, which fetches once and paints it', () => {
-  const body = APP_JS.slice(APP_JS.indexOf('function showView('));
-  const arm = body.match(/if \(name === 'profile'\)[^\n]*/);
-  assert.ok(arm, 'showView has a profile arm');
-  assert.match(arm[0], /worca\.showProfile\(/);
-  assert.match(arm[0], /profile-level-host/);
-  assert.doesNotMatch(arm[0], /fetchWorcaLevel\(/, 'the profile route never fetches the level itself');
-  const wiring = readFileSync(new URL('../ui/public/worca-level/app-wiring.mjs', import.meta.url), 'utf8');
-  assert.match(wiring, /renderProfileLevel\(host, view, \{ initials: initials\(\) \}\)/);
+test('paintAccountCorner: always initials, never an image', () => {
+  const doc = shell();
+  const btn = doc.getElementById('side-acct');
+  const ava = btn.querySelector('.acct-ava');
+  const cases = [
+    [describeAccount({ shared: true, name: 'Alexander Marinov' }), 'AM'],
+    [describeAccount({ name: 'Denislav Prinov', shared: false, source: 'operator' }), 'DP'],
+    [describeAccount(null), 'P'],
+  ];
+  for (const [acct, want] of cases) {
+    ava.setAttribute('data-worca-level', 'old');
+    ava.replaceChildren(doc.createElement('img'));   // what a hot reload could leave
+    paintAccountCorner(btn, acct);
+    assert.equal(ava.textContent, want);
+    assert.equal(ava.querySelector('img'), null);
+    assert.equal(ava.hasAttribute('data-worca-level'), false);
+    assert.equal(btn.querySelector('.acct-dot').hasAttribute('data-no-level'), false);
+  }
+  const node = ava.firstChild;
+  paintAccountCorner(btn, cases[2][0]);
+  assert.equal(ava.firstChild, node, 'a repaint with the same account writes nothing');
 });

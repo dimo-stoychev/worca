@@ -112,6 +112,18 @@ test('run 4 D19: a first message led by the Shaper lead is titled from what was 
   ws.close();
 });
 
+test('a chat whose title call gives nothing is named by the first five words of its first message', async () => {
+  const t = await newThread();
+  const { ws, msgs, opened } = openWs(`?threadId=${t.id}`);
+  await opened;
+  const r = await post(`/api/ask/threads/${t.id}/messages`, { text: 'Uploads fail on large files when the network is slow', ...MODEL });
+  assert.equal(r.status, 202);
+  // Under WORCA_MOCK the generated title is refused, so the deterministic fallback is the title.
+  const titled = await waitFor(() => msgs.find((m) => m.type === 'ask-title' && m.threadId === t.id));
+  assert.equal(titled.title, 'Uploads fail on large files');
+  ws.close();
+});
+
 test('a full mock turn: 202, stamped frames to ask-done, persistence, session, title, echo', async () => {
   const t = await newThread();
   const { ws, msgs, opened } = openWs(`?threadId=${t.id}`);

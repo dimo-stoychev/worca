@@ -17,7 +17,7 @@ import { readScript } from './script-store.mjs';
 // `frontmatter` is left out: it is parsed from the markdown text, which is hashed whole.
 export const AGENT_HASH_FIELDS = Object.freeze(['key', 'origin', 'runnerType', 'scope', 'fanOut', 'asksQuestions', 'questionsLocked',
   'questionsDefault', 'promptHints', 'requiresSkills', 'requiresAssets', 'inputs', 'outputs', 'verdict', 'ask', 'sideEffect',
-  'wantsRequest', 'needsRepo', 'workspaceFanOut', 'workspaceStrategy', 'workspaceVariantOf', 'mockRole']);
+  'wantsRequest', 'needsRepo', 'workspaceFanOut', 'workspaceStrategy', 'workspaceVariantOf', 'mockRole', 'writesProject']);
 export const SCRIPT_HASH_FIELDS = Object.freeze(['key', 'origin', 'runtime', 'file', 'command', 'timeoutMs', 'params', 'ports',
   'defaultPorts', 'inputs', 'outputs', 'verdict', 'mock']);
 // Every other meta field, with why it is left out. test/workflow-fingerprint.test.mjs (N2) fails on a field of a
@@ -28,6 +28,7 @@ export const AGENT_HASH_EXCLUDED = Object.freeze({
   descriptionDerived: 'computed display marker',
   color: 'display only',
   icon: 'display only',
+  iconImage: 'display only (an uploaded image icon)',
   order: 'palette order, display only',
   domain: 'organisational tag, display only',
   portSummary: 'derived text of inputs/outputs, which are hashed',

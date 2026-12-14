@@ -6,18 +6,18 @@ import { applyEngineLocks, engineLock } from './engine-locks.mjs';
 import { MODEL_ROLES, ROLE_LABELS, ROLE_HINTS, ROLE_HARNESSES, roleOfSettingId, decidesLabel, toolDecidesText, isCliDecides } from '../../src/shared/model-roles.mjs';
 const roleLabelText = (role) => `From ${ROLE_LABELS[role]}`;
 // The own-sign-in engines have no effort flag, except Goose and OpenCode.
-export const ENGINE_EFFORTS = Object.freeze({ claude: Object.freeze(['medium', 'high', 'xhigh', 'max']), codex: Object.freeze(['minimal', 'low', 'medium', 'high']),
+export const ENGINE_EFFORTS = Object.freeze({ claude: Object.freeze(['medium', 'high', 'xhigh', 'max']), codex: Object.freeze(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']),
   copilot: Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
   ...Object.fromEntries(SIGN_IN_ENGINE_NAMES.map((e) => [e, Object.freeze([])])),
   goose: Object.freeze(['low', 'medium', 'high', 'max']), opencode: Object.freeze(['minimal', 'low', 'medium', 'high', 'max']),
-  gemini: Object.freeze(['low', 'medium', 'high']), qwen: Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']) });
+  gemini: Object.freeze(['none', 'low', 'medium', 'high', 'xhigh', 'max']), qwen: Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']) });
 // An inherited value's label; an unset one stays null, so the field shows its bare heading.
 const engineName = (v) => (v == null ? null : engineLabel(v));
 // The run's helper jobs, named from the one job table (model-jobs.mjs MODEL_JOBS).
 const RUN_HELPER_JOBS = ['title', 'overview', 'prDescription', 'classifier', 'prTriage', 'awayDecider'].map((id) => jobRow(id).label).join(', ');
 export const helpersNote = (engine) => (engine === 'copilot' ? `Copilot runs its helper jobs (${RUN_HELPER_JOBS}) on its own default model.`
   : `${engineLabel(engine)} runs its helper jobs (${RUN_HELPER_JOBS}) on Claude. Pick them under Claude Code.`);
-export const JOB_LABELS = Object.freeze({ title: 'Titles', classifier: 'Auto workflow classifier', overview: 'Run overview', prDescription: 'PR description', memoryDefrag: 'Memory defragment', agentGen: 'Agent generation', naming: 'Run naming', commandSummary: 'Command summaries', guide: 'Refiner', workspaceScan: 'Workspace scan', requirementsInterview: 'Requirements interview', secondOpinion: 'Second-opinion reviewer' });
+export const JOB_LABELS = Object.freeze({ title: 'Titles', classifier: 'Auto workflow classifier', overview: 'Run overview', prDescription: 'PR description', memoryDefrag: 'Memory defragment', agentGen: 'Agent generation', naming: 'Run naming', commandSummary: 'Command summaries', workspaceScan: 'Workspace scan', requirementsInterview: 'Requirements interview', secondOpinion: 'Second-opinion reviewer' });
 // The setting id of an engine's helper slot, as settings-cascade.mjs names it: memory defragment
 // and workspace scan are runs of their own (spec §3.1 "own-run models"), the rest are utility jobs.
 // Agent generation, Run naming and Command summaries have no cascade entry (user-only, Claude-only); their ids are the
@@ -43,10 +43,9 @@ export const JOB_HINTS = Object.freeze({
   agentGen: 'Drafts a new agent\'s prompt and metadata in Workflows › Agents (Generate).',
   naming: 'Suggests the title and branch name on the New run form (Smart run naming). Unset: the cheapest ready Claude model.',
   commandSummary: 'Writes the one-line summary of a chat command when the chat gave none, from the command alone (secrets hidden, never its output). Turn it off in Settings › Chat › Summarise commands. Unset: the cheapest ready Claude model; with none ready, commands keep their raw text.',
-  guide: 'The quick check of a Shaper prompt in the chat composer.',
   workspaceScan: 'Runs the workspace scan that maps how member projects connect.',
   requirementsInterview: 'Makes product briefs, does code looks for a feature and runs the interview rounds on the Requirements page.',
-  secondOpinion: 'The one role review that runs on another model than its step, so one reviewer judges on its own (Shaper\'s Product reviewer).',
+  secondOpinion: 'The one role review that runs on another model than its step, so one reviewer judges on its own.',
 });
 
 /** One section of an engine tab (level 3): a heading with its controls on the right, a Model / Effort table (level 4)
@@ -173,7 +172,7 @@ export function renderEngineSection(host, options) {
     card.append(slotTable(doc, 'engine-steps', 'Step models', steps, { what: 'step', from, onTest: options.onTest }));
     const jobs = options.jobs?.[engine] || [];
     if (jobs.length) {
-      const helpers = jobs.map((job) => row(utilityId(engine, job), JOB_LABELS[job] || job, options.defaultLabels?.[engine] || (engine === 'codex' ? `${engineLabel('codex')}'s default model (GPT-5.6 Sol)` : 'the default model'), JOB_HINTS[job]));
+      const helpers = jobs.map((job) => row(utilityId(engine, job), JOB_LABELS[job] || job, options.defaultLabels?.[engine] || (engine === 'codex' ? `${engineLabel('codex')}'s default model (GPT-6.2 Sol)` : 'the default model'), JOB_HINTS[job]));
       card.append(slotTable(doc, 'engine-helpers', 'Helper jobs', helpers, { what: 'helper job', from, onTest: options.onTest }));
     } else if (SIGN_IN_ENGINE_NAMES.includes(engine) || engine === 'copilot') {
       const sec = doc.createElement('section'); sec.className = 'engine-slots engine-helpers';
@@ -184,7 +183,7 @@ export function renderEngineSection(host, options) {
     // options.designEngines: the engines Design builds on, while the design flag is on. Lead and builders, each
     // falling back to its role (Deep thinking, Everyday tasks) and then the engine's default model.
     if ((options.designEngines || []).includes(engine)) {
-      const dflt = SIGN_IN_ENGINE_NAMES.includes(engine) || engine === 'copilot' ? `${engineLabel(engine)}'s default model` : (options.defaultLabels?.[engine] || (engine === 'codex' ? "Codex's default model (GPT-5.6 Sol)" : 'the default model'));
+      const dflt = SIGN_IN_ENGINE_NAMES.includes(engine) || engine === 'copilot' ? `${engineLabel(engine)}'s default model` : (options.defaultLabels?.[engine] || (engine === 'codex' ? "Codex's default model (GPT-6.2 Sol)" : 'the default model'));
       const rows = ['lead', 'builder'].map((role) => row(designRowId(engine, role), DESIGN_ROW_LABELS[role], dflt, DESIGN_ROW_HINTS[role]));
       card.append(slotTable(doc, 'engine-design', 'Design', rows, { what: 'Design agent', from, onTest: options.onTest }));
     }
@@ -312,8 +311,8 @@ export function paintRoleFallbacks(engineHost, roles, catalog = []) {
   }
   for (const box of engineHost.querySelectorAll('.engine-slots')) box.dispatchEvent(new (engineHost.ownerDocument.defaultView.Event)('roles-changed'));
 }
-const CLAUDE_HELPER_KEYS = Object.freeze({ title: 'titleModel', classifier: 'autoWorkflowModel', prDescription: 'prDescriptionModel', memoryDefrag: 'memoryDefrag', agentGen: 'agentGenModel', naming: 'namingModel', commandSummary: 'commandSummaryModel', guide: 'guideModel', secondOpinion: 'secondOpinionModel' });
-const CLAUDE_PAIR_KEYS = new Set(['memoryDefrag', 'agentGenModel', 'namingModel', 'commandSummaryModel', 'guideModel', 'secondOpinionModel']);
+const CLAUDE_HELPER_KEYS = Object.freeze({ title: 'titleModel', classifier: 'autoWorkflowModel', prDescription: 'prDescriptionModel', memoryDefrag: 'memoryDefrag', agentGen: 'agentGenModel', naming: 'namingModel', commandSummary: 'commandSummaryModel', secondOpinion: 'secondOpinionModel' });
+const CLAUDE_PAIR_KEYS = new Set(['memoryDefrag', 'agentGenModel', 'namingModel', 'commandSummaryModel', 'secondOpinionModel']);
 export function enginePatchToSettingsBody(patch) {
   const body = {};
   for (const [id, value] of Object.entries(patch || {})) {
@@ -329,7 +328,7 @@ export function enginePatchToSettingsBody(patch) {
       const pair = {}; if (value && value.model) pair.model = value.model; if (value && value.effort) pair.effort = value.effort;
       body.requirementsInterview = Object.keys(pair).length ? pair : null; continue;
     }
-    match = /^models\.claude\.(?:utility\.)?(title|classifier|prDescription|memoryDefrag|agentGen|naming|commandSummary|guide|secondOpinion)$/.exec(id);
+    match = /^models\.claude\.(?:utility\.)?(title|classifier|prDescription|memoryDefrag|agentGen|naming|commandSummary|secondOpinion)$/.exec(id);
     if (match) { const key = CLAUDE_HELPER_KEYS[match[1]]; body[key] = CLAUDE_PAIR_KEYS.has(key) ? (value && value.model ? { model: value.model, effort: value.effort || '' } : null) : (value && value.model) || ''; }
   }
   return body;
@@ -337,7 +336,7 @@ export function enginePatchToSettingsBody(patch) {
 
 /** Settings › Ask Worca (cascading-settings-design.md D17): the engine new chats start on, and the model each engine's
  *  chats start with. User-only; `defaults` are the catalog's built-in picks, shown as "<value> (default)". */
-export function renderAskEngineSection(host, { catalog = [], askEngine, askModels = {}, defaults = {}, onTest = null, status = null } = {}) {
+export function renderAskEngineSection(host, { catalog = [], askEngine, askEngineUnavailable = null, askModels = {}, defaults = {}, onTest = null, status = null } = {}) {
   const doc = host.ownerDocument; host.replaceChildren();
   // Every chat engine but Claude (engine-switch.mjs `chat`). The catalog lists no Codex model while this codex cannot be
   // locked down for a chat (docs/models.md#codex): a saved Codex choice then starts new chats on Claude, and the card
@@ -361,10 +360,25 @@ export function renderAskEngineSection(host, { catalog = [], askEngine, askModel
   else if (oldVersion.length > 1) sentences.push(`Chat on ${list(oldVersion.map(engineLabel))} is unavailable on these engine versions.`);
   if (broker.length || rest.length > needModel.length) sentences.push(`New chats start on ${engineLabel('claude')}.`);
   const notes = sentences.join(' ');
-  host.append(renderInheritField(doc, { id: 'askEngine', label: 'Engine for new chats', kind: 'select', level: 'user',
+  const unavail = typeof askEngineUnavailable === 'string' && askEngineUnavailable && !CHAT_ENGINE_NAMES.includes(askEngineUnavailable) ? askEngineUnavailable : null;
+  const options = [
+    { value: 'claude', label: engineLabel('claude') },
+    ...others.map((e) => ({ value: e, label: offered[e] ? engineChoiceLabel(e) : `${engineLabel(e)} (unavailable)` })),
+    ...(unavail ? [{ value: unavail, label: `${engineLabel(unavail)} (unavailable)` }] : []),
+  ];
+  const askField = renderInheritField(doc, { id: 'askEngine', label: 'Engine for new chats', kind: 'select', level: 'user',
     hint: `New chats start here. A chat can move to another engine later, from its model picker.${notes ? ` ${notes}` : ''}`,
-    options: [{ value: 'claude', label: engineLabel('claude') }, ...others.map((e) => ({ value: e, label: offered[e] ? engineChoiceLabel(e) : `${engineLabel(e)} (unavailable)` }))],
-    own: askEngine ?? undefined, inherited: { value: 'claude', source: 'default' }, format: engineName }));
+    options,
+    own: unavail || (askEngine ?? undefined), inherited: { value: 'claude', source: 'default' }, format: engineName });
+  if (unavail) {
+    const opt = [...askField.querySelectorAll('select option')].find((o) => o.value === unavail);
+    if (opt) opt.disabled = true;
+    const warn = doc.createElement('small');
+    warn.className = 'hint err ask-engine-unavailable';
+    warn.textContent = `Your saved Chat engine (${engineLabel(unavail)}) is no longer available for Chat. Pick another engine or click Use default, then Save.`;
+    askField.append(warn);
+  }
+  host.append(askField);
   applyEngineLocks(host);
   // The chat models: an engine table like the Engine & models card's, one row per engine and always listed (no switch, nothing folded).
   const rows = [];

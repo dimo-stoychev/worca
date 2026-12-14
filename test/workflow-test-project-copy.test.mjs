@@ -4,7 +4,7 @@
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { _resetForTests, getDb } from '../src/core/db.mjs';
 import { templateRepo } from './helpers/git-dir.mjs';
@@ -182,7 +182,9 @@ test('the boot sweep prunes leftover worktrees and deletes leftover try branches
 });
 
 // Review fix 1 (items 1, 2, 7, 9).
-const fold = (p) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
+// git prints the physical folder (macOS: /private/var for a temp folder spelled /var; Windows: long names, not 8.3 ones),
+// so both sides are compared as realpaths: the same folder, however it was spelled.
+const fold = (p) => { const r = realpathSync.native(p); return process.platform === 'win32' ? r.toLowerCase() : r; };
 
 test('an enclosing repository is never written: a copy whose .git is an empty folder is made again; removal and the sweep skip a broken copy', async () => {
   // The test's worcaHome sits inside a scratch repository, so git run in a broken copy would walk up into it.

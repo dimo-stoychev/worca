@@ -301,13 +301,14 @@ const stateFrame = (over = {}) => ({ type: 'state', runId: 'r1', id: 'p1', statu
   active: NEEDS.active, endReached: NEEDS.endReached, tokens: NEEDS.tokens, progressFacts: NEEDS.progressFacts, subAgents: [], totalCostUsd: 1, ...over });
 
 test("a Needs you alert's text equals the list row's status line, and its click opens what the row opens", async () => {
-  const FEATURE = { id: 'feat_1', kind: 'feature', title: 'Run tags', projectKey: null, planning: null, cost: { usd: 0, byPipeline: {} }, members: [
+  // M5: the old Shaper's feature groups are gone; a user group's member row is the group case now.
+  const GROUP = { id: 'grp_1', kind: 'user', title: 'Run tags', projectKey: null, planning: null, cost: { usd: 0, byPipeline: {} }, members: [
     { position: 1, title: 'Store tags', pipelineId: 'p0', ticketId: null, status: 'done', pr: null, ticket: null, adhoc: false, after: null },
     { position: 2, title: 'Fix the login bug', pipelineId: 'p1', ticketId: null, status: 'running', pr: null, ticket: null, adhoc: false, after: 1 },
     { position: 3, title: 'Cost report', pipelineId: null, ticketId: 't3', status: null, pr: null, ticket: { id: 't3', status: 'scheduled', runAt: null, after: true }, adhoc: false, after: 2 }] };
   for (const [name, groups, rowSel, hrefRe] of [
     ['a single run', [], '#runs-list .runs-row[data-run-id="r1"]', /^#running\/r1$/],
-    ['a feature member', [FEATURE], '#runs-list .runs-item[data-row-key="chain:feat_1"] > a.runs-row', /^#feature\/feat_1$/],
+    ['a group member', [GROUP], '#runs-list .runs-item[data-row-key="chain:grp_1"] > a.runs-row', /^#group\/grp_1$/],
   ]) {
     const route = (u) => (u.endsWith('/api/history') ? { pipelines: [] } : u.endsWith('/api/run-groups') ? { groups } : undefined);
     const { window, N, look, tick, recv } = await boot({ url: 'http://localhost:4317/#runs', route });

@@ -80,9 +80,10 @@ test('POST /api/run saves pr_auto with source project, or run when the body chos
   try {
     const a = await startAndStop();
     const pa = prAutoOf(a);
-    assert.deepEqual([pa.open, pa.slices, pa.scope, pa.source], ['draft', 'each', 'project', { open: 'project', slices: 'default' }]);
-    const b = await startAndStop({ pr: { open: 'ready', slices: 'one' } });
-    assert.deepEqual([prAutoOf(b).open, prAutoOf(b).slices, prAutoOf(b).source], ['ready', 'one', { open: 'run', slices: 'run' }]);
+    // Plan 08 (Δ70): the project's pr.open alone decides; no slices mode is saved.
+    assert.deepEqual([pa.open, pa.scope, pa.source, 'slices' in pa], ['draft', 'project', { open: 'project' }, false]);
+    const b = await startAndStop({ pr: { open: 'ready' } });
+    assert.deepEqual([prAutoOf(b).open, prAutoOf(b).source], ['ready', { open: 'run' }]);
     const key = K.projectKey(projectDir);
     const changed = await patch(`/api/projects/${key}/settings`, { 'pr.open': 'none' });
     assert.equal(changed.status, 200);
@@ -109,7 +110,7 @@ test('exempt starts save open none and the kind, even when the project setting w
   } finally { K.writeProjectSettings({ projectDir }, { 'pr.open': null }); }
 });
 
-test('a workspace run resolves from the workspace setting and drops slices', async () => {
+test('a workspace run resolves from the workspace setting; an old pr.slices in its body is not read (plan 08)', async () => {
   const set = await patch(`/api/workspaces/${wsId}/settings`, { 'pr.open': 'ready' });
   assert.equal(set.status, 200, JSON.stringify(set.body));
   const r = await post('/api/run', { workspaceId: wsId, prompt: 'ws task', mock: true, guardrailsId: 'normal', humanInLoop: false, pr: { slices: 'one' } });
@@ -118,7 +119,7 @@ test('a workspace run resolves from the workspace setting and drops slices', asy
   const e = runs.get(runId);
   while (!e.orch.getState().id) await new Promise((x) => setTimeout(x, 20));
   const pa = prAutoOf(e.orch.getState().id);
-  assert.deepEqual([pa.open, pa.slices, pa.scope, pa.source], ['ready', null, 'workspace', { open: 'workspace', slices: null }]);
+  assert.deepEqual([pa.open, pa.scope, pa.source, 'slices' in pa], ['ready', 'workspace', { open: 'workspace' }, false]);
   await post('/api/stop', { runId });
   await untilSettled(runId);
   await patch(`/api/workspaces/${wsId}/settings`, { 'pr.open': null });
@@ -127,7 +128,7 @@ test('a workspace run resolves from the workspace setting and drops slices', asy
 test('a 400 for a malformed pr creates no run and no ticket', async () => {
   const before = { runs: runs.size, rows: K.getDb().prepare('SELECT COUNT(*) AS n FROM pipelines').get().n, tickets: K.getDb().prepare('SELECT COUNT(*) AS n FROM scheduled_runs').get().n };
   for (const [pr, error] of [['draft', 'pr must be an object like { "open": "draft" }'], [{ open: 'always' }, 'pr.open must be one of none | draft | ready'],
-    [{ slices: 'both' }, 'pr.slices must be one of each | one'], [{ x: 1 }, 'pr: unknown key "x"']]) {
+    [{ x: 1 }, 'pr: unknown key "x"']]) {
     for (const extra of [{}, { scheduledFor: new Date(Date.now() + 86400000).toISOString() }]) {
       const r = await post('/api/run', BODY({ pr, ...extra }));
       assert.equal(r.status, 400);
@@ -164,24 +165,18 @@ test('GET /api/run-defaults returns pr with its source for a project and a works
   K.writeProjectSettings({ projectDir }, { 'pr.open': 'draft' });
   try {
     const p = (await get(`/api/run-defaults?projectDir=${encodeURIComponent(projectDir)}`)).body.pr;
-    assert.deepEqual(p, { scope: 'project', open: { value: 'draft', source: 'project' }, slices: { value: 'each', source: 'default' } });
+    assert.deepEqual(p, { scope: 'project', open: { value: 'draft', source: 'project' } });
     const w = (await get(`/api/run-defaults?workspaceId=${wsId}`)).body.pr;
-    assert.deepEqual(w, { scope: 'workspace', open: { value: 'none', source: 'default' }, slices: null });
+    assert.deepEqual(w, { scope: 'workspace', open: { value: 'none', source: 'default' } });
     assert.equal((await get('/api/run-defaults?workspaceId=wks-nope-00000000')).status, 400);
-    assert.deepEqual((await get('/api/run-defaults')).body.pr, { scope: 'none', open: { value: 'none', source: 'default' }, slices: null });
+    assert.deepEqual((await get('/api/run-defaults')).body.pr, { scope: 'none', open: { value: 'none', source: 'default' } });
   } finally { K.writeProjectSettings({ projectDir }, { 'pr.open': null }); }
 });
 
-test('GET /api/pipelines/:id/pr-auto: a slice run shows the feature\'s values read-only; 404 unknown', async () => {
-  const { createSliceFeature } = await import('../src/core/shape/features.mjs');
+test('GET /api/pipelines/:id/pr-auto: a run shows its own values read-only; 404 unknown', async () => {
   const id = await startAndStop({ pr: { open: 'none' } });
   const own = (await get(`/api/pipelines/${id}/pr-auto`)).body.prAuto;
-  assert.deepEqual([own.open, own.readOnly], ['none', true]);
-  const s = (n) => ({ id: `s${n}`, title: `S${n}`, goal: 'g', inScope: [], outOfScope: [], acceptance: [], dependsOn: [], estimate: 'S' });
-  const f = createSliceFeature({ pipelineId: id, projectDir, title: 'Feat', outline: { why: 'w', slices: [s(1), s(2)] }, perspectives: [], workflowId: 'wf_x',
-    pr: { open: 'draft', slices: 'one', source: { open: 'team', slices: 'team' } } });
-  const v = (await get(`/api/pipelines/${id}/pr-auto`)).body.prAuto;
-  assert.deepEqual([v.open, v.slices, v.source, v.readOnly, v.feature.id, v.feature.source], ['draft', 'one', { open: 'feature', slices: 'feature' }, true, f.id, { open: 'team', slices: 'team' }]);
+  assert.deepEqual([own.open, own.readOnly, own.source], ['none', true, { open: 'run' }]);
   assert.equal((await get('/api/pipelines/ffffffff/pr-auto')).status, 404);
   const old = await K.createPipeline(projectDir, { prompt: 'old', title: 'old' });
   assert.deepEqual((await get(`/api/pipelines/${old.id}/pr-auto`)).body, { prAuto: null }, 'a run from before v86');
@@ -192,7 +187,7 @@ test('workspace settings: GET shows own, team and effective; PATCH sets, clears 
   const set = await patch(`/api/workspaces/${wsId}/settings`, { 'pr.open': 'draft' });
   assert.deepEqual([set.status, set.body.own, set.body.effective['pr.open']], [200, { 'pr.open': 'draft' }, { value: 'draft', source: 'workspace' }]);
   assert.equal((await patch(`/api/workspaces/${wsId}/settings`, { 'pr.open': 'sometimes' })).status, 400);
-  assert.equal((await patch(`/api/workspaces/${wsId}/settings`, { 'pr.slices': 'one' })).body.error, 'pr.slices is set per project (workspace runs are never sliced)');
+  assert.equal((await patch(`/api/workspaces/${wsId}/settings`, { 'pr.slices': 'one' })).body.error, 'unknown workspace setting "pr.slices"');
   assert.equal((await patch(`/api/workspaces/${wsId}/settings`, { nope: 1 })).body.error, 'unknown workspace setting "nope"');
   assert.equal((await patch(`/api/workspaces/${wsId}/settings`, { 'pr.open': 'none', 'pr.slices': 'one' })).status, 400);
   assert.equal((await get(`/api/workspaces/${wsId}/settings`)).body.own['pr.open'], 'draft', 'a refusal writes nothing');
@@ -219,7 +214,7 @@ test('afterRunSettled: a done project run with commits opens a draft PR attribut
       return okRun('');
     });
     const make = async (status) => {
-      const pa = { open: 'draft', slices: 'each', scope: 'project', source: { open: 'project', slices: 'default' } };
+      const pa = { open: 'draft', scope: 'project', source: { open: 'project' } };
       const p = await createPipeline(projectDir, { prompt: 'x', title: 'A run', startedBy: 'ann@acme.test', prAuto: pa });
       const state = { id: p.id, projectKey: K.projectKey(projectDir), status, startedBy: 'ann@acme.test', title: 'A run', branch: { source: 'main', feature: 'feat/a' } };
       await writeState(p.dir, state);

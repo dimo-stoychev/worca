@@ -9,8 +9,9 @@ export const BUTTON_SPEC = Object.freeze({
   fontSizes: { 'btn-sm': '12px', '': '13px', 'btn-lg': '13px' },
   corners: ['6px', '0px'],                              // 0 for the joined halves of a split button
   // One control size on the run page bar: its made .btn-sm actions (syncActions, shared with the chat run card) are
-  // medium there (style.css `:is(.rd-bar,.hd-bar) .rd-bar-end > …`).
-  mediumIn: ['.rd-bar-end'],
+  // medium there (style.css `:is(.rd-bar,.hd-bar) .rd-bar-end > …`). The chat head's tool icons are the same joined
+  // group (chat/chat-shell.css `.chat-head > .chat-tool-icons > .tool-icon`).
+  mediumIn: ['.rd-bar-end', '.chat-tool-icons'],
   // D10: controls, not §1.2 buttons. They still obey the radius tokens (test/ui-design-language.test.mjs).
   controls: ['.nav button', '.seg button', '.tab', '[role="tab"]', '[role="menuitem"]', '[role="menuitemradio"]',
     '[role="menuitemcheckbox"]', '[role="option"]', '[role="radio"]', '[role="switch"]', '.switch', '.link-btn',
@@ -21,8 +22,18 @@ export const BUTTON_SPEC = Object.freeze({
     'button.chat-home-plan-open', 'button.release-row-edit',
     '.row-btn', 'button.xtoggle', 'button.gs-tile', 'button.mk-tile', 'button.mk-facet', 'button.mk-name',
     '.mk-upd > button.mk-disc', 'button.mdl-hx-t', 'button.mdl-tile', 'button.mdl-pick', 'button.mdl-cols-inherit',
-    '.cost-bd-btn', 'button.chat-head-meter', '.linkish', '.hd-dl-more-btn', '.plan-fold', '.plan-persp-edit', '.qopt', '.afb-main',
-    '.afb-folder', '.acct', '.sn-btn', '[class*="chip"]'],
+    'button.aip-preview', 'button.aip-tile', 'button.aip-tile-x',
+    '.cost-bd-btn', 'button.chat-head-meter', 'button.chat-widget-fold', 'button.chat-run-fold', '.linkish', '.hd-dl-more-btn', '.plan-fold', '.plan-persp-edit', '.qopt', '.afb-main',
+    '.afb-folder', '.acct', '.sn-btn', '[class*="chip"]',
+    // The cards beside a chat (docs/design-system.md › Chat widgets): their buttons are 40px pills in the cards' own look.
+    '.chat-widget-btns > .btn', '.chat-run-acts > .chat-run-act',
+    // The Schedules page (docs/design-system.md › Schedules page): the boards' 40px pills and the rows a person opens.
+    '.sx-pill', 'button.sx-row-btn', 'button.sx-cal-day',
+    // A line head's Open run (One after another): the boards' ink link, not a pill.
+    'button.sx-line-open',
+    // The New schedule dialog (› Schedules page › New schedule dialog): its 40px pills, day chips and text buttons.
+    '.sx-ns-close', '.sx-ns-cancel', '.sx-ns-ok', 'button.sx-ns-day', 'button.sx-ns-more', 'button.sx-ns-change',
+    'button.sx-ns-tz-change', 'button.sx-ns-retry'],
   // .btn labels that still type "+" instead of icon(doc, 'plus'), exactly as shown; slice 3 emptied this
   // (docs/design-system.md › Button). The static twin is DEBT.typedPlus in test/fixtures/design-debt.json.
   plusDebt: [],
@@ -67,10 +78,10 @@ export function auditButtons(root, spec, env) {
     // A14: at most 3 words of visible text (the aria-label may be longer); decided exceptions: "Approve with N open
     // issue(s)", the Add marketplace result's "Browse these N plugins" and "N notes from the manifest" (marketplace P7),
     // Add model's "Enter an id instead" (models-menu DESIGN ADD-3/ADD-4), and the Jobs tab's "Default for new runs" and
-    // "Override a helper job" (models-menu DESIGN JOB-1, JOB-6).
+    // "Override a helper job" (models-menu DESIGN JOB-1, JOB-6), and the Schedules page's "Cancel the N that wait(s)".
     const shown = (el.textContent || '').replace(/[…]/g, '').trim();
     const words = shown.split(/\s+/).filter((w) => /\w/.test(w));
-    if (words.length > 3 && !/^(?:Approve with \d+ open issues?|Browse these \d+ plugins|\d+ notes? from the manifest|Enter an id instead|Default for new runs|Override a helper job)$/.test(shown)) bad('long-label', shown.slice(0, 40));
+    if (words.length > 3 && !/^(?:Approve with \d+ open issues?|Browse these \d+ plugins|\d+ notes? from the manifest|Enter an id instead|Default for new runs|Override a helper job|Cancel the \d+ that waits?)$/.test(shown)) bad('long-label', shown.slice(0, 40));
     if (/^\+ ?[A-Z][a-z]/.test(shown) && !spec.plusDebt.includes(shown)) bad('typed-plus', shown.slice(0, 40));
   }
   // One primary per group of actions (spec §1.3). A .btn-split (main half + caret) is one action (D11).
@@ -93,10 +104,10 @@ export const SURFACE_SPEC = Object.freeze({
   heights: [28, 32, 40],
   infoMin: 28,
   controls: ['.tab', '.seg', '.wfl-folder', '.chat-home-preset', '.chat-feat-tab', '.filter-chip'],
-  cards: ['.ask-card', '.chat-rc', '.shape-feature', '.rd-sheet', '.card', '.rov-card'],
+  cards: ['.ask-card', '.chat-rc', '.rd-sheet', '.card', '.rov-card'],
   fields: '.file, .ta-hl-back',   // input-like boxes (the file drop zone, a textarea's highlight backdrop) keep their borders
   floating: '[role="menu"], [role="dialog"], [role="listbox"], [role="tooltip"], .confirm-modal, .info-bubble, .tsearch-list',
-  bars: ['.runs-row-prog > i', '.run-prog-fill', '.run-prog > i'],
+  bars: ['.run-prog-fill', '.run-prog > i'],
   blue: ['rgb(91, 166, 204)'],
 });
 
@@ -160,7 +171,7 @@ export const SIZE_SPEC = Object.freeze({
   fieldCorner: '6px',
   seg: '.seg button',
   segHeight: 28,
-  chips: '.badge,.flag-chip,.issue-sev,.artifact-kind,.tp-kind,.sk-kind,.team-chip .kind,.hd-ov-file-kind,.ask-mcard-kind,.wf-log-live,.kind-chip',
+  chips: '.badge,.flag-chip,.issue-sev,.tp-kind,.sk-kind,.team-chip .kind,.hd-ov-file-kind,.ask-mcard-kind,.wf-log-live,.kind-chip',
   chipHeight: 18,
   debt: [],
 });
@@ -226,7 +237,9 @@ export const STRAY_SPEC = Object.freeze({
   allow: ['.tab', '[role="tab"]', '.seg button', '.seg-btn', '.filter-chip', '.switch', '[role="switch"]', '[role^="menuitem"]',
     '[role="option"]', '[role="radio"]', '.info-tip', '.row-btn', 'div.wfl-main', 'button.gs-tile',
     'button.ob-door', 'button.wfc-chip-btn', 'button.mk-tile', 'button.mk-facet', 'button.mk-name', '.mk-upd > button.mk-disc',
-    'button.rd-fact-act', '.dz-dots button', 'button.mdl-hx-t', 'button.mdl-tile', 'button.mdl-pick', 'button.mdl-cols-inherit'],
+    'button.rd-fact-act', '.dz-dots button', 'button.mdl-hx-t', 'button.mdl-tile', 'button.mdl-pick', 'button.mdl-cols-inherit',
+    'button.chat-widget-fold', 'button.chat-run-fold', 'button.chat-widgets-chip-open',
+    'button.aip-preview', 'button.aip-tile', 'button.aip-tile-x'],
   skip: '#wfv-canvas',
 });
 export function auditStray(root, spec, env) {

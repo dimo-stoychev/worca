@@ -9,11 +9,11 @@
 import { CREATE_PR_LABEL, PR_CREATED, VIEW_PR_LABEL } from '../ship-words.mjs';
 import { icon } from '../icons.mjs';
 import { registerChatCard } from './extensions.mjs';
-import { buildShipChatCard } from '../shape/ship-card.mjs';
-import { buildChangesChatCard, buildReqChangeChatCard } from '../shape/changes-card.mjs';
-import { buildRouteChatCard } from '../shape/route-card.mjs';
+import { buildChangesChatCard } from './changes-card.mjs';
 import { prWatchTooltip } from './pr-watch-words.mjs';
 import { renderAskChanges } from './ask-changes.mjs';
+import { buildSequenceStopCard, SEQUENCE_STOP_TYPE } from './sequence-stop-card.mjs';
+import { featureChanges } from '../../../src/shared/old-shaper-card.mjs';
 
 export const RECEIPT_CHIPS = Object.freeze({
   setting: 'Setting', pause: 'Paused', resume: 'Resumed', 'away-now': 'Away mode', 'run-away': 'Away mode',
@@ -305,14 +305,29 @@ export function buildPullRequestCard(block, ctx) {
   return { el: root, dispose: () => { for (const l of lines) { l.dead = true; watchLines.delete(l); } } };
 }
 
-/** Register the three cards (and the Shaper's Ship card) with the chat's card registry (CONTRACT §2) — app.js calls it before the chat mounts. A second
- *  call replaces the first (P1 registry rule): app.js is re-evaluated on every jsdom boot. */
+const CLOSED_TAIL = 'This card is from an earlier version of Worca.';
+const CLOSED_MAX = 80;
+
+/** An old chat's card of a removed kind (the old Shaper's Ship, Route and requirement-change cards, a feature's Changes
+ *  card; plan 08, D14): one closed line saying what the card was, then that it is from an earlier version. No button,
+ *  no handler, no fetch. */
+export function buildClosedCard(block, ctx) {
+  const card = (block && block.card) || {};
+  let summary = String(card.title || card.featureTitle || card.text || '').trim();
+  if (summary.length > CLOSED_MAX) summary = `${summary.slice(0, CLOSED_MAX - 1)}…`;
+  const el = make(ctx.doc, 'div', 'ask-notice', summary ? `${summary} · ${CLOSED_TAIL}` : CLOSED_TAIL);
+  el.dataset.closedCard = String(card.type || '');
+  return { el };
+}
+
+/** Register the three cards, the Changes card and the closed line with the chat's card registry (CONTRACT §2) — app.js
+ *  calls it before the chat mounts. A second call replaces the first (P1 registry rule): app.js is re-evaluated on every
+ *  jsdom boot. */
 export function registerChatActionCards() {
   registerChatCard('receipt', (block, ctx) => buildReceiptCard(block, ctx));
   registerChatCard('run-stop', (block, ctx) => buildRunStopCard(block, ctx));
   registerChatCard('pull-request', (block, ctx) => buildPullRequestCard(block, ctx));
-  registerChatCard('ship', (block, ctx) => buildShipChatCard(block, ctx));   // Shaper s4 (ui/public/shape/ship-card.mjs)
-  registerChatCard('changes', (block, ctx) => buildChangesChatCard(block, ctx));   // Shaper s5 (ui/public/shape/changes-card.mjs)
-  registerChatCard('route', (block, ctx) => buildRouteChatCard(block, ctx));       // Shaper s5 (ui/public/shape/route-card.mjs)
-  registerChatCard('req-change', (block, ctx) => buildReqChangeChatCard(block, ctx));   // small runs C4 (ui/public/shape/changes-card.mjs)
+  registerChatCard('changes', (block, ctx) => (featureChanges(block.card) ? buildClosedCard(block, ctx) : buildChangesChatCard(block, ctx)));
+  for (const type of ['ship', 'route', 'req-change']) registerChatCard(type, (block, ctx) => buildClosedCard(block, ctx));
+  registerChatCard(SEQUENCE_STOP_TYPE, (block, ctx) => buildSequenceStopCard(block, ctx));   // plan 04 C9 (chat/sequence-stop-card.mjs)
 }

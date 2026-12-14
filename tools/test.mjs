@@ -12,6 +12,8 @@
 // A full suite takes a machine-wide lock (one full suite at a time, wherever it runs: two at once each
 // took 2-3x as long and tripped the timing budgets, perf audit T1), and every run has a whole-suite
 // timeout, so no test can hold `npm test` open forever (process audit §8c).
+// WORCA_TEST_PROGRESS=1 keeps a progress file for a status line, WORCA_TEST_NOTIFY=1 ends a suite with a macOS
+// notification; both are off by default (tools/test-progress.mjs).
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -203,24 +205,29 @@ async function waitForFullSuiteLock(file) {
   }
 }
 
-/** Run test-run.mjs in its own process group, killed whole (every test file's process too) at the timeout. */
+/**
+ * Run test-run.mjs in its own process group, killed whole (every test file's process too) at the timeout.
+ * @returns {Promise<{ code: number, timedOut: boolean, interrupted: boolean }>}
+ */
 function runSuite(args, opts, timeoutMs) {
   return new Promise((resolveP) => {
     const group = process.platform !== 'win32';
     const child = spawn(process.execPath, args, { ...opts, stdio: 'inherit', detached: group });
     const kill = (sig) => { try { if (group) process.kill(-child.pid, sig); else child.kill(sig); } catch { /* gone */ } };
+    let timedOut = false, interrupted = false;
     const timer = setTimeout(() => {
+      timedOut = true;
       console.error(`\nThe test suite ran past its ${Math.round(timeoutMs / 60000)} min limit (WORCA_TEST_SUITE_TIMEOUT_MIN): stopped it and every test process.`);
       kill('SIGKILL');
     }, timeoutMs);
     // The child has its own process group, so a Ctrl-C at the terminal no longer reaches it: pass it on.
-    const forward = (sig) => () => kill(sig);
+    const forward = (sig) => () => { interrupted = true; kill(sig); };
     const onInt = forward('SIGINT'), onTerm = forward('SIGTERM');
     process.on('SIGINT', onInt); process.on('SIGTERM', onTerm);
     child.on('close', (code, signal) => {
       clearTimeout(timer);
       process.off('SIGINT', onInt); process.off('SIGTERM', onTerm);
-      resolveP(signal ? 1 : (code ?? 1));
+      resolveP({ code: signal ? 1 : (code ?? 1), timedOut, interrupted });
     });
   });
 }
@@ -298,8 +305,17 @@ async function main() {
   const timingsOut = join(work, 'timings.json');
   const measure = o.writeTimings || o.timingsOut;
   const failuresFile = join(work, 'failures.json');
+  let progress = null;
+  if (process.env.WORCA_TEST_PROGRESS || process.env.WORCA_TEST_NOTIFY) {
+    try {
+      const { progressOptions, startProgress } = await import('./test-progress.mjs');
+      const show = progressOptions(o);
+      const mean = fallbackWeight(timings);
+      if (show.progress || show.notify) progress = startProgress({ show, root: ROOT, files, weightOf: (f) => (timings[f] ?? mean) + PER_FILE_S, workDir: work });
+    } catch (e) { console.error(`test progress is off: ${e.message}`); }
+  }
   writeFileSync(listFile, JSON.stringify({ files, concurrency: o.concurrency, timingsOut: measure ? timingsOut : null,
-    measureTails: o.measureTails,
+    measureTails: o.measureTails, ...(progress ? { progress: progress.child } : {}),
     ...(o.failuresOut ? { failuresOut: failuresFile } : {}), ...(o.namePattern !== null ? { testNamePatterns: [o.namePattern] } : {}) }));
 
   const env = { ...process.env, WORCA_HOME: scoped ? testHome : '.worca-cc-test', HOME: home, USERPROFILE: home,
@@ -308,6 +324,7 @@ async function main() {
   delete env.WORCA_HOST_PID; // a test run is never a worca-hosted child
   delete env.WORCA_FLAGS; // feature flags (docs/feature-flags.md): a developer's shell flags never reach the suite
   delete env.WORCA_TEST_CONCURRENCY; // the worker cap travels in files.json (parseArgs); a test file never sees the runner's value
+  for (const k of ['WORCA_TEST_PROGRESS', 'WORCA_TEST_PROGRESS_DIR', 'WORCA_TEST_NOTIFY']) delete env[k]; // a suite a test starts shows nothing
   env.WORCA_GIT ??= '1'; // P0 (S1): git forced on (no probe) unless the caller set it; rows that need "missing" use test/helpers/git-off.mjs
   delete env.CLAUDE_CONFIG_DIR; // skillHostFacts reads it (skills registry §4.1): a test never sees the developer's Claude config
   delete env.NODE_TEST_CONTEXT; // set inside a node:test file; run() would then skip every file
@@ -330,9 +347,11 @@ async function main() {
 
   const limitMin = Number(process.env.WORCA_TEST_SUITE_TIMEOUT_MIN);
   const timeoutMs = (Number.isFinite(limitMin) && limitMin > 0 ? limitMin : SUITE_TIMEOUT_MIN) * 60_000;
-  let code = await runSuite([join(ROOT, 'tools', 'test-run.mjs'), listFile], { cwd: ROOT, env }, timeoutMs);
+  const suite = await runSuite([join(ROOT, 'tools', 'test-run.mjs'), listFile], { cwd: ROOT, env }, timeoutMs);
+  let { code } = suite;
   const g = spawnSync(process.execPath, [join(ROOT, 'test', 'helpers', 'no-real-claude', 'assert-none.mjs')], { cwd: ROOT, env, stdio: 'inherit' });
   if (g.status !== 0) code = 1;
+  progress?.finish({ ...suite, code });
   if (measure && existsSync(timingsOut)) {
     const measured = JSON.parse(readFileSync(timingsOut, 'utf8'));
     if (o.writeTimings) writeTimings(ROOT, mergeTimings(timings, [measured], (k) => existsSync(join(ROOT, k))));

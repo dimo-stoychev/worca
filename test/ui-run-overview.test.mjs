@@ -105,6 +105,19 @@ test('setNumeral: numbers and units as spans; the same text keeps the same nodes
   assert.equal(dd.querySelectorAll('.rov-num-u').length, 2);
 });
 
+test('setNumeral: every digit is its own cell, separators stay text', async () => {
+  const { setNumeral } = await load();
+  const doc = newDoc();
+  const dd = doc.body.appendChild(doc.createElement('dd'));
+  setNumeral(dd, '10m 41s');
+  assert.deepEqual([...dd.querySelectorAll('.rov-num-n')].map((n) => [...n.children].map((d) => [d.className, d.textContent])),
+    [[['rov-num-d', '1'], ['rov-num-d', '0']], [['rov-num-d', '4'], ['rov-num-d', '1']]]);
+  setNumeral(dd, '$1,204.50');
+  const n = dd.querySelector('.rov-num-n');
+  assert.equal(n.textContent, '1,204.50');
+  assert.equal(n.querySelectorAll('.rov-num-d').length, 6, 'one cell per digit, none for , and .');
+});
+
 // ── C2: the Progress card's painters ─────────────────────────────────────────────────────────────────────────────
 test('paintRovHeadline: headline and sub, data-state and data-tone; the sub is a link only with an href', async () => {
   const { paintRovHeadline } = await load();

@@ -58,14 +58,14 @@ test('GET: none from the Worca default, team default from the policy home\'s wor
   K.writeTeamPolicyPrefs(K.projectKey(home), { present: false });
 });
 
-test('PATCH sets, null clears, unknown key 400, pr.slices 400, unknown workspace 404, a refusal writes nothing', async () => {
+test('PATCH sets, null clears, unknown key 400 (pr.slices too, plan 08), unknown workspace 404, a refusal writes nothing', async () => {
   const url = `/api/workspaces/${wsId}/settings`;
   const stored = () => K.getDb().prepare('SELECT settings_json AS s FROM workspaces WHERE id = ?').get(wsId).s;
   assert.equal(stored(), null);
   assert.equal((await call('PATCH', url, { 'pr.open': 'draft' })).status, 200);
   assert.equal(stored(), '{"pr.open":"draft"}');
   for (const [body, status, error] of [
-    [{ 'pr.slices': 'one' }, 400, 'pr.slices is set per project (workspace runs are never sliced)'],
+    [{ 'pr.slices': 'one' }, 400, 'unknown workspace setting "pr.slices"'],
     [{ nope: 'x' }, 400, 'unknown workspace setting "nope"'],
     [{ 'pr.open': 'sometimes' }, 400, 'pr.open must be one of none | draft | ready'],
     [{ 'pr.open': 'none', nope: 1 }, 400, 'unknown workspace setting "nope"'],

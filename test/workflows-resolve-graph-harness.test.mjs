@@ -54,8 +54,8 @@ after(async () => {
 });
 
 test('a pinned overlay pick runs its step on its own harness, effort mapped, marked pinned; the other steps stay on the default harness', async () => {
-  const r = await resolveGraph(projectDir, 'wf_rgh', REG(), undefined, { overlay: { nodes: { n_plan: { model: 'gpt-5.5', engine: 'codex', effort: 'max' } } } });
-  assert.deepEqual([r.nodes.n_plan.model, r.nodes.n_plan.effort, r.nodes.n_plan.engine, r.nodes.n_plan.modelSource, r.nodes.n_plan.pinned], ['gpt-5.5', 'high', 'codex', 'run', true]);
+  const r = await resolveGraph(projectDir, 'wf_rgh', REG(), undefined, { overlay: { nodes: { n_plan: { model: 'gpt-5.5', engine: 'codex', effort: 'none' } } } });
+  assert.deepEqual([r.nodes.n_plan.model, r.nodes.n_plan.effort, r.nodes.n_plan.engine, r.nodes.n_plan.modelSource, r.nodes.n_plan.pinned], ['gpt-5.5', 'minimal', 'codex', 'run', true]);
   assert.equal(r.nodes.n_impl.engine, 'claude');
   assert.equal('pinned' in r.nodes.n_impl, false);
 });
@@ -112,23 +112,4 @@ test('a restore reads each step\'s harness back; a manifest from before the fiel
   const gate = await createOrchestrator({ projectDir, claude: { mock: true } })._engineGateNodes({ manifest: m });
   assert.equal(gate.find((n) => n.nodeId === 'n_plan').engine, 'codex');
   assert.equal(gate.find((n) => n.nodeId === 'n_plan').meta.displayName, 'Plan');
-});
-test('Care\'s re-resolve keeps each node\'s model with its harness, and a one-harness Codex run\'s cells stay without engine', async () => {
-  const careRun = async (claude) => {
-    const o = createOrchestrator({ projectDir, workflowId: 'wf_rgh', prompt: 'x', claude });
-    o.registry = REG();
-    o.state.stepper = (await o._resolveTopology(o.registry)).manifest;
-    o._careRunGraph = (t) => t;      // the seam: the start graph, unchanged
-    o._persist = async () => {};
-    return o;
-  };
-  const codex = await careRun({ mock: true, engine: 'codex' });
-  await codex._careOriginGraph('balanced');
-  assert.ok(codex.state.stepper.graph.nodes.filter((n) => n.kind === 'agent').every((n) => !('engine' in n)));
-  const mixed = await careRun({ mock: true });
-  Object.assign(mixed.resolved.nodeCtx.n_impl, { model: 'gpt-5.5', engine: 'codex', pinned: true });
-  await mixed._careOriginGraph('balanced');
-  const live = mixed.resolved.nodeCtx.n_impl;
-  assert.deepEqual([live.model, live.engine, live.pinned], ['gpt-5.5', 'codex', true]);
-  assert.equal(mixed.state.stepper.graph.nodes.find((n) => n.id === 'n_impl').engine, 'codex');
 });

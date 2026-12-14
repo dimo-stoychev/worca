@@ -3,7 +3,7 @@
 // (Task 17) only asserts structure.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTurnReducer, normalizeUsage, estimateAgentCosts, matchModelKey, labelForTool, scriptResultNote, scriptToolKey, sessionCostDelta, sessionCostSeen } from '../src/core/ask/events.mjs';
+import { createTurnReducer, normalizeUsage, estimateAgentCosts, matchModelKey, labelForTool, scriptResultNote, scriptToolKey, sessionCostDelta, sessionCostSeen, widgetResultNote, WIDGET_WRITE_TOOLS } from '../src/core/ask/events.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
 // ── frame builders (the runner envelope: {type, raw}) ───────────────────────
@@ -69,6 +69,14 @@ test('plain text turn: label, batched deltas, usage frames, the assistant block 
   assert.deepEqual(s.labels, ['Thinking']);
   assert.equal(s.reducerErrors, 0);
   assert.equal(h.r.finish(), s, 'idempotent');
+});
+
+test('a thinking event alone produces no frame and no label; the answer text excludes reasoning', () => {
+  const h = harness();
+  h.push({ type: 'thinking', text: 'secret musings', parentId: null });
+  assert.deepEqual(h.frames, []);
+  h.push(session(), init(), atext('msg_1', 'Hello!'), result());
+  assert.equal(JSON.stringify(h.frames).includes('secret musings'), false);
 });
 
 test('delta batching: 256-char flush, flush(), per-batch redaction, blank-line joins; a tool call flushes the text before its block', async () => {
@@ -365,11 +373,19 @@ test('proposal hook: full input after the propose_run result, addBlock/updateBlo
       h.push(atool('msg_1', 'toolu_p', 'mcp__worca__propose_run', input));
       assert.equal(h.frames.at(-1).block.input._truncated, true);
       h.push(uresult('toolu_p', [{ type: 'text', text: JSON.stringify({ ok: true, card: {} }) }]));
-      assert.deepEqual(seen, [{ toolUseId: 'toolu_p', input, childOk: true }]);
+      assert.deepEqual(seen, [{ toolUseId: 'toolu_p', input, childOk: true, tool: 'propose_run' }]);
       h.push(atool('msg_1', 'toolu_q', 'mcp__worca__propose_run', { brief: '' }), uresult('toolu_q', JSON.stringify({ ok: false, errors: ['brief is required'] })));
       assert.equal(seen[1].childOk, false);
       h.push(atool('msg_1', 'toolu_r', 'mcp__worca__propose_run', { brief: 'x' }), uresult('toolu_r', 'error: boom', { isError: true }));
       assert.equal(seen[2].childOk, null, 'unparseable result → null');
+      // 05-5 (C15): the sequence tool reaches the same hook, named by its short name; any other tool never does.
+      {
+        const seq = [];
+        const h2 = harness({ onProposal: (p) => seq.push(p) });
+        h2.push(atool('msg_1', 'toolu_s', 'mcp__worca__propose_run_sequence', { plans: [] }), uresult('toolu_s', JSON.stringify({ ok: true, card: {} })));
+        h2.push(atool('msg_1', 'toolu_w', 'mcp__worca__propose_workflow', { name: 'x' }), uresult('toolu_w', JSON.stringify({ ok: true })));
+        assert.deepEqual(seq, [{ toolUseId: 'toolu_s', input: { plans: [] }, childOk: true, tool: 'propose_run_sequence' }]);
+      }
       const card = { kind: 'card', id: 'card_00000001', state: 'proposed', card: { target: 'project', projectKey: 'p-00000001' } };
       assert.deepEqual(h.r.addBlock(card), card);
       assert.deepEqual(h.frames.at(-1), { type: 'ask-card', block: card });
@@ -1143,4 +1159,58 @@ test('environment cards: the propose_environment_* RESULT reaches onEnvProposal 
     h.push(uresult('toolu_3', '{"ok":true}', { ptu: 'toolu_task' }));
     assert.equal(calls.length, 1, 'a sub-agent call is never hooked');
   }
+});
+
+// Chat widgets (plan 01 C9, D13, 01-3): the note on the tool row, the poke, the labels.
+test('set_widgets notes its result on the tool row', () => {
+  const set = 'mcp__worca__set_widgets';
+  assert.deepEqual(widgetResultNote(set, JSON.stringify({ ok: true, rev: 2, changed: true, shown: ['a'], hidden: [] })), { widgets: 'changed' });
+  assert.deepEqual(widgetResultNote(set, JSON.stringify({ ok: true, rev: 2, changed: false, shown: ['a'], hidden: [] })), { widgets: 'unchanged' });
+  assert.deepEqual(widgetResultNote(set, JSON.stringify({ ok: false, errors: [{ code: 'too_many_widgets' }, { code: 'bad_title' }, { code: 'bad_title' }] })),
+    { widgets: 'refused', codes: ['too_many_widgets', 'bad_title'] });
+  const many = Array.from({ length: 10 }, (_, i) => ({ code: `c${i}` }));
+  assert.equal(widgetResultNote(set, JSON.stringify({ ok: false, errors: many })).codes.length, 8, 'at most 8 codes');
+  assert.equal(widgetResultNote(set, 'error: set_widgets: this chat is gone', true), null, 'an errored call keeps its own error');
+  assert.equal(widgetResultNote(set, 'not json'), null);
+  assert.equal(widgetResultNote('mcp__worca__get_widgets', '{"rev":1,"hidden":[],"widgets":[]}'), null, 'other tools: null');
+  assert.equal(widgetResultNote('mcp__worca__save_script', '{"ok":true,"changed":true}'), null);
+  assert.deepEqual([...WIDGET_WRITE_TOOLS], [set]);
+  const h = harness();
+  h.push(atool('msg_1', 'toolu_1', set, { widgets: [] }));
+  h.push(uresult('toolu_1', JSON.stringify({ ok: false, errors: [{ code: 'bad_call', message: 'x' }] })));
+  const block = h.frames.filter((f) => f.type === 'ask-block').at(-1).block;
+  assert.deepEqual(block.widgets, { widgets: 'refused', codes: ['bad_call'] }, 'set before the block is sent');
+  assert.equal(block.status, 'done');
+});
+
+test('set_widgets pokes onWidgetMutation with the rev of a change, main stream and sub-agent alike', () => {
+  const seen = [];
+  const h = harness({ onWidgetMutation: (e) => seen.push(e) });
+  const set = 'mcp__worca__set_widgets';
+  h.push(atool('msg_1', 'toolu_1', set, { widgets: [] }));
+  h.push(uresult('toolu_1', JSON.stringify({ ok: true, rev: 2, changed: true, shown: [], hidden: [] })));
+  h.push(atool('msg_1', 'toolu_2', set, { widgets: [] }));
+  h.push(uresult('toolu_2', JSON.stringify({ ok: true, rev: 2, changed: false, shown: [], hidden: [] })));
+  h.push(atool('msg_1', 'toolu_3', set, { widgets: [] }));
+  h.push(uresult('toolu_3', JSON.stringify({ ok: false, errors: [] })));
+  h.push(atool('msg_1', 'toolu_4', set, { widgets: [] }));
+  h.push(uresult('toolu_4', JSON.stringify({ ok: true, rev: 9, changed: true }), { isError: true }));
+  h.push(atool('msg_1', 'toolu_5', set, { widgets: [] }));
+  h.push(uresult('toolu_5', JSON.stringify({ ok: true, rev: '9', changed: true })));
+  h.push(atool('msg_1', 'toolu_6', 'mcp__worca__get_widgets', {}));
+  h.push(uresult('toolu_6', JSON.stringify({ ok: true, rev: 7, changed: true })));
+  h.push(atool('msg_1', 'toolu_agent', 'Task', { description: 'keep a list', subagent_type: 'general-purpose' }));
+  h.push(atool('msg_c1', 'toolu_c1', set, { widgets: [] }, 'toolu_agent'));
+  h.push(uresult('toolu_c1', JSON.stringify({ ok: true, rev: 3, changed: true }), { ptu: 'toolu_agent' }));
+  h.push(uresult('toolu_agent', [{ type: 'text', text: 'done' }], { tur: AGENT_TUR }));
+  assert.deepEqual(seen, [{ rev: 2 }, { rev: 3 }]);
+  const boom = harness({ onWidgetMutation: () => { throw new Error('sink'); } });
+  boom.push(atool('msg_1', 'toolu_1', set, { widgets: [] }));
+  assert.doesNotThrow(() => boom.push(uresult('toolu_1', JSON.stringify({ ok: true, rev: 1, changed: true }))));
+  assert.equal(boom.frames.filter((f) => f.type === 'ask-block').at(-1).block.status, 'done');
+});
+
+test('labels: the widget tools', () => {
+  assert.equal(labelForTool('mcp__worca__set_widgets', {}), 'Updating the widgets');
+  assert.equal(labelForTool('mcp__worca__get_widgets', {}), 'Reading the widgets');
 });

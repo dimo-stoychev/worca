@@ -219,12 +219,25 @@ test('no silent fallbacks: a Codex run records the dropped winning node pick as 
   const over = await resolveGraph(projectDir, id, REG(), undefined, { ...codex, overlay: { nodes: { n_impl: { model: 'gpt-5.5' } } } });
   assert.equal(over.nodes.n_impl.model, 'gpt-5.5');
   assert.equal('wanted' in over.nodes.n_impl, false, 'a dropped lower layer under a winning runnable one is no drop');
-  const eff = await resolveGraph(projectDir, id, REG(), undefined, { ...codex, overlay: { nodes: { n_rev: { effort: 'max' } } } });
-  assert.deepEqual(eff.nodes.n_rev.wanted, { effort: 'max', source: 'run' }, 'an effort-only pick the engine lacks');
+  const eff = await resolveGraph(projectDir, id, REG(), undefined, { ...codex, overlay: { nodes: { n_rev: { effort: 'none' } } } });
+  assert.deepEqual(eff.nodes.n_rev.wanted, { effort: 'none', source: 'run' }, 'an effort-only pick the engine lacks');
   await setNodeModel(projectDir, id, 'n_plan', { model: 'claude-opus-5-5' });
   const proj = await resolveGraph(projectDir, id, REG(), undefined, codex);
   assert.deepEqual(proj.nodes.n_plan.wanted, { model: 'claude-opus-5-5', source: 'project' });
   const claude = await resolveGraph(projectDir, id, REG(), undefined, { overlay: { nodes: { n_rev: { model: 'claude-haiku-4-5' } } } });
   assert.deepEqual(Object.values(claude.nodes).filter((nc) => 'wanted' in nc), [], 'a Claude run drops nothing');
   assert.equal(claude.nodes.n_plan.model, 'claude-opus-5-5');
+});
+
+test('08-9: resolveGraph takes no per-run graph change and no role fill (both options are ignored)', async () => {
+  const { id } = await writeGraphWorkflow({ ...GRAPH(), id: 'wf_rg_nofill' });
+  const plain = await resolveGraph(projectDir, id, REG());
+  const asked = await resolveGraph(projectDir, id, REG(), undefined, {
+    transform: () => { throw new Error('a transform ran'); },
+    roleFill: { source: 'care', roles: { deep: 'quick', everyday: 'quick', quick: 'quick' } },
+  });
+  assert.equal(asked.fillNotes, undefined, 'no fill notes');
+  assert.deepEqual(asked.template, plain.template, 'the template is the workflow as stored');
+  assert.deepEqual(Object.fromEntries(Object.entries(asked.nodes).map(([k, n]) => [k, [n.model, n.effort, n.modelSource]])),
+    Object.fromEntries(Object.entries(plain.nodes).map(([k, n]) => [k, [n.model, n.effort, n.modelSource]])), 'every node resolves as without the options');
 });

@@ -1,0 +1,38 @@
+/* The agents line (chat/agents-line.mjs): who works now in the runs the chat follows, the last thing in the chat, on
+   top of the message box. Resting, one 28px line of small text under a hairline: a 6px amber dot that breathes, the
+   count swept by a band of light (the Ask panel's sweep: a 220%-wide gradient clipped to the glyphs, so the fill is
+   clear), the runs, a small arrow that turns when it is open. Opened, a console: mono 12/16, the tree drawn with box
+   characters in the mid grey (--group-line), a run's name a button, an agent's name bold, its task in the quiet ink,
+   what it does swept like the count; long lists scroll inside 260px. While an agent waits for the person the line
+   stands still and its words are amber, as that agent's line is. Under reduced motion nothing moves and the swept
+   words get a real colour back. */
+.chat-agents-host{width:100%;max-width:var(--ask-col-max);margin:0 auto;box-sizing:border-box;}
+.chat-agents{display:flex;flex-direction:column;margin:0 0 8px;padding-top:4px;border-top:1px solid var(--line);}
+.chat-agents[hidden],.chat-agents-console[hidden]{display:none;}
+.chat-agents-head{align-self:flex-start;display:flex;align-items:center;gap:8px;height:28px;margin:0 -6px;padding:0 6px;border:0;border-radius:var(--r-sm);background:none;font:inherit;font-size:var(--fs-meta);line-height:16px;color:var(--ink-2);cursor:pointer;}
+.chat-agents-head:hover{background:var(--hover);}
+.chat-agents-head:focus-visible{outline:2px solid var(--ink);outline-offset:1px;}
+.chat-agents-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--amber);animation:chat-agents-breathe 1.8s ease-in-out infinite;}
+.chat-agents-main{font-weight:500;background:linear-gradient(90deg,var(--ink-2) 0,var(--ink-2) 38%,var(--group-line) 50%,var(--ink-2) 62%,var(--ink-2) 100%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:chat-agents-sweep 2.4s linear infinite;}
+.chat-agents-arrow{flex:none;transition:transform .2s ease;}
+.chat-agents[data-open="true"] .chat-agents-arrow{transform:rotate(90deg);}
+.chat-agents[data-still="true"] .chat-agents-dot{animation:none;}
+.chat-agents[data-still="true"] .chat-agents-main{animation:none;background:none;color:var(--amber-ink-strong);font-weight:600;}
+.chat-agents-console{display:flex;flex-direction:column;gap:10px;max-height:260px;overflow-y:auto;padding:6px 0 10px 14px;font-family:var(--mono);font-size:var(--fs-meta);line-height:16px;color:var(--ink);}
+.chat-agents-ln{white-space:pre;overflow:hidden;text-overflow:ellipsis;}
+.chat-agents-tr{color:var(--group-line);}
+.chat-agents-ln[data-kind="agent"] > .chat-agents-name{font-weight:600;}
+.chat-agents-item{color:var(--ink-2);}
+.chat-agents-jump{margin:0;padding:0;border:0;background:none;font:inherit;font-weight:600;color:inherit;cursor:pointer;}
+.chat-agents-jump:hover{text-decoration:underline;}
+.chat-agents-jump:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+.chat-agents-does{background:linear-gradient(90deg,var(--ink-2) 0,var(--ink-2) 38%,var(--group-line) 50%,var(--ink-2) 62%,var(--ink-2) 100%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:chat-agents-sweep 2.4s linear infinite;}
+.chat-agents-does.is-wait{animation:none;background:none;color:var(--amber-ink-strong);font-weight:600;}
+@keyframes chat-agents-breathe{0%,100%{opacity:1;}50%{opacity:.4;}}
+@keyframes chat-agents-sweep{from{background-position:120% 0;}to{background-position:-100% 0;}}
+@media (prefers-reduced-motion: reduce){
+  .chat-agents-dot{animation:none;}
+  .chat-agents-main,.chat-agents-does{animation:none;background:none;color:var(--ink-2);}
+  .chat-agents[data-still="true"] .chat-agents-main,.chat-agents-does.is-wait{color:var(--amber-ink-strong);}
+  .chat-agents-arrow{transition:none;}
+}

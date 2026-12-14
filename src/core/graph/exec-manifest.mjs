@@ -100,11 +100,11 @@ function pathsOfCall(call) {
 }
 
 /** The files an execution owns wherever worca put them (a plan port lives in the project store):
- *  its bound inputs, allocated outputs, verdict, questions file and slicing outline. Exact paths only. */
+ *  its bound inputs, allocated outputs, verdict and questions file. Exact paths only. */
 function ownedFiles(ctx) {
   const tokens = [...Object.values(ctx?.bindings || {}), ...Object.values(ctx?.outputs || {}), ctx?.verdict]
     .flatMap((t) => (Array.isArray(t) ? t : [t]));
-  return new Set([...tokens.map((t) => t?.path), ctx?.questionsFile, ctx?.shapeSlicing?.file]
+  return new Set([...tokens.map((t) => t?.path), ctx?.questionsFile]
     .filter((p) => typeof p === 'string' && p).map((p) => resolve(p)));
 }
 

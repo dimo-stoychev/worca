@@ -1,12 +1,10 @@
-// ui/public/ask-run-card.mjs — the Ask Worca run progress card: a STATELESS view over one run snapshot.
-// Two producers feed the same shape: app.js askRunSnapshot(r) (live, from the run model) and
-// snapshotFromState(state) here (REST rowToState). Pure DOM (`doc` injected), no fetch, no timers;
-// the panel owns the store, the hydration and the tick. Mirrors app.js statusPill/activeCopy so the
-// card and the Running list never disagree on a family (one wording deviation: the question state
-// reads "Waiting for your answer", the request's own name for it).
-import { decorFromState, applyDecor, manifestTemplate, manifestPortsFn, manifestAgents, isGraphManifest, fmtDur, fmtUsd } from './graph/run-decor.mjs';
-import { mountStaticGraph } from './graph/view.mjs';
-import { FLOW_SCALE } from './graph/model.mjs';
+// ui/public/ask-run-card.mjs — one run snapshot's shape and words for the chat. Two producers feed the same shape:
+// app.js askRunSnapshot(r) (live, from the run model) and snapshotFromState(state) here (REST rowToState). Pure, no
+// fetch, no timers. runPill mirrors app.js statusPill/activeCopy so a pill and the Running list never disagree on a
+// family (one wording deviation: the question state reads "Waiting for your answer", the request's own name for it).
+// The large progress card that lived here went with chat flow C18: a run in the chat is one line
+// (chat/run-line-row.mjs), and its card beside the chat says the rest (chat/run-card-view.mjs).
+import { decorFromState, isGraphManifest } from './graph/run-decor.mjs';
 import { runCostKnown } from '../../src/shared/engine-switch.mjs';
 import { runProgress } from '../../src/shared/run-progress.mjs';
 import { runHeadlineMs } from '../../src/shared/run-elapsed.mjs';
@@ -37,10 +35,21 @@ export function activeAgents(decor, stepper, { modelLabel = null } = {}) {
   });
 }
 
+/** Chat flow C7: the facts the response's `live` hands `run`, each only when it is not null (its `asking` is the
+ *  run's question). The server's entry knows them, a saved row does not; a run the tab holds has them on `r`. */
+const LIVE_FACTS = ['activity', 'error', 'setupStage', 'execEnvWaiting', 'lastAction', 'pauseReason', 'limitResetAt', 'elapsedMs', 'elapsedSince'];
+function liveFacts(live) {
+  if (!live || typeof live !== 'object') return {};
+  const out = live.asking != null ? { pendingQuestion: live.asking } : {};
+  for (const k of LIVE_FACTS) if (live[k] != null) out[k] = live[k];
+  return out;
+}
+
 /** A frozen snapshot from GET /api/ask/runs/:id `state` (artifacts.mjs rowToState). null for a non-object.
  *  `extras` is the same response's `extras` (Chat P3): a finished run's results.json counts + top files, its last
- *  (newest) artifacts and its PR — null / false when absent. */
-export function snapshotFromState(state, { now = Date.now(), extras = null } = {}) {
+ *  (newest) artifacts and its PR — null / false when absent. `live` is the same response's `live` (chat flow C7):
+ *  what the server holds of a live run, laid over `run` (liveFacts). */
+export function snapshotFromState(state, { now = Date.now(), extras = null, live: held = null } = {}) {
   if (!state || typeof state !== 'object') return null;
   const status = String(state.status || '').toLowerCase();
   const graph = isGraphManifest(state.stepper);
@@ -90,7 +99,6 @@ export function snapshotFromState(state, { now = Date.now(), extras = null } = {
     watch: x && x.watch && typeof x.watch === 'object' ? x.watch : null,   // Shaper s5: a watch that gave up on its PR
     archived: !!state.archivedAt,                    // archived: the run folder and its History row are gone
     ...(workModeOf(state) !== 'git' ? { workMode: workModeOf(state), changes: x && x.changes && typeof x.changes === 'object' ? x.changes : null } : {}),
-    ...(state && state.shaping ? { shaping: state.shaping } : {}),
     // Runs redesign slice 4 (D9): the raw state runModel reads, so the card draws the same model as the list and the page.
     run: { stepper: state.stepper || null, status, steps: state.steps || [], active: state.active || [],
       endReached: !!state.endReached, tokens: state.tokens || {}, progressFacts: state.progressFacts || null,
@@ -99,9 +107,17 @@ export function snapshotFromState(state, { now = Date.now(), extras = null } = {
       ...(typeof state.resumable === 'boolean' ? { resumable: state.resumable } : {}),
       // D24: the round marker (branch.roundOf) and the Watch PR fact (extras.watch) pass through; the model words them.
       branch: state.branch && typeof state.branch === 'object' ? state.branch : null, round: state.round || null,
+      // A workspace run's branch record mirrors its first member only: finishedWords reads these (chat widgets fixes C4).
+      target: state.target || null, branches: state.branches && typeof state.branches === 'object' ? state.branches : null,
       watch: (x && x.watch) || null,
-      // Review A12: the live role rows read the picked perspectives and the role-review rounds.
-      shaping: state.shaping || null, roleReviews: state.roleReviews || null },
+      // Review A12: the live role rows read the role-review rounds.
+      roleReviews: state.roleReviews || null,
+      // Chat flow C7: what the run page reads and this snapshot dropped (each null on a row without it), then `live`.
+      wireDeliveries: state.wireDeliveries ?? null, gate: state.gate ?? null, elapsedMs: state.elapsedMs ?? null,
+      elapsedSince: state.elapsedSince ?? null, setupStage: state.setupStage ?? null, lastAction: state.lastAction ?? null,
+      limitResetAt: state.limitResetAt ?? null,
+      // The helpers of the run's agents (the chat's agents line names the ones at work); null on a row without them.
+      subAgents: Array.isArray(state.subAgents) ? state.subAgents : null, ...liveFacts(held) },
   };
 }
 
@@ -138,130 +154,9 @@ export function progressRoute(ident, snap) {
   return history || '#running/';
 }
 
-const nodeSig = (stepper) => (stepper && stepper.graph && Array.isArray(stepper.graph.nodes) ? stepper.graph.nodes.filter(Boolean).map((n) => n.id).join('|') : '');
 export const projectLabel = (ident, snap) => {
   if (ident.label) return ident.label;
   if (snap && Array.isArray(snap.projectNames) && snap.projectNames.length) return snap.projectNames.join(' · ');
   if (snap && snap.projectDir) return String(snap.projectDir).split(/[\\/]/).filter(Boolean).pop() || '';
   return ident.workspaceId ? `workspace ${ident.workspaceId}` : (ident.projectKey || '');
 };
-
-/**
- * @param {{doc: Document, ident: object, onOpen?: (href: string) => void}} opts
- * @returns {{el, parts:{graph}, update(snap, now), relayout(w), setReason(text), destroy(), snapshot}}
- */
-export function createRunProgressCard({ doc, ident, onOpen = null }) {
-  const h = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-  const el = h('div', 'ask-card ask-rc');
-  el.dataset.cardId = ident.cardId || '';
-  const head = h('div', 'ask-rc-head');
-  const pill = h('span', 'ask-rc-pill st-peach');
-  const pillText = h('span', 'ask-rc-pill-text', 'Starting');
-  pill.append(h('span', 'ask-rc-dot'), pillText);
-  const open = h('a', 'ask-rc-open', 'Open run');   // class-free pin (.ask-card a[href]); never .ask-card-link — its colour rule would leak
-  open.setAttribute('href', progressRoute(ident, null));
-  open.addEventListener('click', (e) => { e.preventDefault(); if (typeof onOpen === 'function') onOpen(open.getAttribute('href') || ''); });
-  head.append(h('span', 'ask-rc-kicker', 'Pipeline run'), pill, h('span', 'ask-rc-spacer'), open);
-  const title = h('div', 'ask-rc-title', ident.title || 'Run');
-  const sub = h('div', 'ask-rc-sub');
-  const stats = h('div', 'ask-rc-stats');
-  const stat = (label, cls) => { const box = h('div', 'ask-rc-stat'); const v = h('span', `ask-rc-stat-v ${cls}`); box.append(h('span', 'ask-rc-stat-k', label), v); stats.appendChild(box); return v; };
-  const timeEl = stat('Elapsed', 'ask-rc-time mono');
-  const costEl = stat('Cost', 'ask-rc-cost mono');
-  const progEl = stat('Progress', 'ask-rc-prog mono');
-  const activeBox = h('div', 'ask-rc-active'); activeBox.hidden = true;
-  const banner = h('div', 'ask-rc-banner'); banner.hidden = true;
-  const graphHost = h('div', 'ask-rc-graph'); graphHost.hidden = true; graphHost.setAttribute('role', 'img');
-  graphHost.addEventListener('click', () => open.click());
-  const reason = h('div', 'ask-rc-reason'); reason.hidden = true;
-  el.append(head, title, sub, stats, activeBox, banner, graphHost, reason);
-
-  let graph = null, graphSig = '', lastDecor = null, activeSig = null, lastSnap = null;
-  // G1 (D7/D19): footer bands change a card's height, which the flow layout never billed, and the per-node
-  // total pips hang outside the card box — strip both (and the End result band) before applyDecor.
-  const bagOf = (decor) => ({ ...decor, footers: {}, totals: {}, endResult: null, expanded: null });
-  // G2 (D18): every re-render rewrites the wire classes and badge text (view.mjs:511, 517) — put the ornaments back.
-  const redecorate = () => { if (graph && lastDecor) applyDecor(graph, bagOf(lastDecor)); };
-
-  function paintGraph(snap) {
-    const stepper = snap && snap.stepper;
-    const sig = stepper && isGraphManifest(stepper) ? nodeSig(stepper) : '';
-    if (!sig) { if (graph) { graph.destroy(); graph = null; graphSig = ''; lastDecor = null; } graphHost.hidden = true; return; }
-    if (!graph || sig !== graphSig) {
-      if (graph) graph.destroy();
-      graphHost.replaceChildren();
-      graphHost.hidden = false;
-      lastDecor = null;
-      // onLayout fires inside the mount's own paint() — once synchronously here (graph is still null → no-op)
-      // and again on every host width change its ResizeObserver sees (the path relayoutCards() never covers).
-      graph = mountStaticGraph(graphHost, manifestTemplate(stepper), {
-        doc, portsFn: manifestPortsFn(stepper), agents: manifestAgents(stepper), scale: FLOW_SCALE, layout: 'flow',
-        // The model each agent RUNS — its manifest cell (a per-run overlay pick, a project pick, a team default), as the run
-        // page names it (graph/run-hosts.mjs modelOf) — never the template's authored config.model alone.
-        modelOf: (node) => ((stepper.graph.nodes.find((n) => n && n.id === node.id) || {}).model) || (node.config && node.config.model) || '',
-        onLayout: redecorate,
-      });
-      graphSig = sig;
-      graphHost.setAttribute('aria-label', `Workflow graph: ${graph.flowLayout().order.map((id) => { const n = stepper.graph.nodes.find((x) => x && x.id === id); return (n && n.label) || id; }).join(' → ')}`);
-    }
-    if (snap.decor && snap.decor !== lastDecor) { lastDecor = snap.decor; redecorate(); }
-  }
-  function paintActive(list) {
-    const sig = list.map((a) => `${a.nodeId}:${a.label}:${a.color}`).join(',');
-    if (sig === activeSig) return;
-    activeSig = sig;
-    activeBox.replaceChildren();
-    activeBox.hidden = !list.length;
-    for (const a of list) {
-      const chip = h('span', 'ask-rc-agent');
-      chip.append(h('span', 'ask-rc-agent-dot'), doc.createTextNode(a.label || a.nodeId));   // a REAL dot (D25): the dock's reduced-motion blanket cannot reach a ::before
-      chip.style.setProperty('--c', NODE_COLORS.has(a.color) ? `var(--${a.color})` : 'var(--ink-3)');
-      activeBox.appendChild(chip);
-    }
-  }
-  function paintBanner(snap) {
-    const q = snap && snap.pendingQuestion;
-    banner.hidden = !q;
-    if (!q) return;
-    const n = Array.isArray(q.questions) && q.questions.length ? q.questions.length : (Array.isArray(q.issues) && q.issues.length ? q.issues.length : 1);
-    banner.textContent = q.kind === 'workflow' ? 'Waiting for your decision on the proposed workflow' : `Waiting for your answer (${n} question${n === 1 ? '' : 's'})`;
-  }
-  function update(snap, now = Date.now()) {
-    lastSnap = snap || null;
-    const p = runPill(snap);
-    const live = !!snap && !snap.terminal && (LIVE_STATUS.has(snap.status) || !!snap.pendingQuestion);
-    el.classList.toggle('is-live', live);
-    el.classList.toggle('is-terminal', !!snap && !!snap.terminal);
-    el.classList.toggle('is-question', !!snap && !!snap.pendingQuestion);
-    pill.className = `ask-rc-pill st-${p.family}`;
-    pillText.textContent = p.text;
-    if (snap && snap.title) title.textContent = snap.title;
-    const pid = (snap && snap.pipelineId) || ident.pipelineId;
-    sub.textContent = projectLabel(ident, snap);
-    sub.title = pid ? `Run ${pid}` : '';
-    timeEl.textContent = fmtDur(snap ? snap.elapsedMs : 0);
-    costEl.textContent = snap && snap.costUsd == null ? 'cost unknown' : fmtUsd(snap ? snap.costUsd : 0);
-    const prog = snap && snap.progress;
-    progEl.textContent = prog && prog.total ? `${prog.done}/${prog.total} agents` : '—';
-    paintActive(snap && Array.isArray(snap.active) ? snap.active : []);
-    paintBanner(snap);
-    open.setAttribute('href', progressRoute(ident, snap));
-    paintGraph(snap);
-    void now;   // the panel's tick passes its clock; nothing here extrapolates (the store recomputes elapsed)
-  }
-  function relayout(w = 0) {
-    if (!graph) return;
-    const lay = graph.relayout(w || graphHost.clientWidth || 0);
-    graphHost.style.height = `${lay.height}px`;
-    redecorate();                         // G2: render() rebuilt the wires without their ants/badges
-  }
-  return {
-    el,
-    parts: { graph: graphHost },          // relayoutCards() measures parts.graph
-    update,
-    relayout,
-    setReason(text) { reason.textContent = text || ''; reason.hidden = !text; },
-    destroy() { if (graph) { graph.destroy(); graph = null; graphSig = ''; lastDecor = null; } },
-    get snapshot() { return lastSnap; },
-  };
-}

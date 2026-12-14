@@ -29,10 +29,9 @@ after(() => {
   rmSync(scratchHome, { recursive: true, force: true });
 });
 
-const FAMILY = { anchor: 'gemini-cli-and-qwen-code' };
+const FAMILY = { anchor: 'qwen-code' };
 const ENGINES_UNDER_TEST = [
   { ...FAMILY, engine: 'qwen', label: 'Qwen Code', cli: "Qwen Code with Qwen Code's own sign-in", model: 'qwen3-coder-plus', session: 'qwen:0b5e8c1a-0000-4000-8000-0000000000a1', cwd: '/h/.worca-cc/tmp/ask', resumeGone: 'qwen: No saved session found with ID x' },
-  { ...FAMILY, engine: 'gemini', label: 'Gemini CLI', cli: "Gemini CLI with Gemini CLI's own sign-in", model: 'gemini-3-pro', session: 'gemini:0b5e8c1a-0000-4000-8000-0000000000e1', cwd: '/h/.worca-cc/tmp/ask/gemini/ask_00000001', resumeGone: 'gemini exited with code 42: Invalid session identifier' },
   { engine: 'goose', label: 'Goose', cli: "Goose with Goose's own providers", anchor: 'goose', model: 'google/gemini-3-flash', session: 'goose:worca-1-abc', cwd: '/h/.worca-cc/tmp/ask', resumeGone: "goose exited with code 1: No session found with name 'worca-1-abc'" },
   { engine: 'opencode', label: 'OpenCode', cli: "OpenCode with OpenCode's own providers", anchor: 'opencode', model: 'anthropic/claude-sonnet-5-5', session: 'opencode:ses_abc123', cwd: '/h/.worca-cc/tmp/ask', resumeGone: 'opencode exited with code 1: Error: Session not found' },
 ];
@@ -48,12 +47,13 @@ const spawnBase = (over = {}) => ({
   ...over,
 });
 
-test('the engine lists agree, and Chat runs on Qwen Code, Gemini CLI, Goose and OpenCode (not Cursor)', () => {
+test('the engine lists agree, and Chat runs on Qwen Code, Goose and OpenCode (not Cursor or Antigravity)', () => {
   assert.deepEqual([...ASK_CHAT_ENGINES], ASK_ENGINES);
-  for (const e of ['qwen', 'gemini', 'goose', 'opencode']) assert.ok(ASK_ENGINES.includes(e), e);
+  for (const e of ['qwen', 'goose', 'opencode']) assert.ok(ASK_ENGINES.includes(e), e);
   assert.equal(ASK_ENGINES.includes('cursor'), false);
+  assert.equal(ASK_ENGINES.includes('gemini'), false);
   assert.equal(ENGINE_LABEL.qwen, 'Qwen Code');
-  assert.equal(ENGINE_LABEL.gemini, 'Gemini CLI');
+  assert.equal(ENGINE_LABEL.gemini, undefined, 'Antigravity is not an Ask chat engine');
 });
 
 for (const E of ENGINES_UNDER_TEST) {
@@ -91,27 +91,41 @@ const ROWS = [
 const mk = (prefs = { engine: 'claude', slots: {} }, avail = {}) => createAskModels({ listModels: async () => ROWS, pluginModels: () => [],
   secretStatus: () => [], effortless: () => new Set(), askPrefs: () => prefs, notInstalled: () => null, ...avail });   // every engine installed: CI has none
 
-test('askCatalog: Qwen and Gemini rows with their engine\'s efforts, their defaults, askEngine qwen', async () => {
+test('askCatalog: Qwen rows with their engine\'s efforts, defaults, askEngine qwen (Antigravity excluded from Chat)', async () => {
   const cat = await mk({ engine: 'qwen', slots: { qwen: { model: 'qwen3-coder-plus' } } }).askCatalog();
   const q = cat.models.find((m) => m.id === 'qwen3-coder-plus');
   assert.equal(q.engine, 'qwen');
   assert.deepEqual(q.efforts, ['low', 'medium', 'high', 'xhigh', 'max'], "Qwen Code's reasoning-effort tiers");
   assert.equal(q.noEffort, undefined, 'the picker shows them');
-  assert.deepEqual(cat.models.find((m) => m.id === 'gemini-3-pro').efforts, ['low', 'medium', 'high'], "Gemini CLI's thinking");
+  assert.equal(cat.models.some((m) => m.engine === 'gemini'), false, 'Antigravity has no chat lockdown');
   assert.deepEqual(cat.defaults.qwen, { model: 'qwen3-coder-plus', effort: 'medium' });
-  assert.deepEqual(cat.defaults.gemini, { model: 'gemini-3-pro', effort: 'medium' });
   assert.equal(cat.askEngine, 'qwen');
   const off = await mk({ engine: 'qwen', slots: {} }, { qwenAvailable: () => false }).askCatalog();
   assert.equal(off.models.some((m) => m.engine === 'qwen'), false);
   assert.equal(off.askEngine, 'claude');
-  assert.equal(off.models.some((m) => m.engine === 'gemini'), true, 'one engine off leaves the other');
 });
 
 test('a Qwen chat takes only Qwen models', async () => {
   const m = mk();
   assert.deepEqual(await m.validateModelEffort('qwen3-coder-plus', 'medium', { engine: 'qwen' }), { ok: true, model: 'qwen3-coder-plus', effort: 'medium' });
-  assert.deepEqual(await m.validateModelEffort('gemini-3-pro', 'medium', { engine: 'qwen' }), { ok: false, error: 'this chat runs on Qwen Code; switch it to Gemini CLI from the Chat model picker first' });
-  assert.equal(chatEngine({ model: 'x', engine: 'gemini' }), 'gemini');
+  assert.deepEqual(await m.validateModelEffort('claude-opus-5-5', 'medium', { engine: 'qwen' }), { ok: false, error: 'this chat runs on Qwen Code; switch it to Claude Code from the Chat model picker first' });
+  assert.equal(chatEngine({ model: 'x', engine: 'qwen' }), 'qwen');
+  assert.equal(chatEngine({ model: 'x', engine: 'gemini' }), 'claude', 'non-chat engines fall back to claude');
+});
+
+test('a leftover settings.json askEngine="gemini" from Gemini CLI falls back cleanly to Claude and surfaces askEngineUnavailable (#1941)', async () => {
+  const { askEngineSetting, askEngineUnavailableSetting } = await import('../src/core/settings.mjs');
+  const { resolveSetting } = await import('../src/core/settings-cascade.mjs');
+  const file = join(scratchHome, '.worca-cc', 'settings.json');
+  try {
+    mkdirSync(join(scratchHome, '.worca-cc'), { recursive: true });
+    writeFileSync(file, JSON.stringify({ askEngine: 'gemini' }));
+    assert.equal(askEngineSetting(), undefined);
+    assert.equal(askEngineUnavailableSetting(), 'gemini');
+    assert.equal(resolveSetting('askEngine').value, 'claude');
+  } finally {
+    rmSync(file, { force: true });
+  }
 });
 
 test('the prompt: worca\'s file tools, no sub-agents, images (and PDFs) as blocks of read_attachment, the engine named', () => {
@@ -131,10 +145,10 @@ test('the prompt: worca\'s file tools, no sub-agents, images (and PDFs) as block
 });
 
 test('the panel: each engine\'s section and what it refuses before upload', () => {
-  assert.deepEqual(pickerGroups(ROWS).map((g) => g.engine), ['claude', 'gemini', 'qwen']);
-  for (const engine of ['qwen', 'gemini', 'goose', 'opencode']) {
+  assert.deepEqual(pickerGroups(ROWS).map((g) => g.engine), ['claude', 'qwen']);
+  for (const engine of ['qwen', 'goose', 'opencode']) {
     assert.equal(attachRefusal({ ext: '.png', engine }), null);
-    assert.equal(attachRefusal({ ext: '.pdf', engine }), engine === 'goose' ? 'a Goose chat cannot view PDFs (Claude Code, GitHub Copilot, Gemini CLI, OpenCode or Qwen Code chats can)' : null);
+    assert.equal(attachRefusal({ ext: '.pdf', engine }), engine === 'goose' ? 'a Goose chat cannot view PDFs (Claude Code, GitHub Copilot, OpenCode or Qwen Code chats can)' : null);
     assert.equal(attachRefusal({ ext: '.md', engine }), null);
   }
   assert.equal(isEngineSetupNotice({ kind: 'notice', qwenSetup: true }), true);

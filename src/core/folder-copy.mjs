@@ -427,14 +427,29 @@ export function safeRelPath(p, platform = process.platform) {
 
 /** A file of the pipeline dir as text: a regular file only, never through a link at its own name (O_NOFOLLOW; the lstat
  *  stands in on win32) and never blocking on a FIFO — the agent's uid can plant either there under hosted isolation. */
-export async function readRegularText(path) {
+export async function readRegularText(path, { maxBytes = null } = {}) {
   const notFile = () => Object.assign(new Error(`not a regular file: ${path}`), { code: 'EINVAL' });
   if (!(await lstat(path)).isFile()) throw notFile();
   const fh = await open(path, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0) | (fsc.O_NONBLOCK ?? 0));
   try {
     if (!(await fh.stat()).isFile()) throw notFile();
-    return await fh.readFile('utf8');
+    if (maxBytes == null) return await fh.readFile('utf8');
+    const buf = await readAtMost(fh, maxBytes + 1);
+    if (buf.length > maxBytes) throw Object.assign(new Error(`over ${maxBytes} bytes: ${path}`), { code: 'EFBIG' });
+    return buf.toString('utf8');
   } finally { await fh.close(); }
+}
+
+/** At most `limit` bytes of an open handle from offset 0, however large the file is or grows while it is read. */
+export async function readAtMost(fh, limit) {
+  const buf = Buffer.allocUnsafe(limit);
+  let got = 0;
+  while (got < limit) {
+    const { bytesRead } = await fh.read(buf, got, limit - got, got);
+    if (!bytesRead) break;
+    got += bytesRead;
+  }
+  return buf.subarray(0, got);
 }
 
 export async function writeFolderManifest(path, manifest) { await writeAtomic(path, JSON.stringify(manifest) + '\n'); }

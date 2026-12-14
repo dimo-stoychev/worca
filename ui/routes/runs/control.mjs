@@ -6,14 +6,11 @@ import { actorOf } from '../../../src/core/identity.mjs';
 import { readPipelineForResume } from '../../../src/core/artifacts.mjs';
 import { checkConfirmModel } from '../../../src/core/model-guard.mjs';
 import { readNightDecisions } from '../../../src/core/night/store.mjs';
-import { PLAN_ASK_KIND, planFileOf } from '../../../src/core/shape/run.mjs';
-import { savePlanToCheckout } from '../../../src/core/shape/save.mjs';
+import { PLAN_ASK_KIND } from '../../../src/shared/ask-kinds.mjs';
 import { StopPausedError } from '../../../src/core/stop-paused.mjs';
 import { engineRefusalFor } from '../../../src/shared/engine-switch.mjs';
-import fsp from 'node:fs/promises';
-import path from 'node:path';
 import { rerunOfGuard } from './rerun.mjs';
-import { PLAN_TEXT_MAX, ResumeError, SETTLED_RUN, answerRun, badRequest, liveRunEntry, pauseRun, postDirection, resumeRun, runs, startRunHandler, stopPausedPipeline, stopRun } from '../../server.mjs';
+import { ResumeError, SETTLED_RUN, answerRun, badRequest, liveRunEntry, pauseRun, postDirection, resumeRun, runs, startRunHandler, stopPausedPipeline, stopRun } from '../../server.mjs';
 
 export function register(app) {
 app.post('/api/run', rerunOfGuard, startRunHandler);
@@ -27,16 +24,12 @@ app.post('/api/answer', async (req, res) => {
   if (!runId || !runs.has(runId)) return badRequest(res, 'unknown runId');
   if (!id) return badRequest(res, 'question id is required');
   try {
-    const out = await answerRun(runId, id, payload, actorOf(req));
-    res.json({ ok: true, ...(out && out.held ? { held: true } : {}) });   // small runs C3: a stop's answer waits its turn
+    answerRun(runId, id, payload, actorOf(req));
+    res.json({ ok: true });
   } catch (err) {
     // Gate 3 (ask forms, spec §5): the answer was validated and refused, so the
     // question stays OPEN and the client gets the field errors to mark up. Every
     // other failure keeps its 500.
-    if (err && err.code === 'STOP_HELD') return res.status(409).json({ error: err.message, code: 'STOP_HELD' });
-    if (err && err.code === 'STOP_ANSWERED') return res.status(409).json({ error: err.message, code: 'STOP_ANSWERED' });   // one stop, one answer
-    if (err && err.code === 'STALE') return res.status(409).json({ error: err.message, code: 'STALE' });   // a stop that changed under the answer
-    if (err && err.code === 'TAKE_IN_REFUSED') return res.status(409).json({ error: err.message, code: 'TAKE_IN_REFUSED' });   // slice 3: the finished work could not be taken in
     if (err && err.code === 'INVALID_ANSWER') {
       // A Verifier gap stop's refusal (status 422) names its gap: say it; other forms keep the generic word.
       return res.status(422).json({ error: err.status === 422 && err.message ? err.message : 'invalid answer', errors: Array.isArray(err.errors) ? err.errors : [] });
@@ -57,7 +50,7 @@ app.post('/api/runs/:id/answer', async (req, res) => {
     return res.status(409).json({ error: 'no plan approval with that id is waiting on this run' });
   }
   try {
-    const out = await answerRun(runId, id, { decision, ...(feedback !== undefined ? { feedback } : {}),
+    answerRun(runId, id, { decision, ...(feedback !== undefined ? { feedback } : {}),
       ...(perspectives !== undefined ? { perspectives } : {}),
       ...(edits !== undefined ? { edits } : {}),
       ...(approveEach !== undefined ? { approveEach } : {}),
@@ -66,47 +59,11 @@ app.post('/api/runs/:id/answer', async (req, res) => {
       ...(decisions !== undefined ? { decisions } : {}),
       ...(conflicts !== undefined ? { conflicts } : {}),
       ...(source !== undefined ? { source } : {}) }, actorOf(req));
-    res.json({ ok: true, ...(out && out.held ? { held: true } : {}) });
+    res.json({ ok: true });
   } catch (err) {
-    if (err && err.code === 'STOP_HELD') return res.status(409).json({ error: err.message, code: 'STOP_HELD' });
-    if (err && err.code === 'STOP_ANSWERED') return res.status(409).json({ error: err.message, code: 'STOP_ANSWERED' });   // one stop, one answer
-    if (err && err.code === 'STALE') return res.status(409).json({ error: err.message, code: 'STALE' });   // a stop that changed under the answer
-    if (err && err.code === 'TAKE_IN_REFUSED') return res.status(409).json({ error: err.message, code: 'TAKE_IN_REFUSED' });   // slice 3: the finished work could not be taken in
     if (err && err.code === 'INVALID_ANSWER') {
       return res.status(422).json({ error: 'invalid answer', errors: Array.isArray(err.errors) ? err.errors : [] });
     }
-    res.status(500).json({ error: err && err.message ? err.message : String(err) });
-  }
-});
-
-// The plan card's text (S4/S6): the open plan ask's file, the approved one, or ?round=N's. The path is the server's own.
-app.get('/api/runs/:id/plan', async (req, res) => {
-  const entry = runs.get(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'unknown run' });
-  const file = planFileOf({ pendingQuestion: entry.pendingQuestion, shaping: entry.orch?.state?.shaping }, req.query.round);
-  if (!file) return res.status(404).json({ error: 'no plan on this run' });
-  try {
-    const text = await fsp.readFile(file, 'utf8');
-    const truncated = text.length > PLAN_TEXT_MAX;
-    res.json({ file, name: path.basename(file), text: truncated ? text.slice(0, PLAN_TEXT_MAX) : text, truncated });
-  } catch {
-    res.status(404).json({ error: 'plan file not found' });
-  }
-});
-
-// Save to plans/ (D10, S7): into the registered checkout, never over a file without {overwrite:true}, never a commit.
-app.post('/api/runs/:id/plan/save', async (req, res) => {
-  const entry = runs.get(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'unknown run' });
-  if (entry.workspaceId || !entry.projectDir) return res.status(409).json({ error: 'Save to plans/ needs a single-project run' });
-  const file = planFileOf({ pendingQuestion: entry.pendingQuestion, shaping: entry.orch?.state?.shaping });
-  if (!file) return res.status(404).json({ error: 'no plan on this run' });
-  try {
-    const r = await savePlanToCheckout({ file, projectDir: entry.projectDir, title: entry.title, overwrite: req.body?.overwrite === true });
-    if (!r.ok) return res.status(r.status).json({ error: r.error, ...(r.path ? { path: r.path } : {}) });
-    entry.orch?.recordPlanSaved?.(r.path);
-    res.json({ ok: true, path: r.path });
-  } catch (err) {
     res.status(500).json({ error: err && err.message ? err.message : String(err) });
   }
 });

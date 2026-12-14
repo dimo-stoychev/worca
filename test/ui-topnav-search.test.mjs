@@ -333,8 +333,8 @@ test('each row goes to its place; every activation closes the popover and clears
       assert.deepEqual(calls.workflow, ['wf_9']);
       assert.deepEqual(calls.navigate, []);
     } },
-    { name: 'a series → #schedules/repeating', run: () => assert.deepEqual(pick('sweep', 'nightly sweep').navigate, ['#schedules/repeating']) },
-    { name: 'a one-off → #schedules/once', run: () => assert.deepEqual(pick('once', 'nightly once').navigate, ['#schedules/once']) },
+    { name: 'a series → #schedules/s:<id>', run: () => assert.deepEqual(pick('sweep', 'nightly sweep').navigate, ['#schedules/s:s1']) },
+    { name: 'a one-off → #schedules/t:<id>', run: () => assert.deepEqual(pick('once', 'nightly once').navigate, ['#schedules/t:t1']) },
     { name: 'Ask in Chat with text → onAsk(the query, trimmed)', run: () => assert.deepEqual(pick('  why did it fail ', 'Ask in Chat').ask, ['why did it fail']) },
     { name: 'Ask in Chat with nothing typed → onAsk("")', run: () => assert.deepEqual(pick('', 'Ask in Chat').ask, ['']) },
   ]);

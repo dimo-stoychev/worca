@@ -13,15 +13,8 @@
 @media (forced-colors:active){.setup-card .sa-progress-seg{background:Canvas;border:1px solid CanvasText;}
   .setup-card .sa-progress-seg[data-state="done"],.setup-card .sa-progress-seg[data-state="current"]{background:CanvasText;}}
 .setup-card .sa-sub{margin:0;color:var(--ink-2);}
-/* The line under the progress bar for someone with no level yet (hidden by its own attribute otherwise). */
-.setup-card .sa-level-hint{margin:0;color:var(--ink-2);}
-.setup-card .sa-level-hint[hidden]{display:none;}
-/* The ready screen: the level just earned (avatar, name, what the next level needs), or the one missing line. */
-.setup-card .sa-ready{display:flex;align-items:center;gap:16px;min-width:0;}
-.setup-card .sa-ready-avatar{flex:none;width:56px;height:56px;border-radius:50%;background:oklch(0.92 0.04 var(--wl-hue,235));}
-.setup-card .sa-ready-text{display:flex;flex-direction:column;gap:4px;min-width:0;}
-.setup-card .sa-ready-level{font-weight:600;}
-.setup-card .sa-ready-next,.setup-card .sa-ready-missing{margin:0;color:var(--ink-2);}
+/* The ready screen's one line: no model provider is signed in yet. */
+.setup-card .sa-ready-missing{margin:0;color:var(--ink-2);}
 .setup-card .sa-step{display:flex;flex-direction:column;gap:16px;min-width:0;}
 /* The step's 16px gap spaces its children; .field's own 18px bottom margin on top of it doubled the space between fields. */
 .setup-card .sa-step > .field{margin-bottom:0;}
@@ -35,6 +28,9 @@
 .setup-card .sa-section > .seg{align-self:flex-start;}
 /* Buttons in the step column keep their own width instead of stretching across it. */
 .setup-card .sa-step > .btn,.setup-card .sa-step > .link-btn{align-self:flex-start;}
+/* Copilot's Plan has four choices: at a narrow width they wrap, each label whole. */
+.setup-card .sa-copilot .seg{flex-wrap:wrap;align-self:flex-start;max-width:100%;}
+.setup-card .sa-copilot .seg button{white-space:nowrap;}
 /* Review: group + value | badges | Change, top-aligned, a rule between groups. */
 .setup-card .sa-review{width:100%;border-collapse:collapse;}
 .setup-card .sa-review td{padding:10px 0;vertical-align:top;}

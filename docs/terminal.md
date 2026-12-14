@@ -31,16 +31,13 @@ switch each tab remembers, highlighted code, tables, images, PDF, audio and vide
 Office documents as PDF when LibreOffice is installed, else as a simplified in-browser preview with Download) and **Changes** (the uncommitted changes of a project or chat folder, `git diff HEAD` plus
 new files; a run shows its own diff). Several tabs of one kind can be open. Each shell is its own tab.
 
-Two more kinds open only from a chat: **Design** (a design chat's stage, see docs/design.md) and **Run**: a run opened
-from a chat (its card's Open, a link) shows in a Run tab beside the chat, the run page's own screen with its tabs and
-**Open full page**, instead of a panel of its own. A chat has one Run tab, which follows the run its address names
-(`#chat/<thread>/run/<id>/<tab>`): another run reuses it under its own title. Picking another tab (or the Overview)
-steps the address back to the chat and keeps the Run tab in the strip; picking it again reopens its run. Escape, Back
-or the tab's × close it. A new chat with no thread yet keeps the run beside the conversation until its first send.
+One more kind opens only from a chat: **Design** (a design chat's stage, see docs/design.md). A run opened from a chat
+(its card's View run, a link) opens on the Runs page; an old `#chat/<thread>/run/<id>` address goes there too.
 
 - **Header icons.** A run page's header row starts with Terminal, Browser and Files as one joined group; under 760px
   of the run screen (beside the Runs list that can be a wide window) the group hides and the header's ⋯ lists the
-  three, and a run in a chat's run panel shows none. Chat pages show the Overview icon, then the tool icons. Changes is
+  three. Chat pages show the Overview icon, then the tool icons, as one joined group too; the chat's Widgets button
+  stays on its own before it. Changes is
   off. A tool icon focuses the newest tab of that kind on the page, or opens one; Shift-click always opens another.
   Shortcuts: Ctrl+\` Terminal, Ctrl+Shift+F Browser, Ctrl+Shift+E Files. Ctrl+\` on a terminal tab hides the
   panel again.

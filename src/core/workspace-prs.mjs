@@ -7,6 +7,11 @@
 /** Files a member changed. `'D'` rows already count inside filesChanged (results.mjs bucketFiles). */
 export const changedFileCount = (s) => (s ? (s.filesNew | 0) + (s.filesChanged | 0) : 0);
 
+/** A branch record's feature branch, or null when it has none or it was dropped at teardown as unchanged (branchDeleted,
+ *  07-3 C14). The record keeps a dropped name, and a later run may reuse it: every reader that acts BY NAME (archive's
+ *  delete, a PR lookup, Publish, a PR push) reads the name through here, so it never acts on another run's branch. */
+export const liveFeature = (br) => (br && typeof br === 'object' && !br.branchDeleted && typeof br.feature === 'string' && br.feature) || null;
+
 /**
  * The run's members as { memberKey, name, projectDir, feature, source, workMode }, in
  * state.projects order. projectDir is the member's REAL repo dir (run-harness
@@ -24,7 +29,7 @@ export function workspaceMembers(state) {
         memberKey: p.projectKey,
         name: p.projectName || p.projectKey,
         projectDir: p.projectDir || null,
-        feature: typeof b.feature === 'string' && b.feature ? b.feature : null,
+        feature: liveFeature(b),
         source: typeof b.source === 'string' && b.source ? b.source : null,
         workMode: p.workMode === 'folder' ? 'folder' : 'git',
       };

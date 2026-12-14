@@ -240,6 +240,23 @@ test('back/Back button/Escape: side by side keeps the saved run, the slide layou
       assert.equal(ctx.window.location.hash.replace(/^#/, ''), 'runs');
       assert.equal(shell.classList.contains('detail-open'), false);
     } },
+    // Moved from the removed Chat run panel's test (C14): closeHistDetail's deferred clear empties only a host that
+    // shows no saved run, so a run re-opened while the slide-out runs keeps its screen.
+    { name: 'slide layout: going back to the list empties the saved host after the slide; a run re-opened during the slide keeps its screen', run: async () => {
+      const doc = ctx.window.document;
+      slide(ctx.window);
+      await openDetail(ctx);
+      go(ctx.window, 'runs');                           // the slide-out: #hist-detail empties after transitionend or 600 ms
+      await settle(ctx.window);
+      await new Promise((r) => setTimeout(r, 650));
+      assert.equal(doc.querySelector('#hist-detail').children.length, 0, 'no stale screen left in the page host');
+      await openDetail(ctx);
+      go(ctx.window, 'runs');
+      await settle(ctx.window);
+      await openDetail(ctx);                            // re-opened before the slide-out's clear runs
+      await new Promise((r) => setTimeout(r, 650));
+      assert.ok(doc.querySelector('#hist-detail .hd'), 'the re-opened screen survives the earlier clear');
+    } },
   ]);
 });
 

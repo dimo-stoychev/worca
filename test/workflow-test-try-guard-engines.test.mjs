@@ -110,8 +110,8 @@ test('every engine adapter\'s run is its process function, which takes tryGuard 
   assert.equal(getEngine('codex').run, runCodexProcess);
   assert.equal(getEngine('goose').run, runGooseProcess);
   assert.equal(getEngine('opencode').run, runOpencodeProcess);
-  for (const f of ['copilot.mjs', 'cursor.mjs', 'gemini-family.mjs', 'codex.mjs', 'goose.mjs', 'opencode.mjs']) {
+  for (const f of ['copilot.mjs', 'cursor.mjs', 'gemini.mjs', 'gemini-family.mjs', 'codex.mjs', 'goose.mjs', 'opencode.mjs']) {
     assert.match(src(f), /composeSpawnEnv\(\{[^;]*\.\.\.\(tryGuard \? \{ tryGuard \} : \{\}\)/, `${f} hands tryGuard to composeSpawnEnv`);
   }
-  for (const f of ['gemini.mjs', 'qwen.mjs']) assert.match(src(f), /runFamilyProcess\([A-Z_]+_SPEC, \{ \.\.\.opts,/, `${f} forwards every option`);
+  for (const f of ['qwen.mjs']) assert.match(src(f), /runFamilyProcess\([A-Z_]+_SPEC, \{ \.\.\.opts,/, `${f} forwards every option`);
 });

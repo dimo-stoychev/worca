@@ -81,7 +81,7 @@ test('apply: pause / resume call the run functions as the chat actor and post re
     { name: 'a resume that needs the user names the run card (R8)', run: async () => {
       const { h, row } = setup({ resumeRun: async () => { throw Object.assign(new Error('pipeline cost limit reached'), { body: { error: 'pipeline cost limit reached', needsOverride: true } }); } });
       row('aaaa0002', 'paused');
-      assert.deepEqual(await h.apply({ kind: 'resume', runId: 'aaaa0002' }, A), { ok: false, notice: 'Could not resume Fix login: pipeline cost limit reached; press Resume on the run card to confirm.' });
+      assert.deepEqual(await h.apply({ kind: 'resume', runId: 'aaaa0002' }, A), { ok: false, notice: 'Could not resume Fix login: pipeline cost limit reached; press Resume on the run\'s card beside the chat to confirm.' });
     } },
     { name: 'an unknown run', run: async () => {
       const { h } = setup();
@@ -331,8 +331,8 @@ test('base check, chat source, and runs the server cannot act on (refine cycle 1
       const moved = () => Object.assign(new Error('base moved'), { body: { error: 'main moved since this run started', code: 'base-moved' } });
       const { h, row } = setup({ resumeRun: async () => { throw moved(); } });
       row('aaaa0002', 'paused');
-      assert.deepEqual(await h.apply({ kind: 'resume', runId: 'aaaa0002' }, A), { ok: false, notice: 'Could not resume Fix login: main moved since this run started; press Resume on the run card to confirm.' });
-      assert.deepEqual(await h.revert(PAUSED_RECEIPT, { actor: 'ada' }), { ok: false, code: 'REVERT_FAILED', error: 'main moved since this run started; press Resume on the run card to confirm' });
+      assert.deepEqual(await h.apply({ kind: 'resume', runId: 'aaaa0002' }, A), { ok: false, notice: 'Could not resume Fix login: main moved since this run started; press Resume on the run\'s card beside the chat to confirm.' });
+      assert.deepEqual(await h.revert(PAUSED_RECEIPT, { actor: 'ada' }), { ok: false, code: 'REVERT_FAILED', error: 'main moved since this run started; press Resume on the run\'s card beside the chat to confirm' });
     } },
     { name: 'reverting the resume of an interrupted run says Paused (it is paused now)', run: async () => {
       const { h, live } = setup();
@@ -409,7 +409,7 @@ test('refine cycle 2 mutation killers: each Revert writes raw.before through its
       for (const extra of [{ code: 'base-missing' }, { code: 'engine-refused' }, { needsPolicyAck: true }, { needsPolicyOverride: true }]) {
         const { h, row } = setup({ resumeRun: async () => { throw Object.assign(new Error('x'), { body: { error: 'needs you', ...extra } }); } });
         row('aaaa0002', 'paused');
-        assert.deepEqual(await h.apply({ kind: 'resume', runId: 'aaaa0002' }, A), { ok: false, notice: 'Could not resume Fix login: needs you; press Resume on the run card to confirm.' }, JSON.stringify(extra));
+        assert.deepEqual(await h.apply({ kind: 'resume', runId: 'aaaa0002' }, A), { ok: false, notice: 'Could not resume Fix login: needs you; press Resume on the run\'s card beside the chat to confirm.' }, JSON.stringify(extra));
       }
     } },
     { name: 'pause: a live run still starting is refused by the host, pauseRun never called', run: async () => {

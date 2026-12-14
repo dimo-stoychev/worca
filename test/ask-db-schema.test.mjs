@@ -28,14 +28,14 @@ test('fresh DB: user_version = SCHEMA_VERSION, the five ask tables, indexes, the
   for (const t of [...ASK_TABLES, 'ask_worktrees']) assert.ok(tableNames(db).includes(t), `${t} exists`);
   assert.ok(indexNames(db).includes('idx_ask_messages_thread'));
   assert.deepEqual(cols(db, 'ask_threads'),
-    ['id', 'title', 'created_at', 'updated_at', 'model', 'effort', 'session_id', 'context', 'totals', 'created_by', 'mcp_off', 'contexts', 'agent_mode', 'engine', 'mode', 'composer', 'archived_at', 'pinned_at', 'group_id', 'active_design_id']);   // v37 owner, v45 MCP picker choices, v46 context chips, v51 agent mode, v53 engine appended, v54 composer mode + canvas, v75 archive + pin, v76 topic group, v110 active design
+    ['id', 'title', 'created_at', 'updated_at', 'model', 'effort', 'session_id', 'context', 'totals', 'created_by', 'mcp_off', 'contexts', 'agent_mode', 'engine', 'mode', 'composer', 'archived_at', 'pinned_at', 'group_id', 'active_design_id', 'widgets', 'read_outside']);   // v37 owner, v45 MCP picker choices, v46 context chips, v51 agent mode, v53 engine appended, v54 composer mode + canvas, v75 archive + pin, v76 topic group, v110 active design, v112 chat widgets, v117 the chat's outside mark
   assert.deepEqual(cols(db, 'ask_messages'),
     ['id', 'thread_id', 'seq', 'role', 'text', 'blocks', 'status', 'reason', 'model', 'effort', 'usage', 'cost_usd', 'duration_ms', 'created_at', 'engine', 'superseded_by']);   // v83 (#943): the engine a reply ran on; v97: the voice merge that replaced the row
   // ALTER TABLE ADD COLUMN appends, so the v27 columns (#398) are LAST.
   assert.deepEqual(cols(db, 'ask_attachments'), ['id', 'thread_id', 'message_id', 'name', 'bytes', 'created_at', 'kind', 'mime', 'source_path', 'source_run_id', 'source_project_key', 'source_rel']);
   // ALTER TABLE ADD COLUMN appends, so the v22 column is LAST.
   assert.deepEqual(cols(db, 'ask_run_links'),
-    ['thread_id', 'run_id', 'pipeline_id', 'card_id', 'status', 'phase', 'created_at', 'comment_ids']);
+    ['thread_id', 'run_id', 'pipeline_id', 'card_id', 'status', 'phase', 'created_at', 'comment_ids', 'origin']);
   assert.deepEqual(cols(db, 'ask_worktrees'), ['id', 'thread_id', 'project_key', 'project_dir', 'ref',
     'resolved_commit', 'run_id', 'worktree_dir', 'created_at', 'updated_at']);
   const fk = db.prepare('PRAGMA foreign_key_list(ask_worktrees)').all()[0];
@@ -125,7 +125,7 @@ test('self-heal: a DB already stamped current WITHOUT the ask tables gets them f
   // M3: ONE migrate() must also close the INCREMENTAL_COLUMNS gap on a table the
   // SAME repair pass created — the ALTER is skipped while table_info is empty.
   assert.deepEqual(cols(db, 'ask_run_links'),
-    ['thread_id', 'run_id', 'pipeline_id', 'card_id', 'status', 'phase', 'created_at', 'comment_ids'],
+    ['thread_id', 'run_id', 'pipeline_id', 'card_id', 'status', 'phase', 'created_at', 'comment_ids', 'origin'],
     'comment_ids ALTERed after ASK_DDL created the table, in the SAME migrate()');
 });
 

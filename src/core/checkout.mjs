@@ -57,11 +57,13 @@ export function assertNotTestRow(row) {
 }
 
 /** A run on its source branch whose work was merged back: the hidden branch it committed on was
- *  fast-forwarded into the source and deleted, so it has no branch of its own to check out. */
-const branchOf = (br) => (br && br.sameAsSource === true && br.mergeBack?.merged === true ? { ...br, feature: null } : br);
+ *  fast-forwarded into the source and deleted, so it has no branch of its own to check out. Likewise a branch
+ *  dropped at teardown because the run never moved it (branchDeleted, 07-3 C14). */
+const branchOf = (br) => (br && ((br.sameAsSource === true && br.mergeBack?.merged === true) || br.branchDeleted) ? { ...br, feature: null } : br);
 
 /** Members of a run as { projectKey, projectName, projectDir, br } (br = the live branch record; a merged-back
- *  member's `feature` is null: Check out, Try it, the keep policy and the actions card see "no branch"). */
+ *  member's `feature` is null, and so is a dropped one's: Check out, Try it, the keep policy and the actions card see
+ *  "no branch"). */
 export function membersOfRow(row) {
   const wm = parse(row.workspace_meta);
   if (row.target === 'workspace' && wm?.branches) {

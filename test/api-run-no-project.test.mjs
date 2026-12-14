@@ -2,13 +2,6 @@
 // run in its own folder with its work/ files as artifacts, the same with git missing, and resumeTargetDirs' reserved key.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-
-// Shaper small runs are on by default; this file tests the earlier path, so it locks the flag off.
-{
-  const was = process.env.WORCA_FLAGS;
-  process.env.WORCA_FLAGS = '-shaperSmallRuns';
-  after(() => { if (was === undefined) delete process.env.WORCA_FLAGS; else process.env.WORCA_FLAGS = was; });
-}
 import { appServer } from './helpers/app-server.mjs';
 import { mkdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -101,12 +94,6 @@ test('refusals answer 400 before anything is created', async () => {
     assert.deepEqual(await r.json(), { error }, JSON.stringify(body));
   }
   assert.equal(existsSync(join(worcaHome(), 'runs')), false, 'no refusal made a run root');
-  // A sliced shaped run is refused.
-  for (const shape of [{ slices: 'auto' }, { perspectives: ['qa'], slices: 'auto' }]) {
-    const r = await post('/api/run', { noProject: true, prompt: 'x', shape });
-    assert.deepEqual([r.status, (await r.json()).error], [400, 'a run without a project cannot be planned in slices yet'], JSON.stringify(shape));
-  }
-  assert.equal(existsSync(join(worcaHome(), 'runs')), false, 'no refusal made a run root');
 });
 
 test('a run work folder is never a team-metrics member either (P3-D11)', async () => {
@@ -150,31 +137,6 @@ test('a mock default run with no project: its own folder, the No project History
   assert.equal(countProjects(), before);
   const projects = await (await fetch(`${base}/api/projects`)).json();
   assert.equal(projects.runsRoot, join(worcaHome(), 'runs'));
-});
-
-test('the Shaper with no project (U13, L7): its shaped run is never sliced and ends done after the plan approval', { timeout: 180000 }, async () => {
-  const r = await post('/api/run', { noProject: true, prompt: 'Add a charts page.', workflowId: 'wf_shape', mock: true });
-  const text = await r.text();
-  assert.equal(r.status, 200, text);
-  const { runId } = JSON.parse(text);
-  const entry = runs.get(runId);
-  assert.equal(entry.orch.opts.shape.slices, 'off', 'New run sends no shape: the server turns slicing off');
-  let pq;
-  const t0 = Date.now();
-  while (Date.now() - t0 < 60000) {
-    pq = entry.pendingQuestion;
-    if (pq && pq.kind === 'plan') break;
-    if (pq && !answered.has(`${runId}:${pq.id}`)) {
-      answered.add(`${runId}:${pq.id}`);
-      await post('/api/answer', { runId, id: pq.id, payload: { answers: [] } });
-    }
-    await sleep(50);
-  }
-  assert.equal(pq?.kind, 'plan', 'the run reached the plan approval');
-  const a = await post(`/api/runs/${runId}/answer`, { id: pq.id, decision: 'approve' });
-  assert.equal(a.status, 200, await a.text());
-  const done = await untilLanded(runId);
-  assert.equal(done.status, 'done', JSON.stringify({ status: done.status, reason: done.pauseReason, detail: done.pauseDetail }));
 });
 
 test('the noProject arm passes the run options through: guardrails, human in the loop, a markdown task, the title', { timeout: 180000 }, async () => {

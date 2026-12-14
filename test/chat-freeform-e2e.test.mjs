@@ -529,13 +529,14 @@ test('6. header scope pin, proposal, Start run, status notices', async () => {
   const pipelineRow = await waitFor(() => getDb().prepare('SELECT started_by FROM pipelines WHERE id = ?').get(pid));
   assert.equal(pipelineRow.started_by, 'ada@example.com');   // the bound identity starts the run
   assert.equal(mod.runs.size, runsBefore + 1);
-  assert.ok(listMessages(b.askThreadId).some((m) => m.role === 'system' && /^Run started: /.test(m.text)));
+  // Plan 05 (D8, 05-3): no "Run started" system row; the card's own edit below says it.
+  assert.ok(!listMessages(b.askThreadId).some((m) => m.role === 'system' && /^Run started: /.test(m.text)));
   const mid = deliveredId(blk.id);
   const edit = await waitFor(() => posts.filter((p) => p.options?.edit?.messageId === mid && /Run started/.test(textOf(p))).at(-1));
   assert.ok(!controlsOf(edit).includes('Start run'), controlsOf(edit).join());
-  await waitFor(() => postsMatching('TH1', /Run started: /).length);
   const stop = autoAnswerRun(started.runId);
   try { await waitFor(() => postsMatching('TH1', /Run finished/).length, 30000); } finally { stop(); }
+  assert.equal(postsMatching('TH1', /Run started: /).length, 0, 'no "Run started" row reaches the channel');
 });
 
 // 6b: a No-project card from the real validator starts a no-project run in its own thread (TH3).

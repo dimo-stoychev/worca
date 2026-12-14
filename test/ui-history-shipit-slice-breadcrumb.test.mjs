@@ -1,6 +1,6 @@
 // test/ui-history-shipit-slice-breadcrumb.test.mjs
 // The test of test/ui-history-shipit.test.mjs that reads the run groups the app loads on its FIRST hello (a done
-// slice's History page links its feature). With one app boot per file that first hello is the boot's own, so this
+// slice's History page links its group page). With one app boot per file that first hello is the boot's own, so this
 // test lives in its own file, booted with its feature group (test/helpers/shared-app-boot.mjs, C5). Its fixtures and
 // route table are the original file's, from test/helpers/history-shipit-fixtures.mjs.
 import { test, before, beforeEach, after } from 'node:test';
@@ -37,7 +37,7 @@ async function openDetail(ctx, hash = detailHash) {
   await settle(ctx.window);
 }
 
-test('a done slice\'s History page: the breadcrumb links the feature page, no group row, no chip; a repaint keeps it so', async () => {
+test('a done slice\'s History page: the breadcrumb links its group page, no group row, no chip; a repaint keeps it so', async () => {
   const ctx = await bootShip({ arms: groupsArm(CHARTS()) });
   hello(ctx);
   await openDetail(ctx);
@@ -45,7 +45,7 @@ test('a done slice\'s History page: the breadcrumb links the feature page, no gr
   const doc = ctx.window.document;
   assert.equal(doc.querySelector('#hist-detail .hd-glance .rd-kv [data-fact="group"]').hidden, true, 'no Feature row');
   assert.equal(doc.querySelector('#hist-detail .hd-glance .rd-page-head .kind-chip'), null, 'no kind chip');
-  assert.equal(doc.querySelector('#hist-detail .hd-bar .rd-crumbs a.rd-crumb[href="#feature/feat_1"]').textContent, 'Charts');
+  assert.equal(doc.querySelector('#hist-detail .hd-bar .rd-crumbs a.rd-crumb[href="#group/feat_1"]').textContent, 'Charts');
   assert.equal(doc.querySelector('#hist-detail .rd-slice-line'), null, 'no slice line either');
   await openDetail(ctx);                                 // the same detail again: painted in place
   assert.equal(doc.querySelector('#hist-detail .hd-glance .rd-page-head .kind-chip'), null);

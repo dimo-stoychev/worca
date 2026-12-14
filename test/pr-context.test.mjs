@@ -37,8 +37,9 @@ describe('areasFor', () => {
   it('maps a feature folder to its label from the engine, the pages and the routes', () => {
     assert.deepEqual(areasFor(['src/core/chat/send.mjs']), ['area:chat']);
     assert.deepEqual(areasFor(['ui/public/ask/panel.mjs', 'ui/routes/chat/index.mjs']), ['area:chat']);
-    assert.deepEqual(areasFor(['ui/public/new-run/form.mjs', 'src/core/shape/plan.mjs']), ['area:runs', 'area:shaper']);
-    assert.deepEqual(areasFor(['src/core/workflow-tests/run.mjs', 'ui/public/requirements-attach/pick.mjs']), ['area:shaper', 'area:workflows']);
+    assert.deepEqual(areasFor(['ui/public/new-run/form.mjs', 'src/core/requirements/save.mjs']), ['area:runs', 'area:requirements']);
+    assert.deepEqual(areasFor(['src/core/workflow-tests/run.mjs', 'ui/public/requirements-attach/pick.mjs']), ['area:requirements', 'area:workflows']);
+    assert.deepEqual(areasFor(['src/core/shape/plan.mjs', 'ui/public/shape/feature.mjs']), []);
   });
   it('maps the non-feature areas by their own paths', () => {
     assert.deepEqual(areasFor(['src/cli/main.mjs', '.github/workflows/ci.yml']), ['area:cli', 'area:ci']);

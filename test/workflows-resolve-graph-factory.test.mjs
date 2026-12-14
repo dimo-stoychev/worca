@@ -11,7 +11,7 @@ import { resolveGraph, writeGraphWorkflow, readWorkflow } from '../src/core/work
 import { loadAgentRegistry } from '../src/core/agent-registry.mjs';
 import { addGlobalModel, removeGlobalModel } from '../src/core/settings.mjs';
 import { setNodeModel } from '../src/core/config.mjs';
-import { SHAPE_REQ_WORKFLOW_ID, WORKSPACE_SCAN_DEFAULT_MODELS } from '../src/core/graph/builtin-workflows.mjs';
+import { WORKSPACE_SCAN_DEFAULT_MODELS } from '../src/core/graph/builtin-workflows.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
@@ -20,6 +20,31 @@ let home;
 let reg;
 const KEYS = ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK'];
 const GW = 'gw-s46';
+/** A saved workflow laid out as the old wf_shape (its constant left in plan 08, 08-12a): the plan role review n_roles
+ *  with Product as its second opinion. Saved, so a factory default reads source `default` where the built-in read
+ *  `template`. */
+let SHAPE;
+function planRolesGraph() {
+  const agent = (id, key, config = {}) => ({ id, kind: 'agent', key, x: 0, y: 0, config });
+  const wire = (n, from, to, config) => { const [a, ap] = from.split('.'); const [b, bp] = to.split('.');
+    return { id: `w${n}`, from: { node: a, port: ap }, to: { node: b, port: bp }, ...(config ? { config } : {}) }; };
+  const roles = [['product', 'Product'], ['architect', 'Architect'], ['qa', 'QA'], ['ux', 'UX'], ['security', 'Security'],
+    ['devops', 'DevOps and infrastructure'], ['release', 'Release'], ['fit', 'Project fit'], ['devil', "Devil's advocate"]].map(([key, label]) => ({ key, label }));
+  return { name: 'Plan role reviews', domain: 'coding', nodes: [
+    { id: 'n_task', kind: 'task', x: 0, y: 0, config: {} },
+    agent('n_clarify', 'clarify', { maxQuestions: 3 }), agent('n_plan', 'planner'),
+    agent('n_refine', 'refiner', { approve: { kind: 'plan', port: 'plan' }, awaitAll: true }),
+    agent('n_impl', 'implementer'), agent('n_review', 'reviewer'),
+    { id: 'n_end', kind: 'end', x: 0, y: 0, config: {} },
+    agent('n_roles', 'planReviewer', { roleReview: { roles, source: 'picked', target: 'plan', checklist: 'perspectives', sink: 'refiner', secondOpinion: 'product' } }),
+  ], wires: [
+    wire(1, 'n_task.task', 'n_clarify.task'), wire(2, 'n_task.task', 'n_plan.task'), wire(3, 'n_clarify.answers', 'n_plan.answers'),
+    wire(4, 'n_plan.plan', 'n_roles.plan'), wire(5, 'n_roles.plan', 'n_refine.plan'), wire(6, 'n_roles.findings', 'n_refine.findings'),
+    wire(7, 'n_refine.revise', 'n_roles.revise', { maxCycles: 2, onExhausted: 'clean' }), wire(8, 'n_refine.plan', 'n_impl.plan'),
+    wire(9, 'n_refine.plan', 'n_review.plan'), wire(10, 'n_impl.done', 'n_review.done'), wire(11, 'n_review.review', 'n_impl.fix', { maxCycles: 3 }),
+    wire(12, 'n_review.pass', 'n_end.result'),
+  ] };
+}
 before(async () => {
   home = tmpDir('worca-factory-home-');
   for (const k of KEYS) prev[k] = process.env[k];
@@ -28,6 +53,7 @@ before(async () => {
   await addGlobalModel({ id: GW, label: 'Copilot Claude Sonnet 4.6', efforts: ['medium', 'high', 'xhigh'], env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' } });
   await addGlobalModel({ id: 'gw-one', label: 'Gateway one-effort', efforts: ['medium'], env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' } });
   reg = loadAgentRegistry();
+  SHAPE = (await writeGraphWorkflow(planRolesGraph())).id;
 });
 after(() => {
   for (const k of KEYS) { if (prev[k] === undefined) delete process.env[k]; else process.env[k] = prev[k]; }
@@ -47,14 +73,12 @@ const auth = (state) => { const fn = async () => { fn.calls += 1; return { state
 const pairOf = (nc) => [nc.model, nc.effort];
 const resolve = (wf, opts = {}, dir = gitDir('factory')) => resolveGraph(dir, wf, reg, undefined, opts);
 
-test('signed in, no settings: Shaper, Shaper requirements, defrag and scan resolve to today\'s values', async () => {
+test('signed in, no settings: a plan role review, defrag and scan resolve to today\'s values', async () => {
   const signedIn = auth('signed-in');
-  const shape = await resolve('wf_shape', { claudeAuth: signedIn });
+  const shape = await resolve(SHAPE, { claudeAuth: signedIn });
   assert.deepEqual(pairOf(shape.nodes.n_roles), ['claude-sonnet-5-5', 'medium']);
-  assert.deepEqual(shape.nodes.n_roles.roles, { product: { model: 'claude-opus-5-5', effort: 'medium', source: 'template' } });
+  assert.deepEqual(shape.nodes.n_roles.roles, { product: { model: 'claude-opus-5-5', effort: 'medium', source: 'default' } }, 'a saved workflow: default');
   assert.equal(shape.nodes.n_roles.wanted, undefined);
-  const req = await resolve(SHAPE_REQ_WORKFLOW_ID, { claudeAuth: signedIn });
-  assert.deepEqual(pairOf(req.nodes.n_reqroles), ['claude-sonnet-5-5', 'medium']);
   const defrag = await resolve('wf_memory_defrag', { claudeAuth: signedIn });
   assert.deepEqual(pairOf(defrag.nodes.n_defrag), ['claude-haiku-5-5', undefined], 'no defrag factory pick: the Quick jobs step\'s Worca default');
   const scan = await resolve('wf_workspace_scan', { claudeAuth: signedIn, isWorkspace: true });
@@ -65,14 +89,14 @@ test('signed in, no settings: Shaper, Shaper requirements, defrag and scan resol
   assert.deepEqual(pairOf(scan.nodes.n_synth), ['claude-sonnet-5', 'medium']);
   assert.equal(shape.factoryNotes, undefined);
   assert.equal(shape.signInBlocked, undefined);
-  assert.deepEqual(shape.nodes, (await resolve('wf_shape')).nodes, 'identical to the unprobed resolve');
+  assert.deepEqual(shape.nodes, (await resolve(SHAPE)).nodes, 'identical to the unprobed resolve');
 });
 
 test('auth unknown / no claudeAuth: no probe, identical result keys and nodes', async () => {
   writeUser(ROLES_COPILOT);
   const unknown = auth('unknown');
-  const a = await resolve('wf_shape', { claudeAuth: unknown });
-  const b = await resolve('wf_shape');
+  const a = await resolve(SHAPE, { claudeAuth: unknown });
+  const b = await resolve(SHAPE);
   assert.deepEqual(Object.keys(a).sort(), Object.keys(b).sort());
   assert.deepEqual(a.nodes, b.nodes);
   assert.equal('factoryNotes' in a || 'signInBlocked' in a, false);
@@ -80,10 +104,10 @@ test('auth unknown / no claudeAuth: no probe, identical result keys and nodes', 
   assert.deepEqual(pairOf(b.nodes.n_roles), [GW, 'medium'], 'the Deep role beats the factory');
 });
 
-test('signed out, Copilot roles: n_roles and n_reqroles take the roles (no step note: the role beats the factory), Product varies the effort', async () => {
+test('signed out, Copilot roles: n_roles takes the roles (no step note: the role beats the factory), Product varies the effort', async () => {
   writeUser(ROLES_COPILOT);
   const out = auth('signed-out');
-  const r = await resolve('wf_shape', { claudeAuth: out });
+  const r = await resolve(SHAPE, { claudeAuth: out });
   const nc = r.nodes.n_roles;
   assert.deepEqual(pairOf(nc), [GW, 'medium']);
   assert.equal(nc.wanted, undefined, 'the role is the pick: the factory default was never wanted');
@@ -92,9 +116,6 @@ test('signed out, Copilot roles: n_roles and n_reqroles take the roles (no step 
   assert.deepEqual(r.factoryNotes[0].used, { model: GW, effort: 'high' });
   assert.equal(r.signInBlocked, undefined, 'routed role models need no sign-in');
   assert.equal(out.calls, 1, 'one probe for many candidates');
-  const req = await resolve(SHAPE_REQ_WORKFLOW_ID, { claudeAuth: auth('signed-out') });
-  assert.deepEqual(pairOf(req.nodes.n_reqroles), [GW, 'medium']);
-  assert.deepEqual(req.factoryNotes.map((n) => n.setting).sort(), ['secondOpinion'], 'the roles cover the plan and requirements reviews too');
 });
 
 test('signed out: an empty role leaves the node null AND lists it in roleUnset', async () => {
@@ -138,7 +159,7 @@ test('signed out, a model whose own catalog env signs the CLI in: no factory dro
     assert.equal(defrag.signInBlocked, undefined);
     assert.equal(out.calls, 0, 'no candidate needs the sign-in: no probe');
     writeUser({ stepModels: { claude: { planReviewer: { model: 'claude-opus-5-5' } } } });
-    const shape = await resolve('wf_shape', { claudeAuth: out });
+    const shape = await resolve(SHAPE, { claudeAuth: out });
     assert.equal(shape.nodes.n_roles.model, 'claude-opus-5-5');
     assert.equal(shape.nodes.n_roles.roles.product.model, 'claude-opus-5-5', 'the second opinion keeps its factory default too');
     assert.equal(shape.signInBlocked, undefined);
@@ -158,7 +179,7 @@ test('signed out, a catalog env that signs nothing in still needs the sign-in: a
     assert.equal(defrag.nodes.n_defrag.model, 'claude-sonnet-5', 'a stored role is never replaced');
     assert.deepEqual(defrag.signInBlocked.map((b) => [b.model, b.source]), [['claude-sonnet-5', 'role']]);
     writeUser({ stepModels: { claude: { planReviewer: { model: 'claude-opus-5-5' } } } });
-    const shape = await resolve('wf_shape', { claudeAuth: auth('signed-out') });
+    const shape = await resolve(SHAPE, { claudeAuth: auth('signed-out') });
     assert.deepEqual(shape.signInBlocked.map((b) => [b.model, b.source]), [['claude-opus-5-5', 'slot']]);
   } finally {
     await removeGlobalModel('claude-sonnet-5');
@@ -168,7 +189,7 @@ test('signed out, a catalog env that signs nothing in still needs the sign-in: a
 
 test('second opinion falls back with a 1-effort model: no effort, wanted recorded', async () => {
   writeUser({ modelRoles: { claude: { deep: { model: 'gw-one', effort: 'medium' } } } });
-  const r = await resolve('wf_shape', { claudeAuth: auth('signed-out') });
+  const r = await resolve(SHAPE, { claudeAuth: auth('signed-out') });
   assert.deepEqual(pairOf(r.nodes.n_roles), ['gw-one', 'medium']);
   assert.deepEqual(r.nodes.n_roles.roles.product, { source: 'default', wanted: { model: 'claude-opus-5-5', effort: 'medium' } });
   assert.deepEqual(r.factoryNotes.at(-1).used, { model: 'gw-one', effort: null });
@@ -177,58 +198,58 @@ test('second opinion falls back with a 1-effort model: no effort, wanted recorde
 test('precedence: run overlay > project node pick > user step slot > factory; overlay and project role picks > helper job > factory', async () => {
   const dir = gitDir('factory-prec');
   writeUser({ stepModels: { claude: { planReviewer: { model: 'claude-haiku-4-5' } } }, secondOpinionModel: { model: 'claude-sonnet-5', effort: 'high' } });
-  let r = await resolve('wf_shape', {}, dir);
+  let r = await resolve(SHAPE, {}, dir);
   assert.equal(r.nodes.n_roles.model, 'claude-haiku-4-5', 'the user step slot beats the factory');
   assert.deepEqual(r.nodes.n_roles.roles.product, { model: 'claude-sonnet-5', effort: 'high', source: 'slot' }, 'the helper job beats the factory');
-  await setNodeModel(dir, 'wf_shape', 'n_roles', { model: 'claude-opus-5-5', effort: 'high', roles: { product: { model: 'claude-haiku-4-5' } } });
-  r = await resolve('wf_shape', {}, dir);
+  await setNodeModel(dir, SHAPE, 'n_roles', { model: 'claude-opus-5-5', effort: 'high', roles: { product: { model: 'claude-haiku-4-5' } } });
+  r = await resolve(SHAPE, {}, dir);
   assert.deepEqual(pairOf(r.nodes.n_roles), ['claude-opus-5-5', 'high'], 'the project node pick beats the slot');
   assert.deepEqual(r.nodes.n_roles.roles.product, { model: 'claude-haiku-4-5', source: 'project' });
-  r = await resolve('wf_shape', { overlay: { nodes: { n_roles: { model: 'claude-sonnet-5', effort: '', roles: { product: { model: 'claude-opus-5-5' } } } } } }, dir);
+  r = await resolve(SHAPE, { overlay: { nodes: { n_roles: { model: 'claude-sonnet-5', effort: '', roles: { product: { model: 'claude-opus-5-5' } } } } } }, dir);
   assert.equal(r.nodes.n_roles.model, 'claude-sonnet-5', 'the run overlay beats the project');
   assert.deepEqual(r.nodes.n_roles.roles.product, { model: 'claude-opus-5-5', source: 'run' });
   writeUser({ modelRoles: { claude: { deep: { model: 'claude-haiku-4-5' } } } });
-  r = await resolve('wf_shape');
+  r = await resolve(SHAPE);
   assert.equal(r.nodes.n_roles.model, 'claude-haiku-4-5', 'the Deep role beats the factory');
   writeUser({});
-  r = await resolve('wf_shape');
+  r = await resolve(SHAPE);
   assert.equal(r.nodes.n_roles.model, 'claude-sonnet-5-5', 'with no role, the factory default fills the slot');
 });
 
 test('user-set Second-opinion reviewer beats the factory and needs no factory note', async () => {
   writeUser({ ...ROLES_COPILOT, secondOpinionModel: { model: 'gw-one' } });
-  const r = await resolve('wf_shape', { claudeAuth: auth('signed-out') });
+  const r = await resolve(SHAPE, { claudeAuth: auth('signed-out') });
   assert.deepEqual(r.nodes.n_roles.roles.product, { model: 'gw-one', source: 'slot' });
   assert.equal(r.factoryNotes, undefined, 'the role covers the step and the user set the second opinion: nothing dropped');
 });
 
 test('user-set sign-in step model while signed out: kept, listed in signInBlocked with source slot', async () => {
   writeUser({ ...ROLES_COPILOT, stepModels: { claude: { planReviewer: { model: 'claude-opus-5-5' } } }, secondOpinionModel: { model: 'claude-opus-5-5' } });
-  const r = await resolve('wf_shape', { claudeAuth: auth('signed-out') });
+  const r = await resolve(SHAPE, { claudeAuth: auth('signed-out') });
   assert.equal(r.nodes.n_roles.model, 'claude-opus-5-5', 'a user value is never replaced');
   assert.deepEqual(r.signInBlocked, [
     { nodeId: 'n_roles', node: 'Plan Review', model: 'claude-opus-5-5', source: 'slot' },
     { nodeId: 'n_roles', node: 'Plan Review', role: 'Product', model: 'claude-opus-5-5', source: 'slot' },
   ]);
   assert.equal(r.factoryNotes, undefined);
-  const signedIn = await resolve('wf_shape', { claudeAuth: auth('signed-in') });
+  const signedIn = await resolve(SHAPE, { claudeAuth: auth('signed-in') });
   assert.equal(signedIn.signInBlocked, undefined);
 });
 
-test('codex: identical nodes, wanted source template, zero probe calls', async () => {
+test('codex: identical nodes, wanted source default (a saved workflow), zero probe calls', async () => {
   writeUser(ROLES_COPILOT);
   const out = auth('signed-out');
-  const r = await resolve('wf_shape', { engine: 'codex', claudeAuth: out });
+  const r = await resolve(SHAPE, { engine: 'codex', claudeAuth: out });
   assert.equal(out.calls, 0);
-  assert.deepEqual(r.nodes, (await resolve('wf_shape', { engine: 'codex' })).nodes);
-  assert.deepEqual(r.nodes.n_roles.wanted, { model: 'claude-sonnet-5-5', effort: 'medium', source: 'template' });
-  assert.deepEqual(r.nodes.n_roles.roles.product, { source: 'template', wanted: { model: 'claude-opus-5-5', effort: 'medium' } });
+  assert.deepEqual(r.nodes, (await resolve(SHAPE, { engine: 'codex' })).nodes);
+  assert.deepEqual(r.nodes.n_roles.wanted, { model: 'claude-sonnet-5-5', effort: 'medium', source: 'default' });
+  assert.deepEqual(r.nodes.n_roles.roles.product, { source: 'default', wanted: { model: 'claude-opus-5-5', effort: 'medium' } });
   assert.equal(r.factoryNotes, undefined);
   assert.equal(r.signInBlocked, undefined);
 });
 
 test('a saved copy of Shaper on Codex: the factory drop is recorded with source default', async () => {
-  const shape = await readWorkflow('wf_shape');
+  const shape = await readWorkflow(SHAPE);
   const saved = await writeGraphWorkflow({ ...structuredClone(shape), id: undefined, name: 'My shaper copy', domain: 'coding' });
   const r = await resolve(saved.id, { engine: 'codex' });
   assert.deepEqual(r.nodes.n_roles.wanted, { model: 'claude-sonnet-5-5', effort: 'medium', source: 'default' });
@@ -238,7 +259,7 @@ test('a saved copy of Shaper on Codex: the factory drop is recorded with source 
 test('the emitted config is the authored config', async () => {
   const r = await resolve('wf_workspace_scan', { isWorkspace: true });
   for (const id of ['n_scan', 'n_usage', 'n_synth']) assert.deepEqual(r.nodes[id].config, {}, id);
-  const s = await resolve('wf_shape');
+  const s = await resolve(SHAPE);
   assert.equal('model' in s.nodes.n_roles.config, false);
   assert.equal(s.nodes.n_roles.config.roleReview.secondOpinion, 'product');
   assert.equal('model' in s.nodes.n_roles.config.roleReview.roles.find((x) => x.key === 'product'), false);
@@ -309,7 +330,7 @@ test('codex: the derived Worca defaults, zero probe calls', async () => {
   const r = await resolve('wf_default', { engine: 'codex', claudeAuth: out });
   assert.equal(out.calls, 0);
   assert.deepEqual([byKeyOf(r, 'planner').model, byKeyOf(r, 'planner').modelSource], ['gpt-5.6-sol', 'worca-default']);
-  assert.equal(byKeyOf(r, 'implementer').model, 'gpt-6.1-sol');
+  assert.equal(byKeyOf(r, 'implementer').model, 'gpt-6.2-sol');
 });
 
 test('an effort-only node takes the role\'s model (Worca default) at its own effort; the resolve reports the sign-in', async () => {

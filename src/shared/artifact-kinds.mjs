@@ -92,6 +92,15 @@ export const RAW_KINDS = Object.freeze(new Set(['image', 'pdf', 'html', 'binary'
  *  <script src> and @font-face and leave the stored deck unviewable. */
 const NON_BROWSABLE_KINDS = Object.freeze(new Set(['pipeline', 'clarify', 'live-log', 'questions', 'deck-asset']));
 
+/** ARTIFACT kinds Worca writes itself about a run (chat widgets fixes C8): its results and diff, the directions a
+ *  person sent, the work kept from a run's removal, a Folder run's changes and the files it skipped. Every one is
+ *  recorded with no step, and a workflow's port may use any kind word, so a row is Worca's own record only when its
+ *  kind is here AND it names no step. Not here: what a run is started with (its prompt, a workspace's description,
+ *  the files under extras/), the files a run without a project keeps (`work`, its output), the End step's `result`
+ *  and an agent's raw `envelope`. A test sorts every step-less kind the code records (test/artifact-kinds). */
+export const RUN_RECORD_KINDS = Object.freeze(new Set(['results', 'diff-patch', 'directions', 'retained-work-patch', 'changes',
+  'changes-patch', 'folder-skipped']));
+
 /** More files of one kind, from one execution, than this and the rest go quiet —
  *  in the live log, in the persisted log, and behind one row in the Artifacts
  *  tab. A deck audit indexes one screenshot per slide (43 on a real run, 84 on a
@@ -189,6 +198,14 @@ export function viewerKindFor(pathname) {
     if (!mime.startsWith('text/')) return 'binary';           // fonts
   }
   return 'text';
+}
+
+/** Does this file read like a document to a person: Markdown, HTML, PDF, an Office file, plain text (`.txt`)? Data,
+ *  patches and pictures do not (a run can index one screenshot per slide). */
+export function readsLikeDocument(pathname) {
+  if (extOf(pathname) === '.txt') return true;
+  const k = viewerKindFor(pathname);
+  return k === 'markdown' || k === 'html' || k === 'pdf' || k === 'office';
 }
 
 /** Is this path an Office document LibreOffice may convert (by extension, case-insensitive)? */

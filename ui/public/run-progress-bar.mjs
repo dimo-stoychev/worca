@@ -14,9 +14,8 @@ function el(doc, tag, cls, text) {
   return n;
 }
 
-/** The bar for one run. `prog` is runProgress's result, or null to hide it. `pulse`: the working fill's edge pulses.
- *  `still` (slice 8): a held run's bar, whose fill does not move. */
-export function paintProgressBar(host, prog, { pulse = false, still = false } = {}) {
+/** The bar for one run. `prog` is runProgress's result, or null to hide it. `pulse`: the working fill's edge pulses. */
+export function paintProgressBar(host, prog, { pulse = false } = {}) {
   if (!host) return;
   host.hidden = !prog;
   if (!prog) return;
@@ -56,8 +55,6 @@ export function paintProgressBar(host, prog, { pulse = false, still = false } = 
   }
   host.dataset.tone = prog.tone;
   host.dataset.pulse = pulse ? 'on' : 'off';
-  // Shaper small runs slice 8 (D6): a held run's bar stands still (no fill transition); only a still bar carries the mark.
-  if (still) host.dataset.still = 'on'; else delete host.dataset.still;
   if (!staged) {
     host.querySelector('.run-prog-fill').style.width = progressWidth(prog.fraction);
     return;
@@ -111,33 +108,4 @@ export function paintChainBar(host, chain) {
   }
   host.querySelector('.run-chain-label').textContent = chain.text;
   host.querySelector('.run-chain-track > .run-prog-fill').style.width = progressWidth(chain.fraction);
-}
-
-/** Small runs slice 9 (D8): a feature bar's progressbar values (feature-bar.mjs featureBar's `valueNow`, `valueMax` and
- *  `valueText`) on `host`, which is then no longer hidden from a screen reader. Writes an attribute only when it changes. */
-export function paintBarAria(host, bar) {
-  if (!host || !bar) return;
-  const set = (name, value) => { if (host.getAttribute(name) !== value) host.setAttribute(name, value); };
-  set('role', 'progressbar');
-  set('aria-label', 'Runs');
-  set('aria-valuemin', '0');
-  set('aria-valuemax', String(bar.valueMax));
-  set('aria-valuenow', String(bar.valueNow));
-  set('aria-valuetext', String(bar.valueText));
-  if (host.hasAttribute('aria-hidden')) host.removeAttribute('aria-hidden');
-}
-
-/**
- * P7: the Runs list's 3px line (the row builder calls it; paintRunsProgress patches it in place).
- * `from` is the width the row's previous line had before a rebuild ("37.50%"). The new line starts there,
- * and paintRunsProgress then moves it to the target, so a rebuilt row still glides (P2).
- */
-export function renderRowLine(doc, p, from = '') {
-  const line = el(doc, 'span', 'runs-row-prog');
-  line.setAttribute('aria-hidden', 'true');
-  line.dataset.tone = (p && p.tone) || 'blue';
-  const fill = doc.createElement('i');
-  fill.style.width = from || progressWidth(p ? p.fraction : 0);
-  line.appendChild(fill);
-  return line;
 }

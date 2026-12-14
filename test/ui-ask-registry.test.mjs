@@ -41,7 +41,8 @@ test('register/lookup: last wins, missing members are filled, junk is ignored', 
   assert.equal(askRendererFor('nope'), null);
 });
 
-test('askKindOf routes a care ask (Shaper small runs B2, the Start step) to the care renderer', () => {
-  assert.equal(askKindOf({ kind: 'care' }), 'care');
-  assert.equal(askKindOf({ kind: 'care', issues: [] }), 'care', 'care wins over the issues-array gate arm');
+test('askKindOf: the old Shaper kinds (care, prototype) have no renderer of their own (plan 08, 08-6)', () => {
+  assert.equal(askKindOf({ kind: 'care' }), 'clarify');
+  assert.equal(askKindOf({ kind: 'prototype' }), 'clarify');
+  assert.equal(askKindOf({ kind: 'care', issues: [] }), 'gate', 'an issues array is a gate again');
 });

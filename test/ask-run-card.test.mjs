@@ -1,9 +1,9 @@
-// test/ask-run-card.test.mjs — the run progress card module: snapshot, pill, route, DOM.
+// test/ask-run-card.test.mjs — the run progress card module: snapshot, pill, route, active agents. (Its DOM card left in
+// chat flow plan C18: a progress block draws the run's line, chat/run-line-row.mjs.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
-import { JSDOM } from 'jsdom';
-import { snapshotFromState, runPill, progressRoute, createRunProgressCard, PROGRESS_CARD_TYPE, activeAgents, projectLabel } from '../ui/public/ask-run-card.mjs';
+import { snapshotFromState, runPill, progressRoute, PROGRESS_CARD_TYPE, activeAgents, projectLabel } from '../ui/public/ask-run-card.mjs';
 
 const agent = (id, key, over = {}) => ({
   id, kind: 'agent', key, x: 0, y: 0, label: key[0].toUpperCase() + key.slice(1), color: 'violet',
@@ -23,7 +23,6 @@ const STATE = (over = {}) => ({ id: 'abcd1234', title: 'Fix login', projectKey: 
   steps: [step({ executionId: 'x:n_plan:1', nodeId: 'n_plan', ordinal: 1 }), step({ executionId: 'x:n_impl:1', nodeId: 'n_impl', ordinal: 1, status: 'running', runningSince: null, trigger: { wireIds: ['w1'] } })],
   active: [{ nodeId: 'n_impl', executionId: 'x:n_impl:1' }], totalCostUsd: 0.42, totalActiveMs: 65_000, startedAt: '2026-09-07T10:00:00Z', ...over });
 const IDENT = { cardId: 'card_00000001', pipelineId: 'abcd1234', runId: 'run-uuid-1', projectKey: 'proj-00000001', workspaceId: null, title: 'Fix login', label: 'proj' };
-const dom = () => new JSDOM('<!doctype html><html><body></body></html>').window.document;
 
 test('snapshotFromState: a REST row becomes a frozen snapshot with decor, progress and active nodes', () => {
   const s = snapshotFromState(STATE(), { now: 0 });
@@ -91,91 +90,24 @@ test('runPill table and progressRoute (live → #running, rest → History, unkn
   ]);
 });
 
-test('createRunProgressCard: head, stats, chips, graph, question banner, error reason and a v1 run without a graph; update() patches in place and keeps the mount', async () => {
-  await checkRows([
-    { name: 'createRunProgressCard: renders the head, stats, chips and graph; update() patches in place and keeps the mount', run: () => {
-      const doc = dom();
-      const opened = [];
-      const card = createRunProgressCard({ doc, ident: IDENT, onOpen: (href) => opened.push(href) });
-      doc.body.appendChild(card.el);
-      assert.ok(card.el.classList.contains('ask-card') && card.el.classList.contains('ask-rc'), 'keeps the .ask-card base class (the started-link pin selects through it)');
-      assert.equal(card.el.querySelector('a.ask-rc-open').getAttribute('href'), '#running/run-uuid-1');
-      assert.equal(card.el.querySelector('.ask-rc-pill').textContent, 'Starting');
-      const snap = { ...snapshotFromState(STATE(), { now: 0 }), source: 'live', runId: 'run-uuid-1' };
-      card.update(snap, 0);
-      assert.equal(card.el.querySelector('.ask-rc-title').textContent, 'Fix login');
-      assert.equal(card.el.querySelector('.ask-rc-pill').className, 'ask-rc-pill st-green');
-      assert.equal(card.el.querySelector('.ask-rc-time').textContent, '1m 5s');
-      assert.equal(card.el.querySelector('.ask-rc-cost').textContent, '$0.42');
-      assert.equal(card.el.querySelector('.ask-rc-prog').textContent, '1/2 agents');
-      const chips = [...card.el.querySelectorAll('.ask-rc-agent')];
-      assert.deepEqual(chips.map((c) => c.textContent), ['Implementer']);
-      assert.ok(chips[0].querySelector('.ask-rc-agent-dot'), 'the pulse is a real element, not a ::before (the dock reduced-motion blanket reaches it)');
-      assert.equal(chips[0].style.getPropertyValue('--c'), 'var(--green)');
-      assert.ok(card.el.classList.contains('is-live'));
-      const host = card.el.querySelector('.ask-rc-graph');
-      assert.equal(host.hidden, false);
-      const stage = host.querySelector('.gv-stage');
-      assert.ok(stage && stage.classList.contains('gv-flow'), 'flow layout, the chat renderer');
-      assert.ok(host.querySelector('.node[data-node-id="n_impl"]').classList.contains('is-active'), 'decor applied (the view keys cards by data-node-id)');
-      assert.ok(host.querySelector('.node[data-node-id="n_plan"]').classList.contains('is-done'));
-      assert.equal(host.querySelector('.wbadge .wfired'), null, 'no delivery yet: no loop badge');
-      assert.equal(host.querySelectorAll('.xfoot').length, 0, 'G1: no footer bands in a flow host');
-      assert.equal(host.querySelectorAll('.nrun').length, 0, 'D19: no per-node total pips in the chat card');
-      assert.ok(host.querySelector('.gv-wires path.wire-live'), 'ants on the trigger wire of the in-flight execution');
-      // G2 for the ants: the panel's relayoutCards() path re-renders the wires (dropping wire-live) — the card puts them back
-      card.relayout(400);
-      assert.ok(host.querySelector('.gv-wires path.wire-live'), 'ants survive a relayout');
-      assert.ok(host.querySelector('.node[data-node-id="n_impl"]').classList.contains('is-active'));
-      // a later generation: same element, same stage, new statuses
-      const snap2 = { ...snapshotFromState(STATE({ status: 'done', active: [], steps: [step({ executionId: 'x:n_plan:1', nodeId: 'n_plan', ordinal: 1 }), step({ executionId: 'x:n_impl:1', nodeId: 'n_impl', ordinal: 1 })], wireDeliveries: { w3: 2 }, endReached: true, result: null }), { now: 0 }), source: 'live', runId: 'run-uuid-1' };
-      card.update(snap2, 0);
-      assert.equal(host.querySelector('.gv-stage'), stage, 'the graph mount survives an update');
-      assert.equal(card.el.querySelector('.ask-rc-pill').textContent, 'Done');
-      assert.ok(card.el.classList.contains('is-terminal') && !card.el.classList.contains('is-live'));
-      assert.equal(card.el.querySelectorAll('.ask-rc-agent').length, 0);
-      assert.equal(host.querySelector('.wbadge .wfired').textContent, '2×', 'loop badge from wireDeliveries');
-      // relayout re-applies the decor the re-render dropped (G2, the panel's relayoutCards path)
-      card.relayout(400);
-      assert.equal(host.querySelector('.wbadge .wfired').textContent, '2×');
-      assert.ok(host.querySelector('.node[data-node-id="n_impl"]').classList.contains('is-done'));
-      card.el.querySelector('a.ask-rc-open').click();
-      assert.deepEqual(opened, ['#running/run-uuid-1']);
-      card.destroy();
-      assert.equal(host.style.height, '', 'destroy releases the flow height');
-    } },
-    { name: 'createRunProgressCard: the question banner, the error reason, a v1 run without a graph', run: () => {
-      const doc = dom();
-      const card = createRunProgressCard({ doc, ident: IDENT });
-      doc.body.appendChild(card.el);
-      card.update({ ...snapshotFromState(STATE(), { now: 0 }), source: 'live', runId: 'r', pendingQuestion: { kind: 'questions', questions: [{}, {}] } }, 0);
-      const banner = card.el.querySelector('.ask-rc-banner');
-      assert.equal(banner.hidden, false);
-      assert.equal(banner.textContent, 'Waiting for your answer (2 questions)');
-      assert.equal(card.el.querySelector('.ask-rc-pill').textContent, 'Waiting for your answer');
-      card.update({ ...snapshotFromState(STATE({ status: 'error', active: [] }), { now: 0 }) }, 0);
-      assert.equal(banner.hidden, true);
-      card.setReason('Run failed: Preflight failed');
-      assert.equal(card.el.querySelector('.ask-rc-reason').textContent, 'Run failed: Preflight failed');
-      card.update(snapshotFromState(STATE({ stepper: { steps: [] } })), 0);
-      assert.equal(card.el.querySelector('.ask-rc-graph').hidden, true, 'a v1 stepper draws nothing');
-      assert.equal(card.el.querySelector('.ask-rc-prog').textContent, '—');
-      assert.equal(PROGRESS_CARD_TYPE, 'progress');
-    } },
-  ]);
+test('snapshotFromState carries what the run model reads: a folder run\'s work mode and changes, a workspace run\'s kind, PR status unknown; a progress block\'s type', () => {
+  const CH = { state: 'pending', counts: { added: 9, modified: 4, deleted: 1 } };
+  const EX = { results: null, artifacts: [], moreArtifacts: false, pr: null };
+  const snap = snapshotFromState(STATE({ status: 'done', workMode: 'folder' }), { now: 0, extras: { ...EX, changes: CH } });
+  assert.deepEqual([snap.workMode, snap.changes], ['folder', CH]);
+  assert.equal('workMode' in snapshotFromState(STATE(), { now: 0 }), false, 'a git run keeps its key set');
+  const rest = snapshotFromState(STATE({ status: 'done', target: 'workspace', workspaceId: 'wks-notes-0000abcd', workMode: 'folder', projects: [] }),
+    { now: 0, extras: { ...EX, changes: CH } });
+  assert.deepEqual([rest.kind, rest.workMode, rest.changes], ['workspace-run', 'folder', CH]);
+  const unknown = snapshotFromState(STATE({ status: 'done', active: [] }), { now: 0, extras: { ...EX, prUnknown: true } });
+  assert.deepEqual([unknown.prUnknown, unknown.run.prUnknown], [true, true], 'the REST read carries the flag into the snapshot and the model input');
+  assert.equal(PROGRESS_CARD_TYPE, 'progress');
 });
 
-test('a Cursor run\'s card reads cost unknown (REST snapshot and live snapshot), never $0.00', () => {
+test('a Cursor run\'s snapshot has no cost (unknown), never $0.00', () => {
   const snap = snapshotFromState(STATE({ runEngine: 'cursor' }), { now: 0 });
   assert.equal(snap.costUsd, null);
   assert.equal(snapshotFromState(STATE({ runEngine: 'codex' }), { now: 0 }).costUsd, 0.42);
-  const doc = dom();
-  const card = createRunProgressCard({ doc, ident: IDENT, onOpen: () => {} });
-  doc.body.appendChild(card.el);
-  card.update({ ...snap, source: 'live', runId: 'run-uuid-1' }, 0);
-  assert.equal(card.el.querySelector('.ask-rc-cost').textContent, 'cost unknown');
-  card.update({ ...snapshotFromState(STATE(), { now: 0 }), source: 'live', runId: 'run-uuid-1', costUsd: null }, 0);
-  assert.equal(card.el.querySelector('.ask-rc-cost').textContent, 'cost unknown', 'a live snapshot with no cost too');
 });
 
 test('Chat P3: snapshotFromState carries the chat card extras (results, artifacts, PR, branch, auto); activeAgents names model + cycle; projectLabel is shared', () => {

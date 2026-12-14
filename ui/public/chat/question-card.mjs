@@ -16,8 +16,8 @@ export function buildQuestionCard(block, ctx) {
   if (block.state !== 'proposed') return { el: buildChatReceipt(doc, 'Not answered'), dispose: () => {} };
   if (card.answer === 'choice') {
     const { el, destroy } = buildChatQuestion(doc, {
-      id: `chat-q-${block.id}`, heading: card.heading || 'Your turn',
-      questions: [{ id: 'q', text: card.question || '', why: card.why || '', options: (card.options || []).map((o) => ({ value: o.id, label: o.label, sub: o.description || '' })) }],
+      id: `chat-q-${block.id}`, heading: 'Your turn',
+      questions: [{ id: 'q', text: card.question || '', options: (card.options || []).map((o) => ({ value: o.id, label: o.label, sub: o.description || '' })) }],
       submitLabel: () => 'Answer',
       onSubmit: async (picks) => { await ctx.postCard(block, { choice: picks.get('q') }); if (typeof ctx.focusComposer === 'function') ctx.focusComposer(); },
     });

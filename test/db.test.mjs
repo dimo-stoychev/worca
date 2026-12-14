@@ -311,6 +311,15 @@ test('a fresh DB carries every spec table, index and incremental column/table wi
       assert.deepEqual(colsOf(db, 'night_decisions'), NIGHT_COLS);
       assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_night_decisions_pipeline'").get());
     } },
+    { name: 'v117 adds the nullable run_sequences.grow on a fresh DB (chat flow C15: a sequence that grows)', run: () => {
+      assert.ok(SCHEMA_VERSION >= 117);
+      const col = getDb().prepare('PRAGMA table_info(run_sequences)').all().find((c) => c.name === 'grow');
+      assert.deepEqual(col && { type: col.type, notnull: col.notnull, dflt_value: col.dflt_value }, { type: 'TEXT', notnull: 0, dflt_value: null });
+    } },
+    { name: 'v117 adds the nullable ask_threads.read_outside on a fresh DB (chat flow C4: the chat\'s mark)', run: () => {
+      const col = getDb().prepare('PRAGMA table_info(ask_threads)').all().find((c) => c.name === 'read_outside');
+      assert.deepEqual(col && { type: col.type, notnull: col.notnull, dflt_value: col.dflt_value }, { type: 'TEXT', notnull: 0, dflt_value: null });
+    } },
   ]);
 });
 
@@ -364,6 +373,9 @@ const RUNGS = [
     ['chat_deliveries', []], ['chat_inbound_seen', ['idx_chat_inbound_seen_at']]] },
   { v: 86, cols: [['chat_conversations', 'header_new_off', 0]] },
   { v: 87, tables: [['designs', ['designs_updated']], ['design_builds', ['design_builds_design']], ['design_agents', ['design_agents_build']], ['design_cost_ledger', ['design_cost_ledger_ts']]] },
+  // Chat flow (C15): a run sequence that grows from its planning run's plans. NULL on a plain sequence. (C4): the time a
+  // chat first read outside content. NULL on a chat that never did.
+  { v: 117, cols: [['run_sequences', 'grow', null], ['ask_threads', 'read_outside', null]] },
 ];
 
 // One row per host table, written before the removal: every one must survive the climb,
@@ -376,6 +388,7 @@ const HOST_ROWS = [
   ['chat_conversations', 'status', 'active', "INSERT INTO chat_conversations (id, plugin, channel_id, platform, parent_chat_id, chat_id, owner_user_id, worca_identity, ask_thread_id, created_at, updated_at) VALUES ('chc_00000001', 'p', 'main', 'discord', 'C1', 'T1', 'U1', 'ada', 'ask_00000001', 't', 't')"],
   ['scheduled_runs', 'request', '{}', "INSERT INTO scheduled_runs (id, run_at, request, created_at, updated_at) VALUES ('tkt-00000001', 't', '{}', 't', 't')"],
   ['night_decisions', 'question_id', 'q_1', "INSERT INTO night_decisions (pipeline_id, question_id, kind, ts, record) VALUES ('c0ffee01', 'q_1', 'answer', 't', '{}')"],
+  ['run_sequences', 'title', 'kept', "INSERT INTO run_sequences (id, title, project_key, project_dir, source_branch, created_at, updated_at) VALUES ('seq_00000000c0de', 'kept', 'k', '/p', 'main', 't', 't')"],
 ];
 
 const rungLabel = (r) => [...(r.cols ?? []).map(([t, c]) => `${t}.${c}`), ...(r.tables ?? []).map(([t]) => t)].join(', ');
@@ -438,7 +451,7 @@ test('ladder: each incremental addition, removed (rows kept), is restored by one
     name: `v${r.v} stamp ${stamp} (${rungLabel(r)})`,
     run: () => climbAndCheck(r, stamp, SCHEMA_VERSION),
   })));
-  assert.equal(rows.length, 26, 'thirteen rungs >= 25, two arms each');
+  assert.equal(rows.length, 28, 'fourteen rungs >= 25, two arms each');
   await checkRows(rows);
 });
 

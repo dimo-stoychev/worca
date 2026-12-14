@@ -1,0 +1,125 @@
+/* ---------- Chat: run proposal card (ui/public/chat/run-proposal-card.mjs; plan 05 C9e) ----------
+   A raised chat card (docs/design-system.md › Raised chat cards): --panel, a hairline, the 12px corner, the soft
+   resting shadow, 560px at most. Worca's font, colours, 28px small buttons and its one 18px chip. Tokens only. */
+.rpc-card{max-width:560px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-raised);color:var(--ink);font-size:var(--fs-body);line-height:18px;}
+.rpc-full{display:flex;flex-direction:column;padding:16px;min-width:0;}
+.rpc-title{margin:0;font-size:var(--fs-section);line-height:20px;font-weight:600;letter-spacing:-0.012em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.rpc-brief-wrap{display:flex;align-items:flex-end;gap:12px;margin-top:2px;min-width:0;}
+.rpc-brief{flex:1;min-width:0;margin:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;}
+.rpc-card[data-expanded] .rpc-brief{display:block;-webkit-line-clamp:unset;overflow:visible;white-space:pre-wrap;text-wrap:pretty;}
+.rpc-card .rpc-more{flex-shrink:0;font-weight:500;white-space:nowrap;}
+.rpc-issue{display:flex;align-items:center;gap:8px;margin:2px 0 0;min-width:0;}
+.rpc-issue .rpc-chip{flex-shrink:0;}
+.rpc-issue-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+/* C12: a plan in the brief's place. One chip (a run's file is a link that opens it), then where it is from; pasted text
+   reads its first sentence with More. */
+.rpc-plan{display:flex;align-items:center;gap:8px;margin:2px 0 0;min-width:0;}
+.rpc-plan .rpc-chip,.rpc-card .rpc-plan-open{flex-shrink:0;}
+.rpc-card .rpc-plan-open{display:inline-flex;align-items:center;gap:4px;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rpc-plan-from{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rpc-plan.rpc-brief-wrap{align-items:flex-start;}
+.rpc-plan.rpc-brief-wrap > .rpc-more{align-self:flex-end;}
+.rpc-meta{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;row-gap:4px;margin:8px 0 0;font-size:var(--fs-meta);line-height:16px;color:var(--ink-2);}
+.rpc-sep{color:var(--ink-3);}
+.rpc-target,.rpc-wf{display:inline-flex;align-items:center;gap:4px;min-width:0;}
+.rpc-steps{display:inline-flex;gap:4px;margin-inline-end:2px;}
+.rpc-steps .rpc-dot{display:block;width:6px;height:6px;border-radius:50%;background:currentColor;}
+/* The branches (C9b), two rows of 20px with 4px between them, beside one drawing 14px wide and as tall as both (44px,
+   chat/run-proposal-card.mjs BRANCH_GRAPHS): one dot per row, at the row's middle, the source's on the spine and the
+   second row's on a line of its own (another branch) or back on the spine (the same branch). The rows start 20px in, where the text of
+   a row with its own 14px icon starts (a run that makes no branch: the first row alone, the branch icon). The source
+   of one project is a button that opens the branch picker: the name in the strong ink, a small arrow, a hover fill
+   that reaches 6px past the text without moving it. */
+.rpc-branch{position:relative;display:flex;flex-direction:column;gap:4px;margin:6px 0 0;min-width:0;font-family:var(--mono);font-size:var(--fs-meta);line-height:16px;color:var(--ink-2);white-space:nowrap;}
+.rpc-branch-row{display:flex;align-items:center;gap:6px;height:20px;min-width:0;}
+.rpc-branch-row > .ic{flex-shrink:0;}
+.rpc-branch-graph{position:absolute;left:0;top:0;display:block;width:14px;height:44px;}
+.rpc-branch-graph > svg{display:block;}
+.rpc-branch-graph ~ .rpc-branch-row{padding-left:20px;}
+.rpc-branch-from{min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.rpc-pick-branch{display:inline-flex;align-items:center;gap:4px;min-width:0;height:20px;margin:0 0 0 -6px;padding:0 6px;border:0;border-radius:var(--r-sm);background:none;font:inherit;color:var(--ink);cursor:pointer;}
+.rpc-pick-branch:hover,.rpc-pick-branch[aria-expanded="true"]{background:var(--hover);}
+.rpc-pick-branch:focus-visible{outline:2px solid var(--ink);outline-offset:1px;}
+.rpc-pick-branch > .ic{flex-shrink:0;color:var(--ink-3);}
+.rpc-pick-branch.is-needed{font-family:var(--sans);font-weight:600;color:var(--blue-ink-strong);}
+.rpc-branch-to{display:flex;min-width:0;}
+.rpc-branch-same{min-width:0;overflow:hidden;text-overflow:ellipsis;font-family:var(--sans);}
+.rpc-branch-head{min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.rpc-branch-tail{flex-shrink:0;}
+.rpc-extra{display:flex;align-items:flex-start;gap:4px;margin:8px 0 0;font-size:var(--fs-meta);line-height:16px;}
+.rpc-extra.is-warn{color:var(--amber-ink-strong);}
+.rpc-extra.is-note{color:var(--ink-2);}
+.rpc-extra > .ic{flex-shrink:0;margin-top:1px;}
+.rpc-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;min-width:0;}
+.rpc-adv{padding-inline:8px;margin-inline-start:-8px;}
+.rpc-chips{display:inline-flex;flex-wrap:wrap;gap:4px;min-width:0;}
+.rpc-answer{display:inline-flex;gap:8px;margin-inline-start:auto;flex-shrink:0;}
+.rpc-start{position:relative;overflow:hidden;isolation:isolate;}
+.rpc-progress{position:absolute;inset:0;z-index:-1;background:var(--on-ink-wash);transform:scaleX(0);transform-origin:left center;pointer-events:none;}
+.rpc-start[data-busy] .rpc-progress{animation:rpc-fill 1400ms cubic-bezier(.23,1,.32,1) forwards;}
+@keyframes rpc-fill{to{transform:scaleX(1);}}
+.rpc-card[data-state="starting"] .rpc-actions .btn:not([data-busy]),.rpc-card[data-state="starting"] .rpc-more,.rpc-card[data-state="starting"] .rpc-pick-branch{color:var(--ink-3);pointer-events:none;}
+/* The source branch picker (chat/branch-tree.mjs): a menu surface with a field and two trees, Local and Remote. A
+   tree's row is its arrow (turned down while open), its name and its count; its branches hang from a hairline under
+   the arrow. The branch in use has the check. The list scrolls; the field stays, and so does the row of the tree
+   whose branches are passing under it. */
+.rpc-tree-pop{position:fixed;z-index:60;display:flex;flex-direction:column;width:300px;max-width:calc(100vw - 16px);max-height:min(60vh,420px);padding:8px;}
+.rpc-tree-find{flex-shrink:0;width:100%;}
+.rpc-tree{flex:1;min-height:0;margin-top:6px;overflow:auto;}
+.rpc-tree-root{outline:none;}
+.rpc-tree-root[hidden],.rpc-tree-group[hidden],.rpc-tree-leaf[hidden],.rpc-tree-note[hidden]{display:none;}
+.rpc-tree-row{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:6px;min-height:28px;padding:0 6px;border-radius:var(--r-sm);background:var(--menu);color:var(--ink-2);font-size:var(--fs-meta);font-weight:600;cursor:pointer;user-select:none;}
+.rpc-tree-row:hover,.rpc-tree-root:focus-visible > .rpc-tree-row{background:var(--hover);}
+.rpc-tree-arrow{flex-shrink:0;}
+.rpc-tree-root[aria-expanded="true"] > .rpc-tree-row > .rpc-tree-arrow{transform:rotate(90deg);}
+.rpc-tree-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rpc-tree-n{color:var(--ink-3);font-weight:400;font-variant-numeric:tabular-nums;}
+.rpc-tree-group{margin-left:11px;padding-left:5px;border-left:1px solid var(--line-2);}
+.rpc-tree-leaf{display:grid;grid-template-columns:12px minmax(0,1fr) auto;align-items:center;column-gap:6px;min-height:28px;padding:0 6px;border-radius:var(--r-sm);font-family:var(--mono);font-size:var(--fs-meta);cursor:pointer;outline:none;}
+.rpc-tree-leaf:hover,.rpc-tree-leaf:focus-visible{background:var(--hover);}
+.rpc-tree-check{display:inline-flex;}
+.rpc-tree-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rpc-tree-leaf[aria-selected="true"] > .rpc-tree-name{font-weight:600;}
+.rpc-tree-hint{font-family:var(--sans);color:var(--ink-3);}
+.rpc-tree-note,.rpc-tree-empty{margin:0;padding:6px 6px 6px 24px;font-size:var(--fs-meta);line-height:16px;color:var(--ink-3);}
+.rpc-tree-empty{padding-left:6px;}
+/* C15: several runs in a row. More opens the members under line 2: one row per run, at least 32px, a hairline between
+   rows; the number, the title, then what it builds on and its files. Line 4 names the branches after the source. */
+.rpc-members{list-style:none;margin:8px 0 0;padding:0;}
+.rpc-member{display:grid;grid-template-columns:18px minmax(0,1fr) auto;column-gap:10px;align-items:center;min-height:32px;}
+.rpc-member + .rpc-member{border-top:1px solid var(--line);}
+.rpc-member-n,.rpc-member-facts{font-size:var(--fs-meta);color:var(--ink-3);}
+.rpc-member-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;}
+.rpc-member-facts{white-space:nowrap;}
+.rpc-seq-branches{min-width:0;overflow:hidden;text-overflow:ellipsis;font-family:var(--sans);}
+/* The one line after an answer (C10): the run's dot and word, Declined, Superseded, Scheduled or Not started, the title and
+   one action. A declined or superseded card steps back: no fill, no shadow, the title in the quiet ink. */
+.rpc-line{display:flex;align-items:center;gap:8px;min-height:40px;padding-inline:16px;margin:0;font-size:var(--fs-body);line-height:18px;}
+.rpc-line-word{color:var(--ink-2);white-space:nowrap;flex-shrink:0;}
+.rpc-line-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;}
+.rpc-line .link-btn{flex-shrink:0;}
+.rpc-line > .ic,.rpc-line > .status-dot{flex-shrink:0;}
+.rpc-card:is([data-state="dismissed"],[data-state="superseded"]){background:transparent;box-shadow:none;}
+.rpc-card:is([data-state="dismissed"],[data-state="superseded"]) .rpc-line-title{color:var(--ink-2);font-weight:400;}
+/* The run's anchor (chat/run-line-row.mjs): the one line left where the person asked to start a run, or to track one.
+   Its card steps back to a flat line: the hairline and the 12px corner, no shadow. The name is whole: it wraps and is
+   never cut. After it, how the run ended or what it waits for, in that state's ink; a finished run's dot is a green
+   check, 12px in the dot's own 8px, so the word after it never moves. Stop shows while the pointer or the focus is on the anchor (always where there is no pointer to hover with).
+   A press on the run's name in the agents line lights the anchor for a moment: the strong line and a ring. */
+.rpc-card:has(> .rpc-anchor){box-shadow:none;transition:border-color .2s ease,box-shadow .2s ease;}
+.rpc-card[data-lit]:has(> .rpc-anchor){border-color:var(--ink);box-shadow:0 0 0 3px color-mix(in srgb,var(--ink) 10%,transparent);}
+.rpc-anchor{padding:6px 14px;line-height:20px;}
+.rpc-anchor > .rpc-line-title{overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;}
+.rpc-anchor > .status-dot.is-check{display:inline-grid;place-items:center;width:8px;height:8px;color:var(--green-ink);}
+.rpc-anchor > .status-dot.is-check > svg{width:12px;height:12px;margin:-2px;}
+.rpc-line-end{flex:0 1 auto;min-width:0;max-width:60%;font-size:var(--fs-meta);font-weight:500;color:var(--ink-2);overflow-wrap:anywhere;}
+.rpc-line-end[data-tone="ask"]{color:var(--amber-ink-strong);}
+.rpc-line-end[data-tone="done"]{color:var(--green-ink);}
+.rpc-line-end[data-tone="failed"]{color:var(--red-ink);}
+@media (hover: hover){
+  .rpc-anchor:not(:hover):not(:focus-within) > .rpc-line-stop{position:absolute;opacity:0;pointer-events:none;}
+}
+@media (prefers-reduced-motion: reduce){
+  .rpc-start[data-busy] .rpc-progress{animation:none;transform:scaleX(1);}
+  .rpc-card:has(> .rpc-anchor){transition:none;}
+}

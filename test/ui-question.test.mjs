@@ -83,7 +83,7 @@ test('clarify question renders on the run page with lettered options (empty slot
       assert.ok(needsRow(ctx, RUN_ID), 'the run is in Needs you');
       assert.equal(card.querySelector('.qpanel'), null, 'no question panel on the list row');
       assert.equal(needsRow(ctx, RUN_ID).querySelector('.qpanel'), null, 'nor on its Needs-you copy');
-      assert.equal(rowWord(card), 'Needs you', 'the row names the wait');
+      assert.equal(rowWord(card), '2 questions', 'under the Needs you head the row says what is asked');
     } },
     { name: 'each option carries a letter key (A, B, ...) so it can be referenced by name', run: async () => {
       // The letter rides data-key (the stylesheet draws it as the option's key square);
@@ -192,7 +192,7 @@ test('A2: a hello-seeded pendingQuestion renders the panel when the run page ope
   ctx.showRunning();
   await ctx.settle();
   assert.ok(needsRow(ctx, RUN_ID), 'the seeded question puts the run in Needs you');
-  assert.equal(rowWord(runCard(ctx, RUN_ID)), 'Needs you', 'the row names the seeded question');
+  assert.equal(rowWord(runCard(ctx, RUN_ID)), '2 questions', 'the row names the seeded question');
 });
 
 test('gate question renders issues + two decision buttons; approve posts {decision:"another"}', async () => {
@@ -254,13 +254,13 @@ test('a question-resolved for a STALE id leaves a newer pending question untouch
   ctx.showRunning();
   await ctx.settle();
   assert.ok(needsRow(ctx, RUN_ID), 'the run stays in Needs you');
-  assert.equal(rowWord(runCard(ctx, RUN_ID)), 'Needs you', 'and its row still names the question');
+  assert.equal(rowWord(runCard(ctx, RUN_ID)), '2 questions', 'and its row still names the question');
 });
 
-test('the row names the wait ("Needs you" with the ? symbol, for a clarify and a workflow ask), sits in Needs you, and opens the run page without posting', async () => {
+test('the row says what is asked (with the ? symbol, for a clarify and a workflow ask), sits in Needs you, and opens the run page without posting', async () => {
   // Each row boots its own app (a clarify ask, then a workflow ask).
   await checkRows([
-    { name: 'a pending question puts the run in Needs you reading "Needs you", and its row opens the run page', run: async () => {
+    { name: 'a pending question puts the run in Needs you reading what it asks, and its row opens the run page', run: async () => {
       const ctx = await boot();
       helloRun(ctx, { runId: RUN_ID });
       ctx.dispatch({ type: 'question', runId: RUN_ID, ...clarifyEvent() });
@@ -270,7 +270,7 @@ test('the row names the wait ("Needs you" with the ? symbol, for a clarify and a
       const card = runCard(ctx, RUN_ID);
       assert.ok(card, 'the run is listed in its project group');
       assert.equal(card.dataset.state, 'needs-you', 'a question gives the row the Needs you state (the ? symbol)');
-      assert.equal(rowWord(card), 'Needs you', 'clarify row line');
+      assert.equal(rowWord(card), '2 questions', 'clarify row line');
       assert.equal(card.querySelector('.qpanel'), null, 'the panel is not mounted on the row');
       const needs = needsRow(ctx, RUN_ID);
       assert.ok(needs, 'and listed in Needs you');
@@ -297,7 +297,7 @@ test('the row names the wait ("Needs you" with the ? symbol, for a clarify and a
       await ctx.settle();
       const card = runCard(ctx, RUN_ID);
       assert.ok(needsRow(ctx, RUN_ID), 'the workflow ask puts it in Needs you');
-      assert.equal(rowWord(card), 'Needs you');
+      assert.equal(rowWord(card), 'Review the workflow');
       assert.equal(card.dataset.state, 'needs-you');
     } },
   ]);

@@ -1,5 +1,5 @@
 // test/helpers/chat-panel-boot.mjs — boot the REAL app.js against the REAL index.html under jsdom with
-// the Chat page (worca Chat P1) and reach its run panel (worca Chat P4). One fetch stub serves History
+// the Chat page (worca Chat P1); a run from a chat opens on the Runs page (chat flow C14). One fetch stub serves History
 // (rows + one saved detail), Ask, answers, resume, stop and archive, and records what was posted; `url`
 // deep-links the boot. Same shape as test/helpers/run-page-boot.mjs (the house boot).
 import { afterEach } from 'node:test';
@@ -77,7 +77,7 @@ export async function bootChat({ rows = [], detail = DETAIL, url = 'http://local
   globalThis.document = window.document;
 
   await import(pathToFileURL(appPath).href + `?b=${Date.now()}_${Math.random()}`);
-  await new Promise((r) => setTimeout(r, 0));   // app.js's microtasks (the run panel wiring) have run
+  await new Promise((r) => setTimeout(r, 0));   // app.js's microtasks (the chat wiring) have run
   wsBox.ws.dispatch('open', {});
   const settle = async (n = 4) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
   const dispatch = (msg) => wsBox.ws.dispatch('message', { data: JSON.stringify(msg) });
@@ -91,16 +91,7 @@ export const liveRun = (extra = {}) => ({
   startedAt: '2026-01-01T00:00:00Z', pipelineId: 'p1', ...extra,
 });
 export const hello = (ctx, runs) => ctx.dispatch({ type: 'hello', runs });
-export const panelOf = (ctx) => ctx.window.document.querySelector('[data-chat-panel]');
 export const pageOf = (ctx) => ctx.window.document.querySelector('[data-chat-page]');
-export const screenOf = (ctx) => {
-  const panel = panelOf(ctx);
-  return panel ? panel.querySelector('.crp-host > .rd, .crp-host > .hd') : null;
-};
-export const noticeOf = (ctx) => {
-  const panel = panelOf(ctx);
-  return panel ? panel.querySelector('.crp-msg') : null;
-};
 export const click = (ctx, node) => node.dispatchEvent(new ctx.window.Event('click', { bubbles: true }));
 // Cancelable, so a test can read `defaultPrevented` off the returned event.
 export const esc = (ctx, target) => {
@@ -109,8 +100,3 @@ export const esc = (ctx, target) => {
   return ev;
 };
 export const detailLoads = (ctx) => ctx.calls.filter((c) => c.url.split('?')[0].endsWith(DETAIL_URL)).length;
-export async function openPanel(ctx, tail, n = 6) {
-  ctx.go(`chat/new/run/${tail}`);
-  await ctx.settle(n);
-  return screenOf(ctx);
-}

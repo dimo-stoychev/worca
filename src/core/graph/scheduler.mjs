@@ -23,7 +23,7 @@ import { FLOW_KINDS, KEYED_KINDS, DEFAULT_MAX_CYCLES, AWAIT_PORT } from '../../s
 import { classifyLoops } from '../../shared/graph/loops.mjs';
 import { firedOutputs, resolveOrOutType } from '../../shared/graph/ports.mjs';
 import { blockingIssues, hasBlocking, normalizeSeverity } from '../../shared/graph/verdict.mjs';
-import { roleReviewOf, roleTargetOf } from '../../shared/graph/role-review-step.mjs';
+import { roleReviewOf } from '../../shared/graph/role-review-step.mjs';
 
 /** Execution statuses that need no re-invocation on restore. */
 const TERMINAL = new Set(['done', 'error', 'skipped']);
@@ -104,8 +104,6 @@ function raceAbort(promise, signal) {
  * @param {number} [opts.maxParallel]
  * @param {number} [opts.maxParallelScripts]
  * @param {(line:string, attrs?:object) => void} [opts.log]
- * @param {boolean} [opts.approvalStops] arm `config.approve` node stops (spec D2) — the orchestrator passes
- *   true only for a run that carries `shape` (D12). Off: an `approve` config is inert and the port routes as usual.
  */
 export function createScheduler(opts) {
   const {
@@ -124,7 +122,6 @@ export function createScheduler(opts) {
     onSliceSkip = () => {},
     // Whether a finished decomposition task's work is still in the working tree (its restored row): false runs it again.
     sliceWorkKept = async () => true,
-    approvalStops = false,
     // 4.1: how long a failure or a stop waits for still-running executions to settle before the
     // run resolves (the harness tears the worktree down right after). The spawn's SIGTERM→SIGKILL
     // grace plus a margin; an execution that ignores its signal is abandoned after it.
@@ -167,9 +164,6 @@ export function createScheduler(opts) {
   const execs = new Map();        // executionId -> ledger entry
   const held = new Map();         // wireId -> { wireId, nodeId, executionId, token, issues, askId }
   const outstanding = new Set();  // wireIds with an un-withdrawn ask in flight
-  const approvals = new Map();      // nodeId -> { nodeId, executionId, port, token, askId, round, reviseTo }
-  const approvalAsked = new Set();  // nodeIds with an un-withdrawn approval ask in flight
-  const approvalRounds = new Map(); // nodeId -> approval stops raised so far (monotonic; rides the snapshot)
   const running = new Map();      // nodeId -> executionId
   const completions = [];
   const warnings = [];
@@ -660,7 +654,6 @@ export function createScheduler(opts) {
       ...(node.kind === 'end' ? { result: boundResult(entry) } : null),
       ...(res?.verdict ? { verdict: { hasBlocking: hasBlocking(res.verdict), ...(res.verdict.missing ? { missing: true } : {}) } } : null),
     });
-    if (res?.reviseApproval && rewindToApproval(node, res.reviseApproval, entry.executionId)) { snap(); wake(); return; }
     publish(node, entry, res);
     snap();
   }
@@ -752,17 +745,8 @@ export function createScheduler(opts) {
    * bind. During the End drain nothing is routed at all: the token is recorded
    * (latched + evented) and accounting/gates are skipped.
    */
-  const approveOf = (node) => {
-    if (!approvalStops) return null;
-    const a = node?.config?.approve;
-    return a && a.kind === 'plan' && typeof a.port === 'string' ? a : null;
-  };
-
-  function route(node, port, token, verdict, executionId, { approved = false } = {}) {
+  function route(node, port, token, verdict, executionId) {
     if (ended) return;
-    // The node approval stop: the approved port's token goes NOWHERE until the ask is answered — before any
-    // wire (and before loop accounting), so no downstream node can start (spec D2).
-    if (!approved && approveOf(node)?.port === port.id) { holdForApproval(node, port, token, executionId); return; }
     const outs = outWires.get(`${node.id}.${port.id}`) || [];
     // An output that fires with no wire is a DEAD END: its token has nowhere to go.
     // Legal (a conditional branch may be deliberately unwired — wf_no-clarify's
@@ -813,7 +797,7 @@ export function createScheduler(opts) {
       holdNo: entry.holdNo,
     })).then(
       (answer) => resolveGate(entry.wireId, answer),
-      // Never a silent continue (2.1): a failed gate ask fails the run, as a failed approval ask does.
+      // Never a silent continue (2.1): a failed gate ask fails the run.
       (err) => failGate(entry, err instanceof Error ? err : new Error(String(err))),
     );
   }
@@ -933,148 +917,10 @@ export function createScheduler(opts) {
     }
   }
 
-  // --- node approval stops -------------------------------------------------
-
-  function reviseTargetOf(node) {
-    for (const inp of portsOfNode(node).inputs || []) {
-      if (inp.id === AWAIT_ID || isLoopPort(node.id, inp)) continue;
-      const w = wireById.get(wiredIn.get(node.id)?.get(inp.id));
-      let src = w ? nodeById.get(w.from.node) : null;
-      // Spec §3: role reviews sit between the Planner and Refine; "Ask for changes" still goes to the Planner.
-      if (src && isRoleReview(src)) {
-        const up = wireById.get(wiredIn.get(src.id)?.get(roleTargetOf(roleReviewOf(src.config)).reviewedPort));
-        src = up ? nodeById.get(up.from.node) : null;
-      }
-      if (!src || src.kind !== 'agent') continue;
-      const rev = (portsOfNode(src).inputs || []).find((p) => p.id === 'revise' && p.type === 'md');
-      if (rev) return { node: src.id, port: rev.id };
-    }
-    return null;
-  }
-
-  /** Drop a node's latched loop-input tokens and refill each loop wire's budget (R16; shared by both rewinds). */
-  function resetLoops(id) {
-    const n = nodeById.get(id);
-    for (const inp of (n && portsOfNode(n).inputs) || []) {
-      if (!isLoopPort(id, inp)) continue;
-      tokens.delete(`${id}.${inp.id}`);
-      const wireId = wiredIn.get(id)?.get(inp.id);
-      const st = wireId ? wireState.get(wireId) : null;
-      if (st) { st.deliveries = 0; st.allowance = initialAllowance(wireId); }
-    }
-  }
-
-  /** A new shaping round at an approval node: reset its loops (and its role node's), queue the feedback on the Planner. */
-  function reopenApproval(nodeId, reviseTo, path, sourceExecutionId) {
-    resetLoops(nodeId);
-    for (const wireId of wiredIn.get(nodeId)?.values() || []) {
-      const src = nodeById.get(wireById.get(wireId)?.from.node);
-      if (src && isRoleReview(src)) resetLoops(src.id);
-    }
-    tokens.set(`${reviseTo.node}.${reviseTo.port}`, makeToken({ type: 'md', path, sourceExecutionId }));
-  }
-
-  /** #990 s5: the approval node feeding `node` (its plan's source), if any. */
-  function approvalUpstreamOf(node) {
-    for (const inp of portsOfNode(node).inputs || []) {
-      if (inp.id === AWAIT_ID || isLoopPort(node.id, inp)) continue;
-      const w = wireById.get(wiredIn.get(node.id)?.get(inp.id));
-      const src = w ? nodeById.get(w.from.node) : null;
-      if (src && approveOf(src)) return src;
-    }
-    return null;
-  }
-
-  /** #990 s5: an accepted plan concern. Nothing is published; the node's own loops reset (no stale `fix`).
-   *  Known gap: loop budgets into a node upstream of `node` (wf_shape_ux's `n_or`) are not refilled. A concern is only
-   *  offered outside fix mode, before any review delivery of its round, so those budgets are still full. */
-  function rewindToApproval(node, req, executionId) {
-    const approver = approvalStops ? approvalUpstreamOf(node) : null;
-    const reviseTo = approver ? reviseTargetOf(approver) : null;
-    if (!reviseTo || typeof req?.path !== 'string') {
-      log(`${node.id}: reviseApproval has no approval stop upstream, published as usual`);
-      return false;
-    }
-    resetLoops(node.id);
-    reopenApproval(approver.id, reviseTo, req.path, executionId);
-    return true;
-  }
-
-  function holdForApproval(node, port, token, executionId) {
-    if (approvals.has(node.id)) {                 // one open stop per node
-      log(`${node.id}: a newer ${port.id} arrived while its approval is open, kept the first`);
-      return;
-    }
-    const round = (approvalRounds.get(node.id) || 0) + 1;
-    approvalRounds.set(node.id, round);
-    const entry = {
-      nodeId: node.id, executionId, port: port.id, token, askId: `plan-${node.id}-${round}`, round,
-      reviseTo: reviseTargetOf(node),
-    };
-    approvals.set(node.id, entry);
-    // No snap(): completeExecution and resolveGate snapshot synchronously right after route() returns.
-    askApproval(entry);
-  }
-
-  function askApproval(entry) {
-    approvalAsked.add(entry.nodeId);
-    Promise.resolve(onAsk({
-      id: entry.askId,
-      kind: 'plan',
-      nodeId: entry.nodeId,
-      executionId: entry.executionId,
-      plan: { port: entry.port, file: entry.token.path ?? null, round: entry.round, revisable: Boolean(entry.reviseTo) },
-    })).then(
-      (answer) => resolveApproval(entry.nodeId, answer),
-      // Never a silent approve: a failed ask fails the run (mirrors failExecution); wake() since outside run loop.
-      (err) => {
-        if (settled) return;
-        failure = err instanceof Error ? err : new Error(String(err));
-        log(`${entry.nodeId}: approval ask ${entry.askId} failed: ${failure.message}`);
-        controller.abort();
-        wake();
-      },
-    );
-  }
-
-  /** answer: 'approve' | {decision:'approve'} | {decision:'revise', path} | {decision:'withdrawn'} (End) |
-   *  anything else ends the run. */
-  function resolveApproval(nodeId, answer) {
-    if (settled) return;                           // the run already resolved: the resume re-asks this hold
-    if (!approvalAsked.has(nodeId)) return;        // withdrawn by End — a no-op
-    approvalAsked.delete(nodeId);
-    const entry = approvals.get(nodeId);
-    approvals.delete(nodeId);
-    if (!entry) return;
-    const decision = answer === 'approve' ? 'approve' : answer?.decision;
-    if (decision === 'approve') {
-      const node = nodeById.get(nodeId);
-      const port = node && (portsOfNode(node).outputs || []).find((o) => o.id === entry.port);
-      if (port) route(node, port, entry.token, null, entry.executionId, { approved: true });
-    } else if (decision === 'revise' && entry.reviseTo && typeof answer.path === 'string') {
-      // Drop this node's latched loop-input tokens (Refine's own round-1 `revise` rewrite) so the re-run does not
-      // see a stale rewrite beside the Planner's new plan (R16). Latched tokens stay bound on every later execution.
-      // The person's revise starts a new shaping round: each loop into this node gets its full budget back. `holds`
-      // stays, so later gate ask ids remain unique.
-      // A role node feeding this one (spec §3) gets the same reset: the revise opens a new pass of role reviews.
-      // Re-queue the producer with the feedback on its loop input; it re-fires (any-fresh), its new plan re-fires
-      // this node via the non-loop wire and the stop is raised again as round N+1.
-      reopenApproval(nodeId, entry.reviseTo, answer.path, entry.executionId);
-    } else {
-      log(`${nodeId}: approval ${entry.askId} ended the run (${decision ?? 'no answer'})`);
-      abortRequested = true;
-      controller.abort();
-    }
-    snap();
-    wake();
-  }
-
   /** End reached: stop awaiting every outstanding ask and drop the held state. */
   function withdrawGates() {
     held.clear();
     outstanding.clear();
-    approvals.clear();
-    approvalAsked.clear();
     syncGate();
   }
 
@@ -1114,8 +960,6 @@ export function createScheduler(opts) {
       execs: [...execs.values()].map((e) => ({ ...e })),
       gates,
       asks,
-      ...(approvals.size ? { approvals: [...approvals.values()].map((a) => ({ ...a })) } : {}),
-      ...(approvalRounds.size ? { approvalRounds: Object.fromEntries(approvalRounds) } : {}),
       gate: gates[0] || null,
       ask: asks[0] || null,
     };
@@ -1139,8 +983,7 @@ export function createScheduler(opts) {
     // carries only the singular `gate`; read it as a one-element list.
     const gates = Array.isArray(s.gates) ? s.gates : (s.gate ? [s.gate] : []);
     if (!ended) for (const g of gates) held.set(g.wireId, { ...g });
-    for (const [id, n] of Object.entries(s.approvalRounds || {})) approvalRounds.set(id, n);
-    if (!ended) for (const a of s.approvals || []) approvals.set(a.nodeId, { ...a });
+    // A point written before approval stops were removed may still carry `approvals` / `approvalRounds`: ignored.
   }
 
   /**
@@ -1177,10 +1020,6 @@ export function createScheduler(opts) {
       if (outstanding.has(entry.wireId)) continue;
       outstanding.add(entry.wireId);
       askGate(entry);
-    }
-    for (const entry of [...approvals.values()]) {
-      if (approvalAsked.has(entry.nodeId)) continue;
-      askApproval(entry);
     }
     syncGate();
   }
@@ -1359,7 +1198,7 @@ export function createScheduler(opts) {
       if (running.size === 0) {
         if (ended) return finish('done');
         if (pauseRequested) return finish('paused');
-        if (held.size === 0 && outstanding.size === 0 && approvals.size === 0) return finish('done');   // quiescence
+        if (held.size === 0 && outstanding.size === 0) return finish('done');   // quiescence
       }
       await waitForChange();
     }

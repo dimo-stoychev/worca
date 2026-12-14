@@ -91,3 +91,39 @@ test('API: run-group suggest-name answers 404 while smartRunNaming is off; on (m
     for (const [k, v] of [['WORCA_MOCK', prev.mock], ['WORCA_FLAGS', prev.flags]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
 });
+
+// Run sequences (plan 04, 04-1a): a member's ticket is changed only from its sequence (Δ3), and Add to group never
+// reaches a sequence (Δ8).
+async function sequenceOfTwo() {
+  const { createRunSequence, newSequenceId } = await import('../src/core/run-sequences.mjs');
+  return createRunSequence({ id: newSequenceId(), title: 'Team accounts', projectKey: 'k', projectDir: PROJECT, sourceBranch: 'main', pr: {},
+    members: ['Roles', 'Invites'].map((title) => ({ title, request: { projectDir: PROJECT, title, prompt: title }, dependsOn: [] })) });
+}
+
+test("API: Stop on a run sequence's group leaves its members' tickets to the sequence and names each as skipped (Δ3)", async () => {
+  const { getTicket } = await import('../src/core/scheduler.mjs');
+  const { SEQUENCE_TICKET_REFUSAL } = await import('../src/core/run-sequences.mjs');
+  const s = await sequenceOfTwo();
+  const r = await post('/api/runs/bulk', { action: 'stop', groups: [{ id: s.id, kind: 'sequence' }] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.cancelled, []);
+  assert.deepEqual(r.body.skipped.map((x) => x.reason), [SEQUENCE_TICKET_REFUSAL, SEQUENCE_TICKET_REFUSAL]);
+  for (const m of s.members) assert.equal(getTicket(m.ticketId).status, 'scheduled');
+  // A member's ticket named on its own is refused the same way when the bulk route reaches it.
+  const d = await post('/api/runs/bulk', { action: 'delete', groups: [{ id: s.id, kind: 'sequence' }] });
+  assert.equal(d.status, 200);
+  assert.deepEqual(d.body.cancelled, []);
+  for (const m of s.members) assert.equal(getTicket(m.ticketId).status, 'scheduled');
+});
+
+test('API: Add to group answers 409 for a run sequence and writes nothing (Δ8)', async () => {
+  const s = await sequenceOfTwo();
+  const a = (await seedPipeline(PROJECT, { status: 'done', title: 'A' })).id;
+  const r = await post(`/api/run-groups/${s.id}/members`, { pipelineIds: [a] });
+  assert.equal(r.status, 409);
+  assert.equal(r.body.code, 'SEQUENCE');
+  assert.equal(getDb().prepare('SELECT COUNT(*) AS n FROM run_group_members WHERE pipeline_id = ?').get(a).n, 0);
+  const g = (await get('/api/run-groups')).body.groups.find((x) => x.id === s.id);
+  assert.equal(g.kind, 'sequence');
+  assert.deepEqual(g.members.map((m) => m.title), ['Roles', 'Invites']);
+});

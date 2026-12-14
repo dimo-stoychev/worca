@@ -11,10 +11,19 @@
 // (no `error` event precedes it). done{status:'error'} posts nothing — the richer
 // `error` event already did (the orchestrator emits both for one failure).
 // detach() removes the named listeners and latches; the follower self-detaches
-// on error/done. Core module: no Express, no orchestrator import — driven by a
+// on error/done.
+// onEvent (plan 06, C2) is a third sink with its own guard: { kind: 'asked',
+// question } once per question id (before the notice cap, so a fourth question
+// still reaches it), and { kind: 'ended', status: 'done'|'failed'|'stopped', by,
+// message? } when the run ends. done{paused} and done{error} send none. Core module: no Express, no orchestrator import — driven by a
 // bare EventEmitter in tests.
 import { fmtMs, fmtRunCost } from '../chat/renderers.mjs';
 import { runHeadlineMs } from '../../shared/run-elapsed.mjs';
+import { stopperOf } from '../../shared/run-card.mjs';
+
+// Who stopped a run lives with the run's card (src/shared/run-card.mjs, which the browser reads too); its older
+// importers (ui/routes/chat/run-events.mjs, the tests) still take it from here.
+export { stopperOf } from '../../shared/run-card.mjs';
 
 const MAX_QUESTION_NOTICES = 3;
 
@@ -25,12 +34,14 @@ const MAX_QUESTION_NOTICES = 3;
 const TERMINAL_STATUS = new Set(['done', 'stopped', 'error', 'paused']);
 
 export function attachRunFollower(orch, {
-  threadId, runId, cardId = null, post = () => {}, updateStatus = () => {}, onDetached = null,
+  threadId, runId, cardId = null, post = () => {}, updateStatus = () => {}, onDetached = null, onEvent = null,
 } = {}) {
   let detached = false;
   let seenPipelineId = false;
   let title = '';
   const seenQuestions = new Set();
+  const seenAsked = new Set();   // the sink's own dedupe: no cap, unlike the notices
+  const emitEvent = (ev) => { try { onEvent?.(ev); } catch { /* the sink never breaks the run or the notices */ } };
 
   const guard = (fn) => (payload) => {
     if (detached) return;
@@ -82,6 +93,7 @@ export function attachRunFollower(orch, {
     }),
     question: guard((p) => {
       const qid = String(p.id ?? 'q');
+      if (!seenAsked.has(qid)) { seenAsked.add(qid); emitEvent({ kind: 'asked', question: p }); }
       if (seenQuestions.has(qid) || seenQuestions.size >= MAX_QUESTION_NOTICES) return;
       seenQuestions.add(qid);
       post({
@@ -94,6 +106,7 @@ export function attachRunFollower(orch, {
       const message = typeof p.message === 'string' && p.message ? p.message : 'unknown error';
       updateStatus({ status: 'error', cardFailed: message });
       post({ kind: 'failed', text: `Run failed: ${message}`, href: `#running/${runId}` });
+      emitEvent({ kind: 'ended', status: 'failed', by: 'worca', message });
       detach();
     }),
     done: guard((p) => {
@@ -112,6 +125,8 @@ export function attachRunFollower(orch, {
       } else if (status !== 'error') {
         post({ kind: 'done', text: finishLine(status), href: `#running/${runId}` });
       }
+      if (status === 'done') emitEvent({ kind: 'ended', status: 'done', by: 'worca' });
+      else if (status === 'stopped') emitEvent({ kind: 'ended', status: 'stopped', by: stopperOf(snapshot().lastAction?.by) });
       detach();
     }),
   };

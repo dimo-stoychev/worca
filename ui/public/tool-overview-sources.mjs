@@ -112,7 +112,7 @@ function statusText(snap, r) {
   return !snap && r.status === 'running' && r.phase && r.phase !== r.status ? `${pill.text} · ${r.phase}` : pill.text;
 }
 /**
- * A chat's run row opens its run as the chat's Run tab: `deps.openRun`, the run cards' opener, with the ids and the
+ * A chat's run row opens its run on the Runs page (C14): `deps.openRun`, the run cards' opener, with the ids and the
  * project or workspace key (the live run's, else the saved History address's), so a saved run opens before History
  * lists it. Without that dep the row goes to the run's page (`route`).
  */

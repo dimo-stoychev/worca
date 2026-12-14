@@ -1,8 +1,7 @@
 // src/shared/graph/role-review-step.mjs — the engine's role-review step: a node whose config.roleReview declares roles
 // fans out one independent reviewer slice per running role, merges their findings and hands them to its sink. Any
 // workflow may declare it; Shaper declares its perspectives as roles. Pure and browser-safe.
-import { PERSPECTIVE_ROLE_CHECKLIST } from '../shape/role-review.mjs';
-import { REQUIREMENTS_ROLE_CHECKLIST } from '../shape/requirements.mjs';
+import { PERSPECTIVE_ROLE_CHECKLIST, REQUIREMENTS_ROLE_CHECKLIST } from '../review/role-review.mjs';
 import { REQUIREMENTS_COVERAGE_CHECKLIST, COVERAGE_ROLE } from '../review/requirements-coverage.mjs';
 import { dispositionsBlock } from '../review/findings.mjs';
 import { MODEL_ENGINE_NAMES } from '../engine-switch.mjs';

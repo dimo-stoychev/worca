@@ -313,8 +313,8 @@ test('save, read and mark print neither the password nor the hash', async (t) =>
   assert.ok(!seen.includes(ntHash(PW).toString('hex')));
 });
 
-// ── secretVault on: the NT hash is a vault reference (owner login.ntHash), resolved on read ──────────────────────
-test('flag on: the saved login holds a vault reference; read, mark, re-save and clear keep one entry at most', async (t) => {
+// ── vault on: the NT hash is a vault reference (owner login.ntHash), resolved on read ──────────────────────
+test('vault on: the saved login holds a vault reference; read, mark, re-save and clear keep one entry at most', async (t) => {
   const { fakeVault } = await import('./helpers/vault-on.mjs');
   const { isVaultRef, VAULT_MESSAGES } = await import('../src/core/secrets/refs.mjs');
   const { clearSettingsVaultReader } = await import('../src/core/secrets/settings-resolver.mjs');
@@ -348,7 +348,7 @@ test('flag on: the saved login holds a vault reference; read, mark, re-save and 
   });
 });
 
-test('flag on: a save and a clear release the entry of a login file that fails the owner-only check', { skip: process.platform === 'win32' }, async (t) => {
+test('vault on: a save and a clear release the entry of a login file that fails the owner-only check', { skip: process.platform === 'win32' }, async (t) => {
   const { chmodSync } = await import('node:fs');
   const { fakeVault } = await import('./helpers/vault-on.mjs');
   const home = tempHome(t);

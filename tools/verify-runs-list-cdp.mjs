@@ -51,7 +51,6 @@ const { server, runs } = await import(new URL('../ui/server.mjs', import.meta.ur
 const { getDb } = await import(new URL('../src/core/db.mjs', import.meta.url).href);
 const { projectKey } = await import(new URL('../src/core/store.mjs', import.meta.url).href);
 const { writeStoreMeta } = await import(new URL('../src/core/artifacts.mjs', import.meta.url).href);
-const { createSliceFeature } = await import(new URL('../src/core/shape/features.mjs', import.meta.url).href);
 const { createTicket } = await import(new URL('../src/core/scheduler.mjs', import.meta.url).href);
 const { createRunGroup, addToGroup } = await import(new URL('../src/core/run-groups.mjs', import.meta.url).href);
 srv = server;
@@ -60,8 +59,7 @@ const base = `http://127.0.0.1:${srv.address().port}`;
 { const r = await fetch(`${base}/api/settings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uiLevel: 'expert' }) });
   if (!r.ok) throw new Error(`could not pin the interface mode: HTTP ${r.status}`); }
 
-// ---- the runs: a 3-slice feature (slice 1 parked at its plan, 2 and 3 waiting), a paused run, a done run with a merged PR,
-// a scheduled ticket and a user group of 2.
+// ---- the runs: two paused runs, a done run with a merged PR, a scheduled ticket and a user group of 2.
 const key = projectKey(proj);
 writeStoreMeta(key, 'project', { key, name: 'Proof', path: proj });
 const now = new Date().toISOString();
@@ -69,10 +67,7 @@ const pipeline = (id, status, title, extra = {}) => getDb().prepare(`INSERT INTO
   cycle, started_at, updated_at, total_cost_usd, total_active_ms, branch, resume_point) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
   .run(id, key, 'project', title, status, status, 0, now, now, extra.cost || 0, 0, JSON.stringify({ source: 'main', feature: `feat/${id}` }),
     extra.pauseReason ? JSON.stringify({ pauseReason: extra.pauseReason }) : null);
-const sl = (n, title) => ({ id: `s${n}`, title, goal: `Goal ${n}`, inScope: [], outOfScope: [], acceptance: [`ok ${n}`], dependsOn: [], estimate: 'M' });
-pipeline('rl000001', 'paused', 'Run tags and cost allocation · 1/3: Store tags', { pauseReason: 'usage_limit', cost: 1.5 });
-createSliceFeature({ pipelineId: 'rl000001', projectDir: proj, title: 'Run tags and cost allocation',
-  outline: { why: 'proof', slices: ['Store tags', 'Run tags', 'Cost report'].map((t, i) => sl(i + 1, t)) }, perspectives: ['product'], workflowId: 'wf_shape' });
+pipeline('rl000001', 'paused', 'Run tags and cost allocation', { pauseReason: 'usage_limit', cost: 1.5 });
 pipeline('rl000002', 'paused', 'A paused run with a long title that has to be cut at the right column', { pauseReason: 'cost_pipeline' });
 pipeline('rl000003', 'done', 'Merged work', { cost: 2.25 });
 getDb().prepare("UPDATE pipelines SET pr_url = 'https://github.com/o/r/pull/3', pr_number = 3, pr_state = 'MERGED' WHERE id = 'rl000003'").run();

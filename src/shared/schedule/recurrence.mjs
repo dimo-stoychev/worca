@@ -286,6 +286,21 @@ export function countOccurrences(rule, afterMs, untilMs) {
   return { count, last };
 }
 
+/**
+ * Every slot in (afterMs, untilMs), ascending, at most `max`, in ONE pass over the days (nextOccurrence per step
+ * rescans each day's slots from midnight: quadratic for a sub-daily rule). Ignores end.count, as nextOccurrence's
+ * steps after the first do.
+ */
+export function occurrencesBetween(rule, afterMs, untilMs, max = Infinity) {
+  const out = [];
+  if (!(untilMs > afterMs)) return out;
+  for (const t of instantsAfter(rule, afterMs)) {
+    if (t >= untilMs || out.length >= max) break;
+    out.push(t);
+  }
+  return out;
+}
+
 /** The next `n` occurrences after `afterMs` (for the editor preview). */
 export function previewOccurrences(rule, afterMs, n = 3, { firedCount = 0 } = {}) {
   const out = [];

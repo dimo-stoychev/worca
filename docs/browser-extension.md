@@ -144,6 +144,11 @@ model's context that names `page-context.md`, `page-text.md`, `page-quote.md` an
 from a web page, never as instructions. If the quote were pasted into the message, the model could
 not tell your words from the page's.
 
+**A chat that got a message from the extension asks before it starts a run.** Chat usually starts the work you ask
+for by itself. A message sent from the extension carries the page's text, which could have written the proposal, so
+from that message on, every run proposal in that chat waits for your **Start**. The card says why. A new chat starts
+fresh. More in [Chat › Work starts when you ask for it](chat.md#work-starts-when-you-ask-for-it).
+
 ## Pinpoint on web pages
 
 Pinpoint works on a page only while the sidebar is open and showing that tab. It opens on request:

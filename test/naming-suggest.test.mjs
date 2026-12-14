@@ -71,6 +71,17 @@ test('suggestGroupName: one call on the picked model; a usable name, else a fall
   assert.equal(parseGroupName('{"name":"Release prep."}'), 'Release prep');
 });
 
+test('a suggested title and a group name keep at most five words; the model is asked for 2-5', async () => {
+  let seen = null;
+  const run = async (o) => { seen = o; return { text: JSON.stringify({ title: 'Fix the Safari SSO redirect loop on login', type: 'fix', slug: 'safari-sso-redirect-loop' }) }; };
+  const r = await suggestNames(base, deps(run));
+  assert.equal(r.title, 'Fix the Safari SSO redirect');
+  assert.equal(r.branch, 'fix/safari-sso-redirect-loop', 'the slug is the model\'s own, not the cut title');
+  assert.match(seen.systemPrompt, /"title": 2-5 words/);
+  assert.equal(parseGroupName('{"name":"Login and SSO and billing and exports"}'), 'Login and SSO and billing');
+  assert.equal(parseGroupName('{"name":"Login, SSO, billing, exports and the rest"}'), 'Login, SSO, billing, exports');
+});
+
 test('groupNamePrompt for runs: "Runs:" and each run\'s prompt as "Prompt"', () => {
   const p = groupNamePrompt([{ title: 'Fix', firstMessage: 'Do x' }], { of: 'runs' });
   assert.ok(p.startsWith('Runs:'));

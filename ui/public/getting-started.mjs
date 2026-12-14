@@ -7,7 +7,6 @@
 // (GET /api/onboarding, src/core/onboarding.mjs), this module only paints it.
 import { icon } from './icons.mjs';
 import { guardModal } from './modal-guard.mjs';
-import { WORCA_LEVEL_COUNT } from '../../src/shared/worca-levels.mjs';
 
 /** Shelf order = the arc: prerequisite → first object → see the loop → talk to
  *  it → know the workflows → real work → scale. Labels are outcomes, never settings. */
@@ -18,20 +17,13 @@ export const GETTING_STARTED_STEPS = Object.freeze([
   { id: 'ask',         label: 'Ask about a run in Chat',         vig: 'ask' },
   { id: 'realRun',     label: 'Run a real pipeline',             vig: 'realRun' },
   { id: 'workflows',   label: 'Explore the built-in workflows',  vig: 'workflow' },
-  { id: 'workspace',   label: 'Group projects into a workspace', vig: 'workspace',   level: 'advanced', helps: 'hooked' },
-  { id: 'teamMetrics', label: 'Turn on team metrics',            vig: 'teamMetrics', level: 'expert',   helps: 'hooked' },
-  { id: 'teamPolicy',  label: 'Set a team policy',               vig: 'teamPolicy',  level: 'expert',   helps: 'hooked' },
+  { id: 'workspace',   label: 'Group projects into a workspace', vig: 'workspace',   level: 'advanced', later: true },
+  { id: 'teamMetrics', label: 'Turn on team metrics',            vig: 'teamMetrics', level: 'expert', later: true },
+  { id: 'teamPolicy',  label: 'Set a team policy',               vig: 'teamPolicy',  level: 'expert', later: true },
 ]);
 
 /** The step that opens the setup assistant. Not one of the nine: it never counts and is shown only while setup is unfinished. */
 const SETUP_STEP = Object.freeze({ id: 'setup', label: 'Finish setup', vig: 'project' });
-const TEAM_STEP_IDS = new Set(['teamMetrics', 'teamPolicy']);
-const RUNNER_LEVEL = 2;
-const RUNNER_REAL_RUNS = 3;
-const RUNNER_STEP_COUNT = 6;
-const TOWARD_RUNNER = GETTING_STARTED_STEPS.slice(0, RUNNER_STEP_COUNT);
-const HELPS_LABEL = { hooked: 'Helps Hooked' };
-
 // `level` (docs/ui-levels.md) is the interface mode a step's controls live in; absent = simple.
 // Every tile shows at every mode — the count stays "n of 9" — but a step above the current mode
 // wears its level, and its guide asks to switch the mode before it starts.
@@ -47,38 +39,15 @@ const DONE_HOLD = 0.1;
 export const doneCount = (status) => GETTING_STARTED_STEPS.filter((s) => !!status?.steps?.[s.id]).length;
 export const allStepsDone = (status) => doneCount(status) === GETTING_STARTED_STEPS.length;
 
-/** Whether the team steps (metrics, policy) are listed (D-18). Before Runner only Expert mode lists them; from Runner on
- *  every mode lists them for a person on a team and none for a solo one. An unknown level view takes the pre-Runner rule. */
-export function teamStepsVisible({ levelIndex, mode, onTeam } = {}) {
-  if (!Number.isInteger(levelIndex) || levelIndex < RUNNER_LEVEL) return mode === 'expert';
-  return !!onTeam;
+/** The "Later" steps (7 to 9): workspace, team metrics, team policy. Always all three, done or not. */
+export function laterSteps(_status) {
+  return GETTING_STARTED_STEPS.filter((s) => s.later);
 }
 
-/** The "Later" steps (7 to 9) this person should see, done or not. */
-export function laterSteps(status, { levelIndex, mode } = {}) {
-  const steps = status?.steps || {};
-  const onTeam = !!(steps.teamMetrics || steps.teamPolicy);
-  const teamShown = teamStepsVisible({ levelIndex, mode, onTeam });
-  return GETTING_STARTED_STEPS.filter((s) => s.helps && (!TEAM_STEP_IDS.has(s.id) || teamShown));
-}
-
-/** The held level; 0 for a served view with no level yet, null while no view is known. */
-const levelIndexOf = (view) => (Number.isInteger(view?.level?.index) ? view.level.index : (view && view.level === null ? 0 : null));
-
-/** Progress toward Runner: steps 1 to 6, plus one for three real runs. */
-export function runnerProgress(status, worcaLevel) {
-  const stepsDone = TOWARD_RUNNER.filter((s) => !!status?.steps?.[s.id]).length;
-  const realRuns = Number(worcaLevel?.runner?.realRuns) || 0;
-  return { done: stepsDone + (realRuns >= RUNNER_REAL_RUNS ? 1 : 0), of: RUNNER_STEP_COUNT + 1 };
-}
-
-/** The sidebar pill's wording: "Finish setup" until setup is done, then the Runner count; null once Runner (or unknown). */
-export function gsPillText(status, worcaLevel) {
-  if (status && !status.setupFinished) return 'Finish setup';
-  const index = levelIndexOf(worcaLevel);
-  if (index === null || index >= RUNNER_LEVEL) return null;
-  const { done, of } = runnerProgress(status, worcaLevel);
-  return `Runner · ${done} of ${of}`;
+/** The sidebar pill's wording: "Finish setup" while any step is open; null once all are done or with no usable status. */
+export function gsPillText(status) {
+  if (!status?.steps || typeof status.steps !== 'object') return null;
+  return allStepsDone(status) ? null : 'Finish setup';
 }
 
 /* ---------------------------------------------------------------- artwork */
@@ -199,55 +168,17 @@ export function vignette(doc, id, { animate = true, delay = 0 } = {}) {
 
 const isText = (v) => typeof v === 'string' && v !== '';
 
-/** The art and the sentence for the level line. At Curious the line looks ahead to the next level (its art, its name);
- *  from Runner up it says where the person stands. Null when the view cannot supply what its copy needs. */
-function levelLineParts(view) {
-  const level = view?.level;
-  if (!level || !isText(level.name) || !Number.isInteger(level.index)) return null;
-  if (level.index === 1) {
-    const next = view.nextLevel;
-    if (!next || !isText(next.name)) return null;
-    const entry = (view.ladder || []).find((l) => l.index === next.index);
-    return { avatar: next.avatar || entry?.avatar, text: `Finishing these moves you toward ${next.name}, your next level. ` };
-  }
-  return { avatar: level.avatar, text: `You are ${level.name}, level ${level.index} of ${WORCA_LEVEL_COUNT}. ` };
-}
-
-/** The one line that ties the checklist to the person's Worca level (docs/worca-levels.md). Null without a usable view. */
-function levelLine(doc, view) {
-  const parts = levelLineParts(view);
-  if (!parts) return null;
-  const line = doc.createElement('p');
-  line.className = 'gs-level-line';
-  if (isText(parts.avatar)) {
-    const img = doc.createElement('img');
-    img.className = 'gs-level-avatar';
-    img.setAttribute('src', parts.avatar);
-    img.alt = '';
-    img.setAttribute('width', '16');
-    img.setAttribute('height', '16');
-    line.append(img, ' ');
-  }
-  line.append(parts.text);
-  const link = doc.createElement('a');
-  link.className = 'gs-level-link';
-  link.href = '#profile/level';
-  link.textContent = 'See levels';
-  line.appendChild(link);
-  return line;
-}
-
 /**
  * Paint the shelf into `host` (emptied first). Nothing is painted when the
  * status is unusable or the user hid the checklist. Rows stay clickable after
  * they are done, so any guide can be replayed.
  * @param {Element} host
  * @param {{steps?:Record<string,boolean>, hidden?:boolean}|null} status
- * @param {{onStep?:(id:string)=>void, onHide?:()=>void, animate?:boolean, hideLabel?:string, level?:string, worcaLevel?:object|null}} [handlers]
- *   `level`: the current interface mode. `worcaLevel`: the served WorcaLevelView; when usable, one line under the
- *   header says where the person stands (or, at Curious, points at Runner). The steps and counts do not change.
+ * @param {{onStep?:(id:string)=>void, onHide?:()=>void, animate?:boolean, hideLabel?:string, level?:string}} [handlers]
+ *   `level`: the current interface mode. The layout is always the setup tile (while setup is open), "First steps"
+ *   (steps 1 to 6) and "Later" (steps 7 to 9).
  */
-export function renderGettingStarted(host, status, { onStep, onHide, animate = true, hideLabel = 'Hide', level = 'expert', worcaLevel = null } = {}) {
+export function renderGettingStarted(host, status, { onStep, onHide, animate = true, hideLabel = 'Hide', level = 'expert' } = {}) {
   if (!host) return;
   const doc = host.ownerDocument;
   host.replaceChildren();
@@ -277,31 +208,20 @@ export function renderGettingStarted(host, status, { onStep, onHide, animate = t
   hide.addEventListener('click', () => onHide && onHide());
   head.append(h2, progress, hide);
   card.appendChild(head);
-  const worcaLine = levelLine(doc, worcaLevel);
-  if (worcaLine) card.appendChild(worcaLine);
 
-  const levelIndex = levelIndexOf(worcaLevel);
   // Tiles arrive one at a time IN ORDER, so a new user reads one idea at a
   // time instead of nine at once. A finished tile takes its turn but arrives
   // already drawn and still, so it holds the sequence only briefly.
   const seq = { at: 0 };
   const tile = (s, isDone) => stepTile(doc, s, { isDone, animate, level, onStep, seq });
-  const later = laterSteps(status, { levelIndex, mode: level });
+  const later = laterSteps(status);
 
   const tiles = doc.createElement('div');
   tiles.className = 'gs-tiles';
   if (!status.setupFinished) tiles.appendChild(tile(SETUP_STEP, false)).classList.add('gs-setup-tile');
-  if (levelIndex !== null && levelIndex >= RUNNER_LEVEL) {
-    card.appendChild(tiles);
-    card.appendChild(foldedShelf(doc, status, later, { onStep }));
-  } else {
-    card.appendChild(tiles);
-    card.appendChild(section(doc, 'Toward Runner', [
-      ...TOWARD_RUNNER.map((s) => tile(s, !!status.steps[s.id])),
-      realRunsCounter(doc, worcaLevel),
-    ]));
-    if (later.length) card.appendChild(section(doc, 'Later', later.map((s) => tile(s, !!status.steps[s.id]))));
-  }
+  card.appendChild(tiles);
+  card.appendChild(section(doc, 'First steps', GETTING_STARTED_STEPS.filter((s) => !s.later).map((s) => tile(s, !!status.steps[s.id]))));
+  card.appendChild(section(doc, 'Later', later.map((s) => tile(s, !!status.steps[s.id]))));
   host.appendChild(card);
 }
 
@@ -326,12 +246,6 @@ function stepTile(doc, s, { isDone, animate, level, onStep, seq }) {
   label.className = 'gs-label';
   label.textContent = s.label;
   tile.append(mark, vig, label);
-  if (s.helps) {
-    const helps = doc.createElement('span');
-    helps.className = 'gs-helps';
-    helps.textContent = HELPS_LABEL[s.helps];
-    tile.appendChild(helps);
-  }
   if (s.level && LEVEL_ORDER.indexOf(s.level) > LEVEL_ORDER.indexOf(level)) {
     const lv = doc.createElement('span');
     lv.className = 'lv-pill gs-level';
@@ -357,78 +271,32 @@ function section(doc, title, children) {
   return sec;
 }
 
-/** The counter beside the Toward Runner steps; no number when the level view is unknown. */
-function realRunsCounter(doc, worcaLevel) {
-  const counter = doc.createElement('div');
-  counter.className = 'gs-counter';
-  const runs = worcaLevel?.runner?.realRuns;
-  counter.textContent = Number.isInteger(runs) ? `Real runs · ${Math.min(runs, RUNNER_REAL_RUNS)} of ${RUNNER_REAL_RUNS}` : `${RUNNER_REAL_RUNS} real runs`;
-  return counter;
-}
-
-/** From Runner up: one line, then a compact list of the visible Later steps still to do. */
-function foldedShelf(doc, status, later, { onStep }) {
-  const wrap = doc.createElement('div');
-  wrap.className = 'gs-folded';
-  const fold = doc.createElement('p');
-  fold.className = 'gs-fold';
-  fold.textContent = "You're a Runner. Your level card shows what to try next.";
-  wrap.appendChild(fold);
-  const undone = later.filter((s) => !status.steps[s.id]);
-  if (undone.length) {
-    const list = doc.createElement('ul');
-    list.className = 'gs-later-list';
-    for (const s of undone) {
-      const li = doc.createElement('li');
-      const btn = doc.createElement('button');
-      btn.type = 'button';
-      btn.className = 'btn btn-sm btn-quiet gs-later-item';
-      btn.dataset.step = s.id;
-      btn.textContent = s.label;
-      btn.addEventListener('click', () => onStep && onStep(s.id));
-      li.appendChild(btn);
-      list.appendChild(li);
-    }
-    wrap.appendChild(list);
-  }
-  return wrap;
-}
-
 /* ------------------------------------------------------------------- pill */
 
 /**
- * The sidebar's first row: "Getting started · 2/9". It follows the
+ * The sidebar's first row: "Finish setup". It follows the
  * user to every view (the guides leave the shelf behind) and vanishes once the
  * checklist is hidden or complete — nothing left to nag about.
  * @param {Element} host
  * @param {object|null} status
  * @param {() => void} onOpen
- * @param {object|null} [worcaLevel]  the served WorcaLevelView; with it the pill reads gsPillText instead of the count
  */
-export function renderGettingStartedPill(host, status, onOpen, worcaLevel = null) {
+export function renderGettingStartedPill(host, status, onOpen) {
   if (!host) return;
   const doc = host.ownerDocument;
   host.replaceChildren();
   if (!status || !status.steps || status.hidden || allStepsDone(status)) { host.hidden = true; return; }
   host.hidden = false;
-  const done = doneCount(status);
-  const total = GETTING_STARTED_STEPS.length;
-  const pillText = gsPillText(status, worcaLevel);
+  const pillText = gsPillText(status);
   const btn = doc.createElement('button');
   btn.type = 'button';
   btn.className = 'gs-pill';
-  btn.setAttribute('aria-label', pillText ? `Getting started: ${pillText}` : `Getting started: ${done} of ${total} done`);
+  btn.setAttribute('aria-label', `Getting started: ${pillText}`);
   btn.title = 'Getting started';
   btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l4.5 4.5L20 6"></path></svg>';
   const text = doc.createElement('span');
-  text.textContent = pillText || 'Getting started';
+  text.textContent = pillText;
   btn.appendChild(text);
-  if (!pillText) {
-    const count = doc.createElement('span');
-    count.className = 'nav-count n-grey gs-pill-count';
-    count.textContent = `${done}/${total}`;
-    btn.appendChild(count);
-  }
   btn.addEventListener('click', () => onOpen && onOpen());
   host.appendChild(btn);
 }

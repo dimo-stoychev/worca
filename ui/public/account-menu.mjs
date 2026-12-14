@@ -166,10 +166,10 @@ function limitPhrase(b) {
 }
 
 /** The corner's accessible name and tooltip: who it is, then away, a block and each drawn usage ring (usage-view.mjs
- *  `ringParts`), then the level, then what the menu holds. */
-export function accountLabel(acct, { away = false, budget = null, level = '', usageParts = [] } = {}) {
+ *  `ringParts`), then what the menu holds. */
+export function accountLabel(acct, { away = false, budget = null, usageParts = [] } = {}) {
   const usage = (usageParts || []).filter(Boolean).join('; ');
-  const extra = [away ? 'away' : '', limitPhrase(budget), usage, level].filter(Boolean).join(' · ');
+  const extra = [away ? 'away' : '', limitPhrase(budget), usage].filter(Boolean).join(' · ');
   const tail = extra ? ` · ${extra}` : '';
   const who = acct.kind === 'local' ? 'Profile' : acct.name;
   const what = usage ? MENU_WHAT_USAGE : MENU_WHAT;
@@ -179,59 +179,31 @@ export function accountLabel(acct, { away = false, budget = null, level = '', us
   };
 }
 
-const ART_KEY = /([a-z][a-z0-9-]*)\.svg$/;
-
-/** The level key the art belongs to: the one the caller names, else the art file's own name. */
-function levelKey(avatar) {
-  if (avatar.key) return avatar.key;
-  const m = ART_KEY.exec(avatar.src);
-  return m ? m[1] : '';
+/** Fill .acct-ava with the person's initials (written only when they differ, so a repaint touches nothing) and
+ *  drop anything a hot reload left behind (an image, a data-worca-level). The only writer of .acct-ava. */
+function paintAvatar(ava, acct) {
+  ava.removeAttribute('data-worca-level');
+  if (ava.firstElementChild) ava.replaceChildren();
+  if (ava.textContent !== acct.initials) ava.textContent = acct.initials;
 }
 
-/** Fill .acct-ava with the level image (kept as is while its src is unchanged, so a repaint does not
- *  flicker) or, without one, the person's initials. data-worca-level lets the CSS tint the initials
- *  fallback with the level's ink. The only writer of .acct-ava. */
-function paintAvatar(ava, acct, avatar) {
-  if (!avatar) {
-    ava.removeAttribute('data-worca-level');
-    ava.textContent = acct.initials;
-    return;
-  }
-  const key = levelKey(avatar);
-  if (key) ava.setAttribute('data-worca-level', key);
-  else ava.removeAttribute('data-worca-level');
-  const cur = ava.firstElementChild;
-  const img = cur && cur.tagName === 'IMG' && ava.childNodes.length === 1 ? cur : ava.ownerDocument.createElement('img');
-  if (img.getAttribute('src') !== avatar.src) img.setAttribute('src', avatar.src);
-  img.setAttribute('alt', avatar.alt);
-  if (img.parentNode !== ava) ava.replaceChildren(img);
-}
-
-/** Paint the corner button (#side-acct): the avatar (the level image when `avatar` {src, alt} is given,
- *  else the initials), the short name, the away badge with its walking person (data-presence) and the label.
- *  The usage rings are usage-view.mjs `paintUsageRings`; their texts come in as `usageParts`. With an image the
- *  aria-label also names the level, and the native title carries only a block and the usage parts (none: no title). */
-export function paintAccountCorner(btn, acct, { budget = null, away = false, avatar = null, noLevel = false, usageParts = [] } = {}) {
+/** Paint the corner button (#side-acct): the initials, the short name, the away badge with its walking person
+ *  (data-presence) and the label. The usage rings are usage-view.mjs `paintUsageRings`; their texts come in as
+ *  `usageParts`. The native title is the label's title: who it is plus away, a block and the usage parts. */
+export function paintAccountCorner(btn, acct, { budget = null, away = false, usageParts = [] } = {}) {
   if (!btn) return;
   btn.dataset.account = acct.kind;
   btn.removeAttribute('data-spend');
   btn.dataset.presence = away ? 'away' : 'here';
   const dot = btn.querySelector('.acct-dot');
-  if (dot) dot.toggleAttribute('data-no-level', noLevel);   // a person with no level yet: initials and a dot
   if (dot && !dot.firstChild) dot.innerHTML = iconSvg('stepped-out', 8);   // the icon set's own literal, never data
   const ava = btn.querySelector('.acct-ava');
-  const shown = avatar && typeof avatar.src === 'string' && avatar.src
-    ? { src: avatar.src, alt: String(avatar.alt || ''), key: typeof avatar.key === 'string' ? avatar.key : '' }
-    : null;
-  if (ava) paintAvatar(ava, acct, shown);
+  if (ava) paintAvatar(ava, acct);
   const name = btn.querySelector('.acct-name');
   if (name) name.textContent = acct.short;
-  const { label, title } = accountLabel(acct, { away, budget, level: shown ? shown.alt : '', usageParts });
+  const { label, title } = accountLabel(acct, { away, budget, usageParts });
   btn.setAttribute('aria-label', label);
-  if (!shown) { btn.title = title; return; }
-  const tip = [limitPhrase(budget), (usageParts || []).filter(Boolean).join('; ')].filter(Boolean).join(' · ');
-  if (tip) btn.title = tip;
-  else btn.removeAttribute('title');
+  btn.title = title;
 }
 
 /** The identity card (#acct-id): "Signed in as", the full value and how; a shared identity only. */
@@ -244,11 +216,6 @@ export function paintIdentityCard(card, acct) {
   const via = card.querySelector('.id-via');
   if (via) via.textContent = shared ? acct.via : '';
 }
-
-// ── Your level ───────────────────────────────────────────────────────────────
-
-// The level card is the account menu's first group; worca-level/level-card.mjs builds it and app-wiring mounts it.
-export { renderLevelCard, renderNoLevelCard } from './worca-level/level-card.mjs';
 
 // ── The away row ─────────────────────────────────────────────────────────────
 

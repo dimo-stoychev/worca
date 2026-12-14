@@ -207,23 +207,15 @@ test('ui-ask-integration: delete flows through confirmModal and focus stays in t
   assert.ok(window.document.querySelector('[data-chat-history]').contains(window.document.activeElement), 'focus stays in the Chats overlay');
 });
 
-test('ui-ask-integration: a Chat send carries { view: chat } (plus the run its panel shows); getPageContext still names every other page', async () => {
+test('ui-ask-integration: a Chat send carries { view: chat }; getPageContext still names every other page', async () => {
   const { window, calls, recv } = await boot();
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const lastCtx = () => JSON.parse(calls.filter((c) => c.url.includes('/messages') && c.opts.method === 'POST').at(-1).opts.body).context;
   await checkRows([
-    { name: 'a send from Chat with no run panel: { view: chat } and no project (worca Chat R4)', run: async () => {
+    { name: 'a send from Chat: { view: chat } and no project (worca Chat R4)', run: async () => {
       await openChat(window);
       await sendText(window, 'context check one');
       assert.deepEqual(lastCtx(), { view: 'chat', pinned: false, timeZone: tz }); // P4: No project declares itself
-    } },
-    { name: 'with a run in the panel (P4\'s chatPanelContext) the send carries its ids', run: async () => {
-      const run = { runId: '0f0f0f0f-0000-4000-8000-000000000001', pipelineId: 'aaaa1111', projectDir: '/p', runPage: 'logs' };
-      window.__np.chat.setPanelContext(() => run);
-      await sendText(window, 'context check two');
-      const { projectDir, ...kept } = run;   // No project: the run's ids ride, its project folder does not (CONTRACT §4)
-      assert.deepEqual(lastCtx(), { view: 'chat', ...kept, pinned: false, timeZone: tz });
-      window.__np.chat.setPanelContext(null);
     } },
     { name: 'MCP registry §9.1 still holds for getPageContext: Running names its run, New Pipeline its project untagged, the generic fallback is tagged, a workspace page its workspace', run: async () => {
       const pc = () => window.__np.chat.getPageContext();

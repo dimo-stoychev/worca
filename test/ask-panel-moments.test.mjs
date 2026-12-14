@@ -97,6 +97,20 @@ test('the card: your message, the first reply\'s words, the waiting card\'s line
   assert.equal(c.$('.chat-moment-status').textContent, 'Failed');
 });
 
+test('a starting card is not "Waiting for you": its turn gets no waiting tick; once held it waits (chat flow C4)', async () => {
+  const run = (over) => ({ kind: 'card', id: 'card_000000cc', state: 'proposed', card: { title: 'Add search', brief: 'Add search' }, ...over });
+  // The track shows from two messages on: the second one's reply is plain words.
+  const chat = (over) => [row('askm_u0000001', 1, 'user', 'Add search to the list'), row('askm_00000001', 2, 'assistant', 'Starting it.', [run(over)]),
+    row('askm_u0000002', 3, 'user', 'Thanks'), row('askm_00000002', 4, 'assistant', 'You are welcome.')];
+  const c = await openMoments({ messages: chat({ starting: true }) });
+  assert.equal(c.ticks().length, 2);
+  assert.notEqual(c.tones()[0], 'wait');
+  assert.doesNotMatch(c.names()[0], /Waiting for you/);
+  const h = await openMoments({ messages: chat({ starting: null, held: { code: 'refused', why: 'Not started by itself: total cost limit reached' } }) });
+  assert.equal(h.tones()[0], 'wait');
+  assert.equal(h.names()[0], 'Add search to the list, Waiting for you');
+});
+
 test('a tick jumps to its message: the top of the view, the bubble focused and ringed for 1.4s', async (t) => {
   const c = await openMoments();
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -261,7 +275,7 @@ test('dock host and design threads draw no track', async () => {
   assert.equal(c.track().hidden, false);
 
   const d = await openMoments({ threadOver: { designId: 'd_00000000000a' },
-    deps: { designChat: { enabled: () => true, mountStart() {}, mount() {}, unmount() {} } } });
+    deps: { designChat: { enabled: () => true, mount() {}, unmount() {} } } });
   assert.equal(d.track().hidden, true);
   assert.equal(d.press(']').defaultPrevented, false);
 });

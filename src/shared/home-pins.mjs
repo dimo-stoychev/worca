@@ -1,10 +1,8 @@
 // src/shared/home-pins.mjs — the Chat home's pinned workflows: one ordered list of workflow ids per person
 // (settings.json chatHomePins, src/core/settings.mjs; GET/PUT /api/chat-home/pins). Pure: the server validates with
-// it and the home picks its tiles with it. Shaper (wf_shape) is pinned by default; its tile shows while the
-// Shape it first flag is on (the flag is pushed live, the workflow list is read per visit). Any other pin shows
-// while GET /api/workflows lists it — a deleted or hidden workflow simply does not show.
-export const SHAPER_PIN_ID = 'wf_shape';
-export const DEFAULT_HOME_PINS = Object.freeze([SHAPER_PIN_ID]);
+// it and the home picks its tiles with it. Nothing is pinned by default (plan 08, 08-4: the Shaper pin left).
+// A pin shows while GET /api/workflows lists it — a deleted or hidden workflow simply does not show.
+export const DEFAULT_HOME_PINS = Object.freeze([]);
 export const HOME_PINS_MAX = 50;
 export const PIN_ID_MAX = 200;
 /** Inline pin tiles: 7 built-ins + 1 pin keep today's 8 tiles + More; the rest go into More. */
@@ -27,7 +25,7 @@ export function normalizePins(list) {
   return { pins: pins.slice(0, HOME_PINS_MAX), errors };
 }
 
-/** A stored value read back: never set (undefined/null) = the default pin; a list = exactly that list, [] included. */
+/** A stored value read back: never set (undefined/null) = the default (no pin); a list = exactly that list, [] included. */
 export function storedPins(value) {
   return value === undefined || value === null ? [...DEFAULT_HOME_PINS] : normalizePins(value).pins;
 }
@@ -45,17 +43,13 @@ export function unpinWorkflow(pins, id) {
   return normalizePins(pins).pins.filter((p) => p !== id);
 }
 
-/** The pins that show, in pin order: [{ id, name, shaper }]. `workflows` null = not loaded yet. */
+/** The pins that show, in pin order: [{ id, name }]. `workflows` null = not loaded yet. */
 export function visiblePins({ pins, workflows = null } = {}) {
   const byId = new Map((Array.isArray(workflows) ? workflows : []).filter((w) => w && w.id).map((w) => [w.id, w]));
   const out = [];
   for (const id of normalizePins(pins).pins) {
-    if (id === SHAPER_PIN_ID) {
-      out.push({ id, name: 'Shaper', shaper: true });
-      continue;
-    }
     const w = byId.get(id);
-    if (w) out.push({ id, name: String(w.name || id), shaper: false });
+    if (w) out.push({ id, name: String(w.name || id) });
   }
   return out;
 }
