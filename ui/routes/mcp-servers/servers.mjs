@@ -3,7 +3,7 @@
 import { SERVER_ID_RE, SET_ID_RE, validateMcpDefinition } from '../../../src/core/mcp/definitions.mjs';
 import { McpStoreError, addManualServer, createSet, deleteMember, deleteSet, deleteSkillMember, duplicateSet, editManualServer, putMember, putSkillMember, removeServerEverywhere, renameSet, setProjectAssignment } from '../../../src/core/mcp/store.mjs';
 import { isTeamSkillId, teamAction, teamForget, teamSkillAction, teamSkillConsent } from '../../../src/core/mcp/team.mjs';
-import { retestAfterSave, retestServers, testMembership } from '../../../src/core/mcp/test.mjs';
+import { callMembershipTool, retestAfterSave, retestServers, testMembership } from '../../../src/core/mcp/test.mjs';
 import { getSetView, listCatalogView, listSetsView, manualNameTaken, projectAssignmentView, teamDuplicateSource, teamMemberRefusal, teamSkillMemberRefusal, viewContext } from '../../../src/core/mcp/views.mjs';
 import { approveCommittedMcp, committedMcpStatus } from '../../../src/core/mcpjson-approval.mjs';
 import { listProjects } from '../../../src/core/projects.mjs';
@@ -164,6 +164,19 @@ app.post('/api/mcp/sets/:id/members/:serverId/test', async (req, res) => {
   const serverId = id && mcpServerId(req, res);
   if (!serverId) return;
   try { res.json(await testMembership(id, serverId)); } catch (err) { sendMcpError(res, err); }
+});
+
+// API servers' Try (plans/api-servers-plan.md PR 3): call one read-only tool of an API server membership once. A person
+// only: an agent never makes worca call an API through this route.
+app.post('/api/mcp/sets/:id/members/:serverId/call', requireFlag('apiServers'), async (req, res) => {
+  const id = mcpSetId(req, res);
+  const serverId = id && mcpServerId(req, res);
+  if (!serverId) return;
+  const b = isPlainObject(req.body) ? req.body : {};
+  if (typeof b.tool !== 'string' || !b.tool) return badRequest(res, 'tool is required');
+  if (b.arguments !== undefined && !isPlainObject(b.arguments)) return badRequest(res, 'arguments must be an object');
+  if (agentMayBeCaller(req)) return res.status(403).json({ error: 'Agents cannot try API tools here', code: 'MCP_API_CALL_AGENT_BLOCKED' });
+  try { res.json(await callMembershipTool(id, serverId, b.tool, b.arguments ?? {})); } catch (err) { sendMcpError(res, err); }
 });
 
 // A set's skills (skills registry §7): add or switch (`{ enabled? }`), remove. Registered under both prefixes, so a set

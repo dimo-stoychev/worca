@@ -633,6 +633,9 @@ test('Servers topbar has Import from other tools beside Add MCP server; Sets and
   const imp = host.querySelector('.mk-head-actions [data-act="import-servers"]');
   assert.equal(imp.textContent, 'Import from other tools');
   assert.equal(imp.nextElementSibling, host.querySelector('.mk-head-actions [data-act="add-server"]'), 'just before the primary Add MCP server');
+  const connect = host.querySelector('.mk-head-actions [data-act="connect-api"]');
+  assert.equal(connect.textContent, 'Connect an API');
+  assert.equal(connect.dataset.flag, 'apiServers', 'Labs › API servers gates it');
   await ctl.show('');
   assert.equal(host.querySelector('[data-act="import-servers"]'), null);
   await ctl.show('skills');

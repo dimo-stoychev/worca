@@ -645,7 +645,8 @@
           ".mcp-def-fill",
           ".mcp-res-",
           ".mcp-resolution",
-          ".mcp-imp"
+          ".mcp-imp",
+          ".mcp-api"
         ],
         "feature": "mcp-servers",
         "name": "server-fields"

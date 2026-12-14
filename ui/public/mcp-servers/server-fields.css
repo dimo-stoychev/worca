@@ -23,3 +23,54 @@
 .mcp-imp-warn{color:var(--amber-ink);padding-left:18px;}
 .mcp-imp-effects{padding-left:18px;}
 .mcp-imp-changes td{overflow-wrap:anywhere;}
+/* Connect an API (mcp-api-connect.mjs, apiServers flag): the dialog sits outside [data-view="connectors"], so .mono again. */
+.mcp-api .mono{font-family:var(--mono);}
+.mcp-api{display:flex;flex-direction:column;gap:12px;}
+.mcp-api-steps{display:flex;gap:24px;margin:0;padding:0;list-style:none;counter-reset:s;font-size:13px;color:var(--ink-2);}
+.mcp-api-steps li{counter-increment:s;display:flex;align-items:center;gap:8px;}
+.mcp-api-steps li::before{content:counter(s);width:22px;height:22px;border-radius:50%;border:1px solid var(--line-2);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;}
+.mcp-api-steps li.now{color:var(--ink);font-weight:500;}
+.mcp-api-steps li.now::before{background:var(--blue-ink);border-color:var(--blue-ink);color:var(--panel);}
+.mcp-api-steps li.done::before{content:"✓";background:var(--green-bg);border-color:var(--green-bg);color:var(--green-ink);}
+.mcp-api-tabs{display:flex;gap:8px;flex-wrap:wrap;}
+.mcp-api-tab.on{background:var(--blue-bg);border-color:var(--blue-ink);color:var(--blue-ink-strong);}
+.mcp-api-drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:140px;border:1.5px dashed var(--line-2);border-radius:var(--r-card);padding:16px;text-align:center;cursor:pointer;}
+.mcp-api-drop:focus-within{outline:2px solid var(--blue-ink);outline-offset:2px;}
+.mcp-api-file{font-size:13px;}
+.mcp-api-field{display:flex;flex-direction:column;gap:4px;}
+.mcp-api-name{max-width:240px;}
+.mcp-api-curl{min-height:120px;resize:vertical;}
+.mcp-api-pick-head{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;}
+.mcp-api-filter{flex:1 1 220px;}
+.mcp-api-tag{flex:0 0 auto;}
+.mcp-api-meter{flex:0 1 300px;display:flex;flex-direction:column;gap:4px;font-size:13px;}
+.mcp-api-bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;}
+.mcp-api-bar-fill{height:100%;background:var(--blue-ink);}
+.mcp-api-bar-fill.warn{background:var(--amber-ink);}
+.mcp-api-bar-fill.err{background:var(--red-ink);}
+.mcp-api-meter .hint.warn{color:var(--amber-ink-strong);}
+.mcp-api-meter .hint.err{color:var(--red-ink-strong);}
+.mcp-api-ops{display:flex;flex-direction:column;max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:var(--r-card);}
+.mcp-api-op{display:grid;grid-template-columns:20px 64px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 12px;border-top:1px solid var(--line);font-size:13px;cursor:pointer;}
+.mcp-api-op:first-child{border-top:0;}
+.mcp-api-op.on{background:var(--blue-bg);}
+.mcp-api-op.cx-greyed{cursor:default;}
+.mcp-api-op-main{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.mcp-api-op-line{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;}
+.mcp-api-op-main .hint.err{color:var(--red-ink-strong);}
+.mcp-api-method{font:600 11px var(--mono);text-align:center;padding:3px 0;border-radius:4px;background:var(--line);color:var(--ink);}
+.mcp-api-method.m-get,.mcp-api-method.m-head{background:var(--blue-bg);color:var(--blue-ink-strong);}
+.mcp-api-method.m-post{background:var(--green-bg);color:var(--green-ink);}
+.mcp-api-method.m-delete{background:var(--red-bg);color:var(--red-ink-strong);}
+.mcp-api-tags{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;}
+.mcp-api-tags .badge.amber{color:var(--amber-ink-strong);}
+.mcp-api-tags .badge.red{color:var(--red-ink-strong);}
+.mcp-api-sign{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;}
+@media (max-width:720px){.mcp-api-sign{grid-template-columns:1fr;}}
+.mcp-api-col{display:flex;flex-direction:column;gap:10px;min-width:0;}
+.mcp-api-note{margin:0;font-size:12px;padding:8px 12px;border-radius:var(--r-card);background:var(--line);}
+.mcp-api-note.warn{background:var(--amber-bg);}
+.mcp-api-checks{margin:0;padding-left:18px;font-size:13px;}
+.mcp-api-checks .ok{color:var(--green-ink);}
+.mcp-api-checks .err{color:var(--red-ink-strong);}
+.mcp-api-sample{max-height:220px;overflow:auto;margin:8px 0 0;padding:10px 12px;border-radius:var(--r-card);background:var(--line);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;}

@@ -11,6 +11,7 @@ import { compileDefinition, formFromDefinition, blankDefinitionForm, createDefin
 import { splitMessage } from './feedback.mjs';
 import { openSkillImport, inspectionSummary, consentNode } from './skill-import.mjs';
 import { openMcpImport } from './mcp-server-import.mjs';
+import { openApiConnect } from './mcp-api-connect.mjs';
 import { chip } from './marketplace/kinds.mjs';
 import { openMenu } from './workflows/menu.mjs';
 import { renderTabs, renderHead, renderToolbar, renderLoadError, renderEmpty, emptyLine, moveInList, sourceOptions,
@@ -209,7 +210,12 @@ export function createMcpView({ host, api, navigate, confirm, modal, sheet = nul
 
   function headActions() {
     if (st.view === 'sets') return [button(doc, 'btn btn-primary', 'New set', { act: 'new-set' })];
-    if (st.view === 'servers') return [button(doc, 'btn', 'Import from other tools', { act: 'import-servers' }), button(doc, 'btn btn-primary', 'Add MCP server', { act: 'add-server' })];
+    if (st.view === 'servers') {
+      // Connect an API: Labs › API servers (data-flag hides it while the flag is off).
+      const connect = button(doc, 'btn', 'Connect an API', { act: 'connect-api' });
+      connect.dataset.flag = 'apiServers';
+      return [connect, button(doc, 'btn', 'Import from other tools', { act: 'import-servers' }), button(doc, 'btn btn-primary', 'Add MCP server', { act: 'add-server' })];
+    }
     return [button(doc, 'btn btn-primary', 'Import skill', { act: 'import-skill' })];
   }
 
@@ -491,6 +497,7 @@ export function createMcpView({ host, api, navigate, confirm, modal, sheet = nul
     if (d.act === 'add-server') return openDefinition(null);
     if (d.act === 'import-skill') return importSkill();
     if (d.act === 'import-servers') return importServers();
+    if (d.act === 'connect-api') return connectApi();
     if (d.act === 'rename') {
       const v = await promptName('Rename set', cur.name);
       if (v && await write('PUT', setPath(cur.id), { name: v }, 'Set renamed')) await load();
@@ -682,6 +689,14 @@ export function createMcpView({ host, api, navigate, confirm, modal, sheet = nul
       if (st.view !== 'skills') navigate(MCP_SKILLS_ROUTE);   // the hashchange shows the Skills view
       else await load();
     } });
+  }
+
+  /** Servers view › Connect an API (mcp-api-connect.mjs): the wizard saves the server and turns it on in the picked set. */
+  function connectApi() {
+    const into = (st.sets || []).filter((x) => x.group !== 'team');
+    const reload = async () => { st.servers = null; await load(); };
+    openApiConnect({ api, modal, doc, sets: into.map((x) => ({ id: x.id, name: x.name })), initialSet: st.view === 'sets' ? st.setId : 'general',
+      onDone: async ({ name }) => { say(`Connected ${name}`, 'ok'); await reload(); }, onChanged: reload });
   }
 
   /** Servers view › Import from other tools (mcp-server-import.mjs): the picked "Into set" takes the new Manual servers; the list is read again. */

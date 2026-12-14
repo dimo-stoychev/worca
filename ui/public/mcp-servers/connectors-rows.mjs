@@ -369,6 +369,7 @@ export function renderServerRow(doc, ctx, s) {
     if (on) line.appendChild(chip(doc, 'warn', text));
   }
   if (s.source === 'plugin') line.appendChild(chip(doc, 'n', s.sourceLabel));
+  if (s.type === 'api') line.appendChild(chip(doc, 'n', 'API'));
   main.append(line, h(doc, 'p', 'mk-meta', [s.sourceLabel, s.type, s.description].filter(Boolean).join(' · ')));
   const tools = h(doc, 'span', 'mk-meta cx-tools', s.tools == null ? '— tools' : plural(s.tools, 'tool'));
   const acts = h(doc, 'div', 'drow-control cx-acts');

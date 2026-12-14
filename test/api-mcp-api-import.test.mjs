@@ -82,3 +82,45 @@ test('on: bad requests are 400, an unreadable spec or URL 422', async () => {
   assert.match(http.body.error, /https/);
   assert.equal((await call({ kind: 'curl', text: 'echo hi' })).status, 422);
 });
+
+// Try (PR 3): POST /api/mcp/sets/:id/members/:serverId/call runs the real bridge against a local API, once.
+test('on: Try calls one read-only tool of an API server through the bridge; write tools and other servers are refused', async () => {
+  process.env.WORCA_FLAGS = 'apiServers';
+  const seen = [];
+  const apiSrv = createServer((req, res) => {
+    seen.push([req.method, req.url, req.headers.authorization]);
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify([{ id: 'bk_1', bench: 3, secret: 'tok-live-777' }]));
+  });
+  await new Promise((r) => apiSrv.listen(0, '127.0.0.1', r));
+  try {
+    const def = { name: 'labtry', type: 'api', description: 'Lab', url: `http://127.0.0.1:${apiSrv.address().port}/api`,
+      headers: { Authorization: { field: 'token', prefix: 'Bearer ' } }, fields: [{ key: 'token', label: 'Token', secret: true, required: true }],
+      tools: [
+        { name: 'find_bookings', description: 'List bookings', method: 'GET', path: '/bookings', input: { bench: { in: 'query', type: 'integer' } } },
+        { name: 'create_booking', description: 'Book', method: 'POST', path: '/bookings', changesData: true },
+      ] };
+    const post = (p, b) => fetch(`${base}${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+    const add = await post('/api/mcp/servers', def);
+    assert.equal(add.status, 200, await add.clone().text());
+    const put = await fetch(`${base}/api/mcp/sets/general/members/manual%3Alabtry`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: true, values: {}, secrets: { token: 'tok-live-777' } }) });
+    assert.equal(put.status, 200, await put.text());
+    const callPath = '/api/mcp/sets/general/members/manual%3Alabtry/call';
+    const r = await post(callPath, { tool: 'find_bookings', arguments: { bench: 3 } });
+    const body = await r.json();
+    assert.equal(r.status, 200, JSON.stringify(body));
+    assert.equal(body.ok, true, JSON.stringify(body));
+    assert.match(body.text, /bk_1/);
+    assert.equal(body.text.includes('tok-live-777'), false, 'the token is masked in the answer');
+    assert.deepEqual(seen.at(-1), ['GET', '/api/bookings?bench=3', 'Bearer tok-live-777']);
+    assert.equal((await post(callPath, { tool: 'create_booking' })).status, 409);
+    assert.equal((await post(callPath, { tool: 'nope' })).status, 404);
+    assert.equal((await post(callPath, {})).status, 400);
+    process.env.WORCA_FLAGS = '-apiServers';
+    assert.equal((await post(callPath, { tool: 'find_bookings' })).status, 404);
+  } finally {
+    apiSrv.closeAllConnections?.();
+    await new Promise((r) => apiSrv.close(r));
+  }
+});

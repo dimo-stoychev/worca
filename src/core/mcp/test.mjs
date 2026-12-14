@@ -118,9 +118,10 @@ export function killProbe(child, { platform = process.platform, agent = null, ki
 }
 
 /** initialize + tools/list against one expanded entry → tool records (toolRecord). Throws on failure or timeout;
- *  `err.rejected` marks an HTTP 401/403 (http/sse only). */
+ *  `err.rejected` marks an HTTP 401/403 (http/sse only). With `call` ({ name, arguments }) it then calls that one
+ *  tool and answers `{ tools, result, ms }` instead (the API server's Try, callMembershipTool). */
 export async function probe(entry, { platform = process.platform, env = process.env, agent = null, spawnImpl = spawn,
-  timeoutMs = TEST_TIMEOUT_MS, kill = killProbe, redact = (s) => s } = {}) {
+  timeoutMs = TEST_TIMEOUT_MS, kill = killProbe, redact = (s) => s, call = null } = {}) {
   const [{ Client }, { StreamableHTTPClientTransport }, { SSEClientTransport }, stdio] = await loadSdk();
   const client = new Client({ name: 'worca-test', version: '1.0.0' });
   // The last 2000 characters of stderr, redacted BEFORE the cut: a cut inside a secret would leave a piece of it.
@@ -162,7 +163,10 @@ export async function probe(entry, { platform = process.platform, env = process.
         if (tools.length > MAX_TOOLS) throw new Error(`tools/list returned more than ${MAX_TOOLS} tools`);
         cursor = page.nextCursor;
       } while (cursor);
-      return tools;
+      if (!call) return tools;
+      const t0 = Date.now();
+      const result = await client.callTool({ name: call.name, arguments: call.arguments ?? {} }, undefined, request);
+      return { tools, result, ms: Date.now() - t0 };
     })();
     const timeout = new Promise((_, reject) => {
       timer = setTimeout(() => reject(new Error(`no answer within ${timeoutMs / 1000} s`)), timeoutMs);
@@ -242,4 +246,39 @@ export function retestAfterSave(ctx, setId, serverId, patch) {
 export async function retestServers(match) {
   try { retestInBackground(membershipKeys(await viewContext(), match)); }
   catch (err) { console.warn(`[worca] mcp: background re-test skipped: ${err.message}`); }
+}
+
+export const CALL_TEXT_MAX = 4000;   // what a Try shows of the answer
+/** The text of a tools/call result, redacted, then cut to CALL_TEXT_MAX. */
+function callText(result, redact) {
+  const parts = Array.isArray(result?.content) ? result.content : [];
+  const text = parts.map((c) => (c && c.type === 'text' && typeof c.text === 'string' ? c.text : c ? `[${c.type || 'content'}]` : '')).join('\n');
+  const clean = redact(text);
+  return clean.length > CALL_TEXT_MAX ? `${clean.slice(0, CALL_TEXT_MAX - 1)}…` : clean;
+}
+
+/**
+ * POST /api/mcp/sets/:id/members/:serverId/call (plans/api-servers-plan.md PR 3): start one API server membership as a
+ * Test does and call one of its tools once. Only an `api` server, and only a tool that is on and changes no data: a Try
+ * must never write. Nothing is recorded. `probeImpl` is a test seam.
+ * @returns {Promise<{ ok: boolean, tool: string, ms?: number, text?: string, error?: string }>}
+ */
+export async function callMembershipTool(setId, serverId, tool, args = {}, { probeImpl = probe } = {}) {
+  const ctx = await viewContext();
+  const entry = ctx.catalog.find((x) => x.id === serverId);
+  if (!entry || entry.def?.type !== 'api') throw new McpStoreError(409, 'only an API server\'s tools can be tried here');
+  const t = (entry.def.tools || []).find((x) => x.name === tool);
+  if (!t) throw new McpStoreError(404, `${serverId} has no tool ${tool}`);
+  if (t.off) throw new McpStoreError(409, `${tool} is off`);
+  if (t.changesData) throw new McpStoreError(409, `${tool} changes data, so it is not tried here`);
+  const m = materializeForTest(ctx, setId, serverId);
+  const redactor = createRedactor(m.secretValues);
+  const agent = process.platform !== 'win32' ? agentIdentityFor(currentOwner()) : null;
+  try {
+    const r = await probeImpl(expand(m.entry, m.env), { agent, redact: redactor.text, timeoutMs: mcpStartupMs('test'),
+      call: { name: tool, arguments: args } });
+    return { ok: r.result?.isError !== true, tool, ms: r.ms, text: callText(r.result, redactor.text) };
+  } catch (err) {
+    return { ok: false, tool, error: err.rejected ? 'token rejected' : redactor.text(err.message) };
+  }
 }
