@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### SonarQube quality gate card
+
+- **A new built-in script card, SonarQube: quality gate,** reads a project's quality gate straight from the SonarQube or SonarCloud Web API, with no MCP server, no Docker container and no model call. It blocks with a report of the failed conditions and the open issues behind them, and passes on OK or WARN. It reads `SONARQUBE_TOKEN`, `SONARQUBE_URL` and `SONARQUBE_ORG` from worca's environment, the same names SonarSource's MCP server uses. See [Scripts](docs/scripts.md#sonarqube-quality-gate).
+
 ### Antigravity CLI replaces Gemini CLI
 
 - **The Gemini engine now runs Google's Antigravity CLI (`agy`)** instead of the retired Gemini CLI. Install it (`brew install --cask antigravity-cli` on macOS) and sign in once with `agy login`. Your engine choices and settings keep working. Worca finds `agy` on `PATH` or through `WORCA_AGY_BIN`. `WORCA_GEMINI_BIN` still counts, but a binary named `gemini` is refused. Checked on agy 1.5.30; an older agy gets a warning.

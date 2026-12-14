@@ -1,0 +1,80 @@
+{
+  "key": "sonarQualityGate",
+  "metaVersion": 2,
+  "displayName": "SonarQube: quality gate",
+  "description": "Reads a SonarQube or SonarCloud project's quality gate through the Web API, with no MCP server and no model call, and blocks with a report of the failed conditions and the open issues behind them. Needs SONARQUBE_TOKEN (and SONARQUBE_URL for a self-hosted server) in worca's environment; runs with worca's privileges.",
+  "domain": "coding",
+  "color": "teal",
+  "icon": "<path d=\"M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z\" stroke-linejoin=\"round\"/><path d=\"M9 12l2 2 4-4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+  "order": 35,
+  "runtime": "node",
+  "file": "sonar-quality-gate.mjs",
+  "inputs": [
+    {
+      "id": "done",
+      "type": "void",
+      "required": false
+    }
+  ],
+  "outputs": [
+    {
+      "id": "report",
+      "type": "md",
+      "when": "blocking",
+      "filename": "sonar-quality-gate-cycle{cycle}.md"
+    },
+    {
+      "id": "pass",
+      "type": "void",
+      "when": "clean"
+    }
+  ],
+  "params": [
+    {
+      "id": "projectKey",
+      "type": "string",
+      "label": "Project key"
+    },
+    {
+      "id": "branch",
+      "type": "string",
+      "label": "Branch (blank = main branch)"
+    },
+    {
+      "id": "pullRequest",
+      "type": "string",
+      "label": "Pull request id (wins over branch)"
+    },
+    {
+      "id": "url",
+      "type": "string",
+      "label": "Server URL (blank = SONARQUBE_URL, else SonarCloud)"
+    },
+    {
+      "id": "newCodeOnly",
+      "type": "boolean",
+      "label": "Issues in new code only",
+      "default": true
+    },
+    {
+      "id": "maxIssues",
+      "type": "number",
+      "label": "Most issues to list",
+      "default": 50
+    }
+  ],
+  "verdict": {
+    "filename": "sonar-quality-gate-cycle{cycle}.json"
+  },
+  "mock": {
+    "summary": "gate OK (mock)",
+    "verdict": {
+      "issues": []
+    },
+    "outputs": {
+      "report": {
+        "text": "# SonarQube quality gate: OK (mock)\n\nNo server was called.\n"
+      }
+    }
+  }
+}

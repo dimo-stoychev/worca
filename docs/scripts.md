@@ -178,6 +178,22 @@ to the run history. Cases you save for a built-in or plugin script are yours:
 they live in `~/.worca-cc/scripts/<key>.tests.json` and never touch the shipped
 file, which stays marked `shipped` and offers no Rename or Delete.
 
+## SonarQube quality gate
+
+**SonarQube: quality gate** (`sonarQualityGate`) is a built-in card that does what an agent with
+SonarSource's MCP server would do for a gate check, as a script: no MCP server, no container and no
+model call. It calls `api/qualitygates/project_status` for the project (and the branch or pull request
+you name), and only when the gate is not OK, `api/issues/search` for the open issues, a page of 100 at
+a time up to **Most issues to list** (the API stops at 10 000).
+
+- **ERROR** blocks: each failed condition is a major finding and `report` fires with the conditions
+  and the issues. **OK**, **WARN** and **NONE** (no gate or no analysis yet) pass and fire `pass`.
+- Set `SONARQUBE_TOKEN` (a user token) in worca's environment, and `SONARQUBE_URL` for a self-hosted
+  server; blank means SonarCloud, where `SONARQUBE_ORG` names the organization. These are the names
+  SonarSource's own MCP server reads. The **Server URL** param overrides `SONARQUBE_URL`.
+- The token goes as a Bearer header to that server only: the card refuses redirects.
+- Under mock mode the card calls nothing and passes.
+
 ## All three operating systems
 
 A `shell` script with a file runs `<key>.sh` on macOS and Linux and `<key>.cmd`
