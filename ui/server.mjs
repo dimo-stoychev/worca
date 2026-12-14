@@ -5262,14 +5262,10 @@ async function resumeRun(pipelineId, opts = {}) { const { ignoreCostCap = false,
   if (budget.blocked) {
     throw new ResumeError(403, { error: 'total cost limit reached', budget });
   }
-  // Override persists only once the (never-bypassable) total gate passes —
-  // a total-refused request must not leave cost_cap_override armed. When a base check can
-  // still be cancelled (baseCheck without baseAck), the write waits until it has passed.
+  // The override (F7) is written once, right before the run is registered (below), after every
+  // refusal: a refused resume must not leave cost_cap_override armed. deferOverride (a base
+  // check that can still be cancelled) only decides whether that check runs.
   const deferOverride = baseCheck === true && baseAck !== true;
-  if (ignoreCostCap === true && !deferOverride) {
-    setCostCapOverride(pipelineId);            // persistent per-pipeline override (F7)
-    appendAuditById(pipelineId, `Pipeline cost limit override set${byActor(by)}.`, { actor: by });
-  }
   const pipeCap = budget.pipelineLimitUsd;
   const spentSoFar = Number(saved.row.total_cost_usd || 0);
   if (pipeCap != null && spentSoFar >= pipeCap && ignoreCostCap !== true && !readCostCapOverride(pipelineId)) {
@@ -5313,11 +5309,6 @@ async function resumeRun(pipelineId, opts = {}) { const { ignoreCostCap = false,
     }
     // The check can wait on a fetch (up to 8 s): a second Resume may have gone live meanwhile.
     assertNotLive();
-  }
-  // Deferred override write: only reached once the base check passed.
-  if (ignoreCostCap === true && deferOverride) {
-    setCostCapOverride(pipelineId);
-    appendAuditById(pipelineId, `Pipeline cost limit override set${byActor(by)}.`, { actor: by });
   }
 
   // Team policy gates (design §7): the total cap once per window per home, the pipeline cap once
@@ -5379,6 +5370,11 @@ async function resumeRun(pipelineId, opts = {}) { const { ignoreCostCap = false,
   const fresh = readPipelineForResume(pipelineId);
   if (!fresh || (fresh.row.status !== 'paused' && fresh.row.status !== 'interrupted')) {
     throw new ResumeError(409, { error: `pipeline is "${fresh ? fresh.row.status : 'gone'}", not resumable` });
+  }
+  // Last statement before the run is registered, and synchronous: no refusal can follow it.
+  if (ignoreCostCap === true) {
+    setCostCapOverride(pipelineId);            // persistent per-pipeline override (F7)
+    appendAuditById(pipelineId, `Pipeline cost limit override set${byActor(by)}.`, { actor: by });
   }
   const entry = {
     id: runId,
