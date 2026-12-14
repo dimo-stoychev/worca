@@ -18,7 +18,7 @@ function h(doc, tag, cls, text) {
 // settings -> "2 deny · 1 paths · scrub on" (raw 5-key counts, NOT the Read/Edit expansion).
 export function guardrailSummary(s) {
   const n = (v) => (Array.isArray(v) ? v.length : 0);
-  return `${n(s && s.deny)} deny · ${n(s && s.protectedPaths)} paths · scrub ${s && s.envScrub ? 'on' : 'off'}`;
+  return `${n(s && s.deny)} deny · ${n(s && s.protectedPaths)} paths · scrub ${s && s.envScrub ? 'on' : 'off'}${s && s.confineReads ? ' · reads confined' : ''}`;
 }
 
 function originBadge(doc, origin) {
@@ -200,6 +200,7 @@ export function renderGuardrailEditor(set, { doc = globalThis.document, mode = '
   root.appendChild(head);
   root.appendChild(switchRow(doc, 'gr-honor', s.honorProjectSettings, 'Honor project .claude/settings.json', readOnly));
   root.appendChild(switchRow(doc, 'gr-scrub', s.envScrub, 'Scrub environment on agent spawn', readOnly));
+  root.appendChild(switchRow(doc, 'gr-confine', s.confineReads, "Confine file reading and search to the run's folders", readOnly));
   const fields = h(doc, 'div', 'drows');
   fields.appendChild(field(doc, 'Env allowlist (passed through when scrub is on)',
     listEditor(doc, 'gr-allow', s.envAllowlist, 'NPM_TOKEN', readOnly)));
@@ -247,6 +248,8 @@ export function collectGuardrailEditor(rootEl) {
       envAllowlist: listVals('gr-allow'),
       protectedPaths: listVals('gr-paths'),
       deny: listVals('gr-deny'),
+      // The read scope (confineReads) is a key only when on, as the server stores it.
+      ...((rootEl.querySelector('.gr-confine') || {}).classList?.contains('on') ? { confineReads: true } : {}),
     },
   };
 }

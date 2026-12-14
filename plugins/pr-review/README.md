@@ -23,6 +23,14 @@ The workflow `wfp_pr-review_reply` runs the agent `prReviewReply` when someone a
 Its reply goes into that thread, and the thread is resolved when the point is fixed or withdrawn. Setup and the
 `reply.md` template are in [Answers to the review](../../docs/pr-review.md#answers-to-the-review).
 
+## Guardrails
+
+Run every review with the **Confined** guardrail set: `--guardrails confined` on the CLI and in CI (the workflow and
+the measurement harness pass it), `guardrailsId: "confined"` on a review rule or `POST /api/run`. The review agents
+read text someone else wrote, and under this set their `Read`, `Grep` and `Glob` calls cannot leave the run's folders.
+Nothing in the plugin can check which set a run uses, so a review started without it runs with no warning. See
+[Keep the agents' reading inside the run](../../docs/pr-review.md#keep-the-agents-reading-inside-the-run).
+
 ## CI
 
 The GitHub Actions workflow runs this plugin with the scripts in `ci/`: `review-task.mjs` (builds the task text),

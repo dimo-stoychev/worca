@@ -38,7 +38,7 @@ const SETTINGS = {
 };
 
 test('built-ins are virtual: readGuardrailSet resolves Permissive/Normal/Strict from code, never rows', async () => {
-  assert.deepEqual(BUILTIN_GUARDRAIL_SET_IDS, ['permissive', 'normal', 'secure']);
+  assert.deepEqual(BUILTIN_GUARDRAIL_SET_IDS, ['permissive', 'normal', 'secure', 'confined']);
   assert.ok(isBuiltinGuardrailSetId('secure'));
   assert.ok(!isBuiltinGuardrailSetId('gr_org'));
   const strict = await readGuardrailSet('secure');
@@ -52,7 +52,10 @@ test('built-ins are virtual: readGuardrailSet resolves Permissive/Normal/Strict 
   // Never a DB row.
   assert.equal(getDb().prepare('SELECT 1 FROM guardrail_sets WHERE id = ?').get('secure'), undefined);
   assert.deepEqual(listBuiltinGuardrailSets().map((s) => [s.id, s.name, s.origin]),
-    [['permissive', 'Permissive', 'builtin'], ['normal', 'Normal', 'builtin'], ['secure', 'Strict', 'builtin']]);
+    [['permissive', 'Permissive', 'builtin'], ['normal', 'Normal', 'builtin'], ['secure', 'Strict', 'builtin'], ['confined', 'Confined', 'builtin']]);
+  // Confined is Strict plus the read scope (and the one variable a review's gate script needs); no other built-in carries the key.
+  assert.deepEqual((await readGuardrailSet('confined')).settings, { ...sanitizeGuardrails(GUARDRAIL_PRESETS.secure), envAllowlist: ['PR_REVIEW_EVIDENCE_DIR'], confineReads: true });
+  assert.equal('confineReads' in strict.settings, false);
 });
 
 test('defaultGuardrailSetId (G13): Normal on a fresh install, the recorded default on an upgraded one', () => {
@@ -89,7 +92,7 @@ test('re-save preserves createdAt, bumps updatedAt, stays a single upserted row'
 });
 
 test('reserved and unsafe ids: write returns null; reads null; deletes false', async () => {
-  for (const id of ['permissive', 'normal', 'secure', 'custom']) {
+  for (const id of ['permissive', 'normal', 'secure', 'confined', 'custom']) {
     assert.equal(await writeGuardrailSet({ id, name: 'Evil', settings: {} }), null, `${id} is reserved`);
   }
   assert.equal(await writeGuardrailSet({ id: '../evil', name: 'Evil', settings: {} }), null);

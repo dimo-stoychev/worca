@@ -6,7 +6,7 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lexicalPath, nativeOf } from '../file-read-guard.mjs';
+import { lexicalPath, realTarget } from '../file-read-guard.mjs';
 import { WINDOWS_RESERVED } from './ids.mjs';
 
 export const WRITE_GUARD_MATCHER = 'Write|Edit|MultiEdit|NotebookEdit';
@@ -85,27 +85,6 @@ function dirSpellings(allowedDirs, platform, real) {
     if (realDir) out.push({ server, realDir });
   }
   return out;
-}
-
-/** The lexical real path a write lands on: walk up with `lstat` to the deepest component that exists, take its real path
- *  and add the missing tail. Null when `real` throws (a dangling link passes `lstat` and throws here) or `lstat` fails with
- *  anything but ENOENT/ENOTDIR. */
-function realTarget(fp, { platform, real, lstat }) {
-  const P = platform === 'win32' ? path.win32 : path.posix;
-  let at = nativeOf(fp, platform);
-  const tail = [];
-  for (;;) {
-    try { lstat(at); break; } catch (e) {
-      if (!e || (e.code !== 'ENOENT' && e.code !== 'ENOTDIR')) return null;
-    }
-    const up = P.dirname(at);
-    if (up === at) return null;
-    tail.unshift(P.basename(at));
-    at = up;
-  }
-  let base;
-  try { base = real(at); } catch { return null; }
-  return lexicalPath(tail.length ? P.join(base, ...tail) : base, { platform });
 }
 
 function pathAllowed(fp, dirs, opts) {

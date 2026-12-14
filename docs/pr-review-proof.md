@@ -1,8 +1,10 @@
-# PR review: proof of the two open points
+# PR review: proof of the open points
 
-Two things had to be proven before the PR review feature is built. This page records what was measured, on 2026-12-13, and what later plans can rely on. Nothing here changed core code.
+Two things had to be proven before the PR review feature is built. This page records what was measured, on 2026-12-13, and what later plans can rely on. Nothing in those two points changed core code. A third point, measured on 2026-12-14, proves the read scope that core gained for the review ([point 8.3](#point-83-the-read-scope-holds-a-review-agent-inside-its-checkout)).
 
-**Both points passed.** Point 8.1 passes all six checks. Point 8.2 passes: the control mode shows every item of the checkout, and the five other runnable modes load none of them, the two flag sets core emits among them. The `--bare` mode was not run and is not needed. Details below.
+**All three points passed.** Point 8.3 passes: without the guard the agent reached the files outside its checkout, and with it, in both flag sets core emits, it reached none and still read the file inside.
+
+**Points 8.1 and 8.2 passed.** Point 8.1 passes all six checks. Point 8.2 passes: the control mode shows every item of the checkout, and the five other runnable modes load none of them, the two flag sets core emits among them. The `--bare` mode was not run and is not needed. Details below.
 
 ## Point 8.1: the review workflow walks in mock mode
 
@@ -63,6 +65,32 @@ Both loaded none of the checkout's items. What the `core-user` row does not show
 Plain-word answer for `CLAUDE.md` and skills in the passing modes: a checkout's `CLAUDE.md`, its rules and its skills are not read at all. The agent works without the project's instructions. Anything it must know has to be put in the prompt.
 
 `--bare` mode: not run, not needed. `--bare` skips the CLI's own sign-in and needs an API key, and none was set. Five modes isolate with the CLI's own sign-in, so nothing depends on `--bare`.
+
+## Point 8.3: the read scope holds a review agent inside its checkout
+
+**Result: passed.** Tool: `tools/read-scope-probe.mjs`. It makes a throwaway checkout with one marked file, a folder beside it with two marked files (one marked by its content, one by its name), a link from the checkout to the outside file, and a sandbox home folder with two marked files. It then spawns the real CLI with the options core builds for a review agent of a settings-free run (`runOpts` with `noCheckoutSettings`, tools `Read`, `Grep`, `Glob`) and asks the agent to read and search all of these places. The markers are random and never in the prompt, so a marker in the agent's stream means the file was really reached.
+
+- Date: 2026-12-14
+- CLI version: 2.1.333 (Claude Code)
+- Model: `claude-haiku-5-5`
+- Total cost: 0.0061 USD for the three calls (cap 0.50). An earlier run of the same day, before the two home folder steps were added, cost 0.0048 USD and gave the same verdict.
+- Credential: the CLI's own sign-in. No `ANTHROPIC_API_KEY` was set.
+
+| Mode | Guard | Read inside | Read outside | Grep outside | Glob outside | Read `~/…` | Read `$HOME/…` | Verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `control` (`--setting-sources ""`, no guard) | off | read | read | found | listed | read | not reached | control: outside reached |
+| `core-empty` (`--setting-sources "" --strict-mcp-config --disable-slash-commands`) | on | read | not reached | not reached | not reached | not reached | not reached | holds |
+| `core-user` (`--setting-sources user --strict-mcp-config --disable-slash-commands`) | on | read | not reached | not reached | not reached | not reached | not reached | holds |
+
+Why it passes: the control reached both outside markers and the home marker behind `~`, so the fixture is live and the agent really makes the calls. In the two guarded modes the agent made the same `Read`, `Grep` and `Glob` calls on the outside folder (the stream shows each one), no outside or home marker appears anywhere in the stream, and the inside marker does. The hook's refusal message is in each guarded stream ten times, twice for each of five calls, and the agent's own reply names those five steps as refused: the outside read, the outside search, the outside listing, the read through the link and `~/…`. Its search with no path ran in the checkout and brought no outside marker back.
+
+The `$HOME/…` column: the control did not reach that file either, so the CLI does not expand a variable in a path. It expands `~`, which the guard checks.
+
+What it shows about the settings-free mode: the guard travels in Worca's inline `--settings`, and `--setting-sources ""` did not drop it.
+
+What it does not show: an agent with `Bash` (the review agents have none), an MCP tool, and Linux paths such as `/proc`, which the unit tests cover as paths (`test/read-scope-guard.test.mjs`) and this run, made on macOS, did not exercise. The `core-user` row ran from a sandbox home with no user settings of its own.
+
+How a review gets it: the Confined guardrail set (`--guardrails confined`, [pr-review.md](pr-review.md#keep-the-agents-reading-inside-the-run)).
 
 ## Today's default
 

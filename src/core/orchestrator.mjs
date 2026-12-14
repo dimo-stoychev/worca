@@ -1890,6 +1890,7 @@ export class GraphOrchestrator extends RunHarness {
         ...this._modelGuardOpts(nc, node, executionId, modelPair, slice),
         permissionRules: this._spawnPermissionRules(stepEngine),
         envScrub: this.guardrails?.envScrub || undefined,
+        confineReads: this.guardrails?.confineReads || undefined,
         // §5.5.1: a scrubbed spawn with a registry stdio copy keeps the launcher's keep-list.
         envAllowlist: this.guardrails?.envScrub
           ? (this.mcpLayer?.allowlist?.length ? [...this.guardrails.envAllowlist, ...this.mcpLayer.allowlist] : this.guardrails.envAllowlist)

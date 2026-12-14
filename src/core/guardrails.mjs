@@ -1,7 +1,12 @@
 // src/core/guardrails.mjs
 // Per-project guardrails: the pure policy layer.
 //   - 5-key settings shape: { honorProjectSettings, envScrub, envAllowlist,
-//     protectedPaths, deny } — what enforcement consumes.
+//     protectedPaths, deny } — what enforcement consumes. One optional sixth key,
+//     `confineReads` (the read scope): present only when true, so a set without it
+//     has the shape it always had. It is not a permission rule (the engine reads a
+//     path no rule names): the run's agents get a fail-closed hook that holds their
+//     file reads and searches to the run's own folders (file-read-guard.mjs
+//     evaluateScopedRead; phases.mjs runOpts names the folders).
 //   - stored config shape:  { level, custom } — what the DB holds. Preset levels
 //     resolve from GUARDRAIL_PRESETS at read time so preset improvements ship
 //     with worca upgrades; `custom` is the user's pinned blob (dormant unless
@@ -114,8 +119,14 @@ const WORCA_STATE_DENY = [
  * publish channels + cloud-credential CLIs + WebFetch/WebSearch (defense against
  * frontmatter-widened agents). Still functional: project file Read/Write/Edit,
  * npm install/test, and local git commits are untouched.
+ * Confined: Secure + `confineReads` (the agents' file tools read and search only the run's
+ * own folders), for runs that read untrusted text such as a pull request review. Its env
+ * scrub lets one name through, PR_REVIEW_EVIDENCE_DIR: the folder a CI review's gate script
+ * reads its evidence from (a built-in set's allowlist cannot be edited, and a script step
+ * gets the scrubbed env too). Not one of GUARDRAIL_LEVELS: it is a per-run set, never a
+ * stored project level.
  */
-export const GUARDRAIL_PRESETS = deepFreeze({
+const LEVEL_PRESETS = {
   permissive: DEFAULT_GUARDRAILS,
   normal: {
     honorProjectSettings: true,
@@ -162,6 +173,10 @@ export const GUARDRAIL_PRESETS = deepFreeze({
       'WebFetch', 'WebSearch',
     ],
   },
+};
+export const GUARDRAIL_PRESETS = deepFreeze({
+  ...LEVEL_PRESETS,
+  confined: { ...LEVEL_PRESETS.secure, envAllowlist: ['PR_REVIEW_EVIDENCE_DIR'], confineReads: true },
 });
 
 // A permission rule is `Tool(pattern)` (pattern non-empty), a bare tool name, a
@@ -189,6 +204,7 @@ export function sanitizeGuardrails(raw) {
     envAllowlist: cleanStrings(src.envAllowlist),
     protectedPaths: cleanStrings(src.protectedPaths),
     deny: cleanStrings(src.deny).filter(isPermissionRule),
+    ...(src.confineReads === true ? { confineReads: true } : {}),
   };
 }
 
@@ -197,7 +213,7 @@ export function validateGuardrails(raw) {
   const errors = [];
   if (raw === undefined || raw === null) return { ok: true, errors };
   if (typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, errors: ['guardrails must be an object'] };
-  for (const k of ['honorProjectSettings', 'envScrub']) {
+  for (const k of ['honorProjectSettings', 'envScrub', 'confineReads']) {
     if (k in raw && typeof raw[k] !== 'boolean') errors.push(`${k} must be a boolean`);
   }
   for (const k of ['envAllowlist', 'protectedPaths', 'deny']) {
@@ -213,7 +229,7 @@ export function validateGuardrails(raw) {
       }
     }
   }
-  const known = new Set(['honorProjectSettings', 'envScrub', 'envAllowlist', 'protectedPaths', 'deny']);
+  const known = new Set(['honorProjectSettings', 'envScrub', 'envAllowlist', 'protectedPaths', 'deny', 'confineReads']);
   for (const k of Object.keys(raw)) if (!known.has(k)) errors.push(`unknown key "${k}"`);
   return { ok: errors.length === 0, errors };
 }
@@ -286,6 +302,7 @@ const presetKey = (g) => {
     envAllowlist: [...new Set(s.envAllowlist)].sort(),
     protectedPaths: [...new Set(s.protectedPaths)].sort(),
     deny: [...new Set(s.deny)].sort(),
+    confineReads: s.confineReads === true,
   });
 };
 
@@ -296,7 +313,7 @@ const presetKey = (g) => {
  */
 export function detectPreset(settings) {
   const key = presetKey(settings);
-  for (const level of ['permissive', 'normal', 'secure']) {
+  for (const level of ['permissive', 'normal', 'secure', 'confined']) {
     if (presetKey(GUARDRAIL_PRESETS[level]) === key) return level;
   }
   return null;
@@ -381,5 +398,6 @@ export function unionGuardrails(list) {
     envAllowlist: unionList(scrubbers, 'envAllowlist'),
     protectedPaths: unionList(gs, 'protectedPaths'),
     deny: unionList(gs, 'deny'),
+    ...(gs.some((g) => g.confineReads) ? { confineReads: true } : {}),
   };
 }

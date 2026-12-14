@@ -30,6 +30,20 @@ test("docs: no person's name or home path in the feature page", () => {
   assert.doesNotMatch(page, /@[A-Za-z0-9-]+/);
 });
 
+test('docs: the read scope is documented: the set to run a review with, in the feature page, the plugin README, the guardrails page and the proof', () => {
+  const page = read('docs/pr-review.md');
+  assert.ok(page.includes('--guardrails confined'));
+  assert.ok(page.includes('confineReads'));
+  assert.ok(page.includes('guardrailsId'));
+  assert.ok(read('plugins/pr-review/README.md').includes('--guardrails confined'));
+  const guardrails = read('docs/guardrails.md');
+  assert.ok(guardrails.includes('confineReads') && guardrails.includes('**Confined**'));
+  assert.ok(read('docs/cli.md').includes('confined'));
+  const proof = read('docs/pr-review-proof.md');
+  assert.ok(proof.includes('tools/read-scope-probe.mjs') && proof.includes('Point 8.3'));
+  assert.doesNotMatch(proof, /\/Users\/|\/home\//);
+});
+
 test('docs: the settings-free mode is documented with its flag and its limits', () => {
   const page = read('docs/pr-review.md');
   assert.ok(page.includes('--no-checkout-settings'));

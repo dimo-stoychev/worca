@@ -30,6 +30,37 @@ A review runs on code someone else wrote, and a checkout can commit its own Clau
 
 **Claude only.** On another engine the run is refused: `This run keeps the checkout's settings out of its agents, which only works on Claude. …`
 
+## Keep the agents' reading inside the run
+
+The review agents read text someone else wrote: the diff, the pull request's title and body, code comments and every
+file of the checkout. Their tools are `Read`, `Grep`, `Glob` and `Write`. Run every review with the **Confined**
+guardrail set, so that those tools cannot open or search a file outside the run, whatever that text says.
+
+Confined is the Strict set plus the read scope (`confineReads`, [guardrails.md](guardrails.md#the-read-scope)): a
+hook refuses each `Read`, `Grep` and `Glob` call whose real path is outside the run's checkout, the folders Worca mounts
+for the run and the folders its inputs, outputs and verdict live in. A home folder file, another project, `/proc` and a
+link out of the checkout are all refused. Measured against the real CLI in [pr-review-proof.md](pr-review-proof.md),
+point 8.3.
+
+**How to turn it on**
+
+- CLI and CI: `--guardrails confined`. The CI workflow and the measurement harness pass it.
+- A review rule: `PATCH /api/automations/rules/:id { guardrailsId: "confined" }`, or `guardrailsId` in the
+  `POST` that creates it ([Git event automations](git-automations.md)). A new rule starts on Strict, which does not
+  hold the agents' reading, so change it.
+- API: `POST /api/run { guardrailsId: "confined" }`.
+- A set of your own works too: turn "Confine file reading and search to the run's folders" on in it.
+
+**Nothing checks this for you.** A workflow, an agent and a script cannot name a guardrail set, and a script cannot
+see which set its run uses. A review started without the set runs as before, with no warning. The agents' own
+instructions tell them to read only inside the checkout, and that is an instruction, not a guard.
+
+**Claude only.** On another engine a step of a Confined run is refused when it starts.
+
+**What stays possible.** An agent can still read everything inside the run's folders, including a secret committed to
+the checkout, and quote it in an issue. It can write where the run's permission rules allow. The read scope does not
+hold an agent that has `Bash`; the review agents do not.
+
 **What the checkout's own instructions become.** Measured in [pr-review-proof.md](pr-review-proof.md): a checkout's `CLAUDE.md`, its `.claude/rules` and its skills are not read at all. The agent works without the project's instructions, so anything it must know has to be in the prompt. Worca's own memory rules, delivered as project rules, follow the same row: they are not read either.
 
 **Limit.** The mode does not stop an agent's own tools (Bash) from running the checkout's code. That is decided by the reviewer agents' tool lists.
@@ -333,7 +364,7 @@ in a check named `PR review`. It is behind the `prReview` Labs flag and does not
 
 No job holds the pull request's content together with a write token.
 
-- **Review**: a read-only token, the model key and the PR checkout. It puts the checked-out head on a local branch (refs only, no file is touched), so the run starts from the head, then runs the review and writes the outcome.
+- **Review**: a read-only token, the model key and the PR checkout. It puts the checked-out head on a local branch (refs only, no file is touched), so the run starts from the head, then runs the review and writes the outcome. The run uses the Confined guardrail set (`--guardrails confined`, [above](#keep-the-agents-reading-inside-the-run)), so the image must be a Worca version that has it; an older image stops with `unknown guardrail set "confined"` and the check reports that the review is not available.
 - **Post**: a write token for pull requests and checks, no model key and no PR checkout. It posts the verdict and sets the check.
 - **Evidence**: builds and runs the PR's code with no secret and checks it in a headless browser. See [Browser evidence (CI)](#browser-evidence-ci).
 
@@ -539,7 +570,8 @@ report. It is code with tests: it adds no agent, no prompt and no workflow node.
 
 For each case the harness clones the repository into a scratch folder, checks out the head on a branch of its own and
 fetches the base as `origin/<base>`. It writes the task text with the CI trigger's `review-task.mjs`, runs the review
-workflow with the CI trigger's flags (`--no-human --yes --no-checkout-settings`, `WORCA_FLAGS=prReview`), exports the
+workflow with the CI trigger's flags (`--no-human --yes --no-checkout-settings --guardrails confined`,
+`WORCA_FLAGS=prReview`), exports the
 verdict with `export-verdict.mjs` and renders it with `worca pr post --verdict … --dry-run --json`. Cases run one at a
 time, so cost and time are not distorted.
 

@@ -198,7 +198,7 @@ jobs:
             -e ANTHROPIC_API_KEY -e WORCA_EGRESS_MODE -e WORCA_EGRESS_ALLOW \
             -e PR_REVIEW_WORKFLOW -e PR_REVIEW_EVIDENCE_DIR=/work/evidence \
             "$PR_REVIEW_IMAGE" sh -c '
-              worca --project /work/pr --file /work/task.md --workflow "$PR_REVIEW_WORKFLOW" --no-human --yes --no-checkout-settings
+              worca --project /work/pr --file /work/task.md --workflow "$PR_REVIEW_WORKFLOW" --no-human --yes --no-checkout-settings --guardrails confined
             ' 2>&1 | tee "$RUNNER_TEMP/worca/run.log"
           echo "${PIPESTATUS[0]}" > "$RUNNER_TEMP/worca/run.exit"
           exit 0

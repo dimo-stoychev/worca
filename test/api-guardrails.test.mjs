@@ -51,6 +51,8 @@ test('GET /api/guardrails lists built-ins FIRST (Permissive/Normal/Strict)', asy
     [['permissive', 'Permissive', 'builtin'], ['normal', 'Normal', 'builtin'], ['secure', 'Strict', 'builtin']]);
   assert.ok(Array.isArray(guardrails[2].settings.deny) && guardrails[2].settings.deny.length > 0,
     'built-in settings resolve from the preset table');
+  assert.deepEqual([guardrails[3].id, guardrails[3].name, guardrails[3].origin, guardrails[3].settings.confineReads], ['confined', 'Confined', 'builtin', true]);
+  assert.equal('confineReads' in guardrails[2].settings, false, 'Strict is unchanged');
   assert.deepEqual(guardrails[0].settings,
     { honorProjectSettings: true, envScrub: false, envAllowlist: [], protectedPaths: [], deny: [] },
     'Permissive is the empty policy');
@@ -68,6 +70,20 @@ test('POST /api/guardrails creates a set -> 201 {guardrails}, then it lists afte
   assert.ok(set.createdAt && set.updatedAt, 'stamped on write');
   const list = (await (await fetch(`${base}/api/guardrails`)).json()).guardrails;
   assert.ok(list.findIndex((g) => g.id === set.id) >= 3, 'user set listed after the 3 built-ins');
+});
+
+test('POST /api/guardrails: confineReads is stored and served when on, absent when off, and must be a boolean', async () => {
+  const post = (settings) => fetch(`${base}/api/guardrails`, { method: 'POST', headers: JSONH, body: JSON.stringify({ name: 'Read scope', settings }) });
+  const on = await post({ confineReads: true });
+  assert.equal(on.status, 201);
+  const { guardrails: set } = await on.json();
+  assert.equal(set.settings.confineReads, true);
+  assert.equal((await (await fetch(`${base}/api/guardrails/${set.id}`)).json()).settings.confineReads, true);
+  const off = await fetch(`${base}/api/guardrails/${set.id}`, { method: 'PUT', headers: JSONH, body: JSON.stringify({ name: 'Read scope', settings: { confineReads: false } }) });
+  assert.equal(off.status, 200);
+  assert.equal('confineReads' in (await (await fetch(`${base}/api/guardrails/${set.id}`)).json()).settings, false);
+  assert.equal((await post({ confineReads: 'yes' })).status, 400);
+  assert.equal((await fetch(`${base}/api/guardrails/${set.id}`, { method: 'DELETE' })).status, 200);
 });
 
 test('POST /api/guardrails: missing name -> 400; oversized name -> 400; invalid settings -> 400 {errors}', async () => {

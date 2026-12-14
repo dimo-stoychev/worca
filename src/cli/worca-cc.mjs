@@ -405,7 +405,8 @@ Options:
                            e2b (one E2B sandbox per run; docs/e2b.md) | docker (one local container per run;
                            docs/local-sandbox.md). List them: worca exec-env list
   --allow-unguarded-engine Run on an engine that cannot fully enforce the guardrail set's permission rules
-  --guardrails <id>        Guardrail set the run uses: permissive | normal | secure (Strict) | a saved set's id
+  --guardrails <id>        Guardrail set the run uses: permissive | normal | secure (Strict) | confined (Strict plus the
+                           read scope: file tools read only the run's folders) | a saved set's id
                            (default: the install's default set, Normal on a new install)
   --permission-mode <m>    Claude permission mode: default | acceptEdits | plan |
                            bypassPermissions (default acceptEdits)

@@ -89,7 +89,7 @@ test('workflow: pins are guarded: image by digest, plugin by full SHA', () => {
 
 test('workflow: the review is headless, settings-free, flagged and behind the egress proxy', () => {
   const s = reviewStep();
-  assert.match(run(s), /--no-human --yes --no-checkout-settings/);
+  assert.match(run(s), /--no-human --yes --no-checkout-settings --guardrails confined/, 'settings-free, and reads held to the run folders');
   assert.match(run(s), /--workflow "\$PR_REVIEW_WORKFLOW"/);
   assert.equal(s.env.WORCA_FLAGS, 'prReview');
   assert.equal(s.env.WORCA_EGRESS_MODE, 'allow');

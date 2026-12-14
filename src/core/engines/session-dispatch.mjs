@@ -47,7 +47,7 @@ const HOST_DISPATCH_TOOLS = Object.freeze(['Agent', 'Task']);
 /** The member's run-level options a host spawn keeps unchanged; everything else is set below or dropped. */
 const RUN_LEVEL_FIELDS = Object.freeze(['cwd', 'mcpConfigPath', 'mcpServerGrants', 'mcpjsonProjectDir', 'noGit', 'workspaceWriteTargets',
   'permissionMode', 'addDirs', 'writableDirs', 'modelEnv', 'redactValues', 'disallowedTools', 'appendSubagentSystemPrompt', 'pluginDirs',
-  'memoryLoadLog', 'permissionRules', 'envScrub', 'envAllowlist', 'asAgent', 'bin', 'engine', 'mock',
+  'memoryLoadLog', 'permissionRules', 'envScrub', 'envAllowlist', 'readGuard', 'asAgent', 'bin', 'engine', 'mock',
   // Workflow tests 3b, Task 5 (security review M5): a Pretend try's host spawn stays one (no user settings, the try guard).
   'pluginsOff', 'runLoadsUserSettings', 'tryGuard',
   // A settings-free run's host keeps the mode (the host's own spawn must load no checkout settings either).

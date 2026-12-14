@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import {
-  renderGuardrailList, renderGuardrailEditor, collectGuardrailEditor,
+  renderGuardrailList, renderGuardrailEditor, collectGuardrailEditor, guardrailSummary,
   renderStartStep, collectStartStep, renderGuardrailReferences409,
 } from '../ui/public/guardrails-view.mjs';
 import { checkRows } from './helpers/rows.mjs';
@@ -81,6 +81,19 @@ test('collectGuardrailEditor round-trips the rendered editor', () => {
   const got = collectGuardrailEditor(el);
   assert.equal(got.name, 'Renamed');
   assert.equal(got.settings.envScrub, false);
+});
+
+test('the read scope switch: shown off or on, collected only when on, named in the summary only when on', () => {
+  const off = renderGuardrailEditor(USER_SET, { doc });
+  assert.ok(off.querySelector('.gr-confine') && !off.querySelector('.gr-confine').classList.contains('on'));
+  assert.equal('confineReads' in collectGuardrailEditor(off).settings, false, 'an off set keeps its shape');
+  const set = { ...USER_SET, settings: { ...USER_SET.settings, confineReads: true } };
+  const on = renderGuardrailEditor(set, { doc });
+  assert.ok(on.querySelector('.gr-confine').classList.contains('on'));
+  assert.deepEqual(collectGuardrailEditor(on), { name: 'Org Policy', settings: set.settings });
+  assert.ok(renderGuardrailEditor(set, { doc, mode: 'view' }).querySelector('.gr-confine').classList.contains('disabled'));
+  assert.equal(guardrailSummary(set.settings), '2 deny · 1 paths · scrub on · reads confined');
+  assert.equal(guardrailSummary(USER_SET.settings), '2 deny · 1 paths · scrub on');
 });
 
 test('guardrail list cards, start step and 409 reference rows render', async () => {

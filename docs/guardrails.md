@@ -2,14 +2,15 @@
 
 Guardrails are **named policy sets**, selected **per pipeline run**. The
 **Guardrails** tab in Settings (Advanced level) lists the built-ins (**Permissive**,
-**Normal**, **Strict**) alongside your own sets with their details ("Create guardrails",
-Expert level, starts from any of them, or blank), with an editor for the five policy fields:
+**Normal**, **Strict**, **Confined**) alongside your own sets with their details ("Create guardrails",
+Expert level, starts from any of them, or blank), with an editor for the policy fields:
 
 1. honor project settings
 2. environment scrub
 3. environment allowlist
 4. protected paths
 5. deny rules
+6. read scope (`confineReads`, off unless you turn it on): see [The read scope](#the-read-scope)
 
 The New Pipeline form has a **Guardrails** picker next to the workflow picker
 (under **Advanced**):
@@ -26,7 +27,7 @@ runs behave exactly as they did; pick Normal or Strict in the picker to
 change a run. The default applies to the New Pipeline picker's preselection,
 to a CLI run without `--guardrails` and to `POST /api/run` without a `guardrailsId`.
 On the CLI, `--guardrails <id>` picks the set (`permissive`, `normal`, `secure`
-for Strict, or a saved set's id); an unknown id exits before the run starts.
+for Strict, `confined`, or a saved set's id); an unknown id exits before the run starts.
 A resumed run keeps the set it started with, so `worca resume` has no such flag.
 Only Claude holds all of Normal's rules: on a new install a run on any other
 engine is refused unless you start it with `--guardrails permissive` or accept
@@ -96,6 +97,60 @@ the network. [Choose a setup](choose-a-setup.md) compares the setups that do thi
   credential stores (`~/.ssh`, `~/.aws`, `~/.config/gh`,
   `~/.git-credentials`, `~/.claude/.credentials.json`, `~/.gnupg`, ...)
   protected from the Read/Edit tools.
+- **Confined** (wire id `confined`) is Strict plus the read scope
+  (`confineReads`): the agents' file tools read and search only the run's own
+  folders. It is meant for runs that read text someone else wrote, such as a
+  [pull request review](pr-review.md). Its environment scrub lets one name
+  through, `PR_REVIEW_EVIDENCE_DIR`, the folder a CI review's gate script reads
+  its evidence from. Claude only.
+
+## The read scope
+
+`confineReads` is a switch of a guardrail set ("Confine file reading and search
+to the run's folders" in the editor; `settings.confineReads: true` in the API).
+It is off in every set but Confined, and a set that has it off is stored and
+served without the key.
+
+With it on, every Claude agent of the run gets a hook that runs before each
+`Read`, `Grep`, `Glob`, `LS` and `NotebookRead` call and refuses a path outside
+these places:
+
+- the run's working folder (its checkout or worktree);
+- the folders Worca mounts for the run: the memory mount and the run's scratch
+  folder;
+- the folders the step's inputs, outputs and verdict live in, and the run's
+  pipeline folder;
+- each file attached to the run, by its own path.
+
+The hook resolves the real path first (symlinks followed), so a link inside the
+checkout that points outside is refused, and so is any path with a `..` step,
+`~` (unless it stays inside), `/proc`, `/etc` or another project. A search with
+no path is the working folder. A file pattern (`Glob`'s `pattern`, `Grep`'s
+`glob`) must be relative: Claude Code searches the folder an absolute pattern
+names. The hook fails closed: when it cannot start or cannot read the call,
+the call is refused.
+
+It is a hook and not a deny rule because Claude Code allows a path no rule
+names, and a deny list cannot say "everything else". It travels in Worca's own
+inline `--settings`, so it also holds in a run that loads none of the checkout's
+settings, and a user setting cannot switch it off. Measured against the real
+CLI: [pr-review-proof.md](pr-review-proof.md), point 8.3.
+
+What it does not do:
+
+- It holds the file tools only. An agent with `Bash` can still read any file
+  your user can (`cat`, an interpreter), so the scope is a real boundary only
+  for agents without Bash, such as the review agents. For the rest, see
+  [Honest limitations](#honest-limitations).
+- It does not hold writes. `Write` and `Edit` stay under the set's rules and
+  the permission mode, as before.
+- An MCP server's tools are not held by it.
+- Claude Code saves a very large tool result to a file under its own folder in
+  the home directory and tells the agent to read it there. That read is
+  refused, so the agent has to ask for less (a narrower search).
+- A step on another engine is refused at its start: the hook is a Claude Code
+  hook, and a run that asked for the scope never runs without it.
+- A set shipped by a [team policy](team-policy.md) cannot carry the key yet.
 
 ## Resolution and lifecycle
 

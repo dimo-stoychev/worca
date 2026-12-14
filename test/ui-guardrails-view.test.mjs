@@ -215,6 +215,41 @@ test('deep link #settings/guardrails/gr_org opens edit wizard prefilled; togglin
   assert.equal(window.location.hash, '#settings/guardrails', 'deep-link hash normalized back to the bare tab');
 });
 
+test('the read scope switch toggles, saves confineReads when on, and reads clean again when switched back off', async () => {
+  const puts = [];
+  const { window } = await boot({
+    fetchHandler: (u, opts) => {
+      if (u.includes('/api/guardrails/gr_org') && opts.method === 'PUT') {
+        const sent = JSON.parse(opts.body);
+        puts.push(sent);
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({
+          guardrails: { id: 'gr_org', name: sent.name, origin: null, settings: sent.settings } }) });
+      }
+      return undefined;
+    },
+  });
+  await openGuardrails(window, 'gr_org');
+  const modal = window.document.querySelector('#plugin-modal');
+  const editor = () => modal.querySelector('.grv-editor');
+  assert.equal(editor().querySelector('.gr-confine').classList.contains('on'), false);
+  click(window, editor().querySelector('.gr-confine'));
+  await tick();
+  assert.ok(editor().querySelector('.gr-confine').classList.contains('on'));
+  assert.ok(editor().querySelector('.gr-scrub').classList.contains('on'), 'the other switches are untouched');
+  assert.equal(editor().querySelector('.grv-save').disabled, false);
+  click(window, editor().querySelector('.gr-confine'));
+  await tick();
+  assert.equal(editor().querySelector('.gr-confine').classList.contains('on'), false);
+  assert.equal(editor().querySelector('.grv-save').disabled, true, 'back off: nothing to save');
+  click(window, editor().querySelector('.gr-confine'));
+  await tick();
+  click(window, editor().querySelector('.grv-save'));
+  await tick(); await tick();
+  assert.equal(puts.length, 1);
+  assert.equal(puts[0].settings.confineReads, true);
+  assert.equal(puts[0].settings.envScrub, true);
+});
+
 test('editor add/remove rows mutate and repaint; Discard reverts to the saved snapshot', async () => {
   const { window } = await boot();
   await openGuardrails(window, 'gr_org');

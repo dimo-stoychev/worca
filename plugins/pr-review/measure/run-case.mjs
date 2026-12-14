@@ -108,7 +108,7 @@ export async function runCase(c, { worcaBin = 'worca', workflow, scratch, env = 
 
   // 3. The review run, with the CI trigger's flags.
   const started = Date.now();
-  const ran = await worca(['--project', repo, '--file', task, '--workflow', workflow, '--no-human', '--yes', '--no-checkout-settings'], { timeoutMs });
+  const ran = await worca(['--project', repo, '--file', task, '--workflow', workflow, '--no-human', '--yes', '--no-checkout-settings', '--guardrails', 'confined'], { timeoutMs });
   row.wallMs = Date.now() - started;
   const log = join(dir, 'run.log');
   writeFileSync(log, `${ran.stdout}\n${ran.stderr}`);

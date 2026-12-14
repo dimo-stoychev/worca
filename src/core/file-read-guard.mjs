@@ -6,7 +6,12 @@
 // Unlike the host guard (host-guard.mjs) it is fail-CLOSED: its CLI (file-read-guard-cli.mjs) exits 2, which blocks the
 // call, unless it explicitly allows. Each decision is appended to a log the server names, so the caller can tell that
 // every tool call of a read was decided by the guard (guardDecisionsCover) rather than trusting that the hook ran.
-import { readFileSync, realpathSync } from 'node:fs';
+//
+// The read scope (guardrail key `confineReads`, guardrails.mjs) is the same guard given folders instead of one file:
+// `readGuardHookEntry({ allowedDirs })` runs on the read and search tools only (READ_SCOPE_MATCHER) and refuses a path
+// outside every folder (evaluateScopedRead). It keeps no decision log, and every other tool is left to the run's rules.
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,10 +27,26 @@ function cliPath() {
 /** The PreToolUse entry of one read: the CLI, run with the server's own node, given the copy's absolute path and, when
  *  the server names one, the absolute path of the decision log. */
 export function readGuardHookEntry(allowedPath, { log = null } = {}) {
+  if (allowedPath && typeof allowedPath === 'object') return readScopeHookEntry(allowedPath);
   if (typeof allowedPath !== 'string' || !path.isAbsolute(allowedPath)) throw new Error('readGuardHookEntry: the allowed file must be an absolute path');
   if (log != null && (typeof log !== 'string' || !path.isAbsolute(log))) throw new Error('readGuardHookEntry: the decision log must be an absolute path');
   const args = [process.execPath, cliPath(), allowedPath, ...(log ? [log] : [])];
   return { matcher: '*', hooks: [{ type: 'command', command: args.map(q).join(' ') }] };
+}
+
+/** The read and search tools of Claude Code that take a path. Bash is not one: a command line is not a path. */
+export const READ_SCOPE_MATCHER = 'Read|Grep|Glob|LS|NotebookRead';
+
+/** The PreToolUse entry of the read scope: the CLI in its `--within` form, given every allowed folder. Throws unless
+ *  `allowedDirs` is a non-empty array of absolute paths, so a caller can never ship an entry that guards nothing.
+ *  `$` and backtick are escaped and ` || exit 2` turns a hook that cannot launch into a refusal, as the Design write
+ *  guard does (design/write-guard.mjs writeGuardHookEntry says why). */
+function readScopeHookEntry({ allowedDirs }) {
+  if (!Array.isArray(allowedDirs) || !allowedDirs.length || !allowedDirs.every((d) => typeof d === 'string' && path.isAbsolute(d) && lexicalPath(d) !== null)) {
+    throw new Error('readGuardHookEntry: allowedDirs must be a non-empty array of absolute paths');
+  }
+  const qq = (s) => q(s).replace(/[$`]/g, '\\$&');
+  return { matcher: READ_SCOPE_MATCHER, hooks: [{ type: 'command', command: `${[process.execPath, cliPath(), '--within', ...allowedDirs].map(qq).join(' ')} || exit 2` }] };
 }
 
 const defaultReal = (p) => realpathSync.native(p);
@@ -68,6 +89,92 @@ export function evaluateFileRead(payload, allowedPath, { platform = process.plat
   let candidateReal;
   try { candidateReal = lexicalPath(real(nativeOf(fp, platform)), { platform }); } catch { return ONLY; }
   return candidateReal && candidateReal === allowedReal ? null : ONLY;
+}
+
+/** The lexical real path a call lands on: walk up with `lstat` to the deepest component that exists, take its real path
+ *  and add the missing tail. Null when `real` throws (a dangling link passes `lstat` and throws here) or `lstat` fails with
+ *  anything but ENOENT/ENOTDIR. */
+export function realTarget(fp, { platform, real, lstat }) {
+  const P = platform === 'win32' ? path.win32 : path.posix;
+  let at = nativeOf(fp, platform);
+  const tail = [];
+  for (;;) {
+    try { lstat(at); break; } catch (e) {
+      if (!e || (e.code !== 'ENOENT' && e.code !== 'ENOTDIR')) return null;
+    }
+    const up = P.dirname(at);
+    if (up === at) return null;
+    tail.unshift(P.basename(at));
+    at = up;
+  }
+  let base;
+  try { base = real(at); } catch { return null; }
+  return lexicalPath(tail.length ? P.join(base, ...tail) : base, { platform });
+}
+
+// The path field of each read tool. A search tool with no path searches the working folder.
+const SCOPE_PATH_FIELD = { Read: 'file_path', NotebookRead: 'notebook_path', LS: 'path', Grep: 'path', Glob: 'path' };
+const SCOPE_CWD_DEFAULT = new Set(['LS', 'Grep', 'Glob']);
+// A file pattern: Glob's is required, Grep's is optional. Claude Code searches the folder an absolute pattern names.
+const SCOPE_PATTERN_FIELD = { Glob: 'pattern', Grep: 'glob' };
+const hasDotDot = (p) => /(^|[\\/{,])\.\.([\\/},]|$)/.test(p);
+const patternOk = (p) => typeof p === 'string' && p !== '' && !p.includes('\0') && !/^([\\/~]|[a-zA-Z]:)/.test(p) && !hasDotDot(p);
+const within = (p, dir) => p === dir || p.startsWith(dir.endsWith('/') ? dir : `${dir}/`);
+
+/** Every absolute reading of a tool's path, or null when it has none: an absolute path is itself, a relative one is
+ *  joined to the working folder, and `~` is both the home folder and a folder of that name in the working folder (the
+ *  engine decides which, so both must pass). A `..` step, `~name` and a NUL have no reading. */
+function scopeReadings(p, cwd, { platform, home }) {
+  if (typeof p !== 'string' || !p.trim() || p.includes('\0') || hasDotDot(p)) return null;
+  const P = platform === 'win32' ? path.win32 : path.posix;
+  if (lexicalPath(p, { platform })) return [p];
+  const out = [];
+  if (p[0] === '~') {
+    if ((p.length > 1 && p[1] !== '/' && p[1] !== '\\') || typeof home !== 'string' || !lexicalPath(home, { platform })) return null;
+    out.push(P.join(home, p.slice(1)));
+  } else if (P.isAbsolute(p)) return null;   // rooted, yet no lexical form: UNC, a device path, no drive
+  if (!cwd) return null;
+  out.push(P.join(cwd, p));
+  return out;
+}
+
+/**
+ * The read scope's decision: null allows; a string refuses, and is what the model reads. A read or search tool only,
+ * and only when its path (the working folder when a search names none) is, as a string, inside an allowed folder by
+ * its server or its real spelling, and the real path it lands on (symlinks resolved) is inside an allowed folder's real
+ * path. A path that fails the string checks is never looked up.
+ */
+export function evaluateScopedRead(payload, allowedDirs, { platform = process.platform, real = defaultReal, lstat = lstatSync, home = homedir() } = {}) {
+  const tool = payload && typeof payload === 'object' && typeof payload.tool_name === 'string' ? payload.tool_name : '';
+  const field = Object.hasOwn(SCOPE_PATH_FIELD, tool) ? SCOPE_PATH_FIELD[tool] : null;
+  if (!field) return `read scope: only ${READ_SCOPE_MATCHER.replaceAll('|', ', ')} are decided here (${tool || 'an unknown tool'} refused).`;
+  const names = Array.isArray(allowedDirs) ? allowedDirs.filter((d) => typeof d === 'string' && d) : [];
+  const no = names.length
+    ? `read scope: this run may read and search only inside ${names.join(', ')}. Use a path inside one of them, with no ".." step, and a relative file pattern.`
+    : 'read scope: no folder is open for reading here, so this call is refused.';
+  const input = payload.tool_input;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return no;
+  const dirs = [];
+  for (const d of names) {
+    const server = lexicalPath(d, { platform });
+    if (!server) continue;
+    try { const realDir = lexicalPath(real(d), { platform }); if (realDir) dirs.push({ server, realDir }); } catch { /* a folder that is not there allows nothing */ }
+  }
+  if (!dirs.length) return no;
+  const pattern = SCOPE_PATTERN_FIELD[tool];
+  if (pattern && (tool === 'Glob' || input[pattern] != null) && !patternOk(input[pattern])) return no;
+  const cwd = lexicalPath(payload.cwd, { platform }) ? payload.cwd : null;
+  let p = input[field];
+  if ((p == null || p === '') && SCOPE_CWD_DEFAULT.has(tool)) p = cwd;
+  const readings = scopeReadings(p, cwd, { platform, home });
+  if (!readings) return no;
+  for (const r of readings) {
+    const candidate = lexicalPath(r, { platform });
+    if (!candidate || !dirs.some((d) => within(candidate, d.server) || within(candidate, d.realDir))) return no;
+    const target = realTarget(r, { platform, real, lstat });
+    if (!target || !dirs.some((d) => within(target, d.realDir))) return no;
+  }
+  return null;
 }
 
 const str = (v) => (typeof v === 'string' ? v : null);

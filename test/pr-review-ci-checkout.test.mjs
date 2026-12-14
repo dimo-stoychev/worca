@@ -77,7 +77,7 @@ test('walk: from the state the CI checkout leaves, the gate sees the pull reques
     GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'init.defaultBranch', GIT_CONFIG_VALUE_0: 'main' };
   for (const k of ['GH_TOKEN', 'GITHUB_TOKEN']) delete env[k];
   const run = spawnSync(process.execPath, ['src/cli/worca-cc.mjs', '--project', pr, '--file', task, '--workflow', 'wfp_pr-review_default',
-    '--no-human', '--yes', '--no-checkout-settings'], { cwd: ROOT, encoding: 'utf8', env });
+    '--no-human', '--yes', '--no-checkout-settings', '--guardrails', 'confined'], { cwd: ROOT, encoding: 'utf8', env });
   const dir = pipelineDirOf(run.stdout);
   assert.ok(dir, `${run.stdout}\n${run.stderr}`);
   const scan = JSON.parse(readFileSync(join(dir, 'pr-scan-cycle1.json'), 'utf8'));

@@ -26,7 +26,8 @@ export { ReferencedError };
 const EPOCH = '1970-01-01T00:00:00.000Z';
 
 // Wire id -> display name. `secure` renders as "Strict" (display-only rename).
-const BUILTIN_META = Object.freeze({ permissive: 'Permissive', normal: 'Normal', secure: 'Strict' });
+// `confined` is Strict plus the read scope (guardrails.mjs `confineReads`).
+const BUILTIN_META = Object.freeze({ permissive: 'Permissive', normal: 'Normal', secure: 'Strict', confined: 'Confined' });
 
 export const BUILTIN_GUARDRAIL_SET_IDS = Object.freeze(Object.keys(BUILTIN_META));
 
@@ -46,7 +47,7 @@ function builtinSet(id) {
   };
 }
 
-/** All three virtual built-ins, list order Permissive -> Normal -> Strict. Sync: a pure code-table derivation. */
+/** All virtual built-ins, list order Permissive -> Normal -> Strict -> Confined. Sync: a pure code-table derivation. */
 export function listBuiltinGuardrailSets() {
   return BUILTIN_GUARDRAIL_SET_IDS.map(builtinSet);
 }
@@ -143,7 +144,7 @@ export async function writeGuardrailSet(set) {
   const now = new Date().toISOString();
   const name = (set && typeof set.name === 'string' && set.name.trim()) || 'Untitled';
   const id = (set && typeof set.id === 'string' && set.id.trim()) || `gr_${slugify(name)}`;
-  if (!isSafeSetId(id) || GUARDRAIL_LEVELS.includes(id)) return null; // reserved: builtin ids + 'custom'
+  if (!isSafeSetId(id) || GUARDRAIL_LEVELS.includes(id) || isBuiltinGuardrailSetId(id)) return null; // reserved: builtin ids + 'custom'
   const settings = sanitizeGuardrails(set?.settings);
 
   getDb();

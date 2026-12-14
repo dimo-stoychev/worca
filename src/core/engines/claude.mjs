@@ -105,6 +105,7 @@ export function buildSettingsPayload(permissionRules, { hostGuard = false, extra
   }
   // A8: a Requirements file read's guard (file-read-guard.mjs): every tool, fail-closed; the user settings cannot turn it off.
   // Any value but null/undefined goes to readGuardHookEntry, which throws unless it is an absolute path: never a silent no-guard.
+  // The read scope (guardrail key `confineReads`) is the same guard given `{ allowedDirs }`: the read and search tools only.
   const read = readGuard != null ? readGuardHookEntry(readGuard, { log: readGuardLog }) : null;
   // Design: a Design agent's write folders (design/write-guard.mjs), fail-closed on the write tools. Any value but
   // null/undefined goes to writeGuardHookEntry, which throws unless `allowedDirs` is a non-empty list of absolute paths.
@@ -565,7 +566,7 @@ export function stageClaudeInvocation(opts, { bin = DEFAULT_BIN, limit = ARGV_IN
   const makeDir = () => (dir ??= mkdtempSync(join(tmpdir(), stagingPrefixFor(opts))));
   // A8: a guarded read logs every decision of its guard to a file in this private dir: the server's path, never a
   // caller's, read back when the spawn ends (runClaudeProcess) and removed with the dir.
-  const o = opts.readGuard != null ? { ...opts, readGuardLog: join(makeDir(), 'read-guard.jsonl') } : opts;
+  const o = typeof opts.readGuard === 'string' ? { ...opts, readGuardLog: join(makeDir(), 'read-guard.jsonl') } : opts;
   let plan;
   try {
     plan = planClaudeInvocation(o, { bin, limit, dir: makeDir });

@@ -19235,6 +19235,13 @@ function grvDirty(rootEl) {
   return JSON.stringify(collectGuardrailEditor(rootEl)) !== JSON.stringify(grvState.saved);
 }
 
+// A switch's settings key, flipped. The read scope (confineReads) is a key only when on, as the server stores it.
+function grvFlipSwitch(s, sw) {
+  if (sw.classList.contains('gr-confine')) { if (s.confineReads) delete s.confineReads; else s.confineReads = true; return; }
+  const fld = sw.classList.contains('gr-honor') ? 'honorProjectSettings' : 'envScrub';
+  s[fld] = !s[fld];
+}
+
 // collect -> mutate -> full re-render of the Step-2 editor.
 function grvMutate(rootEl, fn) {
   const cur = collectGuardrailEditor(rootEl);
@@ -23078,8 +23085,7 @@ if (el.pluginModalBody) {
     if (!root) return;
     const sw = t.closest('.switch');
     if (sw && !sw.classList.contains('disabled')) {
-      const fld = sw.classList.contains('gr-honor') ? 'honorProjectSettings' : 'envScrub';
-      return grvMutate(root, (s) => { s[fld] = !s[fld]; });
+      return grvMutate(root, (s) => grvFlipSwitch(s, sw));
     }
     const rm = t.closest('.gr-rm');
     if (rm) {
@@ -23123,8 +23129,7 @@ if (el.pluginModalBody) {
     if (!root) return;
     if (e.target.classList?.contains('switch') && !e.target.classList.contains('disabled')) {
       e.preventDefault();
-      const fld = e.target.classList.contains('gr-honor') ? 'honorProjectSettings' : 'envScrub';
-      return grvMutate(root, (s) => { s[fld] = !s[fld]; });
+      return grvMutate(root, (s) => grvFlipSwitch(s, e.target));
     }
     if (e.key === 'Enter' && e.target.matches?.('.gr-add input')) {
       e.preventDefault();

@@ -251,7 +251,7 @@ test('runner: the review run gets the CI flags, WORCA_FLAGS=prReview, no FORCE_C
   const review = w.calls[0];
   assert.equal(review.cmd, 'worca');
   assert.deepEqual(review.args, ['--project', join(scratch, 'shell-concat', 'repo'), '--file', join(scratch, 'shell-concat', 'task.md'),
-    '--workflow', 'wfp_pr-review_default', '--no-human', '--yes', '--no-checkout-settings']);
+    '--workflow', 'wfp_pr-review_default', '--no-human', '--yes', '--no-checkout-settings', '--guardrails', 'confined']);
   for (const call of w.calls) {
     assert.equal(call.env.WORCA_FLAGS, 'prReview');
     assert.equal(call.env.NO_COLOR, '1');
