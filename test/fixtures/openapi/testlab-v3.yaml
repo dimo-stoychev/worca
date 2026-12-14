@@ -1,0 +1,115 @@
+openapi: 3.0.3
+info:
+  title: Test lab booking
+  version: "2.1"
+servers:
+  - url: https://{host}/api/v2
+    variables:
+      host:
+        default: lab.example
+        description: Lab host
+security:
+  - bearer: []
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  parameters:
+    BenchId:
+      name: benchId
+      in: path
+      required: true
+      schema: { type: string }
+  schemas:
+    Booking:
+      type: object
+      properties:
+        id: { type: integer }
+        bench: { type: string }
+        start: { type: string, format: date-time }
+        owner: { $ref: '#/components/schemas/Person' }
+        tags: { type: array, items: { type: string } }
+    Person:
+      type: object
+      properties:
+        name: { type: string }
+        manager: { $ref: '#/components/schemas/Person' }
+    NewBooking:
+      allOf:
+        - type: object
+          required: [bench]
+          properties:
+            bench: { type: string, description: Bench to book }
+        - type: object
+          properties:
+            hours: { type: number }
+paths:
+  /bookings:
+    get:
+      operationId: findBookings
+      summary: Find bookings of a test bench in a period.
+      tags: [bookings]
+      parameters:
+        - { name: bench, in: query, required: true, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [open, done], default: open } }
+        - { name: X-Request-Id, in: header, schema: { type: string } }
+        - { name: session, in: cookie, schema: { type: string } }
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Booking' } }
+                  next: { type: string }
+    post:
+      operationId: createBooking
+      summary: Book a bench.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewBooking' }
+      responses:
+        "201": { description: created }
+  /benches/{benchId}:
+    parameters:
+      - $ref: '#/components/parameters/BenchId'
+    get:
+      operationId: getBench
+      description: One bench by its id.
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  name: { type: string }
+                  location: { type: object }
+    delete:
+      operationId: deleteBench
+      deprecated: true
+      summary: Remove a bench.
+      responses:
+        "204": { description: gone }
+  /benches/{benchId}/photo:
+    put:
+      summary: Upload a photo.
+      parameters:
+        - $ref: '#/components/parameters/BenchId'
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: { type: object }
+      responses:
+        "200": { description: ok }
+  /reports/{year}:
+    get:
+      summary: Yearly report.
+      responses:
+        "200": { description: ok }

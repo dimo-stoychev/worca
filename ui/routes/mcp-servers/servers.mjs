@@ -12,6 +12,10 @@ import { PROJECT_KEY_RE } from '../../../src/core/store.mjs';
 import { discoverForSettings, importMcpServers, previewMcpImport } from '../../../src/core/ask/mcp-deps.mjs';
 import { scrub } from '../../../src/core/ask/mcp-proposal.mjs';
 import { agentMayBeCaller, badRequest, isPlainObject } from '../../server.mjs';
+import { requireFlag } from '../../../src/core/flags.mjs';
+import { importSpec } from '../../../src/core/mcp/api-import.mjs';
+import { importCurl } from '../../../src/core/mcp/api-curl.mjs';
+import { fetchSpec } from '../../../src/core/mcp/api-spec-fetch.mjs';
 
 export function register(app) {
 
@@ -357,5 +361,31 @@ app.post('/api/mcp/import', async (req, res) => {
     if (err instanceof McpStoreError) return importError(res, err.status, err.message, 'STORE');
     importError(res, 500, err?.message || String(err), err?.code || 'ERROR');
   }
+});
+
+// API servers (plans/api-servers-plan.md, PR 2): a spec or curl calls → a draft `api` definition. Saves nothing;
+// the person reviews the draft and saves it through POST /api/mcp/servers. Only a person makes worca fetch a URL.
+const API_IMPORT_KINDS = new Set(['file', 'url', 'curl']);
+app.post('/api/mcp/api/import', requireFlag('apiServers'), async (req, res) => {
+  const b = isPlainObject(req.body) ? req.body : {};
+  if (!API_IMPORT_KINDS.has(b.kind)) return badRequest(res, 'kind must be file, url or curl');
+  const name = typeof b.name === 'string' && b.name.trim() ? b.name.trim().slice(0, 64) : 'api';
+  if (b.picked !== undefined && !(Array.isArray(b.picked) && b.picked.length <= 2000 && b.picked.every((id) => typeof id === 'string'))) {
+    return badRequest(res, 'picked must be a list of operation ids');
+  }
+  const opts = { name, picked: b.picked };
+  try {
+    if (b.kind === 'curl' || b.kind === 'file') {
+      if (typeof b.text !== 'string' || !b.text.trim()) return badRequest(res, b.kind === 'curl' ? 'paste at least one curl call' : 'the file is empty');
+      const r = b.kind === 'curl' ? importCurl(b.text, opts) : importSpec(b.text, opts);
+      return r.ok ? res.json(r) : res.status(422).json({ error: scrub(r.errors[0]), errors: r.errors.map(scrub) });
+    }
+    if (typeof b.url !== 'string' || !b.url.trim()) return badRequest(res, 'url is required');
+    if (agentMayBeCaller(req)) return res.status(403).json({ error: 'Agents cannot make worca fetch a URL; a person imports the spec on Connectors › MCP servers', code: 'MCP_API_IMPORT_AGENT_BLOCKED' });
+    const got = await fetchSpec(b.url.trim());
+    if (!got.ok) return res.status(422).json({ error: got.error, errors: [got.error] });
+    const r = importSpec(got.text, opts);
+    return r.ok ? res.json({ ...r, fetchedFrom: got.url }) : res.status(422).json({ error: scrub(r.errors[0]), errors: r.errors.map(scrub) });
+  } catch (err) { sendMcpError(res, err); }
 });
 }

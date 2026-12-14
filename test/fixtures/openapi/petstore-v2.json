@@ -1,0 +1,61 @@
+{
+  "swagger": "2.0",
+  "info": { "title": "Petstore", "version": "1.0" },
+  "host": "petstore.example",
+  "basePath": "/v2",
+  "schemes": ["http", "https"],
+  "securityDefinitions": { "api_key": { "type": "apiKey", "name": "api_key", "in": "header" } },
+  "paths": {
+    "/pet/{petId}": {
+      "get": {
+        "operationId": "getPetById",
+        "summary": "Find pet by ID",
+        "parameters": [
+          { "name": "petId", "in": "path", "required": true, "type": "integer", "format": "int64" },
+          { "name": "api_key", "in": "header", "type": "string" }
+        ],
+        "responses": { "200": { "description": "ok", "schema": { "$ref": "#/definitions/Pet" } } }
+      }
+    },
+    "/pet": {
+      "post": {
+        "operationId": "addPet",
+        "summary": "Add a pet",
+        "parameters": [ { "in": "body", "name": "body", "required": true, "schema": { "$ref": "#/definitions/Pet" } } ],
+        "responses": { "200": { "description": "ok" } }
+      }
+    },
+    "/pet/findByStatus": {
+      "get": {
+        "operationId": "findPetsByStatus",
+        "parameters": [ { "name": "status", "in": "query", "required": true, "type": "array", "items": { "type": "string", "enum": ["available", "sold"] } } ],
+        "responses": { "200": { "description": "ok", "schema": { "type": "array", "items": { "$ref": "#/definitions/Pet" } } } }
+      }
+    },
+    "/pet/{petId}/uploadImage": {
+      "post": {
+        "operationId": "uploadFile",
+        "consumes": ["multipart/form-data"],
+        "parameters": [
+          { "name": "petId", "in": "path", "required": true, "type": "integer" },
+          { "name": "file", "in": "formData", "type": "file" }
+        ],
+        "responses": { "200": { "description": "ok" } }
+      }
+    }
+  },
+  "definitions": {
+    "Pet": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "id": { "type": "integer" },
+        "name": { "type": "string" },
+        "status": { "type": "string" },
+        "category": { "$ref": "#/definitions/Category" },
+        "photoUrls": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "Category": { "type": "object", "properties": { "id": { "type": "integer" }, "parent": { "$ref": "#/definitions/Category" } } }
+  }
+}

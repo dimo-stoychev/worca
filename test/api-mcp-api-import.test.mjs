@@ -1,0 +1,84 @@
+// test/api-mcp-api-import.test.mjs — POST /api/mcp/api/import over the real express app (plans/api-servers-plan.md
+// PR 2): 404 while the apiServers flag is off; a spec (file or URL) or curl calls → a draft that saves nothing.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { appServer } from './helpers/app-server.mjs';
+import { useTempHome } from './helpers/temp-home.mjs';
+
+useTempHome(after);
+
+const FIX = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'openapi');
+const SPEC = readFileSync(join(FIX, 'petstore-v2.json'), 'utf8');
+const prevFlags = process.env.WORCA_FLAGS;
+let srv, base, specSrv, specBase;
+const call = async (body) => {
+  const r = await fetch(`${base}/api/mcp/api/import`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const text = await r.text();
+  return { status: r.status, text, body: text ? JSON.parse(text) : null };
+};
+const manualCount = async () => (await (await fetch(`${base}/api/mcp/servers`)).json()).servers.filter((s) => s.id.startsWith('manual:')).length;
+
+before(async () => {
+  const mod = await import('../ui/server.mjs');
+  srv = appServer(mod.app);
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${srv.address().port}`;
+  specSrv = createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(SPEC); });
+  await new Promise((r) => specSrv.listen(0, '127.0.0.1', r));
+  specBase = `http://127.0.0.1:${specSrv.address().port}`;
+});
+after(async () => {
+  if (prevFlags === undefined) delete process.env.WORCA_FLAGS; else process.env.WORCA_FLAGS = prevFlags;
+  if (srv) await new Promise((r) => srv.close(r));
+  if (specSrv) { specSrv.closeAllConnections?.(); await new Promise((r) => specSrv.close(r)); }
+});
+
+test('off: the route answers 404 like an absent one', async () => {
+  process.env.WORCA_FLAGS = '-apiServers';
+  const r = await call({ kind: 'file', text: SPEC });
+  assert.deepEqual([r.status, r.body], [404, { error: 'not found' }]);
+});
+
+test('on: a spec file gives operations, picks and a valid draft; nothing is saved', async () => {
+  process.env.WORCA_FLAGS = 'apiServers';
+  const before = await manualCount();
+  const r = await call({ kind: 'file', text: SPEC, name: 'pets' });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.version, '2');
+  assert.deepEqual(r.body.picked, ['GET /pet/{petId}', 'GET /pet/findByStatus']);
+  assert.deepEqual(r.body.draft.errors, []);
+  assert.equal(r.body.draft.def.type, 'api');
+  const again = await call({ kind: 'file', text: SPEC, name: 'pets', picked: ['POST /pet'] });
+  assert.deepEqual(again.body.draft.def.tools.map((t) => t.name), ['add_pet']);
+  assert.equal(await manualCount(), before);
+});
+
+test('on: a URL is fetched; curl calls are drafted with the sign-in value dropped', async () => {
+  process.env.WORCA_FLAGS = 'apiServers';
+  const u = await call({ kind: 'url', url: `${specBase}/swagger.json` });
+  assert.equal(u.status, 200, u.text);
+  assert.equal(u.body.fetchedFrom, `${specBase}/swagger.json`);
+  const c = await call({ kind: 'curl', text: 'curl -H "Authorization: Bearer sk-live-abc123" https://api.example/v1/me' });
+  assert.equal(c.status, 200, c.text);
+  assert.equal(c.text.includes('sk-live-abc123'), false);
+  assert.equal(c.body.version, 'curl');
+});
+
+test('on: bad requests are 400, an unreadable spec or URL 422', async () => {
+  process.env.WORCA_FLAGS = 'apiServers';
+  assert.equal((await call({ kind: 'zip' })).status, 400);
+  assert.equal((await call({ kind: 'file', text: '  ' })).status, 400);
+  assert.equal((await call({ kind: 'url' })).status, 400);
+  assert.equal((await call({ kind: 'file', text: SPEC, picked: 'x' })).status, 400);
+  const bad = await call({ kind: 'file', text: '{"openapi":"9"}' });
+  assert.equal(bad.status, 422);
+  assert.match(bad.body.error, /not an OpenAPI 3 or Swagger 2.0/);
+  const http = await call({ kind: 'url', url: 'http://api.example/spec.json' });
+  assert.equal(http.status, 422);
+  assert.match(http.body.error, /https/);
+  assert.equal((await call({ kind: 'curl', text: 'echo hi' })).status, 422);
+});

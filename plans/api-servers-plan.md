@@ -100,6 +100,8 @@ descriptions, paths, defaults and enums.
 2. **Import from OpenAPI 3, Swagger 2 and curl.** `src/core/mcp/api-import.mjs`, `api-curl.mjs`,
    `POST /api/mcp/api/import` (file, link, curl) returning operations and a draft definition. `$ref` resolution
    local only, depth and cycle limits, 5 MB and 2,000 operations; read-only operations pre-picked.
+   The route sits behind the `apiServers` flag (experimental, off) from this PR on; a URL is fetched only for a person
+   (https, or http to this machine; 20 s, 5 MB, 3 redirects, no credentials).
 3. **Connect an API wizard** (screens 1–4 of the proposal), behind a feature flag: the button and API badge on
    Connectors › Servers, the three steps, a token meter, `probe` with one `tools/call` and
    `POST /api/mcp/sets/:id/members/:serverId/call` for per-tool tests.

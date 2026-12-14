@@ -1,5 +1,5 @@
 // test/flags-usage.test.mjs — the flag usage scan (D11). Every data-flag="…", flagOn('…'),
-// flagEnabled('…'), requireFlag('…') and onFlagChange('…') key in ui/public/** and src/** is in the
+// flagEnabled('…'), requireFlag('…') and onFlagChange('…') key in ui/public/**, ui/routes/** and src/** is in the
 // registry, and every registry key is used somewhere (a forgotten flag fails here).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { FLAGS, FLAG_KEY_RE } from '../src/shared/flags/registry.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const SCAN = ['ui/public', 'src'];
+const SCAN = ['ui/public', 'ui/routes', 'src'];   // ui/routes: the route files split out of ui/server.mjs
 const SCAN_FILES = ['ui/server.mjs'];   // the server checks flagEnabled('…') itself
 const EXT = /\.(mjs|js|html)$/;
 const PATTERNS = [
