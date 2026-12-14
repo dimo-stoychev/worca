@@ -33,8 +33,8 @@ export function toolTokens(op) {
 export function meterText(n, tokens) {
   const head = `${n} of ${API_TOOL_MAX} tools · about ${tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : tokens} tokens`;
   if (n > API_TOOL_MAX) return { head, hint: `At most ${API_TOOL_MAX} tools: untick some`, tone: 'err' };
-  if (n >= API_TOOL_WARN) return { head, hint: `Over ${API_TOOL_WARN - 1} tools: agents pick worse from long lists`, tone: 'warn' };
-  return { head, hint: `Up to ${API_TOOL_WARN - 1} tools keeps agents choosing well`, tone: '' };
+  if (n >= API_TOOL_WARN) return { head, hint: `${API_TOOL_WARN} or more tools: agents pick worse from long lists`, tone: 'warn' };
+  return { head, hint: `Fewer than ${API_TOOL_WARN} tools keeps agents choosing well`, tone: '' };
 }
 
 /** The tool to try once after Save: the first picked tool that changes no data and needs no input without a default. */
