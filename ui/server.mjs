@@ -5371,7 +5371,9 @@ async function resumeRun(pipelineId, opts = {}) { const { ignoreCostCap = false,
   if (!fresh || (fresh.row.status !== 'paused' && fresh.row.status !== 'interrupted')) {
     throw new ResumeError(409, { error: `pipeline is "${fresh ? fresh.row.status : 'gone'}", not resumable` });
   }
-  // Last statement before the run is registered, and synchronous: no refusal can follow it.
+  // The last step before the run is registered, after every check made here. orch.resume() can
+  // still refuse after it (engine rehydrate and gate, and its claim on the row, which a
+  // concurrent resume can win).
   if (ignoreCostCap === true) {
     setCostCapOverride(pipelineId);            // persistent per-pipeline override (F7)
     appendAuditById(pipelineId, `Pipeline cost limit override set${byActor(by)}.`, { actor: by });
