@@ -82,11 +82,12 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
   function sourceStep(note = '') {
     const body = h(doc, 'div', 'mcp-api');
     body.append(steps(0));
-    const tabs = h(doc, 'div', 'mcp-api-tabs');
-    tabs.setAttribute('role', 'tablist');
+    const tabs = h(doc, 'div', 'seg mcp-api-tabs');
+    tabs.setAttribute('role', 'group');
+    tabs.setAttribute('aria-label', 'Source');
     const pane = h(doc, 'div', 'mcp-api-pane');
     const paint = () => {
-      for (const b of tabs.children) { const on = b.dataset.kind === st.kind; b.setAttribute('aria-selected', String(on)); b.classList.toggle('on', on); }
+      for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.kind === st.kind));
       pane.replaceChildren();
       if (st.kind === 'file') {
         const label = h(doc, 'label', 'mcp-api-drop');
@@ -125,10 +126,9 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
       }
     };
     for (const [kind, label] of KINDS) {
-      const b = h(doc, 'button', 'btn btn-sm mcp-api-tab', label);
+      const b = h(doc, 'button', 'mcp-api-tab', label);
       Object.assign(b, { type: 'button' });
       b.dataset.kind = kind;
-      b.setAttribute('role', 'tab');
       b.addEventListener('click', () => { st.kind = kind; paint(); });
       tabs.appendChild(b);
     }
