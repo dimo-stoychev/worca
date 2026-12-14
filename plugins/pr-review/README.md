@@ -28,8 +28,10 @@ Its reply goes into that thread, and the thread is resolved when the point is fi
 Run every review with the **Confined** guardrail set: `--guardrails confined` on the CLI and in CI (the workflow and
 the measurement harness pass it), `guardrailsId: "confined"` on a review rule or `POST /api/run`. The review agents
 read text someone else wrote, and under this set their `Read`, `Grep` and `Glob` calls cannot leave the run's folders
-and they are offered no `Bash`, `Skill`, web or MCP tool. The gate also skips a checkout that has a link out of it.
-Nothing in the plugin can check which set a run uses, so a review started without it runs with no warning. See
+and they are offered no `Bash`, `Skill`, web or MCP tool. Both gate scripts stop a run whose set does not have the
+read scope on: the run pauses, no agent starts and nothing is posted. A pull request that adds a link out of the
+checkout is not reviewed and not skipped: the script `prReviewHold` starts no reviewer, and the link is posted as a
+major issue of a review that requests changes. A link the base branch already has does not stop the review. See
 [Keep the agents' reading inside the run](../../docs/pr-review.md#keep-the-agents-reading-inside-the-run).
 
 ## CI

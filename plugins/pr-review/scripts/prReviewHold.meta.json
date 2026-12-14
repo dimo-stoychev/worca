@@ -1,0 +1,22 @@
+{
+  "key": "prReviewHold",
+  "metaVersion": 2,
+  "displayName": "PR review hold",
+  "description": "Holds the review when the pull request adds a link out of the checkout: no reviewer starts, and the link is posted as the review.",
+  "runtime": "node",
+  "file": "pr-review-hold.mjs",
+  "timeoutMs": 60000,
+  "inputs": [
+    { "id": "diff", "type": "md", "required": true },
+    { "id": "scan", "type": "json", "required": true }
+  ],
+  "outputs": [
+    { "id": "diff", "type": "md", "when": "clean", "filename": "pr-reviewed-diff-cycle{cycle}.md" },
+    { "id": "scan", "type": "json", "when": "clean", "filename": "pr-reviewed-scan-cycle{cycle}.json" },
+    { "id": "held", "type": "md", "when": "blocking", "filename": "pr-held-cycle{cycle}.md" }
+  ],
+  "params": [],
+  "verdict": {
+    "filename": "pr-hold-cycle{cycle}.json"
+  }
+}

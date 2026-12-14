@@ -7990,13 +7990,18 @@ export class RunHarness extends EventEmitter {
     into.model = pair.model; into.effort = pair.effort;
     const tokensOf = (u) => (Number(u?.input_tokens) || 0) + (Number(u?.output_tokens) || 0);
     let res;
+    const cwd = this.runCwd || this.workDir || this.projectDir;
+    const planPaths = await this._nightPlanPaths();
     try {
       res = await runNightAnalysis({
-        questions, cwd: this.runCwd || this.workDir || this.projectDir,
-        task: this.pipeline?.promptText ?? this.opts.prompt ?? '', planPaths: await this._nightPlanPaths(),
+        questions, cwd,
+        task: this.pipeline?.promptText ?? this.opts.prompt ?? '', planPaths,
         memory: await readMemoryText(projectKey(this.projectDir)), criteria: config.criteria,
         context: q.kind === 'questions' ? `Asked by ${q.agent || 'an agent'} mid-step.` : '', model: pair.model, effort: pair.effort,
         ...this._helperSpawn(), mock: !!this.claude.mock, envScrub: this.guardrails?.envScrub, signal: this._nightSignal(),
+        // Guardrails `confineReads`: the decider reads files and its prompt carries the task and agent-written questions,
+        // so it gets the run's read scope: the checkout and the files it is told to read, each by its own path.
+        ...(this.guardrails?.confineReads === true ? { readDirs: [cwd, ...planPaths] } : {}),
         // The decider never loaded the user source (analysis.mjs): in the mode it stays off, whatever the run keeps.
         ...(this.noCheckoutSettings ? { ...this._checkoutFreeSpawnOpts(), settingSources: undefined, noSettingSources: true } : {}),
         run: this.opts.nightRunClaude,          // test seam; undefined → runClaude

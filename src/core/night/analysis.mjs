@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { worcaHome } from '../projects.mjs';
 import { writeFilesMcpConfig } from '../engines/codex-files-mcp.mjs';
 import { redactAskText } from '../ask/redact.mjs';
+import { readScopeHolds, readScopeOver } from '../file-read-guard.mjs';
 
 export const NIGHT_DECIDER_SYSTEM_PROMPT = `You are worca's nightDecider. The developer is away and a run is waiting on a question they would normally answer.
 Decide as THEY would. Their stated preferences (the "Worca memory" rules below) outrank everything else.
@@ -125,7 +126,7 @@ const zeroTurnUsage = () => ({ input_tokens: 0, output_tokens: 0, cache_read_inp
  * @returns {Promise<{byId:Record<string,object>, costUsd:number, priced:boolean, usage:object, turnUsage:object, turnModel:string|null, peakContextTokens:number}>}
  */
 export async function runNightAnalysis({ questions, cwd, task, planPaths, memory, criteria, context, model = null, effort = 'medium',
-  engine = 'claude', run = runClaude, bin, mock = false, envScrub, envAllowlist, signal, bridgeTag = null, settingSources, noSettingSources } = {}) {
+  engine = 'claude', run = runClaude, bin, mock = false, envScrub, envAllowlist, signal, bridgeTag = null, settingSources, noSettingSources, readDirs = null } = {}) {
   if (mockEnabled({ mock })) {
     // Offline mock (claude.mock / WORCA_MOCK, like the Auto classifier): deterministic, $0 — recommended else first, confident enough to pass 60.
     const byId = {};
@@ -198,7 +199,10 @@ export async function runNightAnalysis({ questions, cwd, task, planPaths, memory
       // no MCP servers, user hooks/plugins or slash commands, no edit mode, secret paths denied.
       permissionMode: 'dontAsk', strictMcpConfig: true, ...(noSettingSources ? { noSettingSources: true } : { settingSources: settingSources ?? ['project'] }), disableSlashCommands: true,
       permissionRules: { deny: [...NIGHT_DENY_RULES] },
-      allowedTools: [...TOOLS], tools: [...TOOLS], maxTurns: MAX_TURNS,
+      // `readDirs` (a run whose guardrails confine reads): the same read scope and tool narrowing as the run's agents.
+      ...(readDirs ? { allowedTools: TOOLS.filter(readScopeHolds), tools: TOOLS.filter(readScopeHolds), readGuard: readScopeOver(readDirs) }
+        : { allowedTools: [...TOOLS], tools: [...TOOLS] }),
+      maxTurns: MAX_TURNS,
       signal: ctrl.signal, bin, envScrub, envAllowlist, spawnKind: 'aux',
       onEvent: (e) => {
         // Any stream frame (a Claude stream-json line, or an engine's normalized event): the CLI started.

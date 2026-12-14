@@ -25,7 +25,7 @@ export const liveCheckOf = (args) => scanCheckout(args).scan.liveCheck;
 /** The links committed at HEAD that leave the checkout, as `{ path, target, fromPr }`: git's tree mode 120000 and the
  *  link's own text. One leaves when its target is absolute, when its text climbs out with `..`, or when the place it
  *  really lands (through other links) is outside `top`. `fromPr`: the pull request adds or changes it (`changed` holds
- *  the diff's paths). A reviewer's search of the checkout could walk through such a link, so the gate stops on any. */
+ *  the diff's paths). The gate records them in the scan; the hold step stops the review on one the pull request adds (linkIssues). */
 export function linksOut({ top, exec, changed = [], real = realpathSync.native }) {
   let topReal;
   try { topReal = real(top); } catch { topReal = top; }
@@ -46,4 +46,29 @@ export function linksOut({ top, exec, changed = [], real = realpathSync.native }
     if (leaves) out.push({ path, target, fromPr: changedSet.has(path) });
   }
   return out;
+}
+
+// A link's path is the pull request's own text: one plain line, cut short.
+const plainPath = (s) => JSON.stringify(String(s).replace(/[^\x20-\x7e]/g, '?').replace(/[`<>]/g, "'").slice(0, 120));
+
+/** The review of a pull request that adds or changes a link out of the checkout: one major issue per such link of the
+ *  scan's `linksOut`, in the shape of a kept challenge issue. Every word is the plugin's; of the pull request's text only
+ *  the link's cleaned path is used, never its target. No reviewer reads such a checkout (scripts/pr-review-hold.mjs),
+ *  and assemble posts these in place of a challenge result. */
+export function linkIssues(links) {
+  return (Array.isArray(links) ? links : []).filter((l) => l && l.fromPr === true && typeof l.path === 'string' && l.path).map((l) => ({
+    severity: 'major', lens: 'security', title: 'Link out of the repository', location: l.path,
+    detail: `This pull request adds or changes the symbolic link ${plainPath(l.path)}, which points outside the repository. The pull request was not reviewed: no reviewer is started on a checkout with such a link. Remove the link, or point it at a path inside the repository.`,
+    consequence: 'a build, a test or a tool that follows the link reads or writes files outside the repository.',
+    evidence: 'git lists the path as a symbolic link (mode 120000) whose target is outside the checkout.',
+  }));
+}
+
+/** Stops a review that is not confined: the checkout and the task are the pull request's, so the agents that read them
+ *  must be held to the run's folders (guardrails `confineReads`, which the script envelope reports as `ctx.confineReads`).
+ *  Throwing pauses the run before anything is written, and nothing is posted. A bench check starts no agent. */
+export function requireConfined(ctx, script) {
+  if (ctx?.bench === true || ctx?.confineReads === true) return;
+  throw new Error(`${script}: this run's guardrail set does not keep file reads inside the run's folders, so the review was not started. `
+    + 'Run reviews with the Confined set (--guardrails confined, or guardrailsId "confined" on the rule or the run).');
 }

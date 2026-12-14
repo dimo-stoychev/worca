@@ -170,6 +170,9 @@ export function buildEnvelope(ctx) {
       // W12: true only on a test-bench execution, so a side-effect script ("post
       // a comment") can stay quiet under test. Additive — apiVersion stays 1.
       bench: Boolean(ctx.bench),
+      // The run's guardrails keep its agents' file reads inside the run's folders (guardrails `confineReads`): a script
+      // that prepares untrusted text for agents can refuse a run without it. Present only when on (additive).
+      ...(ctx.claudeOpts?.confineReads === true ? { confineReads: true } : {}),
       // Workflow tests (D35): set on a test try's script step only (additive — apiVersion stays 1).
       ...(ctx.testConnectors === 'pretend' || ctx.testConnectors === 'real'
         ? { test: { connectors: ctx.testConnectors, ...(ctx.tryGuard ? { guard: ctx.tryGuard } : {}) } }
@@ -210,6 +213,7 @@ export function envForShell(envelope, baseEnv = process.env) {
   // W12: set on a bench run, ABSENT on a pipeline run (a shell's `${WORCA_BENCH+set}`
   // must not see it) — and never inherited from a worca that is itself under test.
   if (c.bench) env.WORCA_BENCH = '1'; else delete env.WORCA_BENCH;
+  if (c.confineReads === true) env.WORCA_CONFINE_READS = '1'; else delete env.WORCA_CONFINE_READS;   // as WORCA_BENCH: never inherited
   // D35: a test try's script step knows it is one (and whether connectors are pretend); never inherited from a worca under test.
   if (c.test && (c.test.connectors === 'pretend' || c.test.connectors === 'real')) {
     env.WORCA_TEST = '1';

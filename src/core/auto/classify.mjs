@@ -18,6 +18,7 @@ import { rmSync } from 'node:fs';
 import { join, resolve, isAbsolute } from 'node:path';
 import { worcaHome } from '../projects.mjs';
 import { writeFilesMcpConfig } from '../engines/codex-files-mcp.mjs';
+import { readScopeHolds, readScopeOver } from '../file-read-guard.mjs';
 
 export const CLASSIFIER_TIMEOUT_MS = 90_000;
 // The bounded repo look (spec D6 amendment, 2026-09-07): the classifier may Read/Grep/Glob
@@ -298,12 +299,14 @@ export async function classifyTask(input, deps = {}) {
     taskText = '', extras = [], fingerprint = '', models = [], humanInLoop = true, feedback = [], priorShape = null, registry = {}, domain = null, requireModel = false,
     model, modelEnv, engine, cwd = process.cwd(), bin, mock = false, signal, envScrub, envAllowlist, maxAttempts = 2, repoLook: lookAsked = false, timeoutMs, bridgeTag = null,
     workspace = null, addDirs = [], askLockdown = false, rates = null, effort = null, givenPlan = false,
-    settingSources, noSettingSources, strictMcpConfig, disableSlashCommands,
+    settingSources, noSettingSources, strictMcpConfig, disableSlashCommands, readDirs = null,
   } = input || {};
   // The repo look is Claude's Read/Grep/Glob. On codex the classifier is a read-only spawn with its shell off
   // (codex.mjs CODEX_SHELL_OFF): it looks through worca's own read_file/grep/glob over the checkout instead
   // (engines/codex-files-mcp.mjs), behind the same secret-path denies.
   const repoLook = !!lookAsked;
+  // `readDirs` (a run whose guardrails confine reads): the same read scope and tool narrowing as the run's agents.
+  const lookTools = readDirs ? REPO_LOOK_TOOLS.filter(readScopeHolds) : [...REPO_LOOK_TOOLS];
   const timeout = Number.isFinite(timeoutMs) ? timeoutMs : (repoLook ? REPO_LOOK_TIMEOUT_MS : CLASSIFIER_TIMEOUT_MS);
   const run = deps.run || runClaude;
   const usage = { input_tokens: 0, output_tokens: 0 };
@@ -352,7 +355,8 @@ export async function classifyTask(input, deps = {}) {
         ...(onClaude ? { settingSources, noSettingSources, strictMcpConfig, disableSlashCommands } : {}),
         // Text-only: no built-in tools at all. Repo look: the three read-only tools, hard-capped
         // by --max-turns (the prompt budget is smaller, so a normal reply lands first).
-        allowedTools: repoLook ? [...REPO_LOOK_TOOLS] : [], tools: repoLook ? [...REPO_LOOK_TOOLS] : [],
+        allowedTools: repoLook ? lookTools : [], tools: repoLook ? lookTools : [],
+        ...(repoLook && readDirs ? { readGuard: readScopeOver(readDirs) } : {}),
         ...(repoLook ? { maxTurns: REPO_LOOK_MAX_TURNS } : {}),
         // Legacy-mode workspace: the non-primary worktrees (on another engine they are file-tool roots above, never writable dirs).
         ...(repoLook && onClaude && addDirs.length ? { addDirs: [...addDirs] } : {}),

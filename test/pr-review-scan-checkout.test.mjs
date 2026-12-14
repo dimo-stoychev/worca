@@ -42,7 +42,7 @@ test('scan-checkout: the runner and the gate agree', async () => {
       inputs: { task: { path: taskPath } },
       outputs: { diff: { path: paths.diff }, scan: { path: paths.scan }, skipped: { path: paths.skipped } },
       params: { base: 'pr-base', criteriaDir: '.worca/pr-review', maxDiffBytes: 512000 },
-      ctx: { cwd },
+      ctx: { cwd, confineReads: true },
       log: () => {},
     });
     const gateScan = JSON.parse(readFileSync(paths.scan, 'utf8'));

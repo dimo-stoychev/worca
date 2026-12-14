@@ -332,3 +332,29 @@ test('runOpts: a confined agent is offered only tools the scope holds, and no MC
   assert.deepEqual(open.tools, [...READ_WRITE_TOOLS, 'WebFetch', 'ToolSearch']);
   assert.deepEqual(open.mcpServerGrants, ['mcp__files']);
 });
+
+// ── the run's helper spawns that read files: the Away decider and the Auto classifier ─────────────────────────────
+test('the Away decider under a read scope: only tools the scope holds, and the scope itself; without one it is what it was', async () => {
+  const { runNightAnalysis } = await import('../src/core/night/analysis.mjs');
+  const q = [{ id: 'q1', question: 'a?', options: ['a', 'b'] }];
+  const seen = [];
+  const run = async (o) => { seen.push(o); return { text: '{}' }; };
+  await runNightAnalysis({ questions: q, cwd: '/run/wt', task: 't', planPaths: ['/home/store/pipelines/p1/task.md'], run, readDirs: ['/run/wt', '/home/store/pipelines/p1/task.md'] }).catch(() => {});
+  await runNightAnalysis({ questions: q, cwd: '/run/wt', task: 't', planPaths: [], run }).catch(() => {});
+  assert.deepEqual(seen[0].readGuard, { allowedDirs: ['/run/wt', '/home/store/pipelines/p1/task.md'] });
+  assert.ok(seen[0].allowedTools.every(readScopeHolds) && seen[0].tools.every(readScopeHolds));
+  assert.match(buildClaudeArgs(seen[0])[buildClaudeArgs(seen[0]).indexOf('--settings') + 1], /--within/);
+  assert.equal('readGuard' in seen[1], false);
+  assert.deepEqual(seen[1].allowedTools, ['Read', 'Grep', 'Glob']);
+});
+
+test('the Auto classifier under a read scope carries it to its spawn; without one it is what it was', async () => {
+  const { classifyTask } = await import('../src/core/auto/classify.mjs');
+  const seen = [];
+  const run = async (o) => { seen.push(o); return { text: '' }; };
+  await classifyTask({ taskText: 'x', cwd: '/run/wt', repoLook: true, maxAttempts: 1, readDirs: ['/run/wt'] }, { run }).catch(() => {});
+  await classifyTask({ taskText: 'x', cwd: '/run/wt', repoLook: true, maxAttempts: 1 }, { run }).catch(() => {});
+  assert.deepEqual(seen[0].readGuard, { allowedDirs: ['/run/wt'] });
+  assert.ok(seen[0].tools.every(readScopeHolds));
+  assert.equal('readGuard' in seen[1], false);
+});

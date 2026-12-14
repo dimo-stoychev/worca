@@ -577,3 +577,21 @@ test('signed out + empty Deep: no decision, one warn line, the question stays', 
     assert.equal(logged.filter((l) => l.level === 'warn' && /Set the Deep thinking role/.test(l.text)).length, 1, JSON.stringify(logged));
   } finally { _resetRoleAuthForTests(); }
 });
+
+test('a run whose guardrails confine reads hands the decider the read scope over its checkout and the files it is told to read', async () => {
+  await setNightMode({ enabled: true, strategy: 'analysis', graceMinutes: 1 });
+  await setNightModeToggle('on');
+  for (const [guardrails, confined] of [[{ confineReads: true }, true], [{}, false]]) {
+    const clock = fakeClock();
+    const { run, seen } = recordingRun();
+    const orch = createOrchestrator({ projectDir: '/tmp/night-dm-scope', nightClock: clock, nightRunClaude: run, claude: { model: 'claude-sonnet-5-5' } });
+    orch.guardrails = guardrails;
+    orch._nightPlanPaths = async () => ['/tmp/night-store/task.md'];
+    orch._recordCost = () => {};
+    await answerOne(orch, clock, `scope-${confined}`);
+    assert.equal(seen.length, 1);
+    if (confined) assert.deepEqual(seen[0].readGuard, { allowedDirs: ['/tmp/night-dm-scope', '/tmp/night-store/task.md'] });
+    else assert.equal('readGuard' in seen[0], false, 'an open run: the spawn is what it was');
+    assert.deepEqual(seen[0].allowedTools, ['Read', 'Grep', 'Glob']);
+  }
+});

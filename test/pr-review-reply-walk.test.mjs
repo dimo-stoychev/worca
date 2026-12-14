@@ -49,7 +49,7 @@ function repo() {
 async function walk(id, prompt, runners) {
   await writeGraphWorkflow({ ...template, id, name: 'PR reply walk' });
   const orch = createOrchestrator({
-    projectDir: repo(), workflowId: id, prompt, claude: { mock: true }, auto: true,
+    projectDir: repo(), workflowId: id, prompt, claude: { mock: true }, auto: true, guardrailsId: 'confined',
     scriptsDir: SCRIPTS_DIR, agentsDir: AGENTS_DIR, ...(runners ? { runners } : {}),
   });
   const res = await orch.run();

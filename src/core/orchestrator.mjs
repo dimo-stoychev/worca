@@ -553,6 +553,8 @@ export class GraphOrchestrator extends RunHarness {
       ...(helper === runEngine && this.claude.bin ? { bin: this.claude.bin } : {}),   // the run's bin is the run engine's
       ...this._autoWorkspaceInput(),
       ...this._checkoutFreeSpawnOpts(),
+      // Guardrails `confineReads`: the repo look reads only the run's own checkouts (the task text is untrusted).
+      ...(this.guardrails?.confineReads === true && this.runCwd ? { readDirs: [this.runCwd, ...(this._autoWorkspaceInput().addDirs || [])] } : {}),
       // Stop OR pause ends the call (the same composition every node spawn uses).
       signal: AbortSignal.any([this.abort.signal, this.pauseAbort.signal]),
       envScrub: this.guardrails?.envScrub || undefined,

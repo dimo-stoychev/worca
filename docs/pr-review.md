@@ -46,14 +46,17 @@ point 8.3.
 
 - CLI and CI: `--guardrails confined`. The CI workflow and the measurement harness pass it.
 - A review rule: `PATCH /api/automations/rules/:id { guardrailsId: "confined" }`, or `guardrailsId` in the
-  `POST` that creates it ([Git event automations](git-automations.md)). A new rule starts on Strict, which does not
-  hold the agents' reading, so change it.
+  `POST` that creates it ([Git event automations](git-automations.md)). A new rule starts on Strict, so set it when
+  you create the rule: a review started on another set stops at its first step.
 - API: `POST /api/run { guardrailsId: "confined" }`.
 - A set of your own works too: turn "Confine file reading and search to the run's folders" on in it.
 
-**Nothing checks this for you.** A workflow, an agent and a script cannot name a guardrail set, and a script cannot
-see which set its run uses. A review started without the set runs as before, with no warning. The agents' own
-instructions tell them to read only inside the checkout, and that is an instruction, not a guard.
+**A review never runs without it.** The first step of both workflows (`prReviewGate`, and `prReviewReplyGate` of the
+reply workflow) checks that the run's guardrail set has the read scope on, and stops the run when it has not: the run
+pauses with a message that says to run reviews with the Confined set, no reviewer starts and nothing is posted. This
+holds for a rule, a manual run, the CLI and a copy of the workflow alike, as long as the copy keeps the gate as its
+first step. The script reads it from `ctx.confineReads` of its envelope ([guardrails.md](guardrails.md#the-read-scope)).
+The Library's test bench runs one script and starts no agent, so the check does not apply there.
 
 **Claude only, and only tools the scope holds.** A Confined run is refused before it starts when a step runs on
 another engine, or when an agent's `tools:` line names `Bash`, `Skill`, an MCP tool or another tool the hook cannot
@@ -149,7 +152,9 @@ The first step is the script `prReviewGate`. It runs before any model and costs 
 4. It chooses the reviewers: each lens is always on, or only when a changed file matches its paths.
 5. It decides whether the change needs a live check, from the paths that changed.
 
-A skipped run posts no review. It writes a short note saying why, and nothing goes to the PR.
+A skipped run posts no review. It writes a short note saying why, and nothing goes to the PR. A pull request that adds
+a link out of the checkout is never skipped, whatever else it changes: see
+[Links that leave the checkout](#links-that-leave-the-checkout).
 
 The gate has four params:
 
@@ -169,14 +174,22 @@ The pull request's own title and body are quoted above that sentence and never n
 
 Before any reviewer starts, the gate lists the symbolic links committed at the head (git's tree mode `120000`) and
 reads each link's own text. A link leaves the checkout when its target is absolute, when its text climbs out with
-`..`, or when the place it really lands, through other links, is outside the checkout. With one such link the gate
-skips the review: no reviewer is started, nothing is posted, and the skip note and the run's verdict say which link.
-The scan file lists them under `linksOut`, each with `fromPr`: whether this pull request adds or changes it.
+`..`, or when the place it really lands, through other links, is outside the checkout. The scan file lists them under
+`linksOut`, each with `fromPr`: whether this pull request adds or changes it.
 
-- A link the pull request adds or changes is also reported as a major issue of the gate's verdict, with the link's
-  path as its location.
-- A link the base branch already has stops the review the same way, without an issue. Remove it from the repository,
-  or review such pull requests by hand.
+- **A link the pull request adds or changes** holds the review. The next step, the script `prReviewHold`, passes the
+  diff and the scan on to the reviewers only when there is no such link. With one, no reviewer and no challenge
+  starts, and `prReviewAssemble` writes the normal review from it: one major issue per link, in the Security area,
+  with the link's path as its location. So the pull request gets a review that requests changes, and the CI check
+  fails. The issue's text is the plugin's own; of the pull request's text it holds only the link's path, cleaned, and
+  never the link's target. The gate's skip rules do not apply to such a pull request, so a link cannot ride a
+  docs-only change past the review. The `minSeverity` param does not drop this issue; `requestChanges` still decides
+  whether it requests changes.
+- **A link the base branch already has** is not the pull request's doing, so the review goes on. The reviewers cannot
+  walk through it: under the Confined set a read through the link is refused by the read scope, and a search of the
+  checkout does not follow links (both measured in [pr-review-proof.md](pr-review-proof.md), point 8.3). The gate
+  logs the link and lists it in the scan. The search result is one CLI version's, so remove such a link from the
+  repository when you can.
 
 A link that stays inside the checkout changes nothing.
 
@@ -223,8 +236,9 @@ raised. The [assemble step](#assemble-score-and-the-comment) then builds the rev
 ### Read-only tools
 
 All five agents declare the tools `Read`, `Grep`, `Glob` and `Write`. Under the Confined set that is what they are
-offered, with `Edit` from the role's default list: no `Bash`, no web, no `Skill`. Under another set Worca adds the
-role's default tools (`Bash`, `Skill`), which is one more reason to run every review with Confined.
+offered, with `Edit` from the role's default list: no `Bash`, no web, no `Skill`. Under another set Worca would add
+the role's default tools (`Bash`, `Skill`) and `WebFetch` and `ToolSearch`: no agent role has a default list without
+them, so the gate refuses a run that is not confined instead.
 Reviewers never run the PR's code. They write only their own review file and verdict file.
 
 ### Not needed
@@ -276,6 +290,8 @@ engine or a model: the run's defaults apply. A node on another engine fails with
 The script `prReviewAssemble` is the last step before End. It reads the challenge's verdict, scores the review, renders
 the comment and writes the `impl-review` verdict, which is the review Worca posts. It uses no model. The challenge's
 verdict must hold a list `issues`, each with a known severity: anything else stops the run and nothing is posted.
+When the pull request adds a [link out of the checkout](#links-that-leave-the-checkout), no challenge ran: the review
+is that link, read from the gate's scan, and a challenge verdict in the run folder is not read.
 
 ### What is posted
 

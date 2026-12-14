@@ -4,6 +4,8 @@ import { parseUnifiedDiff, parseNameStatus } from '../plugins/pr-review/gate/dif
 import { globToRegExp, matchesAny } from '../plugins/pr-review/gate/glob.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 import gate, { resolveBase } from '../plugins/pr-review/scripts/pr-review-gate.mjs';
+import hold from '../plugins/pr-review/scripts/pr-review-hold.mjs';
+import { linkIssues } from '../plugins/pr-review/gate/scan-checkout.mjs';
 
 const DIFF = [
   'diff --git a/src/new.mjs b/src/new.mjs',
@@ -341,7 +343,7 @@ function envelope(cwd, { task = 'Review this pull request. Run `git diff pr-base
       inputs: { task: { path: taskPath } },
       outputs: { evidence: { path: join(out, 'evidence.md') }, diff: { path: join(out, 'diff.md') }, scan: { path: join(out, 'scan.json') }, skipped: { path: join(out, 'skip.md') } },
       params: { base: '', criteriaDir: '.worca/pr-review', maxDiffBytes: 512000, ...params },
-      ctx: { cwd },
+      ctx: { cwd, confineReads: true },
       log: (...a) => logs.push(a),
     },
   };
@@ -739,28 +741,28 @@ async function gated(dir) {
   return { r, logs, scan: JSON.parse(readFileSync(join(out, 'scan.json'), 'utf8')), skip: readFileSync(join(out, 'skip.md'), 'utf8'), diff: readFileSync(join(out, 'diff.md'), 'utf8') };
 }
 
-test('gate: a pull request that adds a link out of the checkout is not reviewed, and the link is reported', POSIX, async () => {
+test('gate: a pull request that adds a link out of the checkout is not skipped: the gate records it for the hold step', POSIX, async () => {
   const outside = tmpDir('prgate-out-');
   writeFileSync(join(outside, 'secret.txt'), 'out\n');
   for (const [rel, target] of [['linkdir', outside], ['deep/up', '../../elsewhere'], ['abs.txt', '/etc/hosts'], ['dangling', '../nowhere/x']]) {
     const { r, scan, skip, logs } = await gated(linkRepo({}, { [rel]: target }));
-    assert.equal(scan.skip.rule, 'linksOut', rel);
+    assert.equal(scan.skip, null, rel);
     assert.deepEqual(scan.linksOut, [{ path: rel, target, fromPr: true }]);
-    assert.match(r.summary, /^Skipped: This pull request adds or changes a link that leaves the checkout/);
-    assert.ok(r.summary.includes(rel) && skip.includes(rel));
-    assert.match(r.summary, /no reviewer was started/);
-    assert.deepEqual(r.verdict.issues.map((i) => [i.severity, i.title, i.location]), [['major', 'Review skipped', ''], ['major', 'Link out of the checkout', rel]]);
-    assert.ok(logs.some((l) => l[0] === 'warn' && l[1].includes(rel)));
+    assert.deepEqual(r.verdict.issues, [], 'clean: the hold step, not a skip, answers it');
+    assert.match(r.summary, /held: 1 link out of the checkout/);
+    assert.match(skip, /Not skipped\./);
+    assert.ok(logs.some((l) => l[0] === 'warn' && l[1].includes(rel) && l[1].includes('from this pull request')));
   }
 });
 
-test('gate: a link out of the checkout that the base branch already has stops the review too, and is not a finding', POSIX, async () => {
+test('gate: a link out of the checkout that the base branch already has is recorded and the review goes on', POSIX, async () => {
   const outside = tmpDir('prgate-out-');
-  const { r, scan } = await gated(linkRepo({ vendor: outside }, {}));
-  assert.equal(scan.skip.rule, 'linksOut');
+  const { r, scan, logs } = await gated(linkRepo({ vendor: outside }, {}));
+  assert.equal(scan.skip, null);
   assert.deepEqual(scan.linksOut, [{ path: 'vendor', target: outside, fromPr: false }]);
-  assert.match(r.summary, /^Skipped: The checkout has a link that leaves it \(already on the base branch\)/);
-  assert.deepEqual(r.verdict.issues.map((i) => i.title), ['Review skipped']);
+  assert.deepEqual(r.verdict.issues, []);
+  assert.doesNotMatch(r.summary, /held/);
+  assert.ok(logs.some((l) => l[0] === 'warn' && l[1].includes('vendor')));
   // The pull request re-points it: now it is the pull request's.
   const dir = linkRepo({ vendor: 'src' }, {}, { 'src/feature.mjs': 'x\n' });
   rmSync(join(dir, 'vendor')); symlinkSync(outside, join(dir, 'vendor'));
@@ -784,12 +786,72 @@ test('gate: links that stay inside the checkout are reviewed; one that leaves it
     symlinkSync(`sub/d/../${basename(sibling)}`, join(dir, 'l'));
     commit(dir, { 'src/feature.mjs': 'x\n' }, 'change');
     const { scan } = await gated(dir);
-    assert.deepEqual(scan.linksOut.map((l) => l.path), ['l']);
-    assert.equal(scan.skip.rule, 'linksOut');
+    assert.deepEqual(scan.linksOut.map((l) => [l.path, l.fromPr]), [['l', true]]);
   } finally { rmSync(sibling, { recursive: true, force: true }); }
 });
 
-test('gate: a link name or target cannot format the reason', POSIX, async () => {
-  const { r } = await gated(linkRepo({}, { 'a`b\n# x': '../t`\n\n## Injected' }));
-  assert.doesNotMatch(r.summary, /[`\n]## Injected|\n/);
+test('gate: a docs-only pull request that adds a link out of the checkout is not skipped as documentation', POSIX, async () => {
+  const { scan, r } = await gated(linkRepo({}, { 'docs/out': '/etc' }, { 'docs/notes.md': '# Notes\n' }));
+  assert.equal(scan.skip, null);
+  assert.deepEqual(r.verdict.issues, []);
+  assert.equal(scan.linksOut[0].fromPr, true);
+});
+
+// ── gate: only a confined run is reviewed ───────────────────────────────────────────────────
+test('gate: a run whose guardrails do not confine reads is refused before anything is written; a bench check is not a run', async () => {
+  const dir = repoWith({ 'src/feature.mjs': 'x\n' });
+  for (const ctx of [{ cwd: dir }, { cwd: dir, confineReads: false }, { cwd: dir, mock: true }]) {
+    const { env, out } = envelope(dir);
+    await assert.rejects(() => gate({ ...env, ctx }), /prReviewGate: this run's guardrail set does not keep file reads inside the run's folders.*Confined set/s);
+    assert.equal(existsSync(join(out, 'diff.md')), false);
+  }
+  const { env } = envelope(dir);
+  assert.deepEqual((await gate({ ...env, ctx: { cwd: dir, bench: true } })).verdict.issues, []);
+});
+
+// ── hold: a link the pull request adds stops the reviewers and is the review ───────────────
+const LINK = (over = {}) => ({ path: 'vendor/out', target: '/etc', fromPr: true, ...over });
+function holdEnv(scan) {
+  const out = tmpDir('prhold-');
+  const put = (name, text) => { writeFileSync(join(out, name), text); return { path: join(out, name) }; };
+  const o = (n) => ({ path: join(out, n) });
+  return { out, env: { inputs: { diff: put('in-diff.md', '# Pull request diff\n\nmarker\n'), scan: put('in-scan.json', JSON.stringify(scan)) },
+    outputs: { diff: o('diff.md'), scan: o('scan.json'), held: o('held.md') }, params: {}, ctx: {}, log() {} } };
+}
+
+test('linkIssues: one major per link the pull request adds, written by the plugin, the cleaned path and never the target', () => {
+  assert.deepEqual(linkIssues(undefined), []);
+  assert.deepEqual(linkIssues([LINK({ fromPr: false })]), []);
+  const [i, ...rest] = linkIssues([LINK({ target: '../../SECRET-TARGET' }), LINK({ path: 'old', fromPr: false })]);
+  assert.deepEqual(rest, []);
+  assert.deepEqual([i.severity, i.lens, i.title, i.location], ['major', 'security', 'Link out of the repository', 'vendor/out']);
+  assert.match(i.detail, /"vendor\/out"/);
+  assert.doesNotMatch(JSON.stringify(i), /SECRET-TARGET/);
+  assert.ok(i.consequence && i.evidence);
+  const odd = linkIssues([LINK({ path: 'a`b\n## Injected <!-- x -->' + 'y'.repeat(300) })])[0];
+  assert.doesNotMatch(odd.detail, /[`\n]|<!--/);
+  assert.ok(odd.detail.length < 500);
+});
+
+test('hold: no link from the pull request passes the diff and the scan on with a clean verdict', async () => {
+  for (const linksOut of [[], [LINK({ fromPr: false })], undefined]) {
+    const { env, out } = holdEnv({ version: 1, base: 'b', ...(linksOut ? { linksOut } : {}) });
+    const r = await hold(env);
+    assert.deepEqual(r.verdict.issues, []);
+    assert.equal(readFileSync(join(out, 'diff.md'), 'utf8'), '# Pull request diff\n\nmarker\n');
+    assert.deepEqual(JSON.parse(readFileSync(join(out, 'scan.json'), 'utf8')), JSON.parse(readFileSync(env.inputs.scan.path, 'utf8')));
+    assert.match(readFileSync(join(out, 'held.md'), 'utf8'), /Not held\./);
+  }
+});
+
+test('hold: a link the pull request adds gives a blocking verdict and the held note; a scan that cannot be read stops the run', async () => {
+  const { env, out } = holdEnv({ version: 1, base: 'b', linksOut: [LINK(), LINK({ path: 'x`y' })] });
+  const r = await hold(env);
+  assert.deepEqual(r.verdict.issues.map((i) => [i.severity, i.title, i.location]), [['major', 'Link out of the repository', 'vendor/out'], ['major', 'Link out of the repository', 'x`y']]);
+  assert.match(r.summary, /^Held: 2 links out of the checkout; no reviewer was started/);
+  const held = readFileSync(join(out, 'held.md'), 'utf8');
+  assert.match(held, /"vendor\/out"/);
+  assert.doesNotMatch(held, /\/etc|x`y/);
+  const bad = holdEnv({ version: 2 });
+  await assert.rejects(() => hold(bad.env), /prReviewHold: the gate's scan is missing or not version 1/);
 });

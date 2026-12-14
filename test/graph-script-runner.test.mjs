@@ -970,3 +970,13 @@ export default async function ({ outputs }) {
     assert.ok(commands().some((x) => /^'cat' < '.*stdin-\d+'$/.test(x)));
   });
 });
+
+test('ctx.confineReads rides the envelope and WORCA_CONFINE_READS the shell env only on a run whose guardrails confine reads', () => {
+  const open = buildEnvelope(ctxFor({ meta: nodeMeta() }));
+  assert.equal('confineReads' in open.ctx, false, 'absent on every other run: the envelope is what it was');
+  assert.equal('WORCA_CONFINE_READS' in envForShell(open, { PATH: '/usr/bin', WORCA_CONFINE_READS: '1' }), false, 'never inherited');
+  const confined = buildEnvelope(ctxFor({ meta: nodeMeta(), claudeOpts: { confineReads: true } }));
+  assert.equal(confined.ctx.confineReads, true);
+  assert.equal(confined.apiVersion, 1);
+  assert.equal(envForShell(confined, { PATH: '/usr/bin' }).WORCA_CONFINE_READS, '1');
+});

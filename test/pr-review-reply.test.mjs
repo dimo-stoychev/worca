@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tmpDir } from './helpers/tmp.mjs';
@@ -103,7 +103,7 @@ function gateEnv(cwd, text) {
   const task = join(out, 'task.md');
   writeFileSync(task, text);
   const o = (n) => ({ path: join(out, n) });
-  return { out, env: { inputs: { task: { path: task } }, outputs: { thread: o('thread.md'), issue: o('issue.json'), skipped: o('skip.md') }, params: {}, ctx: { cwd }, log() {} } };
+  return { out, env: { inputs: { task: { path: task } }, outputs: { thread: o('thread.md'), issue: o('issue.json'), skipped: o('skip.md') }, params: {}, ctx: { cwd, confineReads: true }, log() {} } };
 }
 
 test('gate: a thread gives clean with thread and issue outputs; Location now shows the current code; a gone file says so', async () => {
@@ -139,6 +139,17 @@ test('gate: no thread gives blocking with Reply skipped', async () => {
   assert.equal(r.verdict.issues[0].title, 'Reply skipped');
   assert.match(readFileSync(join(out, 'skip.md'), 'utf8'), /no review thread in the task/);
   for (const f of ['thread.md', 'issue.json']) assert.ok(readFileSync(join(out, f), 'utf8').length > 0);
+});
+
+test('gate: a run whose guardrails do not confine reads is refused before anything is written; a bench check is not a run', async () => {
+  const cwd = tmpDir('prreply-cwd-');
+  for (const ctx of [{ cwd }, { cwd, mock: true }]) {
+    const { env, out } = gateEnv(cwd, '# A task\n');
+    await assert.rejects(() => replyGate({ ...env, ctx }), /prReviewReplyGate: this run's guardrail set does not keep file reads inside the run's folders.*Confined set/s);
+    assert.equal(existsSync(join(out, 'skip.md')), false);
+  }
+  const { env } = gateEnv(cwd, '# A task\n');
+  assert.equal((await replyGate({ ...env, ctx: { cwd, bench: true } })).verdict.issues[0].title, 'Reply skipped');
 });
 
 test('template: unknown placeholder, no {{reply}} and 9 KiB are refused; the default renders exactly', () => {

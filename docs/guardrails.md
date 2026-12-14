@@ -149,6 +149,20 @@ starts, with a message that names the node, when:
 - a step runs on an engine other than Claude Code. The consent to run an
   engine without its guardrails does not lift this.
 
+**The run's helper calls.** Two of a run's own helper calls read files and
+are given text the run did not write: the Away mode decider (the task and the
+agents' questions) and the Auto classifier's look at the checkout (the task).
+With the scope on they get the same hook and the same tool narrowing: the
+decider over the run's checkout and the task and plan files it is told to
+read, the classifier over the run's checkouts. The run title, the overview,
+the PR description and the comment triage have no tools at all, and a session
+host carries its members' scope and has only the tools that start them.
+
+**What a script step sees.** A script's envelope has `ctx.confineReads: true`
+(`WORCA_CONFINE_READS=1` for a shell script) when the run's set has the switch
+on, and no such key otherwise. A script that prepares untrusted text for
+agents can refuse to go on without it, as the pull request review's gate does.
+
 Most built-in agents declare `Bash`, so the built-in workflows do not start
 under Confined. The set is for workflows whose agents only read and write
 files, such as the review's.
@@ -170,8 +184,8 @@ What it does not do:
   the permission mode, as before.
 - It decides a search by the folder the call names. Measured against the real
   CLI ([pr-review-proof.md](pr-review-proof.md), point 8.3), a `Grep` or `Glob`
-  of the checkout did not walk into a linked folder; the review's gate also
-  stops on a checkout with a link that leaves it
+  of the checkout did not walk into a linked folder; the review also holds a
+  pull request that adds a link out of its checkout
   ([pr-review.md](pr-review.md#links-that-leave-the-checkout)).
 - It covers the run's agent steps. Helper calls a run makes on the side (the
   Away mode reviewer of a question, the Auto classifier) keep their own fixed

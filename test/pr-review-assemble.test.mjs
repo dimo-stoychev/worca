@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gitDir } from './helpers/git-dir.mjs';
@@ -570,4 +570,30 @@ test("assemble: no person's name, approval wording or home path in plugins/pr-re
     join(DEFAULTS_DIR, 'score.json'), join(DEFAULTS_DIR, 'comment.md'), join(PLUGIN, 'scripts', 'pr-review-assemble.mjs')];
   assert.equal(files.length, 6);
   for (const f of files) for (const re of banned) assert.doesNotMatch(readFileSync(f, 'utf8'), re, f);
+});
+
+// ── assemble: a link the pull request adds is the whole review ──────────────────────────────
+test('assemble: a link out of the checkout that the pull request adds is posted as the one major issue, with no challenge result', { skip: process.platform === 'win32' ? 'symlinks are POSIX here' : false }, async () => {
+  for (const params of [{}, { minSeverity: 'critical' }]) {
+    const { env, read, scan } = setup({ challenge: null, params });
+    symlinkSync('/etc', join(env.ctx.cwd, 'out'));
+    git(env.ctx.cwd, 'add', '-A'); git(env.ctx.cwd, 'commit', '-q', '-m', 'link');
+    writeFileSync(env.inputs.scan.path, JSON.stringify({ ...scan, head: git(env.ctx.cwd, 'rev-parse', 'HEAD'),
+      linksOut: [{ path: 'out', target: '/etc/SECRET-TARGET', fromPr: true }, { path: 'old', target: '/x', fromPr: false }] }));
+    const r = await assemble(env);
+    assert.equal(r.verdict.verdict, 'request_changes', JSON.stringify(params));
+    assert.deepEqual(r.verdict.issues.map((i) => [i.severity, i.title, i.location]), [['major', 'Security · Link out of the repository', 'out']]);
+    assert.match(r.verdict.issues[0].detail, /Consequence: .+\n\n<!-- pr-review:issue [0-9a-f]{12} -->$/);
+    assert.doesNotMatch(JSON.stringify(r) + read().review + JSON.stringify(read().issues), /SECRET-TARGET/);
+    assert.match(read().review, /Verdict: request_changes/);
+  }
+});
+
+test('assemble: a link the pull request adds wins over a challenge result left in the run folder; a base-only link changes nothing', async () => {
+  const held = setup();
+  writeFileSync(held.env.inputs.scan.path, JSON.stringify({ ...held.scan, linksOut: [{ path: 'README.md', target: '/etc', fromPr: true }] }));
+  assert.deepEqual((await assemble(held.env)).verdict.issues.map((i) => i.title), ['Security · Link out of the repository']);
+  const base = setup();
+  writeFileSync(base.env.inputs.scan.path, JSON.stringify({ ...base.scan, linksOut: [{ path: 'README.md', target: '/etc', fromPr: false }] }));
+  assert.deepEqual((await assemble(base.env)).verdict.issues.map((i) => i.title), ['Security · Token compared with ==']);
 });

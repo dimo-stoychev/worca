@@ -21,7 +21,7 @@ import { writeClarify, readClarifyRow } from './artifacts.mjs';
 import { renderDirectionsBlock } from './directions.mjs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { runScratchDir, playwrightSocketsDir } from './run-manifest.mjs';
-import { readScopeHolds } from './file-read-guard.mjs';
+import { readScopeHolds, readScopeOver } from './file-read-guard.mjs';
 import { LIMITS } from '../shared/workspace-map/limits.mjs';
 import { QUOTED_TEXT_NOTE, ROLE_QUOTE_LABELS } from '../shared/workspace-map/render.mjs';
 
@@ -1123,7 +1123,7 @@ export function runOpts(ctx, { role, prompt, systemPrompt, allowedTools }) {
   // refuses a guarded spawn on any other engine. Absent otherwise.
   if (confined) {
     const attached = (Array.isArray(ctx.extras) ? ctx.extras : []).map((e) => e?.path).filter((p) => typeof p === 'string' && isAbsolute(p));
-    opts.readGuard = { allowedDirs: [...new Set([ctx.projectDir, ...addDirs, ...nodeWritableDirs(ctx), ...attached].filter((d) => typeof d === 'string' && d))] };
+    opts.readGuard = readScopeOver([ctx.projectDir, ...addDirs, ...nodeWritableDirs(ctx), ...attached]);
   }
   if (ctx.noCheckoutSettings !== true) return opts;
   // A run that keeps the checkout's own Claude Code setup (settings, hooks, .mcp.json, agents, commands, skills) out of

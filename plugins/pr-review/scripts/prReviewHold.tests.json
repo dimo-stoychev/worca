@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "link-from-the-pull-request",
+      "name": "A link out of the checkout that the pull request adds holds the review",
+      "params": {},
+      "inputs": { "diff": { "text": "# Pull request diff\n" }, "scan": { "text": "{\"version\":1,\"base\":\"HEAD\",\"linksOut\":[{\"path\":\"out\",\"target\":\"/etc\",\"fromPr\":true}]}" } },
+      "cwd": { "kind": "scratch" },
+      "expect": { "verdict": "blocking", "fired": ["held"] }
+    },
+    {
+      "id": "link-on-the-base-branch",
+      "name": "A link the base branch already has does not hold the review",
+      "params": {},
+      "inputs": { "diff": { "text": "# Pull request diff\n" }, "scan": { "text": "{\"version\":1,\"base\":\"HEAD\",\"linksOut\":[{\"path\":\"out\",\"target\":\"/etc\",\"fromPr\":false}]}" } },
+      "cwd": { "kind": "scratch" },
+      "expect": { "verdict": "clean", "fired": ["diff", "scan"] }
+    }
+  ]
+}

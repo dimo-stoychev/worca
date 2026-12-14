@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readBaseFile, DEFAULTS_DIR } from '../gate/criteria.mjs';
+import { linkIssues } from '../gate/scan-checkout.mjs';
 import { mergeIssues, cleanText } from '../assemble/merge.mjs';
 import { scoreReview, validateScoreConfig, SEVERITIES } from '../assemble/score.mjs';
 import { validateTemplate, renderComment, renderAreas, countPhrase } from '../assemble/template.mjs';
@@ -78,8 +79,14 @@ function verdictWord(policy, issues) {
 }
 
 export default async function ({ inputs, outputs, params, ctx, log }) {
-  const challenge = challengeVerdict(ctx.pipelineDir);
-  const scan = readScan(inputs);
+  // A link out of the checkout that the pull request adds is the whole review: no reviewer ran (scripts/pr-review-hold.mjs),
+  // so there is no challenge result, and one left in the run folder is not read. The gate's scan is the plugin's own file.
+  let scan = null;
+  let scanError = null;
+  try { scan = readScan(inputs); } catch (err) { scanError = err; }
+  const held = linkIssues(scan?.linksOut);
+  const challenge = held.length ? { issues: held, dropped: [] } : challengeVerdict(ctx.pipelineDir);
+  if (scanError) throw scanError;
   if (!safeDir(params.criteriaDir)) throw new Error('prReviewAssemble: "criteriaDir" must be a folder inside the repository');
   if (!safeFile(params.template)) throw new Error('prReviewAssemble: "template" must be a file name, with no "/" or ".."');
 
@@ -88,7 +95,7 @@ export default async function ({ inputs, outputs, params, ctx, log }) {
   const config = baseFile({ ...from, file: 'score.json', fallback: 'score.json', check: checkScore });
   const template = baseFile({ ...from, file: params.template, fallback: 'comment.md', check: checkTemplate });
 
-  const { issues, dropped } = mergeIssues(challenge, { minSeverity: params.minSeverity, inRepo: inRepoOf(ctx.cwd, scan.base) });
+  const { issues, dropped } = mergeIssues(challenge, { minSeverity: held.length ? undefined : params.minSeverity, inRepo: inRepoOf(ctx.cwd, scan.base) });
   const s = scoreReview({ issues, scan, config: config.value });
   const counts = { critical: 0, major: 0, minor: 0, suggestion: 0 };
   for (const i of issues) counts[i.severity] += 1;

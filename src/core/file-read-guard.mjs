@@ -51,6 +51,13 @@ export function readScopeHolds(tool) {
   return SCOPE_READ_TOOLS.includes(name) || SCOPE_OTHER_TOOLS.includes(name);
 }
 
+/** The `readGuard` spawn option of the read scope over `dirs` (folders, or one file by its own path): what every confined
+ *  spawn carries, a node's (phases.mjs runOpts) and the run's helper spawns that read files (the Away decider, the Auto
+ *  classifier). Their tool lists are narrowed with readScopeHolds. */
+export function readScopeOver(dirs) {
+  return { allowedDirs: [...new Set((Array.isArray(dirs) ? dirs : []).filter((d) => typeof d === 'string' && d))] };
+}
+
 /** The PreToolUse entry of the read scope: the CLI in its `--within` form, given every allowed folder. Throws unless
  *  `allowedDirs` is a non-empty array of absolute paths, none of them the file system root, so a caller can never ship
  *  an entry that guards nothing.
