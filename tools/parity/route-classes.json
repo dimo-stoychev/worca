@@ -413,6 +413,7 @@
   "POST /api/marketplaces": {"class": "probe", "reason": "400 url is required"},
   "POST /api/marketplaces/:id/refresh": {"class": "probe", "reason": "requireMarketplace 404 before any git sync"},
   "POST /api/marketplaces/refresh": {"class": "skip", "reason": "git-fetches every marketplace (ui/server.mjs:17470)"},
+  "POST /api/mcp/api/import": {"class": "probe", "reason": "404 while the apiServers flag is off; on, an empty body answers 400 (no kind) before any parse or fetch"},
   "POST /api/mcp/import": {"class": "probe", "reason": "empty servers list answers 400 before any discovery"},
   "POST /api/mcp/preview": {"class": "probe", "reason": "400 target must be { projectKey } or { workspaceId }"},
   "POST /api/mcp/projects/:key/mcpjson/approve": {"class": "probe", "reason": "mcpjsonProject 404 unknown project first"},
