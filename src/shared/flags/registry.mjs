@@ -164,14 +164,14 @@ export const FLAGS = Object.freeze([
   entry({
     key: 'apiServers',
     title: 'API servers',
-    description: 'Connects a REST API as an MCP server: import an OpenAPI or Swagger description or pasted curl calls, pick the operations, and worca runs them through its own API bridge.',
-    stage: 'experimental',
-    default: false,
+    description: 'Connectors › Servers › Connect an API: turn an OpenAPI or Swagger description or pasted curl calls into an MCP server that worca runs through its own API bridge. Off: the button is hidden; API servers already saved keep working.',
+    stage: 'beta',
+    default: true,
     owner: 'Salikutluk',
     since: '1.23.0',
     added: '2026-12-14',
     reviewBy: '2027-03-13',
-    docs: 'docs/feature-flags.md',
+    docs: 'docs/mcp-servers.md',
   }),
 ]);
 
