@@ -2,7 +2,7 @@
 name: rust-workspace-traps
 description: Traps in the cargo workspace (Cargo.toml, crates/*) and its CI job: cargo 1.100 unused-dep lints on stub crates, what Cargo.lock holds, pinning a new action, an
 paths: Cargo.toml, Cargo.lock, rust-toolchain.toml, crates/**, tools/sync-cargo-version.mjs, .github/workflows/ci.yml
-updated: 2026-12-15T06:24:10.172Z
+updated: 2026-12-15T11:28:06.220Z
 author: Denislav Prinov
 ---
 Seen 2026-12-15 (foundation task p1t2, toolchain 1.100.1).
@@ -46,6 +46,10 @@ Seen 2026-12-15 (foundation task p1t2, toolchain 1.100.1).
   next `cargo test` in the worktree can run THAT code (seen 2026-12-15, p9t2: a `join(";")` mutant made a worktree row
   red after the sweep). Sharing the target is worth it (deps stay built, ~5 s per mutant), but afterwards `touch` every
   mutated crate's `src/*.rs` in the worktree before the final run, or give the copy its own target dir.
+  A REVIEWER's sweep does the same to the next fix cycle (review cycle 2: its `close_after` mutant was still in
+  `target/debug`, so the fix pass's new pin row went red on correct source). A fix pass whose first `cargo test` is red
+  in code it did not touch: `grep CARGO_TARGET_DIR <scratch>/review*/*.sh`, `touch` the crate, rerun before debugging.
+  A scratch copy also needs `migration/` (`worca-server` `include_str!`s `migration/owners.json`).
 
 **Release and CI wiring for the binaries (review cycle 1, 2026-12-15; each would have cost a release or a red gate):**
 - **`pipx install cargo-zigbuild` gives no `zig`.** cargo-zigbuild finds zig as a `zig` binary on PATH or through
