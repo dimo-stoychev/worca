@@ -2,7 +2,7 @@
 name: rust-workspace-traps
 description: Traps in the cargo workspace (Cargo.toml, crates/*) and its CI job: cargo 1.100 unused-dep lints on stub crates, what Cargo.lock holds, pinning a new action, an
 paths: Cargo.toml, Cargo.lock, rust-toolchain.toml, crates/**, tools/sync-cargo-version.mjs, .github/workflows/ci.yml
-updated: 2026-12-14T23:38:24.874Z
+updated: 2026-12-15T03:30:00.038Z
 author: Denislav Prinov
 ---
 Seen 2026-12-15 (foundation task p1t2, toolchain 1.100.1).
@@ -36,3 +36,13 @@ Seen 2026-12-15 (foundation task p1t2, toolchain 1.100.1).
   planned job is missing.** It checks only jobs that exist. A task file's "confirm the row is red first" cannot hold. Pin
   the new job by importing the exported `gateProblems` with a `node:test` stub (a `registerHooks` resolve hook) and
   mutating a parsed copy: drop it from `ci-gate.needs`, drop its `needs`, drop either `if` clause, swap the order.
+- **reqwest 0.13 has no `rustls-tls` feature** (plans still name it). `rustls` pulls aws-lc-rs (C toolchain, against
+  the ring-only pin); the workspace uses `rustls-no-provider`, and building a Client then PANICS unless a rustls provider
+  is installed: `worca_core::core::ensure_crypto_provider()` installs ring once (`#[allow(deprecated)]`: rustls 0.23.48
+  deprecated `crypto::ring::default_provider` for lacking post-quantum kx). Check `grep -c 'name = "aws-lc' Cargo.lock`
+  stays 0 after adding any TLS crate.
+- **A Rust mutation sweep on a scratch copy with `CARGO_TARGET_DIR=<worktree>/target` poisons the worktree's build.**
+  Workspace crates get the same unit hash from either path, and the last mutant's artifact is what the target holds; the
+  next `cargo test` in the worktree can run THAT code (seen 2026-12-15, p9t2: a `join(";")` mutant made a worktree row
+  red after the sweep). Sharing the target is worth it (deps stay built, ~5 s per mutant), but afterwards `touch` every
+  mutated crate's `src/*.rs` in the worktree before the final run, or give the copy its own target dir.
