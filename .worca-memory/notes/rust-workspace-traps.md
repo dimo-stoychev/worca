@@ -2,7 +2,7 @@
 name: rust-workspace-traps
 description: Traps in the cargo workspace (Cargo.toml, crates/*) and its CI job: cargo 1.100 unused-dep lints on stub crates, what Cargo.lock holds, pinning a new action, an
 paths: Cargo.toml, Cargo.lock, rust-toolchain.toml, crates/**, tools/sync-cargo-version.mjs, .github/workflows/ci.yml
-updated: 2026-12-15T05:35:06.104Z
+updated: 2026-12-15T06:24:10.172Z
 author: Denislav Prinov
 ---
 Seen 2026-12-15 (foundation task p1t2, toolchain 1.100.1).
@@ -50,8 +50,11 @@ Seen 2026-12-15 (foundation task p1t2, toolchain 1.100.1).
 **Release and CI wiring for the binaries (review cycle 1, 2026-12-15; each would have cost a release or a red gate):**
 - **`pipx install cargo-zigbuild` gives no `zig`.** cargo-zigbuild finds zig as a `zig` binary on PATH or through
   `python3 -m ziglang`; pipx keeps `ziglang` inside its venv and exposes only the `cargo-zigbuild` binary, so every
-  `cargo zigbuild` step then fails `Error: Failed to find zig` (probed with a venv install and a system-only PATH). Install
-  zig itself (a pinned `mlugg/setup-zig`, or `pip install ziglang` into the runner python plus `CARGO_ZIGBUILD_PYTHON_PATH`).
+  `cargo zigbuild` step then fails `Error: Failed to find zig` (probed with a venv install and a system-only PATH). The
+  fix the workflows use (verified in a venv, fix cycle 1): keep the pipx install and point cargo-zigbuild at the venv's
+  own python, `CARGO_ZIGBUILD_PYTHON_PATH="$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin/python"`
+  (`export` in the same step, or `>> "$GITHUB_ENV"` for a later one). `test/front-packages.test.mjs` pins it per install;
+  a pin that only checks a substring passes `X_CARGO_ZIGBUILD_PYTHON_PATH=…`, so it checks the `export`/`echo` word.
 - **Every file the `version` npm script touches must be in `tools/release-ci-verdict.mjs` `VERSION_FILES`** (with a
   stripper for its version field), or `versionOnlyChange` answers "changes more than the version" and no release reuses dev
   CI. `Cargo.lock` records every workspace member's version too: a bump must re-sync it (`cargo update -w --offline`) and

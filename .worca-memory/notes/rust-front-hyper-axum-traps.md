@@ -2,7 +2,7 @@
 name: rust-front-hyper-axum-traps
 description: Traps in crates/worca-server (the Rust front over Node): hyper framing, axum body limits, tests that hang instead of failing.
 paths: crates/worca-server/**, crates/worca-core/**
-updated: 2026-12-15T05:35:06.104Z
+updated: 2026-12-15T06:24:10.172Z
 author: Denislav Prinov
 ---
 
@@ -17,6 +17,12 @@ Found while building task 13 (2026-12-15); each one cost a cycle or would have.
     (TooManyHeaders goes to `Sniff::Pass`, hyper accepts the head, CL+TE reaches Node as chunked), and a head with
     two EQUAL `Content-Length`s (hyper 1.13 `role.rs` accepts it; the sniffer passed for good with no `close_after`,
     so a pipelined CL+TE behind it was never sniffed). Pin both with raw-socket rows.
+  - **The fake upstream in `tests/forward_http.rs` is a default hyper server (100 headers max).** A smuggled head with
+    300 headers reaches it and is answered 431 by the FAKE, before its handler records anything: `up.seen` stays empty
+    and the row passes on the bypass. Prove "never reached Node" with `up.accepted == 0` (connections), never `seen`.
+  - The sniffer reads `Content-Length` as hyper's server does (`from_digits` per line: digits only, no `+`, no
+    `2, 2` list, equal duplicate lines are one length). Mutants that drop `close_after` on a head hyper refuses
+    (unequal lengths, `+2`, too many lines) survive: hyper closes those connections itself (equivalent).
   - hyper's `max_header_size` is checked only on a COMPLETE head; an unfinished head buffers to `max_buf_size`
     (~408 KiB default) before the 431, against Node's 16 KiB.
 - **axum's `DefaultBodyLimit` (2 MB) applies inside a mounted group's router** even after the front read the body under
