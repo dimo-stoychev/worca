@@ -2,7 +2,7 @@
 name: server-front-plan-traps
 description: Facts a plan that puts a process or test harness in front of ui/server.mjs gets wrong (test helper API, upgrade listener, CI gate rules, boot DB open, shutdown
 paths: ui/server.mjs, test/helpers/app-server.mjs, tools/test.mjs, .github/workflows/ci.yml
-updated: 2026-12-14T23:13:15.966Z
+updated: 2026-12-15T04:08:13.642Z
 author: Denislav Prinov
 ---
 Checked on the foundation-and-side-by-side-running refine (2026-12-15, checkpoint `f630784a8`). Each cost a blocking finding.
@@ -61,3 +61,15 @@ Checked on the foundation-and-side-by-side-running refine (2026-12-15, checkpoin
   (`:321-330`). `tools/parity/launch.mjs` targets are `tree|package|docker` only and `parity.mjs run` ignores unknown
   flags. `tools/check-pack.mjs` reads `npm pack --dry-run --json` on stdin; the release runs it with
   `--ignore-scripts`, so `prepack` builds never run before it.
+
+**Front tier (`node tools/test.mjs --target front`, landed 2026-12-15):**
+- An attached front (`worca-server --attach`) serves `/web/*` ITSELF from its package root = its cwd when
+  `<cwd>/web/dist/.vite/manifest.json` exists; started from the checkout it answered `test/web-build.test.mjs`'s fixture
+  app with the real `web/dist` (404 vs 200). `FrontedServer` spawns it with `cwd` = an empty temp dir, WORCA_HOME absolute.
+- Under spawnUiServer `child.pid` is the FRONT; Node is its child (`ps -ax -o pid=,ppid=`). DB `owner_pid` and an attached
+  server's `/api/health` pid are Node's. Front tier reds that are the test's shape, not a defect (6 at this date):
+  `server-restart-pauses` (owner_pid vs child.pid), `api-remote-access-failclosed:68` (Node's "remote access on" line comes
+  before the front's listening line), `front-link:361` (plays the front over a FrontedServer), `api-agent-caller-gate`
+  X1 :164/:180 (fake `sock.remoteAddress`; Node reads the front's peer header), `api-contract` (red on both targets).
+- macOS: SIGKILL of the front ends Node only after ~15 s (bus link lost); Linux uses PDEATHSIG. 127.0.0.2 is not
+  bindable off Linux (EADDRNOTAVAIL). `POST /api/preview/sessions` answers 201, not 200.
