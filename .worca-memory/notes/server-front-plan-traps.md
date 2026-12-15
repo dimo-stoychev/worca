@@ -2,7 +2,7 @@
 name: server-front-plan-traps
 description: Facts a plan that puts a process or test harness in front of ui/server.mjs gets wrong (test helper API, upgrade listener, CI gate rules, boot DB open, shutdown
 paths: ui/server.mjs, test/helpers/app-server.mjs, tools/test.mjs, .github/workflows/ci.yml
-updated: 2026-12-15T04:08:13.642Z
+updated: 2026-12-15T05:07:43.988Z
 author: Denislav Prinov
 ---
 Checked on the foundation-and-side-by-side-running refine (2026-12-15, checkpoint `f630784a8`). Each cost a blocking finding.
@@ -66,10 +66,18 @@ Checked on the foundation-and-side-by-side-running refine (2026-12-15, checkpoin
 - An attached front (`worca-server --attach`) serves `/web/*` ITSELF from its package root = its cwd when
   `<cwd>/web/dist/.vite/manifest.json` exists; started from the checkout it answered `test/web-build.test.mjs`'s fixture
   app with the real `web/dist` (404 vs 200). `FrontedServer` spawns it with `cwd` = an empty temp dir, WORCA_HOME absolute.
-- Under spawnUiServer `child.pid` is the FRONT; Node is its child (`ps -ax -o pid=,ppid=`). DB `owner_pid` and an attached
-  server's `/api/health` pid are Node's. Front tier reds that are the test's shape, not a defect (6 at this date):
-  `server-restart-pauses` (owner_pid vs child.pid), `api-remote-access-failclosed:68` (Node's "remote access on" line comes
-  before the front's listening line), `front-link:361` (plays the front over a FrontedServer), `api-agent-caller-gate`
-  X1 :164/:180 (fake `sock.remoteAddress`; Node reads the front's peer header), `api-contract` (red on both targets).
+- Under spawnUiServer `child.pid` is the FRONT; Node is its child. DB `owner_pid` and an attached server's
+  `/api/health` pid are Node's: compare with `serverPid(child)` (`test/helpers/spawn-ui-server.mjs`). A row that fakes
+  `sock.remoteAddress` (`api-agent-caller-gate` X1, `onPlainServer`) or plays the front itself (`front-link`'s health row)
+  needs a plain `http.createServer(mod.app)`, never `appServer`: behind the front Node reads the peer from the front's
+  header. A spawned-boot `until` on one log line must accept the front's listening line coming after Node's own lines.
+  All fixed by the integration task; the tier is 1438/1438 minus 2 skips (2026-12-15).
+- **House guards a sibling task's scoped runs never select, red only in the full suite:** `public-assets` "no test or tool
+  reaches … ui/server.mjs" (`directReads`) flags a `readFileSync` within 2 lines of a `'ui/server.mjs'` / `'ui','server.mjs'`
+  literal, AND any read line naming a variable once assigned that path (`const server = join(root,'ui','server.mjs')` made
+  "server log" text near a log read a hit). Read the source with `readServerSource(join(root,'ui'), { routes: false })`,
+  name path variables `script`, or import `SERVER` from the spawn helper. `windows-paths` refuses
+  `new URL(…, import.meta.url).pathname` in any tool (`fileURLToPath`). `git-capability-api`'s boot-order row pins the
+  `server.listen(` text literally.
 - macOS: SIGKILL of the front ends Node only after ~15 s (bus link lost); Linux uses PDEATHSIG. 127.0.0.2 is not
   bindable off Linux (EADDRNOTAVAIL). `POST /api/preview/sessions` answers 201, not 200.
