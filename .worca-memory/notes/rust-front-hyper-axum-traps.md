@@ -1,0 +1,29 @@
+---
+name: rust-front-hyper-axum-traps
+description: Traps in crates/worca-server (the Rust front over Node): hyper framing, axum body limits, tests that hang instead of failing.
+paths: crates/worca-server/**, crates/worca-core/**
+updated: 2026-12-15T03:08:27.982Z
+author: Denislav Prinov
+---
+
+Found while building task 13 (2026-12-15); each one cost a cycle or would have.
+
+- **hyper never refuses `Content-Length` + `Transfer-Encoding`.** It drops the CL and re-frames as chunked, so a smuggled
+  request reaches Node. The front refuses the pair in a per-connection head sniffer (`SniffIo`, `forward.rs`), which
+  rewrites such a head into one hyper answers 400 to. Keep that sniffer in front of any new listener;
+  `forward_http.rs` pins it (the upstream must see 0 connections).
+- **axum's `DefaultBodyLimit` (2 MB) applies inside a mounted group's router** even after the front read the body under
+  `RouteGroup::body_limit` (8 MiB default, 64 MB/134 MB for some Node routes). `Mounted::new` layers
+  `DefaultBodyLimit::disable()`; without it an 8 MiB POST got 413 "Failed to buffer the request body". Pin a new
+  group's limit at exactly its limit (200) and at limit + 1 (413 `{"error":"request body too large"}`).
+- **`WORCA_FRONT_GUARDS=off` must stop only the shadow comparison** (`FrontConfig.shadow_on`), never the enforced
+  chain on mounted routes: `FrontConfig.guards: None` disables enforcement too and is for forwarder-only tests.
+- **A missing step can make a test hang, not fail.** A paused-clock `stop_child` with the SIGKILL dropped waits forever
+  (no timers left to advance), and a binary run with `.output()` blocks if a refusal regresses into "serve until a
+  signal". Wrap paused-clock sequences in `tokio::time::timeout(3600 s)` and spawn binaries with a bounded wait (the
+  `wait_exit` helper in `tests/supervise.rs`). Stop a hung child by its literal pid (`ps -axo pid,ppid,command`).
+- No Windows (or C cross) toolchain on this Mac: `cargo check --target x86_64-unknown-linux-musl` fails in
+  ring/libsqlite3-sys build scripts. Check Linux-only `cfg` code in a scratch crate that depends only on tokio + libc
+  with `cargo +1.100.1 check --offline --target x86_64-unknown-linux-musl`. Windows code is checked only by CI.
+- Node test helpers make JWT keys at runtime (`test/helpers/access-jwt.mjs`); `tests/guards.rs` imports them through
+  `node --input-type=module -e` rather than shipping a PEM (the repo runs a secret scan).
