@@ -186,7 +186,9 @@ const setField = (name, value, evName = 'input') => ev(
   `(()=>{const n=document.querySelector('${VIEW} [data-field="${name}"]');if(!n)throw new Error('no field ${name}');`
   + `n.value=${JSON.stringify(value)};n.dispatchEvent(new Event(${JSON.stringify(evName)},{bubbles:true}));return 1;})()`);
 const clickIn = (sel) => ev(`(()=>{const n=document.querySelector('${VIEW} ${sel}');if(!n)throw new Error('no ${sel}');n.click();return 1;})()`);
-const setTheme = async (attr) => { await ev(`document.documentElement.dataset.theme=${JSON.stringify(attr)};0`); await settle(`theme ${attr}`); };
+// The fields' colours move with a transition: read them only once every transition has ended.
+const setTheme = async (attr) => { await ev(`document.documentElement.dataset.theme=${JSON.stringify(attr)};0`); await settle(`theme ${attr}`);
+  await until(`!document.getAnimations().some((a)=>a instanceof CSSTransition&&a.playState==='running')`, `theme ${attr}: the colours settled`); };
 
 try {
   // ---- (1) the Library's Scripts section lists the built-ins by domain folder; no sheet is open ----------
