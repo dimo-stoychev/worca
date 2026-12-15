@@ -881,6 +881,16 @@ if (!ONLY_A61 && !ONLY_9C) {
   const DLG = `document.querySelector('.req-dlg-wrap [role="dialog"]')`;
   const openExportMenu = () => A.evalJs(`(() => { document.querySelector('#requirements-host [data-ui="menu-export"]').click();
     document.querySelector('#requirements-host [data-ui="mi-export"]').click(); })()`);
+  // "Jira needs these": the mock project requires a Team with no default, so Create in Jira waits until one is picked.
+  const goReady = () => A.evalJs(`(() => { const g = ${DLG}?.querySelector('[data-ui="export-go"]'); return !!g && !g.disabled && g.textContent === 'Create in Jira'; })()`);
+  const pickTeam = async () => {
+    const TEAM = `${DLG}?.querySelector('[data-ui="export-need-customfield_10080"]')`;
+    if (!await until(() => A.evalJs(`!!${TEAM}`), 15000)) return false;
+    const waited = !(await goReady());
+    await A.evalJs(`(() => { const t = ${TEAM}; t.value = [...t.options].find((o) => o.text === 'Checkout').value;
+      t.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    return (await until(goReady, 15000)) && waited;
+  };
   const inertNow = () => A.evalJs(`[...document.body.children].filter((el) => el.hasAttribute('inert')).length`);
   const othersInert = () => A.evalJs(`[...document.body.children].filter((el) => !el.classList.contains('req-dlg-wrap')).every((el) => el.hasAttribute('inert'))`);
   const inertBefore = await inertNow();
@@ -904,7 +914,8 @@ if (!ONLY_A61 && !ONLY_9C) {
         && getComputedStyle(d.querySelector('.req-export-sub')).display === 'none' && desc.querySelector('h4')?.textContent === 'Goal'
         && (desc.querySelector('.req-export-sig')?.textContent || '').startsWith('From Worca FEAT-${f6.seq} · exported ')
         && [...d.querySelectorAll('.req-export-lab')].map((x) => x.textContent).join('|') === 'worca|worca-FEAT-${f6.seq}'
-        && d.querySelector('[data-ui="export-go"]').textContent === 'Create in Jira' && !d.querySelector('[data-ui="export-go"]').disabled; })()`), 15000));
+        && d.querySelector('[data-ui="export-go"]').textContent === 'Create in Jira'; })()`), 15000));
+  check('A6 Jira needs these: Create in Jira waits for the required Team, and is enabled once one is picked', await pickTeam());
   await shot('a6-board27-preview');
   // D20: Tab and Shift+Tab go round the open dialog and never reach the page behind (inert at every width)
   const walkDesk = await tabWalk(14);
@@ -974,6 +985,7 @@ if (!ONLY_A61 && !ONLY_9C) {
   check("A6 D5: Export anyway: the preview's description starts with the reason",
     await until(() => A.evalJs(`(${DLG}?.querySelector('.req-export-desc p')?.textContent || '') === 'Exported before Ready: The team estimates in Jira tomorrow.'`), 15000));
   await shot('a6-board27-export-anyway');
+  check('A6 Jira needs these: Export anyway asks for the Team too', await pickTeam());
   await A.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   // the 900 px rule has taken over: the wrap is the sheet's and the dialog is fixed to the viewport
   await until(() => A.evalJs(`(() => { const d = ${DLG}; return window.innerWidth === 390 && !!d && d.parentElement.classList.contains('req-dlg-sheet')
@@ -1045,7 +1057,7 @@ if (!ONLY_A61 && !ONLY_9C) {
   await until(() => A.evalJs(`!!${DLG}?.querySelector('[data-ui="export-reason"]')`), 10000);
   await A.evalJs(`(() => { const a = document.querySelector('[data-ui="export-reason"]'); a.value = 'The team estimates in Jira tomorrow.';
     a.dispatchEvent(new Event('input')); document.querySelector('[data-ui="export-anyway"]').click(); })()`);
-  await until(() => A.evalJs(`(() => { const g = ${DLG}?.querySelector('[data-ui="export-go"]'); return !!g && !g.disabled && g.textContent === 'Create in Jira'; })()`), 15000);
+  await pickTeam();
   setMockSourceResponses({ createTicket: unreachable });
   await A.evalJs(`document.querySelector('[data-ui="export-go"]').click()`);
   const NOTE = 'Nothing was recorded. The preview stays open, so you can try again once the connection is fixed on the Marketplace page (Installed › Jira).';

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { emptySpec } from '../src/core/requirements/spec.mjs';
 import { renderTicketMarkdown, criterionLine } from '../src/core/requirements/markdown.mjs';
 import {
-  EXPORT_LIMITS, exportLabel, normalizeLabels, exportDate, exportTime, buildTicket, exportChanges, changeSummary, renderExportComment, ticketHash,
+  EXPORT_LIMITS, exportLabel, normalizeLabels, exportDate, exportTime, buildTicket, specSections, composeFields, exportChanges, changeSummary, renderExportComment, ticketHash,
 } from '../src/core/requirements/ticket.mjs';
 
 const CRITERIA = [
@@ -15,6 +15,9 @@ const CRITERIA = [
   { id: 'R-po-4', text: 'The customer sees a confirmation with what happens next.' },
   { id: 'R-po-5', text: 'Support sees who cancelled an order and when.' },
 ];
+/** The criteria sent to a field of their own, as the send form maps them (`composeFields`). */
+const CRITERIA_TO_FIELD = { acceptance_criteria: 'customfield_10070' };
+const TARGETS = [{ id: 'description', name: 'Description', kind: 'text' }, { id: 'customfield_10070', name: 'Acceptance Criteria', kind: 'text' }];
 const SPEC = {
   ...emptySpec(),
   goal: { text: 'Customers cancel an order themselves until it leaves the warehouse.', measure: 'a third fewer “cancel my order” support calls.' },
@@ -75,16 +78,17 @@ test('A8 sources stay on criteria and assumptions: "(from <name>)"', () => {
   assert.equal(criterionLine(s.criteria[0]), 'R-po-5 Support sees who cancelled an order and when. (from support-tickets.pdf)');
 });
 
-test('buildTicket: the neutral ticket; labels normalised with the fixed one; criteria in a field as items', () => {
+test('buildTicket: the neutral ticket; labels normalised with the fixed one; criteria mapped to a field leave the description', () => {
   const t = buildTicket(F, { project: 'SHOP', issueType: '10001', labels: ['worca'], priority: null, exportedOn: '26 Oct 2026',
     mentionedFiles: ['support-tickets.pdf'] });
   assert.deepEqual(t, { project: 'SHOP', issueType: '10001', title: 'Cancel an order before it ships', description: BOARD_27,
-    labels: ['worca', 'worca-FEAT-7'], priority: null, criteria: { target: 'description' } });
-  const fld = buildTicket(F, { project: 'SHOP', issueType: '10001', labels: [], priority: '3', exportedOn: '26 Oct 2026',
-    criteria: { target: 'field', field: 'customfield_10070', name: 'Acceptance Criteria' } });
-  assert.deepEqual(fld.criteria, { target: 'field', field: 'customfield_10070', items: CRITERIA.map((c) => `${c.id} ${c.text}`) });
-  assert.doesNotMatch(fld.description, /## Acceptance criteria/);
-  assert.deepEqual([fld.priority, fld.labels], ['3', ['worca-FEAT-7']]);
+    labels: ['worca', 'worca-FEAT-7'], priority: null });
+  const other = buildTicket(F, { project: 'SHOP', issueType: '10001', labels: [], priority: '3', exportedOn: '26 Oct 2026' });
+  assert.deepEqual([other.priority, other.labels], ['3', ['worca-FEAT-7']]);
+  const [description, field] = composeFields({ sections: specSections(SPEC), mapping: CRITERIA_TO_FIELD, targets: TARGETS }).fields;
+  assert.doesNotMatch(description.text, /## Acceptance criteria/);
+  assert.deepEqual(field, { id: 'customfield_10070', name: 'Acceptance Criteria', kind: 'text',
+    text: `## Acceptance criteria\n\n${CRITERIA.map((c) => `- ${c.id} ${c.text}`).join('\n')}` });
 });
 
 test('labels (D6): trimmed, spaces to "-", at most 255 characters, no duplicates or empties, at most 10 with the fixed one last', () => {
@@ -169,9 +173,9 @@ test('A6.1 D7, D11: the ticket built for the ticket a criterion came from leaves
   assert.equal(criterionLine(f.spec.criteria[0]), 'R-po-1 Cancel unpicked items. (from SHOP-124)');
   const t = buildTicket(f, { project: 'SHOP', issueType: '10001', exportedOn: '28 Oct 2026', ownKey: 'SHOP-124' });
   assert.match(t.description, /- R-po-1 Cancel unpicked items\.\n- R-po-2 Refund the share\. \(from refund-matrix\.pdf\)\n/);
-  const field = buildTicket(f, { project: 'SHOP', issueType: '10001', exportedOn: '28 Oct 2026', ownKey: 'SHOP-124',
-    criteria: { target: 'field', field: 'customfield_10070' } });
-  assert.deepEqual(field.criteria.items, ['R-po-1 Cancel unpicked items.', 'R-po-2 Refund the share. (from refund-matrix.pdf)']);
+  const { fields } = composeFields({ sections: specSections(f.spec, { ownKey: 'SHOP-124' }), mapping: CRITERIA_TO_FIELD, targets: TARGETS });
+  assert.equal(fields.find((x) => x.id === 'customfield_10070').text,
+    '## Acceptance criteria\n\n- R-po-1 Cancel unpicked items.\n- R-po-2 Refund the share. (from refund-matrix.pdf)');
 });
 
 test('A6.1 D11: the comment after an import says "since the import"', () => {

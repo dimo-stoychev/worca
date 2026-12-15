@@ -156,6 +156,8 @@ const JS_CHECKBOX_OK = [
   ['marketplace/browse.mjs', 'mk-hide-installed', 'Hide installed: an opt-in filter next to the list'],
   ['requirements-view.mjs', 'ipv-crit-', 'picks the ticket criteria to start from'], ['requirements-view.mjs', 'ipv-com-', 'picks the ticket comments to take'],
   ['requirements-view.mjs', 'ipv-att-', 'picks the ticket attachments to add as files'],
+  ['requirements-view.mjs', 'ipv-field-', 'picks the ticket fields to add to the description'],
+  ['requirements-view.mjs', 'ipv-remember', 'opt-in next to the list: remember the picked fields'],
   ['marketplace/remove-view.mjs', 'mk-purge-box', 'opt-in consent in the Remove dialog'],
   ['marketplace/update-view.mjs', 'mk-reviewed', 'acknowledges the reviewed changes'], ['marketplace/update-view.mjs', 'mk-include', 'picks updates'],
   ['workflows/version-dialogs.mjs', 'wfv-sv-use', 'opt-in in the Save version dialog: also use the new version for new runs'],
