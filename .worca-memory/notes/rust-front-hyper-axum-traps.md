@@ -2,7 +2,7 @@
 name: rust-front-hyper-axum-traps
 description: Traps in crates/worca-server (the Rust front over Node): hyper framing, axum body limits, tests that hang instead of failing.
 paths: crates/worca-server/**, crates/worca-core/**
-updated: 2026-12-15T03:08:27.982Z
+updated: 2026-12-15T05:35:06.104Z
 author: Denislav Prinov
 ---
 
@@ -12,6 +12,13 @@ Found while building task 13 (2026-12-15); each one cost a cycle or would have.
   request reaches Node. The front refuses the pair in a per-connection head sniffer (`SniffIo`, `forward.rs`), which
   rewrites such a head into one hyper answers 400 to. Keep that sniffer in front of any new listener;
   `forward_http.rs` pins it (the upstream must see 0 connections).
+  - The sniffer must parse with hyper's OWN limits, and every head it does not sniff must close the connection.
+    Review (2026-12-15) found two ways past it: an httparse header slice of 256 when hyper takes `max_headers(2000)`
+    (TooManyHeaders goes to `Sniff::Pass`, hyper accepts the head, CL+TE reaches Node as chunked), and a head with
+    two EQUAL `Content-Length`s (hyper 1.13 `role.rs` accepts it; the sniffer passed for good with no `close_after`,
+    so a pipelined CL+TE behind it was never sniffed). Pin both with raw-socket rows.
+  - hyper's `max_header_size` is checked only on a COMPLETE head; an unfinished head buffers to `max_buf_size`
+    (~408 KiB default) before the 431, against Node's 16 KiB.
 - **axum's `DefaultBodyLimit` (2 MB) applies inside a mounted group's router** even after the front read the body under
   `RouteGroup::body_limit` (8 MiB default, 64 MB/134 MB for some Node routes). `Mounted::new` layers
   `DefaultBodyLimit::disable()`; without it an 8 MiB POST got 413 "Failed to buffer the request body". Pin a new

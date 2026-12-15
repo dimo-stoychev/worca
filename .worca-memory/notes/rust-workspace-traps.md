@@ -2,7 +2,7 @@
 name: rust-workspace-traps
 description: Traps in the cargo workspace (Cargo.toml, crates/*) and its CI job: cargo 1.100 unused-dep lints on stub crates, what Cargo.lock holds, pinning a new action, an
 paths: Cargo.toml, Cargo.lock, rust-toolchain.toml, crates/**, tools/sync-cargo-version.mjs, .github/workflows/ci.yml
-updated: 2026-12-15T03:30:00.038Z
+updated: 2026-12-15T05:35:06.104Z
 author: Denislav Prinov
 ---
 Seen 2026-12-15 (foundation task p1t2, toolchain 1.100.1).
@@ -46,3 +46,16 @@ Seen 2026-12-15 (foundation task p1t2, toolchain 1.100.1).
   next `cargo test` in the worktree can run THAT code (seen 2026-12-15, p9t2: a `join(";")` mutant made a worktree row
   red after the sweep). Sharing the target is worth it (deps stay built, ~5 s per mutant), but afterwards `touch` every
   mutated crate's `src/*.rs` in the worktree before the final run, or give the copy its own target dir.
+
+**Release and CI wiring for the binaries (review cycle 1, 2026-12-15; each would have cost a release or a red gate):**
+- **`pipx install cargo-zigbuild` gives no `zig`.** cargo-zigbuild finds zig as a `zig` binary on PATH or through
+  `python3 -m ziglang`; pipx keeps `ziglang` inside its venv and exposes only the `cargo-zigbuild` binary, so every
+  `cargo zigbuild` step then fails `Error: Failed to find zig` (probed with a venv install and a system-only PATH). Install
+  zig itself (a pinned `mlugg/setup-zig`, or `pip install ziglang` into the runner python plus `CARGO_ZIGBUILD_PYTHON_PATH`).
+- **Every file the `version` npm script touches must be in `tools/release-ci-verdict.mjs` `VERSION_FILES`** (with a
+  stripper for its version field), or `versionOnlyChange` answers "changes more than the version" and no release reuses dev
+  CI. `Cargo.lock` records every workspace member's version too: a bump must re-sync it (`cargo update -w --offline`) and
+  add it to the same list, else the first cargo command dirties the tree and the release skill's porcelain guard refuses.
+- **Check runner labels against GitHub's current list before pinning a matrix leg.** `macos-13` (the only Intel runner the
+  plan knew) was retired in December 2025; `test/front-packages.test.mjs` pins the matrix, so a stale label fails both the
+  release and the test when corrected in one place only.
