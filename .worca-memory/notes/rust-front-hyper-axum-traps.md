@@ -2,7 +2,7 @@
 name: rust-front-hyper-axum-traps
 description: Traps in crates/worca-server (the Rust front over Node): hyper framing, axum body limits, tests that hang instead of failing.
 paths: crates/worca-server/**, crates/worca-core/**
-updated: 2026-12-15T06:24:10.172Z
+updated: 2026-12-15T11:24:15.993Z
 author: Denislav Prinov
 ---
 
@@ -23,6 +23,14 @@ Found while building task 13 (2026-12-15); each one cost a cycle or would have.
   - The sniffer reads `Content-Length` as hyper's server does (`from_digits` per line: digits only, no `+`, no
     `2, 2` list, equal duplicate lines are one length). Mutants that drop `close_after` on a head hyper refuses
     (unequal lengths, `+2`, too many lines) survive: hyper closes those connections itself (equivalent).
+  - **"Survives because hyper refuses that head anyway" does not cover the one pass hyper ACCEPTS.** A plain chunked
+    request (TE, no CL) or an Upgrade is passed and never sniffed again; only `close_after` (read in `Front::handle`,
+    `Connection: close`) stops the next pipelined request on that keep-alive connection from going unsniffed. Review
+    cycle 2 (2026-12-15): deleting the store in `pass()` left all 13 `forward_http.rs` rows green while a live probe
+    smuggled `POST /api/x` with CL+TE behind a chunked POST (upstream saw both, 200/200). The pin is a raw-socket row:
+    keep-alive chunked POST + CL+TE request in one write; expect one 200 carrying `Connection: close`, the second
+    status 400 or nothing, and the upstream never sees the second URI. The only chunked row before it sent
+    `Connection: close` itself, which hides the guard.
   - hyper's `max_header_size` is checked only on a COMPLETE head; an unfinished head buffers to `max_buf_size`
     (~408 KiB default) before the 431, against Node's 16 KiB.
 - **axum's `DefaultBodyLimit` (2 MB) applies inside a mounted group's router** even after the front read the body under
