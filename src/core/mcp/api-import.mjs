@@ -219,37 +219,53 @@ function baseUrlOf(doc, version, warn) {
   return { url: parts, fields };
 }
 
-/** The sign-in: a secret field plus headers, or a query parameter added to the url; null when there is none. */
+/** The sign-in: { fields, headers?, query?: [[param, fieldKey]], basic? }, or null when there is none. Every scheme of
+ *  the first security requirement the API lists is kept, so a key plus an app ID both reach the API. */
 function authOf(doc, version, warn) {
   const schemes = version === '3' ? doc.components?.securitySchemes : doc.securityDefinitions;
   if (!isObj(schemes)) return null;
-  const used = (Array.isArray(doc.security) ? doc.security : []).flatMap((r) => (isObj(r) ? Object.keys(r) : []));
-  const name = used.find((n) => isObj(schemes[n])) ?? Object.keys(schemes).find((n) => isObj(schemes[n]));
-  if (!name) return null;
-  const s = schemes[name];
-  const type = str(s.type).toLowerCase();
-  const scheme = str(s.scheme).toLowerCase();
-  if ((type === 'http' && scheme === 'bearer') || type === 'oauth2' || type === 'openidconnect') {
-    if (type !== 'http') warn('the API signs in with OAuth; worca runs no OAuth flow, so paste an access token on each set');
-    return { field: { key: 'token', label: 'Bearer token', secret: true, required: true }, headers: { Authorization: { field: 'token', prefix: 'Bearer ' } } };
+  const reqs = (Array.isArray(doc.security) ? doc.security : []).filter(isObj).map((r) => Object.keys(r).filter((n) => isObj(schemes[n])));
+  const names = reqs.find((r) => r.length) ?? [Object.keys(schemes).find((n) => isObj(schemes[n]))].filter(Boolean);
+  if (!names.length) return null;
+  const auth = { fields: [], headers: {}, query: [], basic: null };
+  const keyFor = (base) => {
+    let k = base;
+    for (let i = 2; auth.fields.some((f) => f.key === k); i += 1) k = `${base}${i}`;
+    return k;
+  };
+  const hasAuthorization = () => !!auth.basic || Object.keys(auth.headers).some((h) => h.toLowerCase() === 'authorization');
+  for (const name of names.slice(0, 4)) {
+    const s = schemes[name];
+    const type = str(s.type).toLowerCase();
+    const scheme = str(s.scheme).toLowerCase();
+    if ((type === 'http' && scheme === 'bearer') || type === 'oauth2' || type === 'openidconnect') {
+      if (hasAuthorization()) { warn(`the sign-in "${cleanText(name, 40)}" also uses Authorization; only the first is kept`); continue; }
+      if (type !== 'http') warn('the API signs in with OAuth; worca runs no OAuth flow, so paste an access token on each set');
+      const key = keyFor('token');
+      auth.fields.push({ key, label: 'Bearer token', secret: true, required: true });
+      auth.headers.Authorization = { field: key, prefix: 'Bearer ' };
+    } else if ((type === 'http' && scheme === 'basic') || type === 'basic') {
+      if (hasAuthorization()) { warn(`the sign-in "${cleanText(name, 40)}" also uses Authorization; only the first is kept`); continue; }
+      const user = keyFor('username');
+      const password = keyFor('password');
+      auth.fields.push({ key: user, label: 'User', required: true }, { key: password, label: 'Password', secret: true, required: true });
+      auth.basic = { user: { field: user }, password: { field: password } };
+    } else if (type === 'apikey') {
+      const header = str(s.name);
+      const where = str(s.in).toLowerCase();
+      const key = keyFor('key');
+      if (where === 'header' && HEADER_NAME_RE.test(header) && !['host', 'content-length', 'transfer-encoding', 'connection', 'upgrade'].includes(header.toLowerCase())) {
+        if (Object.keys(auth.headers).some((h) => h.toLowerCase() === header.toLowerCase()) || (auth.basic && header.toLowerCase() === 'authorization')) continue;
+        auth.fields.push({ key, label: cleanText(header, 40), secret: true, required: true });
+        auth.headers[header] = { field: key };
+      } else if (where === 'query' && /^[A-Za-z0-9_.~-]{1,64}$/.test(header)) {
+        if (auth.query.some(([q]) => q === header)) continue;
+        auth.fields.push({ key, label: cleanText(header, 40), secret: true, required: true });
+        auth.query.push([header, key]);
+      } else warn(`the API key goes in ${where || 'an unknown place'}, which worca cannot send; the sign-in was left out`);
+    } else warn(`the sign-in "${cleanText(name, 40)}" (${cleanText(type, 20)}) is not one worca sends; it was left out`);
   }
-  if ((type === 'http' && scheme === 'basic') || type === 'basic') {
-    return { field: { key: 'basic', label: 'Base64 of user:password', secret: true, required: true }, headers: { Authorization: { field: 'basic', prefix: 'Basic ' } } };
-  }
-  if (type === 'apikey') {
-    const header = str(s.name);
-    const where = str(s.in).toLowerCase();
-    if (where === 'header' && HEADER_NAME_RE.test(header) && !['host', 'content-length', 'transfer-encoding', 'connection', 'upgrade'].includes(header.toLowerCase())) {
-      return { field: { key: 'key', label: `API key (${cleanText(header, 40)})`, secret: true, required: true }, headers: { [header]: { field: 'key' } } };
-    }
-    if (where === 'query' && /^[A-Za-z0-9_.~-]{1,64}$/.test(header)) {
-      return { field: { key: 'key', label: `API key (${header})`, secret: true, required: true }, query: header };
-    }
-    warn(`the API key goes in ${where || 'an unknown place'}, which worca cannot send; the sign-in was left out`);
-    return null;
-  }
-  warn(`the sign-in "${cleanText(name, 40)}" (${cleanText(type, 20)}) is not one worca sends; it was left out`);
-  return null;
+  return auth.fields.length ? auth : null;
 }
 
 /**
@@ -376,20 +392,24 @@ export function draftDefinition({ name, description, base, auth, operations }, p
   const fields = [...base.fields];
   let url = base.url;
   let headers;
+  const queryKeys = new Set();
   if (auth) {
-    fields.push(auth.field);
-    if (auth.headers) headers = auth.headers;
-    if (auth.query) {
+    fields.push(...auth.fields);
+    if (auth.headers && Object.keys(auth.headers).length) headers = auth.headers;
+    for (const [param, key] of auth.query ?? []) {
       const parts = Array.isArray(url) ? [...url] : [url];
       const last = parts.length - 1;
-      const sep = typeof parts[last] === 'string' && parts[last].includes('?') ? '&' : '?';
-      if (typeof parts[last] === 'string') parts[last] = `${parts[last]}${sep}${auth.query}=`;
-      else parts.push(`${sep}${auth.query}=`);
-      parts.push({ field: auth.field.key });
+      const hasQuery = parts.some((p) => typeof p === 'string' && p.includes('?'));
+      const sep = hasQuery ? '&' : '?';
+      if (typeof parts[last] === 'string') parts[last] = `${parts[last]}${sep}${param}=`;
+      else parts.push(`${sep}${param}=`);
+      parts.push({ field: key });
       url = parts;
+      queryKeys.add(param);
     }
   }
-  const shell = { type: 'api', description: cleanText(description, 200), url, ...(headers ? { headers } : {}), fields };
+  const shell = { type: 'api', description: cleanText(description, 200), url, ...(headers ? { headers } : {}),
+    ...(auth?.basic ? { basic: auth.basic } : {}), fields };
   const problems = [];
   const tools = [];
   for (const o of operations) {
@@ -397,8 +417,8 @@ export function draftDefinition({ name, description, base, auth, operations }, p
     const t = toolOf(o);
     // A header input the sign-in already sets (an API key the description also lists per operation) is the sign-in's.
     const signed = new Set(Object.keys(headers ?? {}).map((k) => k.toLowerCase()));
-    if (t.input) for (const [n, p] of Object.entries(t.input)) if (p.in === 'header' && signed.has(n.toLowerCase())) delete t.input[n];
-    if (auth?.query && t.input?.[auth.query]?.in === 'query') delete t.input[auth.query];
+    if (auth?.basic) signed.add('authorization');
+    if (t.input) for (const [n, p] of Object.entries(t.input)) if ((p.in === 'header' && signed.has(n.toLowerCase())) || (p.in === 'query' && queryKeys.has(n))) delete t.input[n];
     const { errors } = validateMcpDefinition({ ...shell, tools: [t] }, { name, source: 'manual' });
     const own = errors.filter((e) => e.startsWith(`tool ${t.name}`) || e.startsWith('tools['));
     if (own.length) { problems.push({ id: o.id, errors: own }); continue; }

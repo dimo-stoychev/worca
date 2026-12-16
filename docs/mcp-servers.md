@@ -115,9 +115,9 @@ design is in `plans/api-servers-plan.md`.
 
 ### Connect an API
 
-On Connectors › Servers, **Connect an API** opens three steps. Nothing is saved before the last one.
+On Connectors › Servers, **Connect an API** opens three steps. Nothing is kept until you save in the last one.
 
-1. **Source.** Choose an OpenAPI 3 or Swagger 2.0 file (JSON or YAML, up to 5 MB), give a link to one, or paste
+1. **Source.** Choose or drop an OpenAPI 3 or Swagger 2.0 file (JSON or YAML, up to 5 MB), give a link to one, or paste
    curl calls. Then name the server. A link must be `https:` (plain `http:` only to this machine). Worca fetches it
    with no sign-in, within 20 s, and follows at most 3 redirects. For a spec behind a sign-in, download it and choose
    the file. In a curl call, a sign-in header, `-u user:password` and a secret-named query parameter become the
@@ -131,24 +131,30 @@ On Connectors › Servers, **Connect an API** opens three steps. Nothing is save
 
    Filter by name or path, or by the spec's tags. A meter counts the tools against the limit of 40 and warns from
    15, because agents choose worse from long lists.
-3. **Sign in and test.** Fill in the server's fields: a host the spec leaves open, and the token, key or password,
-   which is a secret of the set. Then pick the set to turn it on in. **Save and test** does four things:
+3. **Sign in and test.** Fill in the server's fields: a host the spec leaves open, and the sign-in, which is a secret
+   of the set. A Bearer token or API key is one field. Basic sign-in is a **User** and a **Password** field; worca
+   encodes them, so nobody types base64. Every key the spec asks for together (a key plus an app ID) is a field of
+   its own. **Add a header** adds another secret header the spec or the curl calls left out. Then pick the set to
+   turn it on in. **Test** does four things:
    - saves the server
    - turns it on in that set with what you typed
    - runs Test, which starts the bridge and lists the tools
-   - tries one read-only tool that needs no input, once, and shows how long it took and the start of its answer
+   - tries one read-only tool that needs no input, once, and shows how long it took and the start of its answer. An
+     answer of 401 or 403 reads "The API refused the sign-in".
 
-   **Done** closes the dialog. The typed secret is sent once and cleared from the form.
+   When something fails, the step stays open: correct the sign-in and **Test again**. **Save** keeps the server;
+   **Cancel** removes it again, so nothing half set up stays. **Save anyway** keeps one whose test failed. A typed
+   secret is sent once and cleared from the form; a blank one keeps what was saved.
 
-An API server's row carries an **API** chip. Its tools come from the import, so **Edit definition** refuses it:
-that form would drop them. To change the tools, remove the server and connect it again.
+An API server's row carries an **API** chip. Its **Edit tools** lists its tools to turn on or off (`off` in the
+definition), with the same meter. To add operations it does not have yet, connect the API again under another name.
 
 ### What the bridge does
 
 - One HTTP request per tool call. Path, query, header and body inputs are placed where the definition says.
-- The sign-in uses the same rules as an http server: `Authorization: Bearer …`, an API key in a header or the query,
-  or Basic. It stays a secret of the set and reaches the bridge in its environment, never in its arguments or in
-  the definition file.
+- The sign-in uses the same rules as an http server: `Authorization: Bearer …`, API keys in headers or the query
+  (more than one), or Basic, which the bridge encodes from the user and password. It stays a secret of the set and
+  reaches the bridge in its environment, never in its arguments or in the definition file.
 - Redirects are followed only on the API's own host, at most 3, so the sign-in never leaves it.
 - 30 s per call. An answer is read up to 2 MB, trimmed to the fields the tool keeps (`keep`), and cut to 32 KB for
   the agent. A non-2xx answer comes back as a tool error with a short excerpt.
@@ -159,7 +165,9 @@ that form would drop them. To change the tools, remove the server and connect it
 
 ### The definition
 
-An `api` definition is an http-style definition (`url`, `headers`, `fields`) plus `tools`. Each tool has:
+An `api` definition is an http-style definition (`url`, `headers`, `fields`) plus `tools`, and optionally
+`basic: { "user": <text or field>, "password": { "field": <a secret field> } }` instead of an Authorization header.
+Each tool has:
 
 - `name` (`a-z`, digits and `_`, up to 48 characters), `description`, `method` and `path`
 - `input`: each input's place (`path`, `query`, `header` or `body`), `type`, `required`, `default` and `enum`.

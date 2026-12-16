@@ -5,8 +5,12 @@
 //     (POST /api/mcp/api/import: nothing is saved).
 //   2 Pick tools: every operation found, read-only ones picked; a tool that changes data stays off until ticked, one that
 //     cannot be a tool says why. A meter counts the tools against the limit (40, a warning from 15).
-//   3 Sign in and test: the definition's fields (secrets as password inputs), the set to turn it on in, then Save and
-//     test: POST /api/mcp/servers, PUT the membership, POST …/test, and one read-only tool tried once (POST …/call).
+//   3 Sign in and test: the definition's fields (secrets as password inputs), headers added by hand (each a secret
+//     field), the set to turn it on in, then Test: the server is saved (POST, later PUT /api/mcp/servers), the
+//     membership PUT, POST …/test, and one read-only tool tried once (POST …/call), which also shows whether the API
+//     accepts the sign-in. A failed test leaves the step open to correct it and test again; Cancel then removes the
+//     server, so nothing half set up stays. Save keeps it.
+// openApiTools: Connectors › Servers › Edit tools on an API server: turn its tools on or off (PUT /api/mcp/servers/:id).
 // `modal` is the shared dialog (connectors-layers.mjs). Text goes in with textContent only; a secret typed here is sent
 // once, in the membership PUT, and never painted back.
 
@@ -15,6 +19,7 @@ export const API_TOOL_WARN = 15;
 const IMPORT_PATH = `/api/mcp/api/import`;
 const KINDS = [['file', 'OpenAPI or Swagger file'], ['url', 'Link to a spec'], ['curl', 'Paste curl calls']];
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,19}$/;
+const HEADER_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 
 function h(doc, tag, cls, text) {
   const n = doc.createElement(tag);
@@ -43,18 +48,102 @@ export function tryableTool(def) {
     && Object.values(t.input || {}).every((p) => !p.required || p.default !== undefined)) || null;
 }
 
+/** One operation's method label (neutral), name, path, description and badges, as the pick list and Edit tools show it. */
+function opParts(doc, op) {
+  const method = h(doc, 'span', 'mcp-api-method', op.method);
+  const main = h(doc, 'span', 'mcp-api-op-main');
+  const line = h(doc, 'span', 'mcp-api-op-line');
+  line.append(h(doc, 'b', 'mono', op.name), h(doc, 'span', 'mono hint', op.path));
+  main.append(line);
+  const desc = op.description && op.description !== `${op.method} ${op.path}` ? op.description : '';
+  if (desc) main.append(h(doc, 'span', 'hint', desc));
+  if (op.skipped) main.append(h(doc, 'span', 'hint', typeof op.skipped === 'string' ? op.skipped : 'cannot be a tool'));
+  const tags = h(doc, 'span', 'mcp-api-tags');
+  if (op.changesData) tags.append(h(doc, 'span', 'badge amber', 'Changes data'));
+  if (op.deprecated) tags.append(h(doc, 'span', 'badge', 'Deprecated'));
+  if (op.skipped) tags.append(h(doc, 'span', 'badge', 'Can\'t be a tool'));
+  return { method, main, tags };
+}
+
+/** Edit tools: an API server's tools, each on or off (`off` in the definition), saved with PUT /api/mcp/servers/:id.
+ *  `server` is a Servers row ({ id, base, def }); `onDone()` runs after a save. */
+export function openApiTools({ api, modal, doc = globalThis.document, server, onDone = () => {} }) {
+  const def = structuredClone(server.def);
+  const on = new Set(def.tools.filter((t) => !t.off).map((t) => t.name));
+  let busy = false;
+  const body = h(doc, 'div', 'mcp-api');
+  const meter = h(doc, 'div', 'mcp-api-meter');
+  const meterHead = h(doc, 'span', 'mcp-api-meter-head');
+  const bar = h(doc, 'div', 'mcp-api-bar');
+  const fill = h(doc, 'div', 'mcp-api-bar-fill');
+  bar.appendChild(fill);
+  const meterHint = h(doc, 'span', 'hint');
+  meter.append(meterHead, bar, meterHint);
+  const list = h(doc, 'div', 'mcp-api-ops');
+  list.setAttribute('role', 'list');
+  const rows = [];
+  const sync = () => {
+    const picked = def.tools.filter((t) => on.has(t.name));
+    const m = meterText(picked.length, picked.reduce((n, t) => n + toolTokens(t), 0));
+    meterHead.textContent = m.head;
+    meterHint.textContent = m.hint;
+    meterHint.className = `hint${m.tone ? ` ${m.tone}` : ''}`;
+    fill.style.width = `${Math.min(100, Math.max(2, Math.round((picked.length / API_TOOL_MAX) * 100)))}%`;
+    fill.className = `mcp-api-bar-fill${m.tone ? ` ${m.tone}` : ''}`;
+    for (const { t, el, cb } of rows) { cb.checked = on.has(t.name); el.classList.toggle('on', cb.checked); }
+  };
+  for (const t of def.tools) {
+    const el = h(doc, 'label', 'mcp-api-op');
+    el.setAttribute('role', 'listitem');
+    const cb = h(doc, 'input', 'mcp-api-pick');
+    cb.type = 'checkbox';
+    cb.setAttribute('aria-label', `Use ${t.name}`);
+    cb.addEventListener('change', () => { if (cb.checked) on.add(t.name); else on.delete(t.name); sync(); });
+    const { method, main, tags } = opParts(doc, t);
+    el.append(cb, method, main, tags);
+    rows.push({ t, el, cb });
+    list.appendChild(el);
+  }
+  const head = h(doc, 'div', 'mcp-api-pick-head');
+  head.appendChild(meter);
+  const msg = h(doc, 'p', 'form-msg');
+  msg.setAttribute('aria-live', 'polite');
+  body.append(head, list, msg);
+  sync();
+  const say = (text) => { msg.textContent = text; msg.className = 'form-msg err'; };
+  const save = async () => {
+    if (busy) return;
+    if (!on.size) return say('Turn on at least one tool');
+    if (on.size > API_TOOL_MAX) return say(`At most ${API_TOOL_MAX} tools: turn some off`);
+    const next = { ...def, tools: def.tools.map((t) => { const { off, ...rest } = t; return on.has(t.name) ? rest : { ...rest, off: true }; }) };
+    busy = true;
+    const r = await api('PUT', `/api/mcp/servers/${encodeURIComponent(server.id)}`, next);
+    busy = false;
+    if (!r.ok) return say((r.data && r.data.error) || `HTTP ${r.status}`);
+    modal.close();
+    void onDone({ name: server.base, on: on.size });
+  };
+  modal.open(`Edit tools · ${server.base}`, body, [['Cancel', 'btn btn-sm', () => modal.close()], ['Save', 'btn btn-primary btn-sm', save]], { width: 'lg' });
+}
+
 /** Open the wizard. `sets` ([{ id, name }]) are the sets it can turn the server on in; `onDone({ name, set })` runs
  *  after Done, `onChanged()` once a server was saved (also when the dialog closes before Done). */
 export function openApiConnect({ api, modal, doc = globalThis.document, sets = [], initialSet = 'general', onDone = () => {}, onChanged = () => {} }) {
   const st = { kind: 'file', text: '', fileName: '', url: '', curl: '', name: '', imp: null, picks: new Set(), filter: '', tag: '',
-    draft: null, values: {}, secrets: {}, set: sets.some((x) => x.id === initialSet) ? initialSet : (sets[0]?.id ?? null), saved: false };
+    draft: null, values: {}, secrets: {}, set: sets.some((x) => x.id === initialSet) ? initialSet : (sets[0]?.id ?? null), saved: false,
+    extra: [], sent: new Set(), tested: false, passed: false, result: null, kept: false };
   let busy = false;
   let closed = false;
   let shownMsg = null;
+  const serverId = () => `manual:${st.name}`;
+  // Closing before Save after a test that saved the server removes it again: nothing half set up stays.
   const close = () => {
+    if (closed) return;
     closed = true;
     modal.close();
-    if (st.saved) void onChanged();
+    if (!st.saved) return;
+    if (st.kept) { void onChanged(); return; }
+    void api('DELETE', `/api/mcp/servers/${encodeURIComponent(serverId())}`).then(() => onChanged());
   };
   const onScreen = (node) => !closed && node === shownMsg && (typeof modal.shows !== 'function' || modal.shows(node));
   const open = (title, body, actions) => {
@@ -64,10 +153,12 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
   const msgLine = () => { const m = h(doc, 'p', 'form-msg'); m.setAttribute('aria-live', 'polite'); return m; };
   const tell = (msg, text, kind = 'err') => { msg.textContent = text; msg.className = `form-msg${kind ? ` ${kind}` : ''}`; };
   const errorOf = (r) => (r.data && r.data.error) || `HTTP ${r.status}`;
+  // The dialog step header Add model uses (ol.mdl-steps): plain step names, the current one marked.
   const steps = (at) => {
-    const ol = h(doc, 'ol', 'mcp-api-steps');
-    ['Source', 'Pick tools', 'Sign in and test'].forEach((t, i) => {
-      const li = h(doc, 'li', i < at ? 'done' : i === at ? 'now' : '', t);
+    const ol = h(doc, 'ol', 'mdl-steps');
+    ol.setAttribute('aria-label', 'Steps');
+    ['1 Source', '2 Pick tools', '3 Sign in and test'].forEach((t, i) => {
+      const li = h(doc, 'li', null, t);
       if (i === at) li.setAttribute('aria-current', 'step');
       ol.appendChild(li);
     });
@@ -93,9 +184,8 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
         const label = h(doc, 'label', 'mcp-api-drop');
         const input = h(doc, 'input', 'mcp-api-file');
         Object.assign(input, { type: 'file', accept: '.json,.yaml,.yml,application/json,application/yaml,text/yaml' });
-        const name = h(doc, 'span', 'mcp-api-file-name', st.fileName ? `${st.fileName} · read` : 'Choose openapi.yaml or swagger.json');
-        input.addEventListener('change', async () => {
-          const f = input.files && input.files[0];
+        const name = h(doc, 'span', 'mcp-api-file-name', st.fileName ? `${st.fileName} · read` : 'Drop openapi.yaml or swagger.json here, or choose a file');
+        const useFile = async (f) => {
           if (!f) return;
           if (f.size > 5 * 1024 * 1024) { tell(msg, 'The file is over 5 MB'); return; }
           st.text = await f.text();
@@ -104,6 +194,14 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
           nameIn.value = st.name;
           name.textContent = `${f.name} · read`;
           tell(msg, '', '');
+        };
+        input.addEventListener('change', () => useFile(input.files && input.files[0]));
+        label.addEventListener('dragover', (e) => { e.preventDefault(); label.classList.add('over'); });
+        label.addEventListener('dragleave', () => label.classList.remove('over'));
+        label.addEventListener('drop', (e) => {
+          e.preventDefault();
+          label.classList.remove('over');
+          void useFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]);
         });
         label.append(input, name, h(doc, 'span', 'hint', 'OpenAPI 3 or Swagger 2.0 · JSON or YAML · up to 5 MB'));
         pane.appendChild(label);
@@ -210,18 +308,7 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
       cb.disabled = !!op.skipped;
       cb.setAttribute('aria-label', `Use ${op.name}`);
       cb.addEventListener('change', () => { if (cb.checked) st.picks.add(op.id); else st.picks.delete(op.id); sync(); });
-      const method = h(doc, 'span', `mcp-api-method m-${op.method.toLowerCase()}`, op.method);
-      const main = h(doc, 'span', 'mcp-api-op-main');
-      const line = h(doc, 'span', 'mcp-api-op-line');
-      line.append(h(doc, 'b', 'mono', op.name), h(doc, 'span', 'mono hint', op.path));
-      main.append(line);
-      const desc = op.description && op.description !== `${op.method} ${op.path}` ? op.description : '';
-      if (desc) main.append(h(doc, 'span', 'hint', desc));
-      if (op.skipped) main.append(h(doc, 'span', 'hint err', typeof op.skipped === 'string' ? op.skipped : 'cannot be a tool'));
-      const tags = h(doc, 'span', 'mcp-api-tags');
-      if (op.changesData) tags.append(h(doc, 'span', 'badge amber', 'Changes data'));
-      if (op.deprecated) tags.append(h(doc, 'span', 'badge', 'Deprecated'));
-      if (op.skipped) tags.append(h(doc, 'span', 'badge red', 'Can\'t be a tool'));
+      const { method, main, tags } = opParts(doc, op);
       el.append(cb, method, main, tags);
       if (op.skipped) el.classList.add('cx-greyed');
       rows.push({ op, el, cb });
@@ -278,7 +365,22 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
   }
 
   // ── 3 · Sign in and test ──
-  function signStep(note = '') {
+  /** The draft plus the headers added here, each a secret field of its own. */
+  function defToSave() {
+    const def = structuredClone(st.draft.def);
+    for (const x of st.extra) {
+      def.fields = [...(def.fields || []), { key: x.key, label: x.name, secret: true, required: true }];
+      def.headers = { ...(def.headers || {}), [x.name]: { field: x.key } };
+    }
+    return def;
+  }
+  function nextHeaderKey() {
+    const taken = new Set([...(st.draft.def.fields || []).map((f) => f.key), ...st.extra.map((x) => x.key)]);
+    let i = 1;
+    while (taken.has(`header${i}`)) i += 1;
+    return `header${i}`;
+  }
+  function signStep(note = '', tone = '') {
     const def = st.draft.def;
     const body = h(doc, 'div', 'mcp-api');
     body.append(steps(2));
@@ -286,110 +388,152 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
     const left = h(doc, 'div', 'mcp-api-col');
     const base = Array.isArray(def.url) ? def.url.map((p) => (typeof p === 'string' ? p : `{${p.field}}`)).join('') : def.url;
     left.append(h(doc, 'p', 'hint', `Base URL: ${base}`));
-    const inputs = [];
+    const secretInput = (key) => {
+      const input = h(doc, 'input', 'input mono');
+      Object.assign(input, { type: 'password', autocomplete: 'new-password', spellcheck: false, value: st.secrets[key] ?? '' });
+      if (st.sent.has(key)) input.placeholder = 'Saved · type to replace';
+      input.dataset.field = key;
+      input.addEventListener('input', () => { st.secrets[key] = input.value; });
+      return input;
+    };
     for (const f of def.fields || []) {
       const field = h(doc, 'label', 'mcp-api-field');
-      const input = h(doc, 'input', `input${f.secret ? ' mono' : ''}`);
-      Object.assign(input, { type: f.secret ? 'password' : 'text', autocomplete: f.secret ? 'new-password' : 'off', spellcheck: false });
-      input.dataset.field = f.key;
-      input.value = f.secret ? '' : (st.values[f.key] ?? '');
-      input.addEventListener('input', () => { (f.secret ? st.secrets : st.values)[f.key] = input.value; });
+      let input;
+      if (f.secret) input = secretInput(f.key);
+      else {
+        input = h(doc, 'input', 'input');
+        Object.assign(input, { type: 'text', autocomplete: 'off', spellcheck: false, value: st.values[f.key] ?? '' });
+        input.dataset.field = f.key;
+        input.addEventListener('input', () => { st.values[f.key] = input.value; });
+      }
       field.append(h(doc, 'span', '', `${f.label || f.key}${f.required ? '' : ' (optional)'}`), input);
-      if (f.secret) field.append(h(doc, 'span', 'hint', 'Stored as a secret of the set'));
-      inputs.push(input);
       left.appendChild(field);
     }
+    for (const x of st.extra) {
+      const row = h(doc, 'div', 'mcp-api-head-row');
+      const nameField = h(doc, 'label', 'mcp-api-field');
+      const nameIn = h(doc, 'input', 'input mono mcp-api-head-name');
+      Object.assign(nameIn, { type: 'text', value: x.name, autocomplete: 'off', spellcheck: false, placeholder: 'X-App-Id', maxLength: 64 });
+      nameIn.addEventListener('input', () => { x.name = nameIn.value.trim(); });
+      nameField.append(h(doc, 'span', '', 'Header'), nameIn);
+      const valueField = h(doc, 'label', 'mcp-api-field');
+      valueField.append(h(doc, 'span', '', 'Value'), secretInput(x.key));
+      const rm = h(doc, 'button', 'btn btn-quiet btn-sm', 'Remove');
+      rm.type = 'button';
+      rm.setAttribute('aria-label', `Remove header ${x.name || ''}`.trim());
+      rm.addEventListener('click', () => { if (busy) return; st.extra = st.extra.filter((y) => y !== x); delete st.secrets[x.key]; signStep(); });
+      row.append(nameField, valueField, rm);
+      left.appendChild(row);
+    }
+    const add = h(doc, 'button', 'btn btn-sm mcp-api-add-head', 'Add a header');
+    add.type = 'button';
+    add.addEventListener('click', () => { if (busy) return; st.extra.push({ key: nextHeaderKey(), name: '' }); signStep(); });
+    left.appendChild(add);
     if (sets.length) {
       const field = h(doc, 'label', 'mcp-api-field');
       const sel = h(doc, 'select', 'select mcp-api-set');
       for (const x of sets) sel.appendChild(Object.assign(h(doc, 'option', '', x.name), { value: x.id }));
       sel.value = st.set;
+      sel.disabled = st.saved;
       sel.addEventListener('change', () => { st.set = sel.value; });
       field.append(h(doc, 'span', '', 'Turn it on in'), sel);
       left.appendChild(field);
     }
     const writes = def.tools.filter((t) => t.changesData && !t.off).map((t) => t.name);
-    left.append(h(doc, 'p', `mcp-api-note${writes.length ? ' warn' : ''}`, writes.length
-      ? `${writes.join(', ')} ${writes.length === 1 ? 'changes' : 'change'} data: agents can use ${writes.length === 1 ? 'it' : 'them'} with this sign-in.`
-      : 'No tool that changes data is on.'));
+    if (writes.length) {
+      left.append(h(doc, 'p', 'mcp-api-note warn',
+        `${writes.join(', ')} ${writes.length === 1 ? 'changes' : 'change'} data: agents can use ${writes.length === 1 ? 'it' : 'them'} with this sign-in.`));
+    }
     const right = h(doc, 'div', 'mcp-api-col');
     right.append(h(doc, 'b', '', 'Test'));
     const result = h(doc, 'div', 'mcp-api-result');
     result.setAttribute('aria-live', 'polite');
-    result.append(h(doc, 'p', 'hint', `Saves ${st.name} with ${plural(def.tools.length, 'tool')}.`));
+    if (st.result) {
+      const ul = h(doc, 'ul', 'mcp-api-checks');
+      for (const [t, text] of st.result.lines) ul.appendChild(h(doc, 'li', t, text));
+      result.appendChild(ul);
+      if (st.result.sample) result.appendChild(h(doc, 'pre', 'mono mcp-api-sample', st.result.sample));
+    }
     right.appendChild(result);
     grid.append(left, right);
     const msg = msgLine();
-    if (note) tell(msg, note, '');
+    if (note) tell(msg, note, tone);
     body.append(grid, msg);
     shownMsg = msg;
-    const actions = st.saved
-      ? [['Done', 'btn btn-primary btn-sm', finish]]
-      : [['Back', 'btn btn-sm', () => { if (!busy) pickStep(); }], ['Cancel', 'btn btn-sm', close], ['Save and test', 'btn btn-primary btn-sm', () => saveAndTest(msg, result, inputs)]];
+    const test = [st.tested ? 'Test again' : 'Test', st.passed ? 'btn btn-sm' : 'btn btn-primary btn-sm', () => runTest(msg)];
+    const actions = st.passed ? [['Cancel', 'btn btn-sm', close], test, ['Save', 'btn btn-primary btn-sm', finish]]
+      : st.tested ? [['Cancel', 'btn btn-sm', close], ['Save anyway', 'btn btn-sm', finish], test]
+        : [['Back', 'btn btn-sm', () => { if (!busy) pickStep(); }], ['Cancel', 'btn btn-sm', close], test];
     open(`Connect an API · ${st.name}`, body, actions);
   }
   function finish() {
+    if (busy) return;
+    st.kept = true;
     closed = true;
     modal.close();
     void onDone({ name: st.name, set: st.set });
   }
-  async function saveAndTest(msg, result, inputs) {
+  async function runTest(msg) {
     if (busy || !onScreen(msg)) return;
-    const def = st.draft.def;
-    const missing = (def.fields || []).filter((f) => f.required && !String((f.secret ? st.secrets : st.values)[f.key] ?? '').trim());
+    const def = defToSave();
+    const has = (f) => (f.secret ? st.sent.has(f.key) || !!String(st.secrets[f.key] ?? '').trim() : !!String(st.values[f.key] ?? '').trim());
+    const missing = (def.fields || []).filter((f) => f.required && !has(f));
+    const names = st.extra.map((x) => x.name.toLowerCase());
+    const badHeader = st.extra.find((x) => !HEADER_RE.test(x.name));
+    if (badHeader) return tell(msg, badHeader.name ? `${badHeader.name} is not a header name` : 'Name each added header');
+    if (new Set(names).size !== names.length || names.some((n) => Object.keys(st.draft.def.headers || {}).some((k) => k.toLowerCase() === n))) {
+      return tell(msg, 'Each header can be set once');
+    }
     if (missing.length) return tell(msg, `Fill in ${missing.map((f) => f.label || f.key).join(', ')}`);
     busy = true;
-    tell(msg, 'Saving…', '');
-    const add = await api('POST', '/api/mcp/servers', { name: st.name, ...def });
-    if (!add.ok) { busy = false; if (onScreen(msg)) tell(msg, errorOf(add)); return; }
+    tell(msg, 'Testing…', '');
+    const fail = (text) => { busy = false; if (onScreen(msg)) tell(msg, text); };
+    const saved = st.saved ? await api('PUT', `/api/mcp/servers/${encodeURIComponent(serverId())}`, def)
+      : await api('POST', '/api/mcp/servers', { name: st.name, ...def });
+    if (!saved.ok) return fail(errorOf(saved));
     st.saved = true;
-    const serverId = add.data?.id || `manual:${st.name}`;
-    for (const i of inputs) if (i.type === 'password') i.value = '';
     if (!st.set) {
       busy = false;
-      if (!onScreen(msg)) return;
-      tell(msg, `Saved ${st.name}. It is in no set yet: turn it on in a set to test it.`, 'ok');
-      return signStepSaved(result);
+      st.passed = true;
+      st.result = { lines: [['', 'It is in no set yet: turn it on in a set to test it.']], sample: '' };
+      if (onScreen(msg)) signStep();
+      return;
     }
     const values = Object.fromEntries(Object.entries(st.values).filter(([, v]) => String(v).trim() !== ''));
     const secrets = Object.fromEntries(Object.entries(st.secrets).filter(([, v]) => String(v).trim() !== ''));
-    st.secrets = {};
-    const member = `/api/mcp/sets/${encodeURIComponent(st.set)}/members/${encodeURIComponent(serverId)}`;
+    const member = `/api/mcp/sets/${encodeURIComponent(st.set)}/members/${encodeURIComponent(serverId())}`;
     const put = await api('PUT', member, { enabled: true, values, secrets });
-    if (!put.ok) {
-      busy = false;
-      if (!onScreen(msg)) return;
-      tell(msg, `Saved ${st.name}, but it could not be turned on in the set: ${errorOf(put)}`);
-      return signStepSaved(result);
-    }
-    tell(msg, 'Testing…', '');
-    const test = await api('POST', `${member}/test`);
+    if (!put.ok) return fail(`It could not be turned on in the set: ${errorOf(put)}`);
+    for (const k of Object.keys(secrets)) st.sent.add(k);
+    st.secrets = {};
     const lines = [];
-    if (!test.ok || !test.data?.ok) lines.push(['err', `Test failed: ${test.ok ? test.data?.error || 'no answer' : errorOf(test)}`]);
-    else lines.push(['ok', `Bridge started, ${plural((test.data.tools || []).length, 'tool')} listed`]);
     let sample = '';
-    const t = test.ok && test.data?.ok ? tryableTool(def) : null;
-    if (t) {
-      const c = await api('POST', `${member}/call`, { tool: t.name, arguments: {} });
-      if (!c.ok) lines.push(['err', `${t.name}: ${errorOf(c)}`]);
-      else if (!c.data.ok) { lines.push(['err', `${t.name} failed${c.data.ms != null ? ` in ${c.data.ms} ms` : ''}`]); sample = c.data.text || c.data.error || ''; }
-      else { lines.push(['ok', `${t.name} answered in ${c.data.ms} ms`]); sample = c.data.text || ''; }
-    } else if (test.ok && test.data?.ok) lines.push(['', 'No read-only tool can be tried without inputs.']);
+    let passed = false;
+    let refused = false;
+    const t = await api('POST', `${member}/test`);
+    if (!t.ok || !t.data?.ok) {
+      refused = t.ok && t.data?.error === 'token rejected';
+      lines.push(['err', `Test failed: ${t.ok ? t.data?.error || 'no answer' : errorOf(t)}`]);
+    } else {
+      lines.push(['ok', `Bridge started, ${plural((t.data.tools || []).length, 'tool')} listed`]);
+      const tool = tryableTool(def);
+      if (!tool) {
+        passed = true;
+        lines.push(['', 'No read-only tool runs without inputs, so the sign-in was not tried.']);
+      } else {
+        const c = await api('POST', `${member}/call`, { tool: tool.name, arguments: {} });
+        if (!c.ok) lines.push(['err', `${tool.name}: ${errorOf(c)}`]);
+        else if (c.data.rejected) { refused = true; lines.push(['err', `The API refused the sign-in (${(c.data.text || '').split(':')[0]})`]); sample = c.data.text || ''; }
+        else if (!c.data.ok) { lines.push(['err', `${tool.name} failed${c.data.ms != null ? ` in ${c.data.ms} ms` : ''}`]); sample = c.data.text || c.data.error || ''; }
+        else { passed = true; lines.push(['ok', `Sign-in accepted: ${tool.name} answered in ${c.data.ms} ms`]); sample = c.data.text || ''; }
+      }
+    }
     busy = false;
+    st.tested = true;
+    st.passed = passed;
+    st.result = { lines, sample };
     if (!onScreen(msg)) return;
-    tell(msg, `Saved ${st.name} in ${(sets.find((x) => x.id === st.set) || {}).name || st.set}.`, 'ok');
-    signStepSaved(result, lines, sample);
-  }
-  /** After a save: Back and Cancel go (the server exists now), Done closes. */
-  function signStepSaved(result, lines = [], sample = '') {
-    result.replaceChildren();
-    const ul = h(doc, 'ul', 'mcp-api-checks');
-    for (const [tone, text] of lines) ul.appendChild(h(doc, 'li', tone, text));
-    if (lines.length) result.appendChild(ul);
-    if (sample) result.appendChild(h(doc, 'pre', 'mono mcp-api-sample', sample));
-    const actions = [['Done', 'btn btn-primary btn-sm', finish]];
-    modal.open(`Connect an API · ${st.name}`, shownMsg.parentNode, actions, { width: 'lg' });
-    if (modal.afterClose) modal.afterClose(close);
+    signStep(passed ? '' : refused ? 'Correct the sign-in and test again.' : 'Fix what failed and test again.', passed ? '' : 'err');
   }
 
   sourceStep();

@@ -20,7 +20,7 @@ test('OpenAPI 3 YAML: operations, base URL variable, bearer sign-in and the defa
   assert.deepEqual(r.base.url, [{ field: 'host', prefix: 'https://' }, '/api/v2']);
   assert.equal(r.base.fields[0].default, 'lab.example');
   assert.deepEqual(r.auth.headers, { Authorization: { field: 'token', prefix: 'Bearer ' } });
-  assert.equal(r.auth.field.secret, true);
+  assert.deepEqual(r.auth.fields.map((f) => [f.key, f.secret]), [['token', true]]);
   const ops = Object.fromEntries(r.operations.map((o) => [o.id, o]));
   assert.equal(ops['POST /bookings'].changesData, true);
   assert.equal(ops['DELETE /benches/{benchId}'].deprecated, true);
@@ -129,4 +129,24 @@ test('cleanText drops control characters and caps the length', () => {
   assert.equal(cleanText('a\u0000b\u202ec\u200b', 10), 'a bc');
   assert.equal(cleanText('x'.repeat(50), 5).length <= 5, true);
   assert.equal(cleanText(42, 5), '');
+});
+
+test('sign-in: Basic is a user and a password field; every scheme of the first requirement is kept (key plus app ID)', () => {
+  const spec = (security, schemes) => JSON.stringify({ openapi: '3.0.3', info: { title: 'x', version: '1' },
+    servers: [{ url: 'https://api.example/v1' }], security, components: { securitySchemes: schemes },
+    paths: { '/items': { get: { operationId: 'listItems', parameters: [{ name: 'X-App-Id', in: 'header', schema: { type: 'string' } }],
+      responses: { 200: { description: 'ok' } } } } } });
+  const basic = importSpec(spec([{ b: [] }], { b: { type: 'http', scheme: 'basic' } }), { name: 'x' });
+  assert.deepEqual(basic.draft.errors, []);
+  assert.deepEqual(basic.draft.def.basic, { user: { field: 'username' }, password: { field: 'password' } });
+  assert.deepEqual(basic.draft.def.fields.map((f) => [f.key, f.label, !!f.secret]), [['username', 'User', false], ['password', 'Password', true]]);
+  const two = importSpec(spec([{ key: [], app: [] }], { key: { type: 'apiKey', in: 'header', name: 'X-Api-Key' },
+    app: { type: 'apiKey', in: 'header', name: 'X-App-Id' }, unused: { type: 'apiKey', in: 'query', name: 'sig' } }), { name: 'x' });
+  assert.deepEqual(two.draft.errors, []);
+  assert.deepEqual(two.draft.def.headers, { 'X-Api-Key': { field: 'key' }, 'X-App-Id': { field: 'key2' } });
+  // The header the sign-in sets is no longer a tool input.
+  assert.equal(two.draft.def.tools[0].input?.['X-App-Id'], undefined);
+  const q = importSpec(spec([{ a: [], b: [] }], { a: { type: 'apiKey', in: 'query', name: 'api_key' }, b: { type: 'apiKey', in: 'query', name: 'app_id' } }), { name: 'x' });
+  assert.deepEqual(q.draft.errors, []);
+  assert.deepEqual(q.draft.def.url, ['https://api.example/v1?api_key=', { field: 'key' }, '&app_id=', { field: 'key2' }]);
 });

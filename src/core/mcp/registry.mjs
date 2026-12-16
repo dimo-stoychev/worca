@@ -143,7 +143,10 @@ export function materializeCopy({ entry, values = {}, secrets = {}, copy, name }
     const url = typeof def.url === 'string' ? [def.url]
       : Array.isArray(def.url) ? def.url.flatMap((u, i) => build(u, { url: i > 0 }) ?? []) : build(def.url) ?? [];
     const headers = pairs(def.headers);
-    if ([url, ...headers.map(([, p]) => p)].some(unsafe)) return { reason: 'unsafe-text' };
+    // An api server's Basic sign-in: `user:password` as one value; the bridge encodes it (never a value typed in base64).
+    const basic = def.basic ? [build(def.basic.user), build(def.basic.password)] : null;
+    const basicParts = basic && basic.every(Boolean) ? [...basic[0], ':', ...basic[1]] : null;
+    if ([url, ...headers.map(([, p]) => p), ...(basicParts ? [basicParts] : [])].some(unsafe)) return { reason: 'unsafe-text' };
     // §4.3 again on each finished string: a header in full, the url for a token shape (its password and query rules
     // are the URL re-check's below: passwordPlain, queryPlain).
     if (tokenIn(url) || headers.some(([, p]) => plainSecret(p))) return { reason: 'unsafe-text' };
@@ -168,7 +171,8 @@ export function materializeCopy({ entry, values = {}, secrets = {}, copy, name }
       const digest = defDigest(def);
       const file = apiDefPath(apiDefs, digest);
       if ([[file], [name]].some(unsafe)) return { reason: 'unsafe-text' };
-      const bridgeEnv = [['WORCA_API_URL', url], ...headers.map(([k, p], i) => [`WORCA_API_H${i}`, [`${k}: `, ...p]])];
+      const bridgeEnv = [['WORCA_API_URL', url], ...headers.map(([k, p], i) => [`WORCA_API_H${i}`, [`${k}: `, ...p]]),
+        ...(basicParts ? [['WORCA_API_BASIC', basicParts]] : [])];
       server = {
         type: 'stdio', command: execPath,
         args: [join(worcaRoot, 'src', 'core', 'mcp', 'launch.mjs'), '--copy', name, '--env', bridgeEnv.map(([k]) => k).join(','),

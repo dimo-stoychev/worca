@@ -261,7 +261,7 @@ function callText(result, redact) {
  * POST /api/mcp/sets/:id/members/:serverId/call (plans/api-servers-plan.md PR 3): start one API server membership as a
  * Test does and call one of its tools once. Only an `api` server, and only a tool that is on and changes no data: a Try
  * must never write. Nothing is recorded. `probeImpl` is a test seam.
- * @returns {Promise<{ ok: boolean, tool: string, ms?: number, text?: string, error?: string }>}
+ * @returns {Promise<{ ok: boolean, tool: string, ms?: number, text?: string, rejected?: true, error?: string }>}
  */
 export async function callMembershipTool(setId, serverId, tool, args = {}, { probeImpl = probe } = {}) {
   const ctx = await viewContext();
@@ -277,7 +277,10 @@ export async function callMembershipTool(setId, serverId, tool, args = {}, { pro
   try {
     const r = await probeImpl(expand(m.entry, m.env), { agent, redact: redactor.text, timeoutMs: mcpStartupMs('test'),
       call: { name: tool, arguments: args } });
-    return { ok: r.result?.isError !== true, tool, ms: r.ms, text: callText(r.result, redactor.text) };
+    const text = callText(r.result, redactor.text);
+    const ok = r.result?.isError !== true;
+    // A 401 or 403 from the API: the sign-in was refused, which the wizard offers to fix and test again.
+    return { ok, tool, ms: r.ms, text, ...(!ok && /^HTTP 40[13]\b/.test(text) ? { rejected: true } : {}) };
   } catch (err) {
     return { ok: false, tool, error: err.rejected ? 'token rejected' : redactor.text(err.message) };
   }

@@ -26,14 +26,9 @@
 /* Connect an API (mcp-api-connect.mjs, apiServers flag): the dialog sits outside [data-view="connectors"], so .mono again. */
 .mcp-api .mono{font-family:var(--mono);}
 .mcp-api{display:flex;flex-direction:column;gap:12px;}
-.mcp-api-steps{display:flex;gap:24px;margin:0;padding:0;list-style:none;counter-reset:s;font-size:13px;color:var(--ink-2);}
-.mcp-api-steps li{counter-increment:s;display:flex;align-items:center;gap:8px;}
-.mcp-api-steps li::before{content:counter(s);width:22px;height:22px;border-radius:var(--r-sm);border:1px solid var(--line-2);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;}
-.mcp-api-steps li.now{color:var(--ink);font-weight:500;}
-.mcp-api-steps li.now::before{background:var(--ink);border-color:var(--ink);color:var(--panel);}
-.mcp-api-steps li.done::before{background:var(--green-bg);border-color:var(--green-bg);color:var(--green-ink);}
 .mcp-api-drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:140px;border:1.5px dashed var(--line-2);border-radius:var(--r-card);padding:16px;text-align:center;cursor:pointer;}
 .mcp-api-drop:focus-within{outline:2px solid var(--ink);outline-offset:2px;}
+.mcp-api-drop.over{border-color:var(--ink);background:color-mix(in srgb,var(--ink) 4%,transparent);}
 .mcp-api-file{font-size:13px;}
 .mcp-api-field{display:flex;flex-direction:column;gap:4px;}
 .mcp-api-name{max-width:240px;}
@@ -55,13 +50,9 @@
 .mcp-api-op.cx-greyed{cursor:default;}
 .mcp-api-op-main{display:flex;flex-direction:column;gap:2px;min-width:0;}
 .mcp-api-op-line{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;}
-.mcp-api-op-main .hint.err{color:var(--red-ink-strong);}
 .mcp-api-method{font:600 11px var(--mono);text-align:center;padding:3px 0;border-radius:var(--r-xs);background:var(--line);color:var(--ink);}
-.mcp-api-method.m-post{background:var(--green-bg);color:var(--green-ink);}
-.mcp-api-method.m-delete{background:var(--red-bg);color:var(--red-ink-strong);}
 .mcp-api-tags{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;}
 .mcp-api-tags .badge.amber{color:var(--amber-ink-strong);}
-.mcp-api-tags .badge.red{color:var(--red-ink-strong);}
 .mcp-api-sign{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;}
 @media (max-width:720px){.mcp-api-sign{grid-template-columns:1fr;}}
 .mcp-api-col{display:flex;flex-direction:column;gap:10px;min-width:0;}
@@ -70,4 +61,7 @@
 .mcp-api-checks{margin:0;padding-left:18px;font-size:13px;}
 .mcp-api-checks .ok{color:var(--green-ink);}
 .mcp-api-checks .err{color:var(--red-ink-strong);}
+.mcp-api-head-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;gap:8px;align-items:end;}
+.mcp-api-head-row .input{width:100%;min-width:0;box-sizing:border-box;}
+.mcp-api-add-head{align-self:flex-start;}
 .mcp-api-sample{max-height:220px;overflow:auto;margin:8px 0 0;padding:10px 12px;border-radius:var(--r-card);background:var(--line);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;}

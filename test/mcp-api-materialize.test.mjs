@@ -86,3 +86,24 @@ test('ensureApiDefs writes each api definition once, named by its digest, and he
     assert.deepEqual(ensureApiDefs([], { dir, id: null }), []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('api basic: user and password fields reach the bridge as WORCA_API_BASIC (the password a ref); validation rules', () => {
+  const raw = {
+    type: 'api', description: 'Lab', url: 'https://lab.example/api',
+    basic: { user: { field: 'username' }, password: { field: 'password' } },
+    fields: [{ key: 'username', label: 'User', required: true }, { key: 'password', label: 'Password', secret: true, required: true }],
+    tools: [{ name: 'find', description: 'Find.', method: 'GET', path: '/x' }],
+  };
+  const { def, errors } = validateMcpDefinition(raw, { name: 'lab', source: 'manual' });
+  assert.deepEqual(errors, []);
+  const r = mat({ def, values: { username: 'alice' }, secrets: { password: sec('hunter2-pw') } });
+  const ref = `\${${secretEnvName('lab_team', 'password')}}`;
+  assert.equal(r.server.env.MCPCHILD_WORCA_API_BASIC, `alice:${ref}`);
+  assert.ok(r.server.args.join(' ').includes('WORCA_API_BASIC'));
+  assert.ok(!JSON.stringify(r.server).includes('hunter2-pw'), 'no secret in the entry');
+  const bad = (patch) => validateMcpDefinition({ ...raw, ...patch }, { name: 'lab', source: 'manual' }).errors.join(' | ');
+  assert.match(bad({ basic: { user: { field: 'username' }, password: 'plain' } }), /basic must be/);
+  assert.match(bad({ fields: [raw.fields[0], { key: 'password', label: 'Password', required: true }] }), /basic password: field password must be secret/);
+  assert.match(bad({ headers: { Authorization: { field: 'password', prefix: 'Bearer ' } } }), /already set Authorization/);
+  assert.match(validateMcpDefinition({ type: 'http', url: 'https://x.example', basic: raw.basic, fields: raw.fields }, { name: 'x', source: 'manual' }).errors.join(), /only an api server/);
+});

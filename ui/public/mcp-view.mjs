@@ -11,7 +11,7 @@ import { compileDefinition, formFromDefinition, blankDefinitionForm, createDefin
 import { splitMessage } from './feedback.mjs';
 import { openSkillImport, inspectionSummary, consentNode } from './skill-import.mjs';
 import { openMcpImport } from './mcp-server-import.mjs';
-import { openApiConnect } from './mcp-api-connect.mjs';
+import { openApiConnect, openApiTools } from './mcp-api-connect.mjs';
 import { chip } from './marketplace/kinds.mjs';
 import { openMenu } from './workflows/menu.mjs';
 import { renderTabs, renderHead, renderToolbar, renderLoadError, renderEmpty, emptyLine, moveInList, sourceOptions,
@@ -652,10 +652,9 @@ export function createMcpView({ host, api, navigate, confirm, modal, sheet = nul
   }
 
   function openDefinition(server) {
-    // An API server's definition holds its tools, which this form does not know: saving it here would drop them.
+    // An API server's definition holds its tools, which this form does not know: its Edit opens Edit tools instead.
     if (server?.type === 'api') {
-      const note = h(doc, 'p', 'form-msg', `${server.base} is an API server. Its tools are edited where it was connected; this form would drop them.`);
-      layer().open(`Edit definition · ${server.base}`, note, [['Close', 'btn btn-sm', () => layer().close()]], { kind: 'form', width: 'md' });
+      openApiTools({ api, modal, doc, server, onDone: async ({ name }) => { say(`Saved ${name} · re-testing its sets`, 'ok'); st.servers = null; await load(); } });
       return;
     }
     const edit = !!server;

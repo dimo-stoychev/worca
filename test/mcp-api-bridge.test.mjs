@@ -228,3 +228,12 @@ test('as a process: a missing definition file stops the bridge with a clear line
   assert.equal(code, 1);
   assert.match(stderr, /definition file missing/);
 });
+
+test('bridgeConfig: WORCA_API_BASIC becomes one Basic header (base64), replacing any other Authorization; all forms masked', () => {
+  const cfg = bridgeConfig({ WORCA_API_URL: 'https://lab.example', WORCA_API_H0: 'Authorization: Bearer nope-nope', WORCA_API_BASIC: 'alice:hunter2-pw' });
+  const encoded = Buffer.from('alice:hunter2-pw').toString('base64');
+  assert.deepEqual(cfg.headers, [['Authorization', `Basic ${encoded}`]]);
+  const scrub = scrubber(cfg.secrets);
+  assert.equal(scrub(`a ${encoded} b alice:hunter2-pw c hunter2-pw`).includes('hunter2'), false);
+  assert.equal(scrub(encoded).includes(encoded), false);
+});

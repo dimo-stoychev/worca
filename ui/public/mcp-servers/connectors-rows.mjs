@@ -374,7 +374,7 @@ export function renderServerRow(doc, ctx, s) {
   const tools = h(doc, 'span', 'mk-meta cx-tools', s.tools == null ? '— tools' : plural(s.tools, 'tool'));
   const acts = h(doc, 'div', 'drow-control cx-acts');
   acts.appendChild(button(doc, 'btn btn-sm', 'Add to set', { addTo: s.id }));
-  if (s.source === 'manual') acts.appendChild(button(doc, 'btn btn-sm', 'Edit', { edit: s.id }));
+  if (s.source === 'manual') acts.appendChild(button(doc, 'btn btn-sm', s.type === 'api' ? 'Edit tools' : 'Edit', { edit: s.id }));
   if (s.source === 'manual' || s.retired) acts.appendChild(moreButton(doc, `More for ${s.base}`, [['Remove server', { removeServer: s.id }, true]], `server:${s.id}`));
   const cells = [glyphTile(doc, 'plug', 'mcp', { size: 'sm' }), main, setLinks(doc, ctx, s.inSets)];
   if (s.needsSetup) cells.push(h(doc, 'span', 'mdl-st need', 'Needs setup'));

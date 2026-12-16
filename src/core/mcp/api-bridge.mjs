@@ -71,6 +71,17 @@ export function bridgeConfig(env) {
     const word = value.indexOf(' ');
     if (word > 0) secrets.add(value.slice(word + 1));
   }
+  // A Basic sign-in arrives as `user:password` and is encoded here, after any header of the same name.
+  if (Object.hasOwn(env, 'WORCA_API_BASIC')) {
+    const pair = String(env.WORCA_API_BASIC);
+    const encoded = Buffer.from(pair, 'utf8').toString('base64');
+    for (let i = headers.length - 1; i >= 0; i -= 1) if (headers[i][0].toLowerCase() === 'authorization') headers.splice(i, 1);
+    headers.push(['Authorization', `Basic ${encoded}`]);
+    secrets.add(encoded);
+    secrets.add(pair);
+    const colon = pair.indexOf(':');
+    if (colon >= 0) secrets.add(pair.slice(colon + 1));
+  }
   for (const [, v] of base.searchParams) secrets.add(v);
   if (base.password) { secrets.add(base.password); secrets.add(decodeURIComponent(base.password)); }
   return { base, headers, secrets: [...secrets].filter((s) => s.length >= 4).sort((a, b) => b.length - a.length) };

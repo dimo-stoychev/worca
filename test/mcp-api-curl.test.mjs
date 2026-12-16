@@ -50,7 +50,10 @@ test('a secret query parameter, -u and a secret-named header are sign-ins too, n
   assert.equal(q.draft.def.tools[0].input.api_key, undefined);
   const u = importCurl('curl -u alice:hunter2 https://b.example/me');
   assert.equal(JSON.stringify(u).includes('hunter2'), false);
-  assert.deepEqual(u.draft.def.headers, { Authorization: { field: 'basic', prefix: 'Basic ' } });
+  assert.equal(u.draft.def.headers, undefined);
+  assert.deepEqual(u.draft.def.basic, { user: { field: 'username' }, password: { field: 'password' } });
+  assert.deepEqual(u.draft.def.fields.map((f) => [f.key, !!f.secret]), [['username', false], ['password', true]]);
+  assert.deepEqual(u.draft.errors, []);
   const h = importCurl('curl -H "X-Api-Key: zzz-secret-zzz" https://c.example/things');
   assert.equal(JSON.stringify(h).includes('zzz-secret-zzz'), false);
   assert.deepEqual(h.draft.def.headers, { 'X-Api-Key': { field: 'key' } });
@@ -81,4 +84,17 @@ test('nothing usable: no curl, only refused calls, the call limit', () => {
   assert.equal(parseCurl(shellWords('curl a.example/x')).url.href, 'https://a.example/x');
   const many = Array.from({ length: CURL_MAX_CALLS + 5 }, (_, i) => `curl https://a.example/r${i}`).join('\n');
   assert.ok(curlCommands(many).length <= CURL_MAX_CALLS);
+});
+
+test('two secret headers (a key plus an app ID) are two secret fields; Bearer and Basic together keep one', () => {
+  const r = importCurl('curl -H "X-Api-Key: zzz-secret-zzz" -H "X-App-Token: yyy-secret-yyy" https://c.example/things');
+  assert.equal(JSON.stringify(r).match(/zzz-secret|yyy-secret/), null);
+  assert.deepEqual(r.draft.def.headers, { 'X-Api-Key': { field: 'key' }, 'X-App-Token': { field: 'key2' } });
+  assert.deepEqual(r.draft.def.fields.map((f) => [f.key, f.label, f.secret]), [['key', 'X-Api-Key', true], ['key2', 'X-App-Token', true]]);
+  assert.deepEqual(r.draft.errors, []);
+  const both = importCurl('curl -H "Authorization: Bearer abcdefgh1234" -u a:b https://d.example/x');
+  assert.ok(both.warnings.some((w) => /different ways/.test(w)));
+  assert.equal(both.draft.def.headers, undefined);
+  assert.deepEqual(both.draft.def.basic, { user: { field: 'username' }, password: { field: 'password' } });
+  assert.deepEqual(both.draft.errors, []);
 });

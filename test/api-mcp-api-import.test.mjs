@@ -124,3 +124,42 @@ test('on: Try calls one read-only tool of an API server through the bridge; writ
     await new Promise((r) => apiSrv.close(r));
   }
 });
+
+// Review follow-up: Basic from a user and a password, and a refused sign-in reported as `rejected` so the wizard can
+// offer to correct it and test again.
+test('on: a Basic API server signs in with user and password through the bridge; a 401 comes back as rejected', async () => {
+  process.env.WORCA_FLAGS = 'apiServers';
+  const seen = [];
+  const good = `Basic ${Buffer.from('alice:right-pw-1').toString('base64')}`;
+  const apiSrv = createServer((req, res) => {
+    seen.push(req.headers.authorization);
+    res.setHeader('content-type', 'application/json');
+    if (req.headers.authorization !== good) { res.statusCode = 401; res.end('{"error":"bad credentials"}'); return; }
+    res.end('[{"id":"bk_1"}]');
+  });
+  await new Promise((r) => apiSrv.listen(0, '127.0.0.1', r));
+  try {
+    const def = { name: 'labbasic', type: 'api', description: 'Lab', url: `http://127.0.0.1:${apiSrv.address().port}/api`,
+      basic: { user: { field: 'username' }, password: { field: 'password' } },
+      fields: [{ key: 'username', label: 'User', required: true }, { key: 'password', label: 'Password', secret: true, required: true }],
+      tools: [{ name: 'find_bookings', description: 'List bookings', method: 'GET', path: '/bookings' }] };
+    const send = (m, p, b) => fetch(`${base}${p}`, { method: m, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+    const add = await send('POST', '/api/mcp/servers', def);
+    assert.equal(add.status, 200, await add.clone().text());
+    const member = '/api/mcp/sets/general/members/manual%3Alabbasic';
+    assert.equal((await send('PUT', member, { enabled: true, values: { username: 'alice' }, secrets: { password: 'wrong-pw-0' } })).status, 200);
+    const bad = await (await send('POST', `${member}/call`, { tool: 'find_bookings' })).json();
+    assert.equal(bad.ok, false);
+    assert.equal(bad.rejected, true);
+    assert.match(bad.text, /^HTTP 401/);
+    assert.equal(JSON.stringify(bad).includes('wrong-pw-0'), false);
+    assert.equal((await send('PUT', member, { enabled: true, values: { username: 'alice' }, secrets: { password: 'right-pw-1' } })).status, 200);
+    const okr = await (await send('POST', `${member}/call`, { tool: 'find_bookings' })).json();
+    assert.equal(okr.ok, true, JSON.stringify(okr));
+    assert.equal(okr.rejected, undefined);
+    assert.equal(seen.at(-1), good);
+  } finally {
+    apiSrv.closeAllConnections?.();
+    await new Promise((r) => apiSrv.close(r));
+  }
+});

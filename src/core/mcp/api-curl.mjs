@@ -116,29 +116,58 @@ export function curlOperations(text) {
   // A one-call paste keeps its whole path as the tool's; the shared prefix of several is the base URL's path.
   if (calls.length === 1) basePath = [];
 
-  const signIn = (kind, field, extra) => {
-    if (auth && auth.kind !== kind) { warn('the calls sign in in different ways; only the first is kept'); return; }
-    auth ??= { kind, field, ...extra };
+  // The sign-in, in importSpec's shape: { fields, headers, query: [[param, key]], basic }. One Authorization (Bearer or
+  // Basic) plus any number of secret-named headers and query parameters, each its own secret field.
+  const kinds = new Set();
+  const keyFor = (base) => {
+    let k = base;
+    for (let i = 2; auth.fields.some((f) => f.key === k); i += 1) k = `${base}${i}`;
+    return k;
   };
+  const signIn = (kind, add) => {
+    if (kinds.has(kind)) return;
+    if ((kind === 'basic' && kinds.has('bearer')) || (kind === 'bearer' && kinds.has('basic'))) { warn('the calls sign in in different ways; only the first is kept'); return; }
+    kinds.add(kind);
+    auth ??= { fields: [], headers: {}, query: [], basic: null };
+    add();
+  };
+  const basicIn = () => signIn('basic', () => {
+    const user = keyFor('username');
+    const password = keyFor('password');
+    auth.fields.push({ key: user, label: 'User', required: true }, { key: password, label: 'Password', secret: true, required: true });
+    auth.basic = { user: { field: user }, password: { field: password } };
+  });
   const operations = calls.map(({ c, segs, n }) => {
     const path = `/${segs.slice(basePath.length).join('/')}`;
     const input = {};
     for (const [k, v] of c.url.searchParams) {
-      if (QUERY_SECRET_RE.test(k)) { signIn('query', { key: 'key', label: `API key (${k})`, secret: true, required: true }, { query: k }); continue; }
+      if (QUERY_SECRET_RE.test(k)) {
+        signIn(`query:${k}`, () => { const key = keyFor('key'); auth.fields.push({ key, label: cleanText(k, 40), secret: true, required: true }); auth.query.push([k, key]); });
+        continue;
+      }
       if (!PARAM_NAME_RE.test(k) || Object.hasOwn(input, k)) continue;
       input[k] = { in: 'query', type: queryType(v) };
     }
-    if (c.user !== null) signIn('basic', { key: 'basic', label: 'Base64 of user:password', secret: true, required: true }, { headers: { Authorization: { field: 'basic', prefix: 'Basic ' } } });
+    if (c.user !== null) basicIn();
     for (const [name, value] of c.headers) {
       const lower = name.toLowerCase();
       if (lower === 'authorization') {
         const scheme = value.split(' ')[0].toLowerCase();
-        if (scheme === 'basic') signIn('basic', { key: 'basic', label: 'Base64 of user:password', secret: true, required: true }, { headers: { Authorization: { field: 'basic', prefix: 'Basic ' } } });
-        else signIn('bearer', { key: 'token', label: 'Bearer token', secret: true, required: true }, { headers: { Authorization: { field: 'token', prefix: `${scheme === 'token' ? 'Token' : 'Bearer'} ` } } });
+        if (scheme === 'basic') basicIn();
+        else {
+          signIn('bearer', () => {
+            const key = keyFor('token');
+            auth.fields.push({ key, label: 'Bearer token', secret: true, required: true });
+            auth.headers.Authorization = { field: key, prefix: `${scheme === 'token' ? 'Token' : 'Bearer'} ` };
+          });
+        }
         continue;
       }
       if (DROPPED_HEADERS.has(lower) || !HEADER_NAME_RE.test(name)) continue;
-      if (SECRET_NAME_RE.test(name)) { signIn(`header:${lower}`, { key: 'key', label: `API key (${cleanText(name, 40)})`, secret: true, required: true }, { headers: { [name]: { field: 'key' } } }); continue; }
+      if (SECRET_NAME_RE.test(name)) {
+        signIn(`header:${lower}`, () => { const key = keyFor('key'); auth.fields.push({ key, label: cleanText(name, 40), secret: true, required: true }); auth.headers[name] = { field: key }; });
+        continue;
+      }
       if (PARAM_NAME_RE.test(name) && !Object.hasOwn(input, name)) input[name] = { in: 'header', type: 'string' };
     }
     if (c.data !== null && c.method !== 'GET' && c.method !== 'HEAD') {
@@ -178,8 +207,7 @@ export function curlOperations(text) {
   }
   if (auth) warn('the sign-in value was not kept: fill it in on each set');
   const url = `${origin}${basePath.length ? `/${basePath.join('/')}` : ''}`;
-  const { kind, ...rest } = auth ?? {};
-  return { ok: true, base: { url, fields: [] }, auth: auth ? rest : null, operations: unique, warnings, kind: kind ?? null };
+  return { ok: true, base: { url, fields: [] }, auth, operations: unique, warnings, kind: auth ? [...kinds][0] : null };
 }
 
 /** A whole curl import, in importSpec's shape: the calls, then a draft with `picked` (default: the default picks). */

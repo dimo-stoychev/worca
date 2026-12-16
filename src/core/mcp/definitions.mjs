@@ -179,6 +179,22 @@ export function validateMcpDefinition(raw, { name, source }) {
       def.headers = keyedSlots(raw.headers, 'headers', 'header', (k) =>
         !HEADER_NAME_RE.test(k) ? 'not a valid header name' : REFUSED_HEADERS.has(k.toLowerCase()) ? 'not allowed' : null);
     }
+    // Basic sign-in from a user and a password (an api server only): the API bridge sends
+    // `Authorization: Basic <base64 of user:password>`, so nobody encodes it by hand.
+    if (raw.basic !== undefined) {
+      if (!api) err('basic: only an api server signs in with a user and password');
+      else if (!isObj(raw.basic) || !isRef(raw.basic.password)) err('basic must be { "user": …, "password": { "field": <a secret field> } }');
+      else {
+        const user = slot(raw.basic.user, 'basic user');
+        const password = slot(raw.basic.password, 'basic password');
+        mustBeSecret(password, 'basic password');
+        for (const [k, v] of [['user', user], ['password', password]]) {
+          if (isRef(v) && Object.hasOwn(byKey, v.field) && !byKey[v.field].required) err(`basic ${k}: field ${v.field} must be required`);
+        }
+        if (Object.keys(def.headers ?? {}).some((k) => k.toLowerCase() === 'authorization')) err('basic: the headers already set Authorization');
+        if (user !== undefined && password !== undefined) def.basic = { user, password };
+      }
+    }
   }
 
   if (api) def.tools = validateApiTools(raw.tools, { headers: def.headers, err });
@@ -285,6 +301,7 @@ export function mcpLiteralFindings(def) {
   (Array.isArray(def.args) ? def.args : []).forEach((a, i) => slotText(`args[${i}]`, a));
   for (const [k, v] of Object.entries(def.env ?? {})) slotText(`env ${k}`, v);
   for (const [k, v] of Object.entries(def.headers ?? {})) slotText(`header ${k}`, v);
+  if (def.basic) { slotText('basic user', def.basic.user); slotText('basic password', def.basic.password); }
   for (const p of Array.isArray(def.url) ? def.url : [def.url]) slotText('url', p);
   for (const f of def.fields ?? []) check(`field ${f.key} default`, f.default);
   check('description', def.description);

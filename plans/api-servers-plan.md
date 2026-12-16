@@ -46,7 +46,7 @@ servers already write it, so every secret-placement rule applies unchanged:
 - Bearer: `headers: { "Authorization": { "field": "token", "prefix": "Bearer " } }`
 - API key header: `headers: { "X-API-Key": { "field": "key" } }`
 - API key query: `url: ["https://h/api?api_key=", { "field": "key" }]`
-- Basic: `headers: { "Authorization": { "field": "basic", "prefix": "Basic " } }` (the field holds base64 of user:password)
+- Basic: `basic: { "user": { "field": "username" }, "password": { "field": "password" } }`; the bridge sends `Authorization: Basic <base64 of user:password>` (changed after review: nobody types base64)
 
 ```json
 {

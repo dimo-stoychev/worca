@@ -4,7 +4,7 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { openApiConnect, meterText, tryableTool, toolTokens, API_TOOL_MAX } from '../ui/public/mcp-api-connect.mjs';
+import { openApiConnect, openApiTools, meterText, tryableTool, toolTokens, API_TOOL_MAX } from '../ui/public/mcp-api-connect.mjs';
 
 let dom; let doc;
 beforeEach(() => { dom = new JSDOM('<!doctype html><body></body>'); doc = dom.window.document; });
@@ -121,17 +121,19 @@ test('pick → sign in: re-drafted with the picks; fields, set and the changes-d
   assert.match(x.$('.mcp-api-note').textContent, /create_booking changes data/);
 });
 
-test('Save and test: add, membership with the secret, Test, one Try; the secret is never painted back; Done', async () => {
+test('Test: add, membership with the secret, Test, one Try that confirms the sign-in; the secret is never painted back; Save', async () => {
   const x = harness();
   await toPick(x);
   x.action('Next: sign in and test')();
   await settle();
-  x.action('Save and test')();
+  assert.deepEqual([...x.$('ol.mdl-steps').children].map((li) => [li.textContent, li.getAttribute('aria-current')]),
+    [['1 Source', null], ['2 Pick tools', null], ['3 Sign in and test', 'step']]);
+  x.action('Test')();
   await settle();
   assert.match(x.$('.form-msg').textContent, /Fill in Bearer token/);
   type(x.$('input[data-field="token"]'), 'sk-live-secret-1');
   x.$('.mcp-api-set').value = 'rel'; ev(x.$('.mcp-api-set'), 'change');
-  x.action('Save and test')();
+  x.action('Test')();
   await settle();
   const writes = x.calls.slice(2).map(([m, p, b]) => [m, p, b]);
   assert.equal(writes[0][1], '/api/mcp/servers');
@@ -140,14 +142,73 @@ test('Save and test: add, membership with the secret, Test, one Try; the secret 
   assert.deepEqual(writes[1], ['PUT', '/api/mcp/sets/rel/members/manual%3Atestlab', { enabled: true, values: { host: 'lab.example' }, secrets: { token: 'sk-live-secret-1' } }]);
   assert.deepEqual(writes[2].slice(0, 2), ['POST', '/api/mcp/sets/rel/members/manual%3Atestlab/test']);
   assert.deepEqual(writes[3], ['POST', '/api/mcp/sets/rel/members/manual%3Atestlab/call', { tool: 'find_bookings', arguments: {} }]);
-  assert.match(x.$('.mcp-api-checks').textContent, /1 tool listed.*find_bookings answered in 41 ms/s);
+  assert.match(x.$('.mcp-api-checks').textContent, /1 tool listed.*Sign-in accepted: find_bookings answered in 41 ms/s);
   assert.equal(x.$('.mcp-api-sample').textContent, '[{"id":"bk_1"}]');
   assert.equal(x.modal.opened.body.innerHTML.includes('sk-live-secret-1'), false);
-  assert.deepEqual(x.modal.opened.actions.map((a) => a[0]), ['Done']);
-  x.action('Done')();
+  assert.deepEqual(x.modal.opened.actions.map((a) => a[0]), ['Cancel', 'Test again', 'Save']);
+  x.action('Save')();
   await settle();
   assert.deepEqual(x.done, [{ name: 'testlab', set: 'rel' }]);
   assert.equal(x.modal.opened, null);
+  assert.equal(x.calls.some(([m]) => m === 'DELETE'), false);
+});
+
+test('a refused sign-in: correct it in the same step and test again (the server is updated, not added twice); Cancel removes it', async () => {
+  let refuse = true;
+  const x = harness({ over: { 'POST /api/mcp/sets/general/members/manual%3Atestlab/call': () => ok(refuse
+    ? { ok: false, tool: 'find_bookings', ms: 12, text: 'HTTP 401 Unauthorized: bad token', rejected: true }
+    : { ok: true, tool: 'find_bookings', ms: 9, text: '[]' }) } });
+  await toPick(x);
+  x.action('Next: sign in and test')();
+  await settle();
+  type(x.$('input[data-field="token"]'), 'wrong-token-1');
+  x.action('Test')();
+  await settle();
+  assert.match(x.$('.mcp-api-checks').textContent, /The API refused the sign-in \(HTTP 401 Unauthorized\)/);
+  assert.match(x.$('.form-msg').textContent, /Correct the sign-in and test again/);
+  assert.deepEqual(x.modal.opened.actions.map((a) => a[0]), ['Cancel', 'Save anyway', 'Test again']);
+  const token = x.$('input[data-field="token"]');
+  assert.equal(token.value, '');
+  assert.equal(token.placeholder, 'Saved · type to replace');
+  type(token, 'right-token-2');
+  refuse = false;
+  x.action('Test again')();
+  await settle();
+  const writes = x.calls.filter(([m, p]) => p.startsWith('/api/mcp/servers') || m === 'PUT');
+  assert.deepEqual(writes.map(([m, p]) => `${m} ${p}`), ['POST /api/mcp/servers', 'PUT /api/mcp/sets/general/members/manual%3Atestlab',
+    'PUT /api/mcp/servers/manual%3Atestlab', 'PUT /api/mcp/sets/general/members/manual%3Atestlab']);
+  assert.deepEqual(writes[3][2].secrets, { token: 'right-token-2' });
+  assert.match(x.$('.mcp-api-checks').textContent, /Sign-in accepted/);
+  x.action('Cancel')();
+  await settle();
+  assert.deepEqual(x.calls.at(-1).slice(0, 2), ['DELETE', '/api/mcp/servers/manual%3Atestlab']);
+  assert.deepEqual(x.changed, [1]);
+  assert.deepEqual(x.done, []);
+});
+
+test('Add a header: a second secret (an app ID) is its own field and header; a bad or repeated name is refused', async () => {
+  const x = harness();
+  await toPick(x);
+  x.action('Next: sign in and test')();
+  await settle();
+  type(x.$('input[data-field="token"]'), 'tok-123456');
+  x.$('.mcp-api-add-head').click();
+  x.action('Test')();
+  await settle();
+  assert.match(x.$('.form-msg').textContent, /Name each added header/);
+  type(x.$('.mcp-api-head-name'), 'Authorization');
+  type(x.$('input[data-field="header1"]'), 'app-77');
+  x.action('Test')();
+  await settle();
+  assert.match(x.$('.form-msg').textContent, /set once/);
+  type(x.$('.mcp-api-head-name'), 'X-App-Id');
+  x.action('Test')();
+  await settle();
+  const add = x.calls.find(([m, p]) => m === 'POST' && p === '/api/mcp/servers')[2];
+  assert.deepEqual(add.headers, { Authorization: { field: 'token', prefix: 'Bearer ' }, 'X-App-Id': { field: 'header1' } });
+  assert.deepEqual(add.fields.at(-1), { key: 'header1', label: 'X-App-Id', secret: true, required: true });
+  const put = x.calls.find(([m, p]) => m === 'PUT' && p.includes('/members/'))[2];
+  assert.deepEqual(put.secrets, { token: 'tok-123456', header1: 'app-77' });
 });
 
 test('a refused import or add stays on its step with the error', async () => {
@@ -167,10 +228,54 @@ test('a refused import or add stays on its step with the error', async () => {
   y.action('Next: sign in and test')();
   await settle();
   type(y.$('input[data-field="token"]'), 't');
-  y.action('Save and test')();
+  y.action('Test')();
   await settle();
   assert.match(y.$('.form-msg').textContent, /is taken/);
-  assert.ok(y.modal.opened.actions.some((a) => a[0] === 'Save and test'));
+  assert.ok(y.modal.opened.actions.some((a) => a[0] === 'Test'));
+});
+
+test('a dropped file is read like a chosen one; method labels are neutral; "Can\'t be a tool" is a grey badge', async () => {
+  const x = harness();
+  const box = x.$('.mcp-api-drop');
+  const file = { name: 'Lab-API.yaml', size: 20, text: async () => 'openapi: 3.0.0' };
+  const drop = new doc.defaultView.Event('drop', { bubbles: true, cancelable: true });
+  drop.dataTransfer = { files: [file] };
+  box.dispatchEvent(drop);
+  await settle();
+  assert.equal(x.$('.mcp-api-name').value, 'lab-api');
+  assert.match(x.$('.mcp-api-file-name').textContent, /Lab-API\.yaml · read/);
+  x.action('Next: pick tools')();
+  await settle();
+  assert.deepEqual(x.calls[0][2], { kind: 'file', text: 'openapi: 3.0.0', name: 'lab-api' });
+  assert.deepEqual(x.$$('.mcp-api-method').map((m) => m.className), ['mcp-api-method', 'mcp-api-method', 'mcp-api-method']);
+  const skipped = x.$$('.mcp-api-op')[2];
+  assert.deepEqual([...skipped.querySelectorAll('.badge')].map((b) => [b.textContent, b.className]), [['Changes data', 'badge amber'], ['Can\'t be a tool', 'badge']]);
+  assert.equal(skipped.querySelector('.err'), null);
+});
+
+test('Edit tools: each tool on or off; Save puts the definition with off tools marked; none on is refused', async () => {
+  const calls = [];
+  const modal = { opened: null, open(title, body, actions) { this.opened = { title, body, actions }; }, close() { this.opened = null; } };
+  const done = [];
+  const server = { id: 'manual:testlab', base: 'testlab', def: DEF([T_FIND, { ...T_CREATE, off: true }]) };
+  openApiTools({ api: async (m, p, b) => { calls.push([m, p, b]); return ok({ ok: true }); }, modal, doc, server, onDone: (x) => done.push(x) });
+  assert.equal(modal.opened.title, 'Edit tools · testlab');
+  const boxes = [...modal.opened.body.querySelectorAll('.mcp-api-pick')];
+  assert.deepEqual(boxes.map((b) => b.checked), [true, false]);
+  assert.match(modal.opened.body.querySelector('.mcp-api-meter-head').textContent, /^1 of 40 tools/);
+  boxes[0].checked = false; ev(boxes[0], 'change');
+  modal.opened.actions.find((a) => a[0] === 'Save')[2]();
+  await settle();
+  assert.match(modal.opened.body.querySelector('.form-msg').textContent, /at least one tool/);
+  boxes[1].checked = true; ev(boxes[1], 'change');
+  modal.opened.actions.find((a) => a[0] === 'Save')[2]();
+  await settle();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].slice(0, 2), ['PUT', '/api/mcp/servers/manual%3Atestlab']);
+  assert.deepEqual(calls[0][2].tools.map((t) => [t.name, t.off === true]), [['find_bookings', true], ['create_booking', false]]);
+  assert.equal(server.def.tools[1].off, true, 'the row\'s own definition is left as it was');
+  assert.deepEqual(done, [{ name: 'testlab', on: 1 }]);
+  assert.equal(modal.opened, null);
 });
 
 test('closed while the import is in flight: nothing paints', async () => {
