@@ -33,6 +33,11 @@
 - **Chat decides** lets the chat pick a branch from the conversation, and falls back to Auto (HEAD).
 - A stored **Ask me on the card** now reads as **Chat asks me**; **Current (checked out)** and **Only when the chat names one** keep their behaviour under the new names. A Start from a chat app of a card with no branch now asks the question in the conversation.
 
+### Ticket attachments reach the run
+
+- A run started from a Jira issue now gets the issue's attachments in its files before the first agent starts: every type, up to 20 files, 25 MB each and 100 MB in all. A file over a limit, or one that cannot be downloaded, is skipped and named in the run log and in an "Attachments not copied: …" note at the end of the task. See [Plugins](docs/plugins.md).
+- For plugin authors: list `getTask`'s `attachments` and answer `capabilities().attachments: true`. There is no plugin API bump; jira-source 0.3.0 does both. See [Plugins](docs/plugins.md).
+
 ### A task source can ask for a longer op time limit
 
 - **New optional manifest key `taskSources[].timeoutMs`**, an integer from 5000 to 120000 (milliseconds): the time one operation of that source may run before its process is stopped, instead of 30 s. For a source whose sign-in renewal takes longer, such as a headless-browser SSO run.
