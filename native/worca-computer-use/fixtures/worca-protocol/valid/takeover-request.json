@@ -1,0 +1,12 @@
+{
+  "direction": "worca->runtime",
+  "name": "takeover-request",
+  "message": {
+    "v": 1,
+    "type": "takeover.request",
+    "sid": "sess-1",
+    "seq": 3,
+    "ts": 1760000000003,
+    "data": {}
+  }
+}

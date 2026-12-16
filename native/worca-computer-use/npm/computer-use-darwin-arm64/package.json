@@ -1,0 +1,10 @@
+{
+  "name": "@worca/computer-use-darwin-arm64",
+  "version": "0.1.0",
+  "description": "Signed WorcaComputerUse.app bundle (macOS arm64) for the worca attended computer-use runtime",
+  "license": "MIT",
+  "os": ["darwin"],
+  "cpu": ["arm64"],
+  "files": ["WorcaComputerUse.app/"],
+  "publishConfig": { "access": "public" }
+}

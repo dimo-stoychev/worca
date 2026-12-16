@@ -1,0 +1,16 @@
+{
+  "direction": "runtime->worca",
+  "name": "token-in-log",
+  "why": "data.message contains a token",
+  "message": {
+    "v": 1,
+    "type": "log",
+    "sid": "sess-1",
+    "seq": 1,
+    "ts": 1760000000001,
+    "data": {
+      "level": "info",
+      "message": "calling with Bearer abc123def456"
+    }
+  }
+}

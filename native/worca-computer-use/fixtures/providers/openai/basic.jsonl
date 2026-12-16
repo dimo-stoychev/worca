@@ -1,0 +1,7 @@
+{"type":"session.created","session":{}}
+{"type":"response.output_item.added","item":{"type":"function_call","call_id":"c1","name":"act"}}
+{"type":"response.function_call_arguments.delta","call_id":"c1","delta":"{\"lines\":"}
+{"type":"response.function_call_arguments.delta","call_id":"c1","delta":"\"click @e12\"}"}
+{"type":"response.function_call_arguments.done","call_id":"c1","name":"act","arguments":"{\"lines\":\"click @e12\"}"}
+{"type":"conversation.item.input_audio_transcription.completed","transcript":"open settings"}
+{"type":"response.done","response":{"usage":{"input_token_details":{"text_tokens":12,"audio_tokens":4,"image_tokens":300},"output_token_details":{"text_tokens":9,"audio_tokens":0}}}}

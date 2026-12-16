@@ -1,0 +1,15 @@
+{
+  "direction": "runtime->worca",
+  "name": "say",
+  "message": {
+    "v": 1,
+    "type": "say",
+    "sid": "sess-1",
+    "seq": 8,
+    "ts": 1760000000008,
+    "data": {
+      "text": "Opening Notes now",
+      "role": "model"
+    }
+  }
+}

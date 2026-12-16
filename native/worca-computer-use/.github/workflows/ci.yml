@@ -1,0 +1,37 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+env:
+  # The worca repository that owns the wire-contract corpus.
+  WORCA_REPO: worca-org/worca
+
+jobs:
+  test:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --workspace
+
+  fixtures-current:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.WORCA_REPO }}
+          path: worca
+          fetch-depth: 0
+      - name: SOURCE must not be older than WORCA_COMPAT
+        run: |
+          set -euo pipefail
+          source_sha="$(tr -d '[:space:]' < fixtures/worca-protocol/SOURCE)"
+          compat_sha="$(grep -v '^#' WORCA_COMPAT | tr -d '[:space:]')"
+          # SOURCE equal to, or a descendant of, the pinned commit passes.
+          if ! git -C worca merge-base --is-ancestor "$compat_sha" "$source_sha"; then
+            echo "fixtures/worca-protocol/SOURCE ($source_sha) is older than WORCA_COMPAT ($compat_sha)" >&2
+            exit 1
+          fi

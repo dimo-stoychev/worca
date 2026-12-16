@@ -1,0 +1,15 @@
+{
+  "direction": "worca->runtime",
+  "name": "wrong-direction-type",
+  "why": "pong is a runtime frame, not a worca frame",
+  "message": {
+    "v": 1,
+    "type": "pong",
+    "sid": "sess-1",
+    "seq": 1,
+    "ts": 1760000000001,
+    "data": {
+      "nonce": "n"
+    }
+  }
+}

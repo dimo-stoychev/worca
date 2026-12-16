@@ -1,0 +1,24 @@
+{
+  "direction": "rest",
+  "kind": "info",
+  "name": "info-bad-permission-state",
+  "why": "info.permissions.accessibility",
+  "message": {
+    "apiVersion": 1,
+    "runtime": {
+      "name": "own",
+      "version": "0.1.0",
+      "language": "swift"
+    },
+    "platform": "macos",
+    "capabilities": [
+      "ax-check"
+    ],
+    "permissions": {
+      "accessibility": "maybe"
+    },
+    "providers": [
+      "gemini-live"
+    ]
+  }
+}

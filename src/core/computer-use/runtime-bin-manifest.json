@@ -1,0 +1,7 @@
+{
+  "version": "0.0.0",
+  "integrity": {
+    "@worca/computer-use-darwin-arm64": "PLACEHOLDER-set-when-the-runtime-is-first-published",
+    "@worca/computer-use-darwin-x64": "PLACEHOLDER-set-when-the-runtime-is-first-published"
+  }
+}

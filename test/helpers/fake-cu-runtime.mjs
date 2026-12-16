@@ -8,7 +8,6 @@ import { createInterface } from 'node:readline';
 import { writeFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { WebSocketServer } from 'ws';
 import { CU_WS_SUBPROTOCOL, MAX_FRAME_BYTES, isValidStartSpec } from '../../src/shared/computer-use/protocol.mjs';
 
 const SID = 'sess-1';
@@ -22,6 +21,7 @@ const SID = 'sess-1';
  *   emit: (frame: object) => void, close: () => Promise<void>}>}
  */
 export async function startFakeCuRuntime(o) {
+  const { WebSocketServer } = await import('ws'); // lazy: the `info`/`permissions` CLI modes need no ws
   const { secret, script = [], apiVersion = 1 } = o;
   const frames = [];
   const rest = [];
@@ -133,7 +133,27 @@ export function fakeCuRuntimeBin(dir, opts = {}) {
   return bin;
 }
 
+// `info --json` prints a fixed valid RuntimeInfo; `permissions request <p>` prints a fixed result. opts: infoStdout (raw text
+// instead), infoHang (never answers), permissionResult (replaces the result).
+function runCli(argv, opts) {
+  if (argv[0] === 'info' && argv.includes('--json')) {
+    if (opts.infoHang) { setInterval(() => {}, 1000); return; }
+    process.stdout.write(opts.infoStdout ?? `${JSON.stringify({
+      apiVersion: 1, runtime: { name: 'fake', version: '0.0.1', language: 'node' }, platform: 'macos', capabilities: ['ax-check'],
+      permissions: { 'screen-recording': 'granted', accessibility: 'denied', 'input-monitoring': 'not-determined', microphone: 'not-applicable' },
+      providers: ['gemini-live'],
+    })}\n`);
+    return;
+  }
+  const result = opts.permissionResult ?? { permission: argv[2], state: 'denied', openedSettings: true, restartNeeded: true };
+  process.stdout.write(`${JSON.stringify(result)}\n`);
+}
+
 async function main(argv) {
+  if ((argv[0] === 'info') || (argv[0] === 'permissions' && argv[1] === 'request')) {
+    const at = argv.indexOf('--opts');
+    return runCli(argv, at >= 0 ? JSON.parse(argv[at + 1]) : {});
+  }
   if (argv[0] !== 'serve' || !argv.includes('--stdio-hello')) {
     process.stderr.write('usage: fake-cu-runtime serve --stdio-hello [--opts <json>]\n');
     process.exit(2);

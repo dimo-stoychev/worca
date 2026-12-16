@@ -1,0 +1,15 @@
+{
+  "direction": "runtime->worca",
+  "name": "seq-zero",
+  "why": "frame.seq must be a positive integer (seq starts at 1; gaps are tracked by the adapter)",
+  "message": {
+    "v": 1,
+    "type": "pong",
+    "sid": "sess-1",
+    "seq": 0,
+    "ts": 1760000000000,
+    "data": {
+      "nonce": "n"
+    }
+  }
+}

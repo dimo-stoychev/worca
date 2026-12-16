@@ -30,6 +30,7 @@ const mockProbes = {
   teamSetup: () => ({ found: false, path: '/h/.worca-cc/team-setup.json' }),
   docker: fast({ state: 'not-configured', server: 'Docker on this machine (context default)' }),
   e2b: fast({ keySet: false, installed: true, server: 'E2B Cloud' }),
+  computerUse: fast({ platform: 'linux' }),
 };
 
 test('detectClaude: the tile and the check agree', async () => {
@@ -99,8 +100,8 @@ test('AC-3.1: every check, a state and a line, under 3 s', async () => {
   const { checks } = await detectSetup({ probes: mockProbes });
   assert.ok(Date.now() - t0 < 3000);
   assert.deepEqual(checks.map((c) => c.id), DETECT_CHECKS.map((c) => c.id));
-  assert.equal(checks.length, 11);
-  assert.deepEqual(checks.map((c) => c.id), ['claude', 'git', 'gh', 'proxyEnv', 'direct', 'harnesses', 'ollama', 'apiKey', 'docker', 'e2b', 'teamSetup']);
+  assert.equal(checks.length, 12);
+  assert.deepEqual(checks.map((c) => c.id), ['claude', 'git', 'gh', 'proxyEnv', 'direct', 'harnesses', 'ollama', 'apiKey', 'docker', 'e2b', 'computerUse', 'teamSetup']);
   for (const c of checks) {
     assert.ok(['ok', 'warn', 'no'].includes(c.state), c.id);
     assert.ok(c.line.length > 0, c.id);
@@ -238,13 +239,33 @@ test('E2B: a key and the SDK is ok, a key alone warns, no key is no; the key nev
   assert.equal((await at({ keySet: false, installed: true, server: 'E2B Cloud' })).state, 'no');
 });
 
-test('GET /api/setup/detect answers the 11 checks from the injected probes', async () => {
+test('Computer use (macOS): not-macOS, not installed, all granted, and some missing', async () => {
+  const at = (probe) => detectSetup({ probes: { ...mockProbes, computerUse: probe } }).then(({ checks }) => checks.find((c) => c.id === 'computerUse'));
+  const granted = { 'screen-recording': 'granted', accessibility: 'granted', 'input-monitoring': 'granted', microphone: 'not-determined' };
+  const other = await at(fast({ platform: 'linux' }));
+  assert.deepEqual([other.label, other.state, other.line, other.facts], ['Computer use (macOS)', 'no', 'Computer use runs on macOS for now.', { platform: 'linux' }]);
+  const none = await at(fast({ installed: false, hint: 'The computer-use runtime is not installed.' }));
+  assert.deepEqual([none.state, none.line, none.facts], ['no', 'The computer-use runtime is not installed.', { installed: false }]);
+  const ok = await at(fast({ installed: true, permissions: granted }));
+  assert.deepEqual([ok.state, ok.facts], ['ok', { installed: true, permissions: granted }]);
+  assert.match(ok.line, /installed and has the permissions it needs/);
+  const permissions = { ...granted, 'screen-recording': 'denied', 'input-monitoring': 'not-determined' };
+  const warn = await at(fast({ installed: true, permissions }));
+  assert.equal(warn.state, 'warn');
+  assert.equal(warn.line, 'Computer use needs: Screen Recording, Input Monitoring.');
+  assert.deepEqual(warn.facts, { installed: true, permissions, missing: ['screen-recording', 'input-monitoring'] });
+  const boom = await at(async () => { throw new Error('secret /Users/jdoe/x failed'); });
+  assert.deepEqual([boom.state, boom.line], ['warn', "Couldn't check this."]);
+  assert.doesNotMatch(JSON.stringify(boom), /secret|jdoe/);
+});
+
+test('GET /api/setup/detect answers the 12 checks from the injected probes', async () => {
   testing.setSetupProbes(mockProbes);
   const r = await fetch(`${base}/api/setup/detect`);
   assert.equal(r.status, 200);
   const body = await r.json();
   assert.deepEqual(body.checks.map((c) => c.id), DETECT_CHECKS.map((c) => c.id));
-  assert.equal(body.checks.length, 11);
+  assert.equal(body.checks.length, 12);
   assert.equal(body.platform, process.platform);
   assert.doesNotMatch(JSON.stringify(body), /secret|jdoe/);
 });

@@ -1,0 +1,3 @@
+# Oldest worca commit (wire contract v1 corpus) this runtime supports.
+# CI fails when fixtures/worca-protocol/SOURCE is not at or after this commit.
+dcd81c44485e6d99d231a4a93aef9d60e555f4fb

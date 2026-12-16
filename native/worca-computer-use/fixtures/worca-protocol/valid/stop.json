@@ -1,0 +1,14 @@
+{
+  "direction": "worca->runtime",
+  "name": "stop",
+  "message": {
+    "v": 1,
+    "type": "stop",
+    "sid": "sess-1",
+    "seq": 5,
+    "ts": 1760000000005,
+    "data": {
+      "reason": "user stopped"
+    }
+  }
+}

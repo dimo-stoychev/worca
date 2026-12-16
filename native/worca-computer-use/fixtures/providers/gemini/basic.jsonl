@@ -1,0 +1,6 @@
+{"setupComplete":{}}
+{"serverContent":{"inputTranscription":{"text":"open the settings"}}}
+{"toolCall":{"functionCalls":[{"id":"c1","name":"act","args":{"lines":"click @e12"}}]}}
+{"toolCallCancellation":{"ids":["c1"]}}
+{"serverContent":{"interrupted":true}}
+{"usageMetadata":{"promptTokensDetails":[{"modality":"TEXT","tokenCount":10},{"modality":"VIDEO","tokenCount":258},{"modality":"AUDIO","tokenCount":25}],"responseTokensDetails":[{"modality":"TEXT","tokenCount":7}]}}

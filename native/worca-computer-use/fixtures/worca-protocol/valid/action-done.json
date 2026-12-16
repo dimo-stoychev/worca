@@ -1,0 +1,21 @@
+{
+  "direction": "runtime->worca",
+  "name": "action-done",
+  "message": {
+    "v": 1,
+    "type": "action.done",
+    "sid": "sess-1",
+    "seq": 5,
+    "ts": 1760000000005,
+    "data": {
+      "actionId": "a1",
+      "ok": false,
+      "axCheck": "mismatch",
+      "durationMs": 80,
+      "error": {
+        "kind": "input",
+        "message": "click missed"
+      }
+    }
+  }
+}

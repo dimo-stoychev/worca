@@ -1,0 +1,17 @@
+{
+  "direction": "rest",
+  "kind": "result",
+  "name": "result-rest",
+  "message": {
+    "status": "timeout",
+    "summary": "ran out of time",
+    "actions": {
+      "proposed": 3,
+      "allowed": 2,
+      "confirmed": 1,
+      "denied": 0,
+      "done": 3,
+      "failed": 0
+    }
+  }
+}

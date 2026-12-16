@@ -58,6 +58,7 @@ import { cmdExtension } from './extension.mjs';
 import { cmdProxy } from './proxy.mjs';
 import { sealEgressSecret, egressSecretChildEnv } from '../core/egress-sidecar-client.mjs';
 import { cmdSetup } from './setup.mjs';
+import { cmdComputerUse } from './computer-use.mjs';
 import { cmdE2b } from './e2b.mjs';
 import { cmdExecEnv } from './exec-env.mjs';
 import { cmdRun } from './run-preset.mjs';
@@ -370,6 +371,7 @@ Subcommands:
                               See: worca proxy help (docs/network-proxy.md)
   secrets <cmd> [...]         The secret vault's OS key store: status|export|ack|reset.
                               See: worca secrets help
+  computer-use <cmd>          The macOS computer-use runtime: install|status. See: worca computer-use help
   setup --from FILE [--yes]   Apply a team setup file; asks only for what it leaves out.
                               See: docs/setup-assistant.md
   broker [serve|secrets|revoke --person <email>]
@@ -3767,7 +3769,7 @@ async function resolveTeamNote(team, { key, project, name, a }) {
 
 // ── main ──────────────────────────────────────────────────────────────────────────
 
-const SUBCOMMANDS = new Set(['add', 'list', 'remove', 'resume', 'run', 'runs', 'logs', 'stop', 'pause', 'doctor', 'plugin', 'marketplace', 'config', 'flags', 'ui', 'workflow', 'metrics', 'script', 'policy', 'schedule', 'models', 'container', 'broker', 'egress', 'extension', 'proxy', 'secrets', 'memory', 'setup', 'sessions', 'readiness', 'e2b', 'exec-env']);
+const SUBCOMMANDS = new Set(['add', 'list', 'remove', 'resume', 'run', 'runs', 'logs', 'stop', 'pause', 'doctor', 'plugin', 'marketplace', 'config', 'flags', 'ui', 'workflow', 'metrics', 'script', 'policy', 'schedule', 'models', 'container', 'broker', 'egress', 'extension', 'proxy', 'secrets', 'memory', 'setup', 'sessions', 'readiness', 'e2b', 'exec-env', 'computer-use']);
 
 /** Levenshtein distance, two-row. Only ever called on short argv tokens. */
 function editDistance(a, b) {
@@ -3945,6 +3947,7 @@ async function main() {
     if (sub === 'exec-env') return cmdExecEnv(rest, { out, c, fail });
     if (sub === 'secrets') return (await import('./secrets.mjs')).cmdSecrets(rest, { out, c, fail });
     if (sub === 'setup') return cmdSetup(rest, { out });
+    if (sub === 'computer-use') return cmdComputerUse(rest, { out, fail });
     if (sub === 'readiness') return cmdReadiness(rest);
     if (sub === 'e2b') return cmdE2b(rest, { out, c, fail });
     if (sub === 'broker') {

@@ -71,9 +71,27 @@ export function defaultProbes({ sourceEnv = () => upstreamEnv(process.env), rech
     // The Local sandbox backend's own status (`docker version`, then a count of its containers): it never starts Docker.
     docker: async () => (await import('../exec-env/backends/docker.mjs')).dockerBackend.status({ env: process.env }),
     e2b: async () => e2bFacts(process.env, (await import('../exec-env/backends/e2b.mjs')).e2bInstalled),
+    computerUse: () => computerUseFacts(),
     vault: () => vaultFacts(),
   };
 }
+
+/**
+ * What the computer-use runtime has on this machine: whether it is installed and its macOS permission states.
+ * `info` never prompts. A runtime that is found but does not answer throws, which detectSetup turns into the generic warn.
+ */
+export async function computerUseFacts({ platform = process.platform, resolve, info } = {}) {
+  if (platform !== 'darwin') return { platform };
+  const rt = await import('../computer-use/runtime-bin.mjs');
+  const found = await (resolve ?? rt.resolveComputerUseRuntimeBin)();
+  if (!found.ok) return { installed: false, hint: found.hint };
+  const got = await (info ?? rt.runtimeInfo)({ bin: found.bin });
+  if (!got.ok) throw new Error('computer-use runtime did not answer');
+  return { installed: true, permissions: got.info.permissions };
+}
+
+// The permissions a session needs, in the order the row names them.
+const CU_REQUIRED = Object.freeze([['screen-recording', 'Screen Recording'], ['accessibility', 'Accessibility'], ['input-monitoring', 'Input Monitoring']]);
 
 /**
  * The secret vault offer for the Models step (docs/secrets.md). It never calls the OS key store: no Keychain
@@ -158,6 +176,14 @@ export const DETECT_CHECKS = Object.freeze([
     e?.keySet && e.installed ? ['ok', `An E2B key is set for ${e.server}. Runs can use the E2B sandbox.`, { configured: true, server: e.server }]
       : e?.keySet ? ['warn', 'E2B_API_KEY is set, but the e2b package is not installed with Worca.', { configured: false }]
         : ['no', 'E2B_API_KEY is not set.', { configured: false }] },
+  { id: 'computerUse', label: 'Computer use (macOS)', budgetFactor: 1, run: (p) => p.computerUse(), read: (c) => {
+    if (c?.platform) return ['no', 'Computer use runs on macOS for now.', { platform: c.platform }];
+    if (!c?.installed) return ['no', c?.hint || 'The computer-use runtime is not installed.', { installed: false }];
+    const missing = CU_REQUIRED.filter(([k]) => !['granted', 'not-applicable'].includes(c.permissions?.[k]));
+    return missing.length
+      ? ['warn', `Computer use needs: ${missing.map(([, l]) => l).join(', ')}.`, { installed: true, permissions: c.permissions, missing: missing.map(([k]) => k) }]
+      : ['ok', 'The computer-use runtime is installed and has the permissions it needs.', { installed: true, permissions: c.permissions }];
+  } },
   // The team setup file (D16, T13): ~/.worca-cc/team-setup.json or WORCA_TEAM_SETUP; a refusal names the field.
   { id: 'teamSetup', label: 'Team setup', run: (p) => p.teamSetup(), read: (t) =>
     !t?.found ? ['no', 'No team setup file was found.']

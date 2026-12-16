@@ -1,0 +1,13 @@
+{
+  "direction": "runtime->worca",
+  "name": "unknown-type",
+  "why": "type is not a listed frame type",
+  "message": {
+    "v": 1,
+    "type": "explode",
+    "sid": "sess-1",
+    "seq": 1,
+    "ts": 1760000000001,
+    "data": {}
+  }
+}

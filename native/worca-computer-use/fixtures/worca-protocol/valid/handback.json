@@ -1,0 +1,14 @@
+{
+  "direction": "worca->runtime",
+  "name": "handback",
+  "message": {
+    "v": 1,
+    "type": "handback",
+    "sid": "sess-1",
+    "seq": 4,
+    "ts": 1760000000004,
+    "data": {
+      "note": "carry on"
+    }
+  }
+}

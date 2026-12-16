@@ -7,7 +7,8 @@ runtime, for work with no API: a desktop app, a settings pane, a form. The card 
 (`gemini-live` or `openai-realtime`) watches the screen and proposes actions; worca's guardrails decide each one, a
 person can review, take over or stop at any moment, and the cost is metered into the run's cost.
 
-Nothing visual is ever stored: see [Privacy](#privacy).
+Nothing visual is ever stored: see [Privacy](#privacy). For the macOS runtime (install, permissions, private mode),
+see [Computer use on macOS](computer-use-macos.md).
 
 ## Off by default
 

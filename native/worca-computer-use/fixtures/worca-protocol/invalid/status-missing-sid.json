@@ -1,0 +1,11 @@
+{
+  "direction": "rest",
+  "kind": "status",
+  "name": "status-missing-sid",
+  "why": "status.sid is required",
+  "message": {
+    "phase": "running",
+    "startedAt": 1,
+    "lastSeq": 0
+  }
+}

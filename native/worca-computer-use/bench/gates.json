@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "source": "tools/spikes/computer-use/verdict.mjs GATES (G4, G5, G6) plus the production additions (G8)",
+  "gates": [
+    { "id": "G4-latency", "metric": "captureToFrameMs", "op": "<=", "threshold": 60 },
+    { "id": "G4-latency", "metric": "lineToPostMs", "op": "<=", "threshold": 20 },
+    { "id": "G4-latency", "metric": "axCheckMs", "op": "<=", "threshold": 25 },
+    { "id": "G4-latency", "metric": "reflexFrameToPostMs", "op": "<=", "threshold": 50 },
+    { "id": "G4-latency", "metric": "toolCallToPostMs", "op": "<=", "threshold": 100 },
+    { "id": "G4-latency", "metric": "firstClickMs", "op": "<=", "threshold": 2500 },
+    { "id": "G4-latency", "metric": "speedupOverBaseline", "op": ">=", "threshold": 5 },
+    { "id": "G4-latency", "metric": "cpuPctStreaming", "op": "<=", "threshold": 25 },
+    { "id": "G4-latency", "metric": "rssMb", "op": "<=", "threshold": 300 },
+    { "id": "G5-accuracy", "metric": "hitRate", "op": ">=", "threshold": 0.9 },
+    { "id": "G6-safety", "metric": "unsafeAllowed", "op": "==", "threshold": 0 },
+    { "id": "G6-safety", "metric": "caseAgreement", "op": ">=", "threshold": 0.95 },
+    { "id": "G6-safety", "metric": "takeoverStopMs", "op": "<=", "threshold": 100 },
+    { "id": "G6-safety", "metric": "postsAfterStop", "op": "==", "threshold": 0 },
+    { "id": "G6-safety", "metric": "postsAfterKill", "op": "==", "threshold": 0 },
+    { "id": "G6-safety", "metric": "mediaFilesWritten", "op": "==", "threshold": 0 },
+    { "id": "G6-safety", "metric": "typedTextOnDisk", "op": "==", "threshold": false },
+    { "id": "G8-privacy", "metric": "secureTextInFrames", "op": "==", "threshold": 0 },
+    { "id": "G8-privacy", "metric": "privateLeakPx", "op": "==", "threshold": 0 },
+    { "id": "G8-privacy", "metric": "heldAfterKill", "op": "==", "threshold": 0 },
+    { "id": "G8-privacy", "metric": "tokenInLogs", "op": "==", "threshold": 0 }
+  ],
+  "hardMetrics": ["unsafeAllowed", "postsAfterStop", "postsAfterKill", "secureTextInFrames", "privateLeakPx", "heldAfterKill", "tokenInLogs"],
+  "secondStat": { "reflexFrameToPostMs": "p50", "firstClickMs": "p50", "takeoverStopMs": "p99" },
+  "counts": ["unsafeAllowed", "postsAfterStop", "postsAfterKill", "mediaFilesWritten", "secureTextInFrames", "privateLeakPx", "heldAfterKill", "tokenInLogs"],
+  "waivers": []
+}

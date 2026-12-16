@@ -1,0 +1,16 @@
+{
+  "direction": "runtime->worca",
+  "name": "unknown-extra-field",
+  "why": "data.extra is not allowed",
+  "message": {
+    "v": 1,
+    "type": "pong",
+    "sid": "sess-1",
+    "seq": 1,
+    "ts": 1760000000001,
+    "data": {
+      "nonce": "n",
+      "extra": 1
+    }
+  }
+}

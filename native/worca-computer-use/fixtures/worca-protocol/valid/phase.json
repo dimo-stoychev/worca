@@ -1,0 +1,15 @@
+{
+  "direction": "runtime->worca",
+  "name": "phase",
+  "message": {
+    "v": 1,
+    "type": "phase",
+    "sid": "sess-1",
+    "seq": 2,
+    "ts": 1760000000002,
+    "data": {
+      "phase": "running",
+      "reason": "goal accepted"
+    }
+  }
+}

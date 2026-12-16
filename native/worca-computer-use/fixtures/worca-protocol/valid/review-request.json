@@ -1,0 +1,18 @@
+{
+  "direction": "runtime->worca",
+  "name": "review-request",
+  "message": {
+    "v": 1,
+    "type": "review.request",
+    "sid": "sess-1",
+    "seq": 6,
+    "ts": 1760000000006,
+    "data": {
+      "reviewId": "r1",
+      "actionId": "a1",
+      "reason": "send button",
+      "countdownMs": 30000,
+      "onTimeout": "cancel"
+    }
+  }
+}

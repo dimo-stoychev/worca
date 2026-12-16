@@ -1,0 +1,37 @@
+{
+  "direction": "rest",
+  "kind": "startSpec",
+  "name": "startspec-bad-provider",
+  "why": "startSpec.provider.id outside REALTIME_PROVIDERS",
+  "message": {
+    "goal": "Write a note",
+    "mode": "attended",
+    "provider": {
+      "id": "anthropic",
+      "model": "gemini-live-x",
+      "auth": {
+        "kind": "bearer",
+        "token": "tok-abcdefgh12345678"
+      }
+    },
+    "policy": {
+      "allowApps": [
+        "com.apple.Notes"
+      ],
+      "denyApps": [],
+      "reviewActions": [
+        "type"
+      ],
+      "denyActions": [],
+      "reviewWords": [
+        "send"
+      ],
+      "pauseBeforeMs": 500,
+      "privateApp": null,
+      "maxActions": 50,
+      "maxDurationMs": 600000,
+      "budgetUsd": null
+    },
+    "locale": "en-US"
+  }
+}

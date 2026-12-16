@@ -1,0 +1,15 @@
+{
+  "direction": "runtime->worca",
+  "name": "log",
+  "message": {
+    "v": 1,
+    "type": "log",
+    "sid": "sess-1",
+    "seq": 10,
+    "ts": 1760000000010,
+    "data": {
+      "level": "info",
+      "message": "capture ready"
+    }
+  }
+}
