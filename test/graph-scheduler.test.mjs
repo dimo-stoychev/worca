@@ -1611,3 +1611,30 @@ test('4.1: a sibling that never settles does not hold the run past the grace', {
   assert.equal(await sched.run(), 'error');
   assert.ok(Date.now() - t < 2000, 'bounded by the grace');
 });
+
+test('a computer-use card takes a script-pool slot, never an agent slot', async () => {
+  const template = {
+    nodes: [{ id: 'n_task', kind: 'task' }, { id: 'n_c1', kind: 'computer-use' }, { id: 'n_c2', kind: 'computer-use' }, { id: 'n_a', kind: 'agent', key: 'maker' }],
+    wires: [{ id: 'w1', from: { node: 'n_task', port: 'task' }, to: { node: 'n_c1', port: 'goal' } },
+      { id: 'w2', from: { node: 'n_task', port: 'task' }, to: { node: 'n_c2', port: 'goal' } },
+      { id: 'w3', from: { node: 'n_task', port: 'task' }, to: { node: 'n_a', port: 'task' } }],
+  };
+  const cuPorts = { inputs: [{ id: 'goal', type: 'md', required: false }, AWAIT_PORT], outputs: [{ id: 'result', type: 'md', when: 'always' }] };
+  const portsFn = (n) => (n.kind === 'computer-use' ? cuPorts : n.kind === 'agent' ? { ...AGENTS[n.key], inputs: [...AGENTS[n.key].inputs, AWAIT_PORT] } : flowPorts(n));
+  const started = []; const pending = new Map();
+  const execute = (args) => {
+    if (args.node.kind === 'task') return Promise.resolve({ outputs: { task: { path: '/t.md' } } });
+    started.push(args.node.id);
+    const d = deferred(); pending.set(args.node.id, d); return d.promise;
+  };
+  const s = createScheduler({ template, portsFn, execute, maxParallel: 4, maxParallelScripts: 1 });
+  const run = s.run();
+  await tick(); await tick();
+  assert.deepEqual(started.sort(), ['n_a', 'n_c1'], 'one computer-use card (script pool cap 1) beside the agent');
+  pending.get('n_c1').resolve({ outputs: { result: {} } });
+  await tick(); await tick();
+  assert.deepEqual(started.sort(), ['n_a', 'n_c1', 'n_c2']);
+  pending.get('n_c2').resolve({ outputs: { result: {} } });
+  pending.get('n_a').resolve({ outputs: { out: { path: '/o.md' } } });
+  assert.equal(await run, 'done');
+});

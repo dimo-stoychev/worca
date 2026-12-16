@@ -28,10 +28,11 @@ const SINGLETONS = new Set(['task', 'end']);
 const ZOOM_STEP = 1.2;
 
 /** A Library/DnD payload {kind:'agent'|'script'|flow, key?} → the composer's spawn() entry. */
-export function toSpawnEntry(p) {
+export function toSpawnEntry(p, doc) {
   if (!p || typeof p !== 'object') return null;
   if (p.kind === 'agent') return p.key ? { key: String(p.key) } : null;
   if (p.kind === 'script') return p.key ? { kind: 'script', key: String(p.key) } : null;
+  if (p.kind === 'computer-use') return flagOn('computerUse', doc) ? { kind: 'computer-use' } : null;
   return FLOW_CARDS.some((f) => f.kind === p.kind) ? { kind: p.kind } : null;
 }
 
@@ -111,6 +112,7 @@ export function createWorkflowsShell({ doc, els, composer, actions }) {
         const done = SINGLETONS.has(f.kind) && placed.has(f.kind);
         return { label: f.label, hint: done ? '1 placed' : '', disabled: done, onSelect: () => spawnFlow(f.kind) };
       }),
+      ...(flagOn('computerUse', doc) ? [{ label: 'Computer use', onSelect: () => spawnFlow('computer-use') }] : []),
       { sep: true },
       { label: 'Agent…', onSelect: () => act('openLibrary', 'agents') },
       { label: 'Script…', onSelect: () => act('openLibrary', 'scripts') },
@@ -135,7 +137,7 @@ export function createWorkflowsShell({ doc, els, composer, actions }) {
     ev.preventDefault();
     let payload = null;
     try { payload = JSON.parse(ev.dataTransfer.getData(DND_TYPE)); } catch { payload = null; }
-    const entry = toSpawnEntry(payload);
+    const entry = toSpawnEntry(payload, doc);
     if (!entry) return;
     // Only what the Library offers: a raw payload (another window, a stale tab) naming a workspace-only,
     // unplaceable or unknown key places nothing — the palette maps hold exactly the placeable ones.

@@ -39,3 +39,14 @@ test('id shapes: minted ids and the seed graphs both match', () => {
   for (const id of ['task', 'revise', 'in1', 'await', 'planStoreSeed']) assert.match(id, PORT_ID_RE);
   for (const id of ['Task', 'in-1', 'in_1', '1in', '', 'x'.repeat(33)]) assert.doesNotMatch(id, PORT_ID_RE);
 });
+
+test('computer-use is a spawned, unkeyed kind: after script in KINDS, not a flow or keyed kind, with its two run-store outputs', async () => {
+  const { KINDS, FLOW_KINDS, KEYED_KINDS, CU_PORTS } = await import('../src/shared/graph/constants.mjs');
+  assert.equal(KINDS.indexOf('computer-use'), KINDS.indexOf('script') + 1);
+  assert.equal(FLOW_KINDS.includes('computer-use'), false);
+  assert.equal(KEYED_KINDS.includes('computer-use'), false);
+  assert.deepEqual(CU_PORTS.inputs.map((p) => ({ ...p })), [{ id: 'goal', type: 'md', required: false }]);
+  assert.deepEqual(CU_PORTS.outputs.map((p) => ({ ...p })), [
+    { id: 'result', type: 'md', when: 'always', filename: '{base}-cu-result-{executionId}.md', store: 'run' },
+    { id: 'actions', type: 'json', when: 'always', filename: '{base}-cu-actions-{executionId}.json', store: 'run' }]);
+});

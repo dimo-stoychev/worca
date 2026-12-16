@@ -54,6 +54,11 @@ export function effectiveWebEnabled({ local = null, team = null } = {}) {
   if (team && team.value === false) return false;
   return !!(local && local.value === true);
 }
+/** Computer use on/off: same rule as web: only the developer switches it on; a team value can only switch it off. */
+export function effectiveComputerUseEnabled({ local = null, team = null } = {}) {
+  if (team && team.value === false) return false;
+  return !!(local && local.value === true);
+}
 /** The Ask web allowlist: the developer's own list, capped by the team's when the policy sets one. */
 export function capWebDomains(local, team) { return capDomainList(local, Array.isArray(team) ? team : null); }
 
@@ -98,8 +103,8 @@ export function effectiveRows({ doc = null, workspaceRun = false, local = {} } =
     const t = team[meta.key] || null;
     const l = local[meta.key] || null;
     let effective; let note = null;
-    if (meta.key === 'ask.webEnabled') {
-      const v = effectiveWebEnabled({ local: l, team: t });
+    if (meta.key === 'ask.webEnabled' || meta.key === 'computerUse.enabled') {
+      const v = (meta.key === 'ask.webEnabled' ? effectiveWebEnabled : effectiveComputerUseEnabled)({ local: l, team: t });
       effective = { value: v, display: fmtValue(meta, v), source: t && t.value === false ? 'team' : 'local' };
     } else if (meta.key === 'ask.webAllowedDomains') {
       const v = capWebDomains(l?.value, t?.value);

@@ -61,7 +61,7 @@ import { suggestModelHandle, runsOn, effortsOn } from '../shared/connections.mjs
 export { suggestModelHandle };
 import { readFileSync, existsSync, statSync, mkdirSync, chmodSync, readdirSync } from 'node:fs';
 import { writeJsonAtomic } from './json-atomic.mjs';
-import { join, resolve, dirname } from 'node:path';
+import { join, resolve, dirname, isAbsolute } from 'node:path';
 import { homedir, availableParallelism } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import {
@@ -996,6 +996,96 @@ export async function setAskWeb(input) {
   return { askWeb: askWeb() };
 }
 
+// ── Computer use (docs/computer-use.md, flag computerUse) ───────────────────────────────────
+// `computerUse` = { realDesktop, realDesktopAckAt, halted, haltedAt, haltedBy, runtimeBin, keys, defaultProvider,
+// defaultModel }. Everything is off by default. A realtime API key is only ever a ${VAR} reference or a vault secret,
+// so settings.json never holds one; control of the real desktop needs its own acknowledgement.
+export const COMPUTER_USE_PROVIDERS = Object.freeze(['gemini-live', 'openai-realtime']);
+const COMPUTER_USE_OFF = Object.freeze({
+  realDesktop: false, realDesktopAckAt: null, halted: false, haltedAt: null, haltedBy: null, runtimeBin: null,
+  keys: Object.freeze({ 'gemini-live': null, 'openai-realtime': null }), defaultProvider: 'gemini-live', defaultModel: null,
+});
+const isoOrNull = (v, name) => {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== 'string' || Number.isNaN(Date.parse(v))) throw new Error(`computerUse.${name} must be an ISO date or null`);
+  return v;
+};
+const strOrNull = (v, name) => {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v !== 'string') throw new Error(`computerUse.${name} must be a string or null`);
+  return v.trim() || null;
+};
+
+/** Throws a 400-able message; returns the normalized value. */
+export function assertComputerUseInput(input) {
+  if (!isObj(input)) throw new Error('computerUse must be an object');
+  for (const k of ['realDesktop', 'halted']) {
+    if (input[k] !== undefined && typeof input[k] !== 'boolean') throw new Error(`computerUse.${k} must be true or false`);
+  }
+  const realDesktopAckAt = isoOrNull(input.realDesktopAckAt, 'realDesktopAckAt');
+  if (input.realDesktop === true && !realDesktopAckAt) throw new Error('computerUse.realDesktop needs computerUse.realDesktopAckAt: the real desktop must be acknowledged first');
+  const runtimeBin = strOrNull(input.runtimeBin, 'runtimeBin');
+  if (runtimeBin && !isAbsolute(runtimeBin)) throw new Error('computerUse.runtimeBin must be an absolute path');
+  const rawKeys = input.keys === undefined || input.keys === null ? {} : input.keys;
+  if (!isObj(rawKeys)) throw new Error('computerUse.keys must be an object');
+  const keys = {};
+  for (const p of COMPUTER_USE_PROVIDERS) {
+    const v = strOrNull(rawKeys[p], `keys.${p}`);
+    if (v && !modelEnvRef(v) && !isVaultRef(v)) throw new Error(`computerUse.keys.${p} must be a \${VAR} reference or a vault secret; worca never stores a realtime API key in settings.json`);
+    const ref = v ? modelEnvRef(v) : null;
+    if (ref && RESERVED_KEY_VAR.test(ref)) throw new Error(`computerUse.keys.${p}: ${ref} is a reserved variable name`);
+    keys[p] = v;
+  }
+  const defaultProvider = input.defaultProvider ?? 'gemini-live';
+  if (!COMPUTER_USE_PROVIDERS.includes(defaultProvider)) throw new Error(`computerUse.defaultProvider must be one of ${COMPUTER_USE_PROVIDERS.join(' | ')}`);
+  return {
+    realDesktop: input.realDesktop === true, realDesktopAckAt, halted: input.halted === true,
+    haltedAt: isoOrNull(input.haltedAt, 'haltedAt'), haltedBy: strOrNull(input.haltedBy, 'haltedBy'),
+    runtimeBin, keys, defaultProvider, defaultModel: strOrNull(input.defaultModel, 'defaultModel'),
+  };
+}
+
+let computerUseWarned = null;
+/** The local Computer use settings; invalid stored data falls back to off (never throws). */
+export function computerUseSettings(scope) {
+  const p = projectOverride('computerUse', scope);
+  const raw = p !== undefined ? p : readSettings().computerUse;
+  const off = () => assertComputerUseInput(COMPUTER_USE_OFF);
+  if (raw === undefined || raw === null) return off();
+  try { return assertComputerUseInput(raw); }
+  catch (err) {
+    if (err.message !== computerUseWarned) { computerUseWarned = err.message; console.warn(`[worca] invalid computerUse setting (${err.message}); computer use stays off`); }
+    return off();
+  }
+}
+
+/** computerUseSettings with each stored key as the API shows it: a mask, never the reference. */
+export function computerUseSettingsMasked(scope) {
+  const cur = computerUseSettings(scope);
+  const keys = {};
+  for (const p of COMPUTER_USE_PROVIDERS) {
+    const v = cur.keys[p];
+    if (!v) { keys[p] = null; continue; }
+    const live = resolveProviderSecret(v, process.env, `computerUse.keys.${p}`);
+    keys[p] = live ? maskModelEnvValue(live) : '••••••';
+  }
+  return { ...cur, keys };
+}
+
+/** The stored shape (user and project layers alike). */
+export function computerUseStoreShape(next) {
+  return { ...next, keys: { ...next.keys } };
+}
+
+/** Stores exactly what the user saved; `null` clears the key (back to off). */
+export async function setComputerUse(input) {
+  const settings = readSettings();
+  if (input === null) { delete settings.computerUse; await persistSettings(settings); return { computerUse: computerUseSettings() }; }
+  settings.computerUse = computerUseStoreShape(assertComputerUseInput(input));
+  await persistSettings(settings);
+  return { computerUse: computerUseSettings() };
+}
+
 // ── Smart run naming (src/core/naming.mjs, flag smartRunNaming) ───────────────
 // `smartNaming` = { suggestTitle, suggestBranch, pattern, types, trigger, addRunId }. The stored
 // block holds only what differs from the defaults. The project layer may hold `pattern` and `types` only.
@@ -1434,6 +1524,7 @@ export const SETTINGS_POST_KEYS = Object.freeze([
   'pipelineCostLimitUsd', 'totalCostLimitUsd', 'costLimitResetPeriod', 'humanRateUsdPerHour',
   'askMaxTurns', 'askMaxBudgetUsd',
   'askWeb',                                  // Chat web access { enabled, allowedDomains, search }
+  'computerUse',                             // Computer use { realDesktop, realDesktopAckAt, halted, runtimeBin, keys, defaultProvider, defaultModel }
   'smartNaming',                             // Smart run naming { suggestTitle, suggestBranch, pattern, types, trigger, addRunId }
   'debugSpawnEnabled',
   'keepAwake',                               // the account menu's Keep awake switch (default on)

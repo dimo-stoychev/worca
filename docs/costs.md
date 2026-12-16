@@ -62,6 +62,20 @@ Team caps live in [Team policy](team-policy.md).
 
 ![Statistics on a range with several days of data: Spent, Saved, Pipeline spend, Chat, Time worked, Pipelines finished and PRs merged tiles above the Spend per day and Runs per day charts, with the Everyone and grouping filters](screenshots/stats.png)
 
+## Computer use
+
+A Computer use card streams video, audio and images to a realtime model, and that is metered. A session's cost is
+the realtime model's text, audio and image tokens, plus the judge model's tokens. It is a line in the run's cost,
+not a second ledger: it is booked into the run's cost as it goes, in steps of at least $0.01, so the run total, the
+per-pipeline cap and the window cap include it.
+
+On the run page, the cost panel lists a *Computer use* line for each session: provider, model, frames sent, audio
+time, session time and `$spent / cap $limit`. Hover it to see the realtime and judge parts.
+
+A session's cap is the smallest of the card's budget, the guardrail set's and what the run has left under its own cap.
+worca enforces it from the session's usage; the runtime's own limit is a second defence. A model with no list price
+never starts. The step-boundary run cap also gates the card's start.
+
 ## Tags with a key
 
 Tags let you see what spend went where, for example per client. A tag is a `key:value` pair such as `client:acme`.

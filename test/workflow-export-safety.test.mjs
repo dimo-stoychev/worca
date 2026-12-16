@@ -62,3 +62,13 @@ test('a template with script nodes cannot be exported to Claude Code yet: UNSUPP
       (e) => e.code === 'UNSUPPORTED' && e.message === 'export to Claude Code does not carry script cards yet: Shell (n_sh)' && e.nodes[0] === 'n_sh');
   }
 });
+
+test('a template with a Computer use node cannot be exported to Claude Code: UNSUPPORTED naming the node', async () => {
+  const tpl = await writeKeyGraph({ name: 'CU Fixture', keys: ['planner'] });
+  await writeGraphWorkflow({ ...tpl,
+    nodes: [...tpl.nodes, { id: 'n_cu', kind: 'computer-use', x: 500, y: 300, config: { goal: 'open Mail', mode: 'attended', provider: 'gemini-live' } }] });
+  for (const fn of [planExport, applyExport]) {
+    await assert.rejects(fn({ workflowId: tpl.id, destination: 'project', projectDir: await tmp(), onConflict: 'overwrite' }),
+      (e) => e.code === 'UNSUPPORTED' && /Computer use cards/.test(e.message) && e.nodes[0] === 'n_cu');
+  }
+});

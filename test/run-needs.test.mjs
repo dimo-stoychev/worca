@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 // Loaded per test, so a missing export fails each test by name instead of the whole file at once.
 const load = () => import('../ui/public/run-needs.mjs');
 
-const ORDER = ['question', 'kept', 'cost', 'usage-limit', 'error-pause', 'paused', 'failed', 'stopped', 'watch-stopped', 'fixing',
+const ORDER = ['question', 'cu-review', 'cu-takeover', 'kept', 'cost', 'usage-limit', 'error-pause', 'paused', 'failed', 'stopped', 'watch-stopped', 'fixing',
   'conflicts', 'checks-failing', 'sandbox-review', 'network', 'away', 'warnings', 'scope'];
 const ids = (needs) => needs.map((n) => n.id);
 /** Each action as [id, kind, label, title, minLevel, disabled, menuLabel]: what it says, and who may see and press it (I12). */
@@ -242,6 +242,8 @@ const PARTS = {
   'watch-stopped': { pr: { ...OPEN }, watch: WATCH({ status: 'needs-person', reason: 'cap', fixRuns: 3 }) },
   fixing: { pr: { ...OPEN }, watch: WATCH({ watching: true, status: 'fixing' }) },
   conflicts: { pr: { ...OPEN, problem: 'conflicts' } },
+  'cu-review': { computerUse: { state: 'review' } },
+  'cu-takeover': { computerUse: { state: 'taken-over' } },
   'checks-failing': { pr: { ...OPEN, problem: 'failing' } },
   'sandbox-review': { review: { sandbox: 'Docker', files: [{ path: 'a', why: 'b' }] } },
   network: { network: { host: 'h', until: '14:40' } },
@@ -252,13 +254,13 @@ const PARTS = {
 /** The statuses a case can be true at. */
 const ANY = ['done', 'running', 'paused', 'interrupted', 'error', 'stopped'];
 const STATUSES = {
-  question: ['running', 'paused'], kept: ANY, cost: ['paused', 'interrupted'], 'usage-limit': ['paused'],
+  question: ['running', 'paused'], 'cu-review': ['running', 'paused'], 'cu-takeover': ['running', 'paused'], kept: ANY, cost: ['paused', 'interrupted'], 'usage-limit': ['paused'],
   'error-pause': ['paused'], paused: ['paused'], failed: ['error'], stopped: ['stopped'], 'watch-stopped': ['done'],
   fixing: ['done'], conflicts: ['done'], 'checks-failing': ['done'], 'sandbox-review': ANY, network: ['running'], away: ANY,
   warnings: ANY, scope: ANY,
 };
 /** Two inputs that cannot be merged into one (one pause reason, one watch, one PR problem). */
-const clash = (a, b) => ['pause', 'watch', 'pr'].some((k) => k in PARTS[a] && k in PARTS[b]);
+const clash = (a, b) => ['pause', 'watch', 'pr', 'computerUse'].some((k) => k in PARTS[a] && k in PARTS[b]);
 
 test('priority: for every pair that can both be true, the more urgent case comes first', async () => {
   const { runNeeds } = await load();
@@ -609,4 +611,17 @@ test('a watch stopped on an unfetched base says which ref is missing', async () 
   const { runNeeds } = await load();
   const [n] = runNeeds({ status: 'done', pr: OPEN, watch: WATCH({ status: 'needs-person', reason: 'base-not-fetched:upstream/dev', fixRuns: 0 }) });
   assert.match(JSON.stringify(n), /Watch stopped\. The pull request's base commit is not in upstream\/dev: fetch dev from its repository\./);
+});
+
+test('computer use: a review or a takeover is the second most urgent case', async () => {
+  const { runNeeds, runNeed } = await load();
+  const rv = runNeed({ status: 'running', computerUse: { state: 'review' } });
+  assert.equal(rv.id, 'cu-review');
+  assert.equal(rv.text, 'Approve or cancel a computer-use action');
+  const to = runNeed({ status: 'running', computerUse: { state: 'taken-over' } });
+  assert.equal(to.id, 'cu-takeover');
+  assert.equal(to.text, 'You have control of the computer: hand it back when done');
+  assert.equal(runNeed({ status: 'running', computerUse: { state: 'running' } }), null);
+  assert.equal(runNeed({ status: 'done', computerUse: { state: 'ended' } }), null);
+  assert.deepEqual(ids(runNeeds({ status: 'running', ask: ASK(), computerUse: { state: 'review' } })), ['question', 'cu-review']);
 });

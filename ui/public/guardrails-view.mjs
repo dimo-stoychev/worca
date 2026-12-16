@@ -7,6 +7,8 @@
 // (grv-edit, grv-delete, grv-back, grv-save, grv-discard, gr-rm, gr-add-btn) so
 // app.js wires ONE delegated listener on the list container.
 import { icon } from './icons.mjs';
+import { flagOn } from './flags.mjs';
+import { CU_GUARDRAIL_DEFAULTS, CU_CREDENTIAL_APPS } from '../../src/shared/computer-use/control.mjs';
 
 function h(doc, tag, cls, text) {
   const n = doc.createElement(tag);
@@ -18,7 +20,9 @@ function h(doc, tag, cls, text) {
 // settings -> "2 deny · 1 paths · scrub on" (raw 5-key counts, NOT the Read/Edit expansion).
 export function guardrailSummary(s) {
   const n = (v) => (Array.isArray(v) ? v.length : 0);
-  return `${n(s && s.deny)} deny · ${n(s && s.protectedPaths)} paths · scrub ${s && s.envScrub ? 'on' : 'off'}`;
+  const cu = s && s.computerUse;
+  const mode = cu && cu.allowed === false ? 'off' : (cu && cu.realDesktop === true ? 'desktop' : 'sandbox');
+  return `${n(s && s.deny)} deny · ${n(s && s.protectedPaths)} paths · scrub ${s && s.envScrub ? 'on' : 'off'} · computer use: ${mode}`;
 }
 
 function originBadge(doc, origin) {
@@ -171,6 +175,47 @@ function field(doc, label, child) {
   return f;
 }
 
+
+const CU_LISTS = [
+  ['gr-cu-deny-apps', 'denyApps', 'Never use these apps', 'com.example.app'],
+  ['gr-cu-allow-apps', 'allowApps', 'Only these apps', 'com.example.app'],
+  ['gr-cu-review-apps', 'reviewApps', 'Ask before using these apps', 'com.example.app'],
+  ['gr-cu-review-actions', 'reviewActions', 'Ask before these actions', 'open-app'],
+  ['gr-cu-pause-words', 'pauseWords', 'Pause words', 'send'],
+];
+const CU_NUMS = [
+  ['gr-cu-pause-s', 'Pause before sends and deletes (s)'],
+  ['gr-cu-max-actions', 'Max actions'],
+  ['gr-cu-max-minutes', 'Max minutes'],
+  ['gr-cu-budget', 'Budget per session (USD)'],
+];
+
+// The "Computer use" fieldset. Defaults fill what the set leaves out, so a set without a block reads as allowed.
+function computerUseFieldset(doc, block, readOnly) {
+  const c = { ...CU_GUARDRAIL_DEFAULTS, ...(block || {}) };
+  const set = h(doc, 'fieldset', 'gr-cu');
+  set.appendChild(h(doc, 'legend', null, 'Computer use'));
+  set.appendChild(switchRow(doc, 'gr-cu-allowed', c.allowed, 'Allowed', readOnly));
+  const desk = switchRow(doc, 'gr-cu-desktop', c.realDesktop, 'Real desktop', readOnly);
+  desk.appendChild(h(doc, 'span', 'badge red gr-cu-chip', 'not sandboxed'));
+  set.appendChild(desk);
+  const fields = h(doc, 'div', 'drows');
+  for (const [cls, key, label, ph] of CU_LISTS) fields.appendChild(field(doc, label, listEditor(doc, cls, c[key], ph, readOnly)));
+  const missing = CU_CREDENTIAL_APPS.some((a) => !c.denyApps.includes(a));
+  if (missing) fields.appendChild(h(doc, 'p', 'hint err gr-cu-cred', 'This removes the credential-manager block.'));
+  const vals = [c.pauseBeforeMs / 1000, c.maxActions, c.maxMinutes, c.budgetUsd];
+  CU_NUMS.forEach(([cls, label], i) => {
+    const input = h(doc, 'input', `input ${cls}`);
+    input.type = 'number';
+    input.value = String(vals[i]);
+    input.disabled = readOnly;
+    fields.appendChild(field(doc, label, input));
+  });
+  fields.appendChild(field(doc, 'Require one-app private mode', switchRow(doc, 'gr-cu-private', c.privateAppRequired, 'Require one-app private mode', readOnly)));
+  set.appendChild(fields);
+  return set;
+}
+
 // renderGuardrailEditor(set, {mode}) -> detached editor card (wizard Step 2).
 // mode: 'create' (Back-to-step-1 + "Create set") | 'edit' ("Save") | 'view'
 // (read-only built-in + "Save as new set"). app.js owns state; mutations re-render.
@@ -208,6 +253,7 @@ export function renderGuardrailEditor(set, { doc = globalThis.document, mode = '
   fields.appendChild(field(doc, 'Deny rules (pairs: Bash(git push) + Bash(git push:*))',
     listEditor(doc, 'gr-deny', s.deny, 'Bash(curl:*)', readOnly)));
   root.appendChild(fields);
+  if (flagOn('computerUse', doc)) root.appendChild(computerUseFieldset(doc, s.computerUse, readOnly));
   const msgEl = h(doc, 'p', `hint grv-msg${msgErr ? ' err' : ''}`, msg || '');
   msgEl.setAttribute('role', 'status');
   msgEl.setAttribute('aria-live', 'polite');
@@ -239,6 +285,22 @@ export function collectGuardrailEditor(rootEl) {
   const nameEl = rootEl.querySelector('.grv-name');
   const listVals = (cls) =>
     [...rootEl.querySelectorAll(`.gr-list.${cls} .gr-row .mono`)].map((n) => n.textContent);
+  const on = (cls) => !!(rootEl.querySelector(`.${cls}`) || {}).classList?.contains('on');
+  const num = (cls, scale = 1) => {
+    const n = Number((rootEl.querySelector(`.${cls}`) || {}).value);
+    return Number.isFinite(n) ? n * scale : undefined;
+  };
+  let computerUse;
+  if (rootEl.querySelector('.gr-cu')) {
+    computerUse = {
+      allowed: on('gr-cu-allowed'), realDesktop: on('gr-cu-desktop'), privateAppRequired: on('gr-cu-private'),
+      denyApps: listVals('gr-cu-deny-apps'), allowApps: listVals('gr-cu-allow-apps'), reviewApps: listVals('gr-cu-review-apps'),
+      reviewActions: listVals('gr-cu-review-actions'), pauseWords: listVals('gr-cu-pause-words'),
+      pauseBeforeMs: num('gr-cu-pause-s', 1000), maxActions: num('gr-cu-max-actions'),
+      maxMinutes: num('gr-cu-max-minutes'), budgetUsd: num('gr-cu-budget'),
+    };
+    for (const k of Object.keys(computerUse)) if (computerUse[k] === undefined) delete computerUse[k];
+  }
   return {
     name: nameInput ? nameInput.value.trim() : ((nameEl && nameEl.textContent) || ''),
     settings: {
@@ -247,6 +309,7 @@ export function collectGuardrailEditor(rootEl) {
       envAllowlist: listVals('gr-allow'),
       protectedPaths: listVals('gr-paths'),
       deny: listVals('gr-deny'),
+      ...(computerUse ? { computerUse } : {}),
     },
   };
 }

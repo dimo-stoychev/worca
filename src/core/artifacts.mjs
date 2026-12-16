@@ -2151,6 +2151,8 @@ function toPipelineRow(o) {
           ...(validEngines(o.runEngines) ? { runEngines: validEngines(o.runEngines) } : {}),
           // Session groups (C6): each session's summary — only on a run that has one, so other rows are unchanged.
           ...(o.sessionHosts && typeof o.sessionHosts === 'object' && Object.keys(o.sessionHosts).length ? { sessionHosts: o.sessionHosts } : {}),
+          // Computer use: the last session snapshot, so a resumed run can tell the old process's open session is gone.
+          ...(o.computerUse && typeof o.computerUse === 'object' && !Array.isArray(o.computerUse) ? { computerUse: o.computerUse } : {}),
           // Run progress (D7): the decompositions' sizes, the review passes and the role review, so a saved run still
           // reads "task 2 of 8". Only once there is a fact: the engine's initial empty facts leave the row as it was.
           ...(hasProgressFacts(o.progressFacts) ? { progressFacts: o.progressFacts } : {}),
@@ -3216,6 +3218,7 @@ function rowToState(row) {
     state.wireDeliveries = outcome.wireDeliveries ?? {};
     state.tokens = outcome.tokens ?? {};
     if (outcome.sessionHosts && typeof outcome.sessionHosts === 'object') state.sessionHosts = outcome.sessionHosts;
+    if (outcome.computerUse && typeof outcome.computerUse === 'object' && !Array.isArray(outcome.computerUse)) state.computerUse = outcome.computerUse;
     if (outcome.progressFacts && typeof outcome.progressFacts === 'object' && !Array.isArray(outcome.progressFacts)) state.progressFacts = outcome.progressFacts;
     if (Array.isArray(outcome.execEnvReview)) state.execEnvReview = outcome.execEnvReview;
     state.active = [];        // nothing is in flight in a rehydrated snapshot

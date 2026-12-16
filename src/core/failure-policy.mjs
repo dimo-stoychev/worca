@@ -50,6 +50,7 @@ export const REASON = Object.freeze({
   TIME_LIMIT: 'time_limit',       // an agent node ran past its wall-clock or idle limit (E4): resumable, re-runs the node
   TERMINATED: 'terminated',       // a CLI run got SIGTERM (docker stop, a pod eviction, a CI cancel): resumable
                                   // with `worca resume`, but nothing resumes it by itself
+  CU_BUDGET: 'cu_budget',         // a Computer use session ended on its own budget cap: resumable, a resume starts a NEW session
   MODEL_CONFIRM: 'model_confirm', // #1450: a step would run (or Claude Code started it) on a premium model nobody chose,
                                   // or on another model than asked for; a person confirms or switches — never auto-resumed
 });
@@ -98,6 +99,8 @@ export const FAILURE_POLICY = Object.freeze({
     // A node past its wall-clock or idle limit (graph/executor.mjs nodeTimeLimits). Never retried:
     // a hung node would hang again; the person looks, then resumes.
     time_limit:  both(pause(REASON.TIME_LIMIT)),
+    // A Computer use session ended on its own budget cap (graph/computer-use-runner.mjs): resumable; a resume starts a NEW session.
+    cu_budget:   both(pause(REASON.CU_BUDGET)),
     // #1450: the init guard (graph/executor.mjs) stopped the step at its [init] line. Both modes pause: under --yes
     // nobody chose the model either, and an ask would be answered `continue`.
     model_confirm: both(pause(REASON.MODEL_CONFIRM)),

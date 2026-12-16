@@ -96,6 +96,8 @@ import { remoteOnlyNames } from './source-branch-picker.mjs';
 import { CHAT_SOURCE_BRANCH_SETTING, CHAT_SOURCE_BRANCH_INFO, CHAT_SOURCE_BRANCH_MODES, CHAT_SOURCE_BRANCH_LABELS, DEFAULT_CHAT_SOURCE_BRANCH } from '../../src/shared/chat-source-branch.mjs';
 import { paintMarkedSelect } from './models/brand-marks.mjs';
 import { telemetrySlotHtml, paintTelemetry } from './run-telemetry-view.mjs';
+import { cuCostLine } from './computer-use-cost-line.mjs';
+import { paintCuPanel, paintCuChip, paintCuSettings, cuActionsTabBuild, cuActionsTabRepaint, cuAddRecord, cuIsLive } from './computer-use-view.mjs';
 import { copyButton, copyFromButton, flashCopy, writeClipboard } from './copy-button.mjs';
 import { paintSessionsTab, sessionsTabVisible, sessionsBadge, sessionRowLine, sessionRowEl } from './run-sessions-view.mjs';
 import { logLineClass, logLineTime, serializeLog, cycleSeparatorBefore, newCycleState, projectLogRecord, isThinkingRec, thinkingExcerpt } from './log-line.mjs';
@@ -2252,6 +2254,9 @@ function handleServerMessage(msg) {
     case 'error':
       onError(r, msg);
       break;
+    case 'cu':
+      onComputerUse(r, msg);
+      break;
     case 'sessionHost':
       // A session trace record was written (session groups): the Sessions tab's report is stale (Task 58).
       r.sessionSeq = (r.sessionSeq || 0) + 1;
@@ -2283,6 +2288,26 @@ function handleServerMessage(msg) {
 // hello greeting carries the server's authoritative run list. We upsert each
 // into our map, backfill-subscribe to non-terminal runs whose buffer we don't
 // yet have, and refresh whatever view is showing.
+// Computer use (docs/computer-use.md): `cu` frames keep the run's last snapshot and records; hello says whether any session is live.
+const cuPost = async (url, body) => {
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    return { ok: res.ok, status: res.status, data: await safeJson(res) };
+  } catch (e) { return { ok: false, status: 0, data: { error: e.message } }; }
+};
+function cuAnyLive() { return [...runs.values()].some((x) => cuIsLive(x.computerUse)); }
+function onComputerUse(r, msg) {
+  if (msg.ev === 'state' && msg.snapshot) r.computerUse = msg.snapshot;
+  else if (msg.ev === 'review' && msg.review && r.computerUse) r.computerUse = { ...r.computerUse, state: 'review', review: msg.review };
+  else if (msg.ev === 'review-resolved' && r.computerUse) r.computerUse = { ...r.computerUse, state: r.computerUse.state === 'review' ? 'running' : r.computerUse.state, review: null };
+  else if (msg.ev === 'takeover' && r.computerUse) r.computerUse = { ...r.computerUse, state: 'taken-over', takenOver: { cause: msg.cause, at: msg.at } };
+  else if (msg.ev === 'handback' && r.computerUse) r.computerUse = { ...r.computerUse, state: 'running', takenOver: null };
+  else if (msg.ev === 'usage' && r.computerUse) r.computerUse = { ...r.computerUse, usd: msg.usd, budgetUsd: msg.budgetUsd, usage: msg.usage };
+  else if (msg.ev === 'say' && r.computerUse) r.computerUse = { ...r.computerUse, lastSay: msg.text };
+  else if (msg.ev === 'action' && msg.record) cuAddRecord(r, msg.record);
+  for (const sec of document.querySelectorAll('.cu-tab')) cuActionsTabRepaint(sec);
+}
+
 function onHello(msg) {
   const ws = state.ws;
   const list = Array.isArray(msg.runs) ? msg.runs : [];
@@ -2340,6 +2365,8 @@ function onHello(msg) {
       runEngines: Array.isArray(r0.runEngines) ? r0.runEngines : undefined,
       execEnv: r0.execEnv || undefined,
       execEnvWaiting: !!r0.execEnvWaiting,
+      // The live Computer use summary of the run's row ({state, review, takenOver}): a fuller snapshot this tab already holds stays.
+      computerUse: r0.computerUse ? (cuIsLive(prev?.computerUse) ? undefined : r0.computerUse) : (prev?.computerUse ? null : undefined),
       execEnvPreparing: r0.execEnvPreparing || undefined,
       execEnvWaitUntil: r0.execEnvWaitUntil || undefined,
       execEnvReview: Array.isArray(r0.execEnvReview) ? r0.execEnvReview : undefined,
@@ -17253,6 +17280,28 @@ function paintUnlessEdited(saveId, paint, whenEdited = null) {
   return paint(stillClean);
 }
 
+// Settings › Computer use: the card exists only while the flag is on (a fresh install shows no card, no section).
+async function paintComputerUseSettings(block) {
+  let card = document.getElementById('computer-use-settings-card');
+  if (!flagOn('computerUse')) { card?.remove(); return; }
+  if (!card) {
+    const anchor = document.getElementById('smart-naming-settings-card');
+    if (!anchor || !anchor.parentNode) return;
+    card = document.createElement('section');
+    card.className = 'card settings-card';
+    card.id = 'computer-use-settings-card';
+    card.dataset.minLevel = 'simple';
+    card.dataset.flag = 'computerUse';
+    anchor.parentNode.insertBefore(card, anchor);
+  }
+  let computerUse = block;
+  if (!computerUse) computerUse = (await safeJson(await fetch('/api/settings').catch(() => null)))?.computerUse;
+  const status = await safeJson(await fetch('/api/computer-use/status').catch(() => null));
+  paintCuSettings(card, { computerUse, status }, { post: cuPost, confirm: (m) => confirmModal({ title: 'Allow control of the real desktop', message: m, confirmLabel: 'Allow', danger: true }),
+    reload: () => void paintComputerUseSettings() });
+}
+onFlagChange('computerUse', () => void paintComputerUseSettings());
+
 async function loadSettings() {
   if (!el.settingsRoot) return;
   try {
@@ -17264,6 +17313,7 @@ async function loadSettings() {
     paintScreensaver(data.screensaver);
     levelCtl.confirm(data.uiLevel);
     paintAbout(data.app);
+    void paintComputerUseSettings(data.computerUse);   // Settings › Computer use (Labs flag computerUse)
     setWorcaBox(data.box);
     void loadSecurityStatus(document.getElementById('securityStatusBody'));   // Settings › General › Security
     void loadSecretVaultCard(document, { confirm: confirmModal });   // Settings › General › Secret vault
@@ -29014,7 +29064,7 @@ function paintHdHeaderMeta(screen, record, data) {
     meta.appendChild(seg);
   }
   paintCostBreakdown(screen.querySelector('.hd-header'), meta.querySelector('.hd-cost'), runCostBreakdown(st.steps, st.totalCostUsd), costFocus,
-    { agentsUnknown: runCostKnown(st.runEngine, st.runEngines) !== 'all' });
+    { agentsUnknown: runCostKnown(st.runEngine, st.runEngines) !== 'all', steps: st.steps });
   // Scheduled runs: say HOW this run started — "by schedule" links to the Schedules view.
   if (st.scheduledFor) {
     meta.appendChild(hdDot());
@@ -29972,10 +30022,12 @@ function runCostText(r, total, fallback = null) {
 
 /** Turn the meta line's cost segment into the panel's trigger when the run has a share or a cut-off
  *  lower bound to show. `agentsUnknown`: the run's engine reports no cost (the Agents row reads "cost unknown"). */
-function paintCostBreakdown(header, seg, b, refocus = false, { agentsUnknown = false } = {}) {
+function paintCostBreakdown(header, seg, b, refocus = false, { agentsUnknown = false, steps = [] } = {}) {
   if (!header) return;
   const pop = costPopFor(header);
-  if (!seg || (!b.lines.length && !b.cut.turns)) {
+  // One "Computer use" line per step that ran a session: part of the total already, named here (docs/costs.md).
+  const cuLines = (steps || []).map((s) => cuCostLine(s && s.cu)).filter(Boolean);
+  if (!seg || (!b.lines.length && !b.cut.turns && !cuLines.length)) {
     pop.hidden = true;
     pop.replaceChildren();
     delete pop.dataset.sig;
@@ -30004,10 +30056,18 @@ function paintCostBreakdown(header, seg, b, refocus = false, { agentsUnknown = f
   btn.setAttribute('aria-controls', pop.id);
   btn.setAttribute('aria-expanded', String(!pop.hidden));
   // Rebuilt only when the numbers change, so an open panel does not flicker on every frame.
-  const sig = JSON.stringify([b, agentsUnknown]);
+  const sig = JSON.stringify([b, agentsUnknown, cuLines]);
   if (pop.dataset.sig !== sig) {
     pop.dataset.sig = sig;
-    pop.replaceChildren(costBreakdownEl(document, b, { fmtUsd, agentsUnknown }));
+    const box = costBreakdownEl(document, b, { fmtUsd, agentsUnknown });
+    for (const l of cuLines) {
+      const row = document.createElement('div');
+      row.className = 'cost-bd-n cu-cost-line';
+      row.textContent = l.text;
+      row.title = l.title;
+      box.appendChild(row);
+    }
+    pop.replaceChildren(box);
   }
   if (!pop.hidden) placeCostPop(header, btn, pop);
   // preventScroll: a browser focuses a clicked button, so a plain focus() after a rebuild scrolled
@@ -32678,6 +32738,11 @@ const RD_TABS = [
     key: 'logs', label: 'Logs', menuIcon: 'tab-logs', icon: HD_TAB_ICONS.logs, level: 'advanced',
     badge: () => null, visible: () => true,
     build: (sec, ctx) => buildRdLogs(sec, ctx),
+  },
+  {
+    key: 'computer-use', label: 'Computer use', menuIcon: 'terminal', icon: HD_TAB_ICONS.sessions, level: 'simple',
+    badge: () => null, visible: (ctx) => !!ctx.run.computerUse || !!ctx.run.hasCuRecords,
+    build: (sec, ctx) => cuActionsTabBuild(sec, ctx),
   },
   {
     key: 'sessions', label: 'Sessions', menuIcon: 'terminal', icon: HD_TAB_ICONS.sessions, level: 'advanced',
@@ -38566,6 +38631,8 @@ function paintRunDetail(r) {
   paintRdBanners(screen, r);
   paintRdGraph(screen, r);
   paintRdQuestions(screen, r);
+  paintCuPanel(screen.querySelector('.rd-questions'), r, { post: cuPost });
+  paintCuChip(screen, cuAnyLive(), { post: cuPost, confirm: (m) => confirmModal({ title: 'Stop all', message: m, confirmLabel: 'Stop all', danger: true }) });
   paintRdGlance(screen, r);
   paintNightDecisions(screen, r);
 }
@@ -39881,6 +39948,7 @@ function rovNeedFacts(screen, f, extra = {}) {
     const nw = r.networkWait && typeof r.networkWait === 'object' ? r.networkWait : null;
     return { ...common, status,
       ask: r.pendingQuestion ? needAsk(r, r.pendingQuestion) : null,
+      computerUse: r.computerUse || null,
       pause: NEED_PARKED.has(status) ? needPause(r, status, r.stepper) : null,
       end: RD_TERMINAL.includes(status) ? needEnd(g, { by: needStopBy(r.lastAction), finishedAtMs: r.finishedAtMs }) : null,
       base: null,
@@ -40910,7 +40978,7 @@ function paintRdHeader(screen, r) {
     meta.appendChild(seg);
   });
   paintCostBreakdown(screen.querySelector('.rd-header'), meta.querySelector('.rd-cost'), runCostBreakdown(r.steps, r.totalCostUsd), costFocus,
-    { agentsUnknown: runCostKnown(r.runEngine, r.runEngines) !== 'all' });
+    { agentsUnknown: runCostKnown(r.runEngine, r.runEngines) !== 'all', steps: r.steps });
 
   // Branch row.
   if (gitOn() && isGitRun(r)) {

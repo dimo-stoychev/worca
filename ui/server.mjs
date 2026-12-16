@@ -85,6 +85,7 @@ import {
   askMaxTurns, askMaxBudgetUsd, setAskMaxTurns, setAskMaxBudgetUsd, assertAskLimitInputs,
   askWeb, assertAskWebInput, setAskWeb, addAskWebHost,
   smartNaming, assertSmartNamingInput, setSmartNaming,
+  computerUseSettings, assertComputerUseInput, setComputerUse,
   chatPrefs, setChatPrefs,
   debugSpawnEnabled as storedDebugSpawnEnabled, effectiveDebugSpawn, setDebugSpawnEnabled, assertDebugSpawnInput, SETTINGS_POST_KEYS, RETIRED_SETTINGS_KEYS,
   resumeAfterUsageLimit, assertResumeAfterUsageLimitInput, setResumeAfterUsageLimit,
@@ -904,7 +905,7 @@ function liveRunIds() {
 // engine AND for the v2 shim until the graph cut-over retires it.
 // `artifact-gone` is this branch's: an indexed artifact whose file the run later
 // removed, so the client can drop the row instead of leaving one that 404s.
-const EVENT_NAMES = ['exec', 'token', 'log', 'question', 'artifact', 'artifact-gone', 'state', 'done', 'error', 'subagent', 'stepskills', 'stepgraphify', 'title', 'night-decision', 'recovery-auto', 'sessionHost'];
+const EVENT_NAMES = ['exec', 'token', 'log', 'question', 'artifact', 'artifact-gone', 'state', 'done', 'error', 'subagent', 'stepskills', 'stepgraphify', 'title', 'night-decision', 'recovery-auto', 'sessionHost', 'cu'];
 // The agentgen-* WS family (Agent Platform, Phase 2): a NEW family in the SAME
 // runs Map. createAgentGen emits many agentgen-progress then exactly one terminal
 // agentgen-done OR agentgen-error. (The scan-* family is gone: dev made a
@@ -1271,6 +1272,7 @@ function replayEntry(ws, entry) {
     if (ev.type === 'question' && ev.id !== pendingId) continue;
     send(ws, ev);
   }
+  if (entry.computerUse && entry.computerUse.state !== 'ended') send(ws, { type: 'cu', ev: 'state', runId: entry.id, snapshot: entry.computerUse });
   sendStateSnapshot(ws, entry);
 }
 
@@ -1504,6 +1506,7 @@ function summarizeRuns() {
     tags: r.tags || [],
     ...(r.orch?.workMode && r.orch.workMode !== 'git' ? { workMode: r.orch.workMode } : {}),   // P1b S1
     labels: liveLabels(r),
+    ...(r.computerUse ? { computerUse: { state: r.computerUse.state, review: !!r.computerUse.review, takenOver: !!r.computerUse.takenOver } } : {}),
   }));
 }
 
@@ -1579,6 +1582,7 @@ function wireRun(entry) {
     subscribe(orch, name, (payload) => {
       const event = { type: name, ...(payload && typeof payload === 'object' ? payload : { value: payload }) };
 
+      if (name === 'cu' && event.snapshot && ['state', 'review', 'review-resolved', 'takeover'].includes(event.ev)) entry.computerUse = event.snapshot;   // the replay's one `state` frame
       if (name === 'question') {
         // Slice 4: the Plan step card (D1) and a role-review loop's gate card (D8) read the current pass of role reviews.
         attachRoleReviews(event, orch.state?.roleReviews);
@@ -8172,6 +8176,14 @@ async function checkModelRolesPatch(patch, { pending = [] } = {}) {
  * @returns {Promise<{actionsWarnings: object|null}>}
  * @throws {Error} the first refused value (err.settingsCtx names the field)
  */
+/** The stored computerUse block with a patch laid over it: `keys` merge per provider; halted/haltedAt/haltedBy stay the kill switch's. */
+function computerUsePatched(patch) {
+  if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) return patch;
+  const cur = computerUseSettings();
+  const { halted: _h, haltedAt: _a, haltedBy: _b, ...rest } = patch;
+  return { ...cur, ...rest, keys: { ...cur.keys, ...(rest.keys && typeof rest.keys === 'object' ? rest.keys : {}) } };
+}
+
 async function applySettingsPatch(body, { person = null } = {}) {
   const has = (k) => Object.prototype.hasOwnProperty.call(body, k);
   const hasBudgetKey = has('pipelineCostLimitUsd') || has('totalCostLimitUsd') || has('costLimitResetPeriod');
@@ -8179,6 +8191,7 @@ async function applySettingsPatch(body, { person = null } = {}) {
   const hasAskKey = has('askMaxTurns') || has('askMaxBudgetUsd');
   const hasAskWeb = has('askWeb');                // null clears back to unset (a team default applies)
   const hasSmartNaming = has('smartNaming');      // null clears the stored block
+  const hasComputerUse = has('computerUse');      // the halt fields are the kill switch's; a patch never sets them
   const hasDebugSpawnKey = has('debugSpawnEnabled');
   const hasKeepAwakeKey = has('keepAwake');
   const hasChatLinksKey = has('chatLinksInPanel');
@@ -8264,6 +8277,7 @@ async function applySettingsPatch(body, { person = null } = {}) {
     }
     if (hasAskWeb && body.askWeb !== null) asSettingsField('askWeb', () => assertAskWebInput(body.askWeb));
     if (hasSmartNaming && body.smartNaming !== null) asSettingsField('smartNaming', () => assertSmartNamingInput(body.smartNaming));
+    if (hasComputerUse) asSettingsField('computerUse', () => assertComputerUseInput(computerUsePatched(body.computerUse)));
     if (hasDebugSpawnKey) asSettingsField('debugSpawnEnabled', () => assertDebugSpawnInput(body.debugSpawnEnabled));
     if (hasLimitResumeKey) asSettingsField('resumeAfterUsageLimit', () => assertResumeAfterUsageLimitInput(body.resumeAfterUsageLimit));
     if (hasAutoPrDescKey) asSettingsField('autoGeneratePrDescription', () => assertAutoGeneratePrDescriptionInput(body.autoGeneratePrDescription));
@@ -8358,6 +8372,7 @@ async function applySettingsPatch(body, { person = null } = {}) {
     if (has('askMaxBudgetUsd')) await setAskMaxBudgetUsd(ask.askMaxBudgetUsd);
     if (hasAskWeb) await setAskWeb(body.askWeb);
     if (hasSmartNaming) await setSmartNaming(body.smartNaming);
+    if (hasComputerUse) await setComputerUse(computerUsePatched(body.computerUse));
     if (hasDebugSpawnKey) await setDebugSpawnEnabled(body.debugSpawnEnabled);
     if (hasKeepAwakeKey) { await setKeepAwake(body.keepAwake); syncKeepAwake(); }
     if (hasChatLinksKey) await setChatLinksInPanel(body.chatLinksInPanel);

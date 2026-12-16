@@ -11,6 +11,8 @@ import { portsOf, findPort, resolveOrOutType, EXTRA_INPUTS_MAX } from './ports.m
 import { classifyLoops } from './loops.mjs';
 import { sessionsOf, consecutiveIssue } from './sessions.mjs';
 import { roleReviewOf, roleReviewIssues } from './role-review-step.mjs';
+import { SESSION_MODES as CU_SESSION_MODES, REALTIME_PROVIDERS } from '../computer-use/protocol.mjs';
+import { cuModelsFor } from '../computer-use/catalog.mjs';
 import { lintShell } from '../shell-lint.mjs';
 import { MODEL_ENGINE_NAMES } from '../engine-switch.mjs';
 import { paramValueError, effectiveScriptParams, mockErrors, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS, pythonMissingSentence, wirableParams, WIRABLE_PARAM_TYPES } from './script-meta.mjs';
@@ -27,6 +29,7 @@ const KNOWN_CONFIG = {
   agent: new Set(['model', 'effort', 'engine', 'fanOut', 'askQuestions', 'awaitAll', 'subagentModel', 'subagentEffort',
     'approve', 'maxQuestions', 'promptHints', 'roleReview', 'timeLimitMinutes', 'idleLimitMinutes', 'verdictOptional', 'session', 'extraInputs']),
   script: new Set(['params', 'ports', 'timeoutMs', 'awaitAll', 'mock', 'paramsPort']),
+  'computer-use': new Set(['goal', 'mode', 'provider', 'model', 'judgeModel', 'app', 'maxActions', 'maxMinutes', 'budgetUsd', 'awaitAll']),
   task: new Set(['planStoreSeed']),
   and: new Set(['arity']),
   or: new Set(['arity']),
@@ -806,6 +809,34 @@ export const RULES = [
       if (n.kind !== 'agent' || !isObject(n.config) || n.config.engine === undefined) continue;
       if (!MODEL_ENGINE_NAMES.includes(n.config.engine)) add(`node '${n.id}' config.engine must be one of ${MODEL_ENGINE_NAMES.join(', ')}`, { nodeId: n.id });
       else if (!(typeof n.config.model === 'string' && n.config.model.trim())) add(`node '${n.id}' config.engine needs config.model beside it`, { nodeId: n.id });
+    }
+  } },
+
+  // A Computer use card: it needs a goal (typed, or wired into `goal`), a known mode and provider. An unlisted model is
+  // only a warning (V36): a newer model may be priced before the catalog lists it.
+  { code: 'V35', level: 'E', check({ nodes, isWired }, add) {
+    for (const n of nodes) {
+      if (n.kind !== 'computer-use') continue;
+      const cfg = isObject(n.config) ? n.config : {};
+      if (!(typeof cfg.goal === 'string' && cfg.goal.trim()) && !isWired(n.id, 'goal')) {
+        add(`Computer use card "${n.id}" needs a goal: write one or wire the goal input.`, { nodeId: n.id, incomplete: true });
+      }
+      if (cfg.mode !== undefined && !CU_SESSION_MODES.includes(cfg.mode)) {
+        add(`Computer use card "${n.id}" config.mode must be one of ${CU_SESSION_MODES.join(', ')}`, { nodeId: n.id });
+      }
+      if (cfg.provider !== undefined && !REALTIME_PROVIDERS.includes(cfg.provider)) {
+        add(`Computer use card "${n.id}" config.provider must be one of ${REALTIME_PROVIDERS.join(', ')}`, { nodeId: n.id });
+      }
+    }
+  } },
+
+  { code: 'V36', level: 'W', check({ nodes }, add) {
+    for (const n of nodes) {
+      const cfg = isObject(n.config) ? n.config : {};
+      if (n.kind !== 'computer-use' || typeof cfg.model !== 'string' || !REALTIME_PROVIDERS.includes(cfg.provider)) continue;
+      if (!cuModelsFor(cfg.provider, 'realtime').some((m) => m.id === cfg.model)) {
+        add(`Computer use card "${n.id}" model "${cfg.model}" is not in the ${cfg.provider} catalog`, { nodeId: n.id });
+      }
     }
   } },
 ];

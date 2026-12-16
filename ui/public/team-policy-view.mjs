@@ -241,7 +241,7 @@ export function renderPolicyEnableDialogBody({ project, origin, candidates = [],
 }
 
 // ---- Team policy page: read mode (board 4) ----------------------------------------------
-const GROUP_LABELS = { cost: 'Cost', ask: 'Chat', guardrails: 'Guardrails', models: 'Models', setup: 'Setup', plugins: 'Plugins', runs: 'Runs', night: 'Away mode' };
+const GROUP_LABELS = { cost: 'Cost', ask: 'Chat', guardrails: 'Guardrails', models: 'Models', setup: 'Setup', plugins: 'Plugins', runs: 'Runs', night: 'Away mode', computerUse: 'Computer use' };
 const kindChip = (doc, kind, declaredKind) => {
   const c = h(doc, 'span', `tp-kind ${declaredKind === 'hard' ? 'hard' : kind}`, declaredKind === 'hard' ? 'hard' : kind);
   if (declaredKind === 'hard') c.title = 'Hard constraints are not enforced by this version, so they are treated as soft';

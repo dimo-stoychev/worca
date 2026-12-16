@@ -78,3 +78,10 @@ test('design is a beta flag, on by default, documented, with its window restarte
   assert.ok(f.extendedOn > f.added, 'the move to beta restarts the review window');
   assert.ok(typeof f.extendReason === 'string' && f.extendReason.trim(), 'the restart says why');
 });
+
+test('computerUse is an experimental flag, off by default, with its docs page', () => {
+  const f = flagByKey('computerUse');
+  assert.ok(f, 'computerUse is registered');
+  assert.deepEqual([f.stage, f.default, f.docs], ['experimental', false, 'docs/computer-use.md']);
+  assert.ok(existsSync(fileURLToPath(new URL(`../${f.docs}`, import.meta.url))), 'the docs page exists');
+});

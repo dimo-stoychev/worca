@@ -16,10 +16,13 @@ import { subagentAliasLabel, subagentAliasTitle } from '../../../src/shared/mode
 import { DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, wirableParams, hasParamsPort } from '../../../src/shared/graph/script-meta.mjs';
 import { nodeLimitError } from '../../../src/shared/graph/validate.mjs';
 import { fieldError } from '../feedback.mjs';
+import { flagOn } from '../flags.mjs';
+import { cuModelsFor, DEFAULT_CU_MODEL, DEFAULT_CU_JUDGE } from '../../../src/shared/computer-use/catalog.mjs';
+import { REALTIME_PROVIDERS } from '../../../src/shared/computer-use/protocol.mjs';
 // The DOM primitives and the two script forms live in ../script-forms.mjs so the
 // composer, the Scripts page's Overview tab and the Test tab share ONE copy (C3).
 import {
-  h, field, select, toggle, number, text, renderParamsForm, renderPortEditor,
+  h, field, select, toggle, number, text, textarea, renderParamsForm, renderPortEditor,
 } from '../script-forms.mjs';
 
 const ARITY_KINDS = new Set(['and', 'or', 'combine']);
@@ -63,7 +66,45 @@ function portList(doc, ports) {
   zone('Outputs', ports.outputs, 'out');
   return wrap;
 }
-export function renderNodeInspector(node, { template, portsFn, meta = null, models = [], efforts = [], subagentModels = [], editorFor = null, session = null, defaultEngine = 'claude', doc = globalThis.document } = {}) {
+const CU_PROVIDER_LABELS = { 'gemini-live': 'Gemini Live', 'openai-realtime': 'OpenAI Realtime' };
+const CU_MODE_ITEMS = [{ value: 'attended', text: 'Attended on this computer' }, { value: 'unattended', text: 'Unattended in a sandbox' }];
+const CU_ATTENDED_NOTE = "Attended controls this computer's real desktop. Move the mouse or press Esc twice to take control.";
+
+/** The text rates of a realtime model's price row (REALTIME_PRICES, handed in by /api/config), as a label suffix. */
+function cuPriceText(p) {
+  return p ? `$${p.textIn} in / $${p.textOut} out per 1M tokens` : '';
+}
+/** Realtime models are not agent models: only this catalog lists them, and only those with a price. */
+function cuModelItems(provider, role, stored, prices) {
+  const priced = (id) => (prices && Object.hasOwn(prices, id) ? prices[id] : null);
+  const items = cuModelsFor(provider, role).filter((m) => priced(m.id))
+    .map((m) => ({ value: m.id, text: `${m.label} · ${cuPriceText(priced(m.id))}` }));
+  if (stored && !items.some((i) => i.value === stored)) items.push({ value: stored, text: `${stored} (not in the catalog)` });
+  return items;
+}
+/** The Computer use card's fields; empty while the flag is off (an existing card still renders its head). */
+function computerUseSection(doc, node, prices) {
+  const c = node.config;
+  const frag = h(doc, 'div', 'ins-cu');
+  if (!flagOn('computerUse', doc)) return frag;
+  const provider = REALTIME_PROVIDERS.includes(c.provider) ? c.provider : REALTIME_PROVIDERS[0];
+  frag.appendChild(textarea(doc, 'ins-cu-goal', 'goal', 'Goal', c.goal, 4));
+  frag.appendChild(select(doc, 'ins-cu-mode', 'mode', 'Mode', CU_MODE_ITEMS, c.mode || 'attended'));
+  frag.appendChild(h(doc, 'p', 'ins-blurb ins-cu-note', CU_ATTENDED_NOTE));
+  frag.appendChild(select(doc, 'ins-cu-provider', 'provider', 'Provider',
+    REALTIME_PROVIDERS.map((p) => ({ value: p, text: CU_PROVIDER_LABELS[p] || p })), provider));
+  frag.appendChild(select(doc, 'ins-cu-model', 'model', 'Model',
+    cuModelItems(provider, 'realtime', c.model, prices), c.model || DEFAULT_CU_MODEL[provider]));
+  frag.appendChild(select(doc, 'ins-cu-judge', 'judgeModel', 'Judge model',
+    cuModelItems(provider, 'judge', c.judgeModel, prices), c.judgeModel || DEFAULT_CU_JUDGE[provider]));
+  frag.appendChild(text(doc, 'ins-cu-app', 'app', 'Private app', c.app));
+  frag.appendChild(text(doc, 'ins-cu-actions', 'maxActions', 'Max actions', c.maxActions, { type: 'number' }));
+  frag.appendChild(text(doc, 'ins-cu-minutes', 'maxMinutes', 'Max minutes', c.maxMinutes, { type: 'number' }));
+  frag.appendChild(text(doc, 'ins-cu-budget', 'budgetUsd', 'Budget (USD)', c.budgetUsd, { type: 'number', step: '0.01' }));
+  return frag;
+}
+
+export function renderNodeInspector(node, { template, portsFn, meta = null, models = [], efforts = [], subagentModels = [], realtimePrices = null, editorFor = null, session = null, defaultEngine = 'claude', doc = globalThis.document } = {}) {
   const ports = portsFn(node) || { inputs: [], outputs: [] };
   const root = h(doc, 'div', `ins-panel ins-${node.kind === 'agent' ? 'agent' : node.kind === 'script' ? 'script' : `flow ins-${node.kind}`}`);
   root.dataset.nodeId = node.id;
@@ -144,6 +185,9 @@ export function renderNodeInspector(node, { template, portsFn, meta = null, mode
       : portList(doc, ports), 'expert'));
     root.appendChild(body);
     return root;
+  } else if (node.kind === 'computer-use') {
+    root.appendChild(head(doc, 'Computer use', node.id));
+    body.appendChild(computerUseSection(doc, node, realtimePrices));
   } else {
     root.appendChild(head(doc, FLOW_TITLES[node.kind] || node.kind, node.id));
     body.appendChild(h(doc, 'p', 'ins-blurb', FLOW_BLURB[node.kind] || ''));

@@ -9,6 +9,7 @@ import {
   effectiveKind, tierRank, semverAtLeast, looksLikeSecret, POLICY_SCHEMA, GROUP_ORDER,
 } from '../src/core/policy/registry.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { effectiveComputerUseEnabled } from '../src/core/policy/effective.mjs';
 
 const SAMPLE = {
   schema: 1, updatedAt: '2026-09-17T09:12:00Z', updatedBy: 'Mara Lindqvist', title: 'Gateway team policy', notes: 'Q4 budget.',
@@ -371,4 +372,17 @@ test('plan 08 (review focus 5): a file with pr.slices and one known field gives 
   } });
   assert.deepEqual(warnings, ['unknown field pr.slices']);
   assert.deepEqual(doc.fields, { 'pr.open': { kind: 'default', value: 'draft' } });
+});
+
+test('computerUse.enabled: a policy can switch it off, never on; the effective value stays off', () => {
+  const meta = fieldMeta('computerUse.enabled');
+  assert.deepEqual([meta.type, meta.offOnly, meta.local], ['bool', true, 'computerUse.enabled']);
+  const on = normalizePolicyDoc({ schema: 1, fields: { 'computerUse.enabled': { kind: 'soft', value: true } } });
+  assert.equal(on.doc.fields['computerUse.enabled'], undefined);
+  assert.ok(on.warnings.some((w) => w.includes('computerUse.enabled')), on.warnings.join(' | '));
+  const off = normalizePolicyDoc({ schema: 1, fields: { 'computerUse.enabled': { kind: 'soft', value: false } } });
+  assert.deepEqual(off.doc.fields['computerUse.enabled'], { kind: 'soft', value: false });
+  assert.equal(effectiveComputerUseEnabled({ local: { value: false }, team: null }), false);
+  assert.equal(effectiveComputerUseEnabled({ local: { value: true }, team: { value: false } }), false);
+  assert.equal(effectiveComputerUseEnabled({ local: { value: true }, team: null }), true);
 });

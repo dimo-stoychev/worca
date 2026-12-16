@@ -104,6 +104,9 @@ import { writeReadinessSnapshot } from './repo-readiness/snapshot.mjs';
 import { serialQueue } from './graph/human-evidence.mjs';
 import { deriveBranchName, uniqueBranch } from './naming.mjs';
 import { flagEnabled } from './flags.mjs';
+import { isValidActionRecord } from '../shared/computer-use/control.mjs';
+import { cuLine } from './graph/computer-use-runner.mjs';
+import { liveSessions as cuLiveSessions } from './computer-use/registry.mjs';
 import { syncBaseForRun, ensureLocalBranch, fetchRemote, isSafeBranchName, runSyncOptions, INTERACTIVE_TIMEOUT_MS } from './git-sync.mjs';
 import { cleanOutcome } from './run-rounds.mjs';
 import { SYNC_EXECUTION_ID } from '../shared/graph/constants.mjs';
@@ -2219,6 +2222,13 @@ export class RunHarness extends EventEmitter {
       // Session groups (Task 47): the session summaries the row holds (outcome.sessionHosts) stay the run's; a resumed
       // SessionHost then folds its trace on top, and a kill-switch resume keeps the history it does not extend.
       if (saved.state?.sessionHosts && typeof saved.state.sessionHosts === 'object') this.state.sessionHosts = saved.state.sessionHosts;
+      // Computer use: a session the old process left open is gone with it (its runtime died or is orphaned); the card's
+      // execution re-runs on resume and starts a NEW session. Never keep a live-looking review or takeover.
+      const savedCu = saved.state?.computerUse;
+      if (savedCu && typeof savedCu === 'object') {
+        this.state.computerUse = savedCu.state === 'ended' ? savedCu
+          : { ...savedCu, state: 'ended', endStatus: 'lost-control-plane', review: null, takenOver: null };
+      }
       // Run progress (D7): the facts the row holds (outcome.progressFacts) stay the run's: the fan-outs and review passes
       // done before the pause. Restored before the first persist below, which replaces the outcome whole. A copy, with
       // the objects the writers index into, so the run never writes into saved.state.
@@ -4541,6 +4551,7 @@ export class RunHarness extends EventEmitter {
     // the whole union. Its envAllowlist is NOT stripped — it IS the policy;
     // there is no member policy to relax against.
     this.guardrails = unionGuardrails([set.settings]);
+    this.guardrailSetName = set.name || this.guardrailsId || 'permissive';
     this.guardrailPermissionRules = guardrailsToPermissionRules(this.guardrails);
   }
 
@@ -8970,9 +8981,28 @@ export class RunHarness extends EventEmitter {
       if (typeof attr.desc === 'string' && attr.desc) evt.desc = attr.desc;
       // The row's kind ('thinking': the model's reasoning); the web log renders it collapsed.
       if (typeof attr.kind === 'string' && attr.kind) evt.kind = attr.kind;
+      // A computer-use ActionRecord (shared/computer-use/control.mjs): kept only when it is valid, so a malformed or
+      // media-carrying object never reaches the run log; the line then stands as a plain warning.
+      if (attr.cu !== undefined) {
+        if (isValidActionRecord(attr.cu)) evt.cu = attr.cu;
+        else if (evt.level === 'info') evt.level = 'warn';
+      }
     }
     this._emit('log', evt);
     this.logWriter.push(evt); // persist the full stream (buffered; flushed on a timer)
+  }
+
+  /** One computer-use log record from the controller: an ActionRecord becomes one readable line carrying `cu`; any
+   *  other record (the runtime's own log lines, the model's speech) is a plain line at its level. */
+  _cuLog(rec, attr) {
+    if (!rec || typeof rec !== 'object') return;
+    const source = attr?.nodeId ?? 'computer-use';
+    const meta = { nodeId: attr?.nodeId, executionId: attr?.executionId, cycle: attr?.cycle };
+    // `kind:'computer-use'` marks an action line only; the model's speech and the runtime's own lines keep their kind.
+    if (rec.v === 1 && rec.actionId) { this._log(source, 'info', cuLine(rec), { ...meta, kind: 'computer-use', cu: rec }); return; }
+    const kind = rec.kind === 'computer-use-say' ? 'computer-use-say' : 'computer-use-log';
+    const level = ['error', 'warn', 'debug'].includes(rec.level) ? rec.level : 'info';
+    this._log(source, level, String(rec.text ?? ''), { ...meta, kind });
   }
 
   /**
@@ -9055,6 +9085,34 @@ export class RunHarness extends EventEmitter {
     }
   }
 
+  /** The live computer-use controller of THIS run (the registry is process-wide, so the run's own sid decides), or
+   *  null. `executionId` narrows it to one card's session. */
+  cuController(executionId = null) {
+    const sid = this.state?.computerUse?.sid;
+    const ctrl = sid ? cuLiveSessions().get(sid) : null;
+    if (!ctrl) return null;
+    return executionId && ctrl.snapshot().executionId !== executionId ? null : ctrl;
+  }
+
+  /** A computer-use session event (graph/computer-use-runner.mjs): `state` snapshots land in `state.computerUse`
+   *  and are persisted when the state or the review changes; usage ticks and the rest are only broadcast. */
+  _onCuEvent(e) {
+    const { type: _t, ...payload } = e;
+    const snap = payload.snapshot;
+    let persist = false;
+    if (payload.ev === 'state' && snap && typeof snap === 'object') {
+      const prev = this.state.computerUse;
+      persist = !prev || prev.sid !== snap.sid || prev.state !== snap.state || prev.review?.reviewId !== snap.review?.reviewId;
+      this.state.computerUse = snap;
+    } else if (payload.ev === 'usage' && this.state.computerUse) {
+      this.state.computerUse = { ...this.state.computerUse, usd: payload.usd, usage: { ...this.state.computerUse.usage, ...payload.usage } };
+    } else if (payload.ev === 'review' || payload.ev === 'review-resolved' || payload.ev === 'takeover' || payload.ev === 'handback') {
+      persist = true;
+    }
+    this._emit('cu', payload);
+    if (persist) this._persist();
+  }
+
   /**
    * Translate one agent event into pipeline state and 'log' events. Real spawns
    * deliver the normalized vocabulary (src/core/engines/events.mjs); a legacy
@@ -9062,6 +9120,7 @@ export class RunHarness extends EventEmitter {
    */
   _onAgentEvent(role, e, attr = null) {
     if (!e) return;
+    if (e.type === 'cu') { this._onCuEvent(e); return; }
     if (!isNormalized(e)) {
       const key = attr?.executionId ?? '(no execution)';
       let normalize = this._legacyNormalizers.get(key);

@@ -149,6 +149,18 @@ export const FLAGS = Object.freeze([
     reviewBy: '2027-02-16',
     docs: 'docs/terminal.md',
   }),
+  entry({
+    key: 'computerUse',
+    title: 'Computer use',
+    description: 'Workflows can add a Computer use card: an agent sees the screen and drives the mouse and keyboard through the native runtime. Control of the real desktop needs a second opt-in in Settings › Computer use. Off: no card, no routes, no runtime is started.',
+    stage: 'experimental',
+    default: false,
+    owner: 'e-angelov',
+    since: '1.23.0',
+    added: '2026-12-16',
+    reviewBy: '2027-03-16',
+    docs: 'docs/computer-use.md',
+  }),
 ]);
 
 const BY_KEY = new Map(FLAGS.map((f) => [f.key, f]));

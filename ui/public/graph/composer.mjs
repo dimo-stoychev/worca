@@ -817,6 +817,7 @@ export function createComposer(hostEls, { doc = globalThis.document, api, raf = 
           ? newNode(entry.kind, null, snap(p.x), snap(p.y))
           : newNode('agent', entry.key, snap(p.x), snap(p.y));
       if (entry.kind === 'and' || entry.kind === 'or' || entry.kind === 'combine') node.config.arity = 2;
+      if (entry.kind === 'computer-use') node.config = { mode: 'attended', provider: cuDefaultProvider };
       // D14: a config-ported script starts from the sidecar's defaultPorts, deep-copied — the card owns its ports from here.
       const meta = entry.kind === 'script' ? scripts[entry.key] : null;
       if (meta && meta.ports === 'config' && meta.defaultPorts) node.config.ports = JSON.parse(JSON.stringify(meta.defaultPorts));
@@ -831,9 +832,13 @@ export function createComposer(hostEls, { doc = globalThis.document, api, raf = 
   let efforts = [];
   let subagentModels = [];
   let defaultEngine = 'claude';   // the harness a step set to inherit (or a soft pick) runs on: the run's default
+  let cuPrices = null;                     // settings-side REALTIME_PRICES by model id, from /api/config
+  let cuDefaultProvider = 'gemini-live';   // settings.computerUse.defaultProvider, from /api/config
   let modelsSet = false;          // an explicit setModels() wins over the mount fetch
 
-  function applyModels({ models: m = [], efforts: e = [], subagentModels: sm = [], defaultEngine: de = 'claude' } = {}) {
+  function applyModels({ models: m = [], efforts: e = [], subagentModels: sm = [], defaultEngine: de = 'claude', computerUse: cu = null } = {}) {
+    if (cu && cu.prices && typeof cu.prices === 'object') cuPrices = cu.prices;
+    if (cu && typeof cu.defaultProvider === 'string' && cu.defaultProvider) cuDefaultProvider = cu.defaultProvider;
     models = Array.isArray(m) ? m : [];
     efforts = Array.isArray(e) ? e : [];
     subagentModels = Array.isArray(sm) ? sm : [];
@@ -928,7 +933,7 @@ export function createComposer(hostEls, { doc = globalThis.document, api, raf = 
       const sid = memberSid(node.id);
       const spec = sid ? sessionById(sid) : null;
       const session = spec ? { sid, label: spec.settings.label, index: spec.members.indexOf(node.id) + 1, count: spec.members.length } : null;
-      return renderNodeInspector(node, { template: tpl, portsFn, meta, models, efforts, subagentModels, editorFor: insEditorFor, session, defaultEngine, doc });
+      return renderNodeInspector(node, { template: tpl, portsFn, meta, models, efforts, subagentModels, realtimePrices: cuPrices, editorFor: insEditorFor, session, defaultEngine, doc });
     }
     const wire = wireById(s.id);
     return wire ? renderWireInspector(wire, { loop: view.isLoopWire(wire.id), doc }) : renderEmptyInspector({ doc });
@@ -950,6 +955,7 @@ export function createComposer(hostEls, { doc = globalThis.document, api, raf = 
     return target.value === '' ? undefined : target.value;
   }
 
+  const CU_NUMBER_FIELDS = new Set(['maxActions', 'maxMinutes', 'budgetUsd']);
   function onInspectorChange(ev) {
     insFrom = ev.target;             // paintInspector keeps the focus on it across the repaints below
     try { inspectorChange(ev); } finally { insFrom = null; }
@@ -1007,6 +1013,23 @@ export function createComposer(hostEls, { doc = globalThis.document, api, raf = 
       commit(name, () => {
         if (ev.target.value !== '' && Number.isFinite(secs) && secs >= 1) node.config.timeoutMs = Math.round(secs * 1000);
         else delete node.config.timeoutMs;
+      });
+      paintInspector();
+      return;
+    }
+    if (node.kind === 'computer-use' && CU_NUMBER_FIELDS.has(name)) {
+      // Empty clears the cap (the runtime applies its default); anything else is kept as a number for validate to judge.
+      const raw = ev.target.value.trim();
+      const n = Number(raw);
+      commit(name, () => { if (raw === '' || !Number.isFinite(n)) delete node.config[name]; else node.config[name] = n; });
+      paintInspector();
+      return;
+    }
+    if (node.kind === 'computer-use' && name === 'provider') {
+      // Models belong to one provider: a provider switch drops the stored model picks.
+      commit(name, () => {
+        node.config = { ...node.config, provider: ev.target.value };
+        delete node.config.model; delete node.config.judgeModel;
       });
       paintInspector();
       return;

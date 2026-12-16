@@ -8,7 +8,7 @@ import { buildMembersOf, isGrowStop, memberRunNumber, sequenceStopHead } from '.
 const SETTLED = new Set(['ready', 'in-review', 'merged']);
 // The pause reasons runs-list.mjs PAUSE_WORDS names.
 const PAUSE_WORDS = Object.freeze({ cost_pipeline: 'Cost limit', cost_total: 'Total budget', cost_pipeline_policy: 'Team cap',
-  cost_total_policy: 'Team total', usage_limit: 'Usage limit', drain: 'Restart', model_confirm: 'Confirm model' });
+  cost_total_policy: 'Team total', usage_limit: 'Usage limit', drain: 'Restart', model_confirm: 'Confirm model', cu_budget: 'Computer use budget' });
 const pauseRest = (reason) => (PAUSE_WORDS[reason] || '').toLowerCase();
 
 const compact = (xs) => xs.filter((x) => typeof x === 'string' && x !== '');

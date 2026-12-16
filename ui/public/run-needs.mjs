@@ -5,12 +5,13 @@
 import { canResolvePr } from './run-head.mjs';
 import { scopeSummaryText } from './graph/run-decor.mjs';
 import { normalizeLevel } from './ui-level.mjs';
+import { cuNeedsPerson } from '../../src/shared/computer-use/control.mjs';
 import { watchWhy } from '../../src/shared/run-model.mjs';
 import { awayAnswersSummary } from '../../src/shared/away-mode/labels.mjs';
 import { prWatchWaiting, prWatchReasonText } from './chat/pr-watch-words.mjs';
 
 /** The case ids, most urgent first. */
-export const NEED_ORDER = Object.freeze(['question', 'kept', 'cost', 'usage-limit', 'error-pause', 'paused', 'failed', 'stopped',
+export const NEED_ORDER = Object.freeze(['question', 'cu-review', 'cu-takeover', 'kept', 'cost', 'usage-limit', 'error-pause', 'paused', 'failed', 'stopped',
   'watch-stopped', 'fixing', 'conflicts', 'checks-failing', 'sandbox-review', 'network', 'away', 'warnings', 'scope']);
 
 const PARKED = new Set(['paused', 'pausing', 'interrupted']);
@@ -176,6 +177,9 @@ export function runNeeds(input) {
   const base = obj(x.base);
   const out = [];
   if (obj(x.ask) && !ended) out.push(question(x));
+  const cuWait = ended ? null : cuNeedsPerson(x.computerUse);
+  if (cuWait === 'review') out.push(need('cu-review', 'ask', 'Approve or cancel a computer-use action'));
+  if (cuWait === 'taken-over') out.push(need('cu-takeover', 'warn', 'You have control of the computer: hand it back when done'));
   if (obj(x.kept)) out.push(kept(x));
   if (parked && reason.startsWith('cost_')) out.push(cost(x, pause));
   if (parked && reason === 'usage_limit') out.push(need('usage-limit', 'warn', str(pause.line), { custom: 'limit' }));

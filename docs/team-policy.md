@@ -34,6 +34,7 @@ No run is ever blocked by a policy. The two Chat web fields are the exception to
 | Pooled budget (USD) | the whole team's figure, read from team metrics; advisory only | soft |
 | Chat turn limit, per-turn cap | Settings › Chat, when you have not stored them | default |
 | Chat web access | off switches web access off for chats pinned to the project; a policy can never switch it on | soft (off only) |
+| Computer use (`computerUse.enabled`) | off switches [Computer use](computer-use.md) off for runs of this project; a policy can never switch it on | soft (off only) |
 | Chat web allowlist | the most a developer may allow: hosts outside it are dropped from their own list for chats pinned to the project; it never adds a host | soft |
 | Guardrails default set / minimum tier | what the New run picker starts on; a run below the tier warns | default / soft |
 | Model roles (`models.roles`) | Deep thinking, Everyday tasks, Quick jobs per harness, by upstream model; each machine maps it to its own source | default / soft |

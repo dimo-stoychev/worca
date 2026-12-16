@@ -242,6 +242,9 @@ const startSpecShape = exactObj({
     allowApps: arr(str(256)), denyApps: arr(str(256)), reviewActions: arr(oneOf(ACTION_KINDS)), denyActions: arr(oneOf(ACTION_KINDS)),
     reviewWords: arr(str(200)), pauseBeforeMs: int(0, 30000), privateApp: nullable(exactObj({ id: str(256) })),
     maxActions: int(0), maxDurationMs: int(0), budgetUsd: nullable(nonNeg),
+  }, {
+    reviewApps: arr(str(256)), reviewTimeoutMs: int(0), reviewOnTimeout: oneOf(['cancel', 'proceed']),
+    pauseOnTimeout: oneOf(['cancel', 'proceed']), redactSecureFields: bool,
   }),
 }, { judge: exactObj({ provider: oneOf(REALTIME_PROVIDERS), model: str(200), auth }), locale: str(35) });
 

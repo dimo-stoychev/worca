@@ -71,3 +71,37 @@ export function listPriceFor(modelId) {
   const base = id.replace(/\[1m\]$/, '').replace(/-\d{8}$/, '');
   return PREDEFINED_LIST_PRICES[base] ?? null;
 }
+
+// Realtime and judge models for Computer use (docs/computer-use.md), USD per MILLION tokens. These are NOT agent models
+// and are kept out of PREDEFINED_MODELS. Rows follow the vendors' published pricing pages (ai.google.dev/gemini-api/docs/pricing,
+// openai.com/api/pricing) as best known at `snapshot`; those pages are JS-rendered and gave no text to the build, so
+// EVERY figure must be re-verified against `source` and refreshed by hand when a vendor moves a price. A judge row prices
+// audio and image input at its text rate (the judge takes text only). `cachedIn` is the cached text-input rate.
+export const REALTIME_PRICES = Object.freeze({
+  'gemini-live-2.5-flash-native-audio': Object.freeze({
+    provider: 'gemini-live', textIn: 0.5, audioIn: 3, imageIn: 3, textOut: 2, audioOut: 12,
+    snapshot: '2026-12-16', source: 'https://ai.google.dev/gemini-api/docs/pricing',
+  }),
+  'gemini-2.5-flash-lite': Object.freeze({
+    provider: 'gemini-live', textIn: 0.1, audioIn: 0.1, imageIn: 0.1, textOut: 0.4, audioOut: 0.4,
+    snapshot: '2026-12-16', source: 'https://ai.google.dev/gemini-api/docs/pricing',
+  }),
+  'gpt-realtime': Object.freeze({
+    provider: 'openai-realtime', textIn: 4, audioIn: 32, imageIn: 5, textOut: 16, audioOut: 64, cachedIn: 0.4,
+    snapshot: '2026-12-16', source: 'https://openai.com/api/pricing/',
+  }),
+  'gpt-realtime-mini': Object.freeze({
+    provider: 'openai-realtime', textIn: 0.6, audioIn: 10, imageIn: 0.8, textOut: 2.4, audioOut: 20, cachedIn: 0.06,
+    snapshot: '2026-12-16', source: 'https://openai.com/api/pricing/',
+  }),
+  'gpt-4.1-mini': Object.freeze({
+    provider: 'openai-realtime', textIn: 0.4, audioIn: 0.4, imageIn: 0.4, textOut: 1.6, audioOut: 1.6, cachedIn: 0.1,
+    snapshot: '2026-12-16', source: 'https://openai.com/api/pricing/',
+  }),
+});
+
+/** The REALTIME_PRICES row for a model id, or null. */
+export function realtimePriceFor(modelId) {
+  const id = typeof modelId === 'string' ? modelId.trim().toLowerCase() : '';
+  return Object.hasOwn(REALTIME_PRICES, id) ? REALTIME_PRICES[id] : null;
+}

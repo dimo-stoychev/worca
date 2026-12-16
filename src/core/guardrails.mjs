@@ -19,6 +19,8 @@
 
 import { DEFAULT_SECRET_PATHS } from './secret-paths.mjs';
 import { SECRET_FILE_RULE_PATHS } from './secrets/files.mjs';
+import { ACTION_KINDS } from '../shared/computer-use/protocol.mjs';
+import { CU_GUARDRAIL_DEFAULTS } from '../shared/computer-use/control.mjs';
 
 export const DEFAULT_GUARDRAILS = Object.freeze({
   honorProjectSettings: true,
@@ -125,6 +127,7 @@ export const GUARDRAIL_PRESETS = deepFreeze({
     deny: [...NORMAL_DENY, ...WORCA_STATE_DENY],
   },
   secure: {
+    computerUse: { allowed: false },
     honorProjectSettings: true,
     envScrub: true,
     envAllowlist: [],
@@ -179,10 +182,80 @@ export function isPermissionRule(s) {
 const cleanStrings = (v) =>
   Array.isArray(v) ? v.map((s) => (typeof s === 'string' ? s.trim() : '')).filter(Boolean) : [];
 
+// ---- computer use: the optional nested `computerUse` block of a set's settings ----
+
+const CU_BOOLS = ['allowed', 'realDesktop', 'privateAppRequired'];
+const CU_APP_LISTS = ['allowApps', 'denyApps', 'reviewApps', 'pauseWords'];
+const CU_ACTION_LISTS = ['denyActions', 'reviewActions'];
+const CU_NUMBERS = { pauseBeforeMs: [0, 30000], reviewTimeoutMs: [5000, 30000], maxActions: [1, 2000], maxMinutes: [1, 120], budgetUsd: [0.1, 100] };
+const CU_MAX_ENTRIES = 100;
+const CU_MAX_LEN = 200;
+const CU_KEYS = new Set([...CU_BOOLS, ...CU_APP_LISTS, ...CU_ACTION_LISTS, ...Object.keys(CU_NUMBERS)]);
+
+const cuList = (v) => [...new Set(cleanStrings(v).filter((s) => s.length <= CU_MAX_LEN))].slice(0, CU_MAX_ENTRIES);
+
+/** Sanitize a `computerUse` block: only the fields present are kept, clamped and cleaned. Non-objects → undefined. */
+function sanitizeComputerUse(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out = {};
+  for (const k of CU_BOOLS) if (typeof raw[k] === 'boolean') out[k] = raw[k];
+  for (const k of CU_APP_LISTS) if (k in raw) out[k] = cuList(raw[k]);
+  for (const k of CU_ACTION_LISTS) if (k in raw) out[k] = cuList(raw[k]).filter((a) => ACTION_KINDS.includes(a));
+  for (const [k, [lo, hi]] of Object.entries(CU_NUMBERS)) {
+    if (typeof raw[k] === 'number' && Number.isFinite(raw[k])) {
+      const n = Math.min(hi, Math.max(lo, raw[k]));
+      out[k] = k === 'budgetUsd' ? n : Math.round(n);
+    }
+  }
+  return out;
+}
+
+function validateComputerUse(raw, errors) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { errors.push('computerUse must be an object'); return; }
+  for (const k of CU_BOOLS) if (k in raw && typeof raw[k] !== 'boolean') errors.push(`computerUse.${k} must be a boolean`);
+  for (const k of [...CU_APP_LISTS, ...CU_ACTION_LISTS]) {
+    if (!(k in raw)) continue;
+    if (!Array.isArray(raw[k])) { errors.push(`computerUse.${k} must be an array of strings`); continue; }
+    for (const s of raw[k]) if (typeof s !== 'string' || !s.trim()) errors.push(`computerUse.${k} entries must be non-empty strings`);
+  }
+  for (const k of CU_ACTION_LISTS) {
+    if (!Array.isArray(raw[k])) continue;
+    for (const a of raw[k]) if (typeof a === 'string' && a.trim() && !ACTION_KINDS.includes(a.trim())) errors.push(`computerUse.${k} has unknown action "${a}"`);
+  }
+  for (const k of Object.keys(CU_NUMBERS)) {
+    if (k in raw && !(typeof raw[k] === 'number' && Number.isFinite(raw[k]))) errors.push(`computerUse.${k} must be a number`);
+  }
+  for (const k of Object.keys(raw)) if (!CU_KEYS.has(k)) errors.push(`unknown key "computerUse.${k}"`);
+}
+
+// Order- and duplicate-insensitive form of a block, for preset comparison.
+const cuKey = (c) => Object.fromEntries(Object.keys(c).sort().map((k) => [k, Array.isArray(c[k]) ? [...new Set(c[k])].sort() : c[k]]));
+
+function unionComputerUse(blocks) {
+  const full = blocks.map((b) => ({ ...CU_GUARDRAIL_DEFAULTS, ...b }));
+  const uniq = (key) => [...new Set(full.flatMap((b) => b[key]))];
+  const nonEmpty = full.map((b) => b.allowApps).filter((l) => l.length);
+  let allowApps = [];
+  if (nonEmpty.length) allowApps = nonEmpty.reduce((a, l) => a.filter((x) => l.includes(x)));
+  return {
+    allowed: full.every((b) => b.allowed),
+    realDesktop: full.every((b) => b.realDesktop),
+    allowApps,
+    denyApps: uniq('denyApps'), reviewApps: uniq('reviewApps'), denyActions: uniq('denyActions'),
+    reviewActions: uniq('reviewActions'), pauseWords: uniq('pauseWords'),
+    privateAppRequired: full.some((b) => b.privateAppRequired),
+    pauseBeforeMs: Math.max(...full.map((b) => b.pauseBeforeMs)),
+    reviewTimeoutMs: Math.min(...full.map((b) => b.reviewTimeoutMs)),
+    maxActions: Math.min(...full.map((b) => b.maxActions)),
+    maxMinutes: Math.min(...full.map((b) => b.maxMinutes)),
+    budgetUsd: Math.min(...full.map((b) => b.budgetUsd)),
+  };
+}
+
 /** Read-path sanitizer for the 5-key settings shape. Malformed → defaults; invalid deny rules drop. */
 export function sanitizeGuardrails(raw) {
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-  return {
+  const out = {
     honorProjectSettings:
       typeof src.honorProjectSettings === 'boolean' ? src.honorProjectSettings : true,
     envScrub: src.envScrub === true,
@@ -190,6 +263,9 @@ export function sanitizeGuardrails(raw) {
     protectedPaths: cleanStrings(src.protectedPaths),
     deny: cleanStrings(src.deny).filter(isPermissionRule),
   };
+  const cu = sanitizeComputerUse(src.computerUse);
+  if (cu) out.computerUse = cu;
+  return out;
 }
 
 /** Write-path validator for the 5-key settings shape: strict, collects errors, never throws. */
@@ -213,7 +289,8 @@ export function validateGuardrails(raw) {
       }
     }
   }
-  const known = new Set(['honorProjectSettings', 'envScrub', 'envAllowlist', 'protectedPaths', 'deny']);
+  if ('computerUse' in raw) validateComputerUse(raw.computerUse, errors);
+  const known = new Set(['honorProjectSettings', 'envScrub', 'envAllowlist', 'protectedPaths', 'deny', 'computerUse']);
   for (const k of Object.keys(raw)) if (!known.has(k)) errors.push(`unknown key "${k}"`);
   return { ok: errors.length === 0, errors };
 }
@@ -274,19 +351,21 @@ export function validateGuardrailsConfig(raw, { hasStoredCustom = false } = {}) 
  */
 export function resolveGuardrails(stored) {
   const cfg = sanitizeGuardrailsConfig(stored);
-  if (cfg.level === 'custom') return cfg.custom ? { ...cfg.custom, envAllowlist: [...cfg.custom.envAllowlist], protectedPaths: [...cfg.custom.protectedPaths], deny: [...cfg.custom.deny] } : sanitizeGuardrails(undefined);
+  if (cfg.level === 'custom') return cfg.custom ? { ...cfg.custom, envAllowlist: [...cfg.custom.envAllowlist], protectedPaths: [...cfg.custom.protectedPaths], deny: [...cfg.custom.deny], ...(cfg.custom.computerUse ? { computerUse: sanitizeComputerUse(cfg.custom.computerUse) } : {}) } : sanitizeGuardrails(undefined);
   return sanitizeGuardrails(GUARDRAIL_PRESETS[cfg.level]);
 }
 
 const presetKey = (g) => {
   const s = sanitizeGuardrails(g);
-  return JSON.stringify({
+  const key = {
     honorProjectSettings: s.honorProjectSettings,
     envScrub: s.envScrub,
     envAllowlist: [...new Set(s.envAllowlist)].sort(),
     protectedPaths: [...new Set(s.protectedPaths)].sort(),
     deny: [...new Set(s.deny)].sort(),
-  });
+  };
+  if (s.computerUse) key.computerUse = cuKey(s.computerUse);
+  return JSON.stringify(key);
 };
 
 /**
@@ -296,8 +375,11 @@ const presetKey = (g) => {
  */
 export function detectPreset(settings) {
   const key = presetKey(settings);
+  // A stored set from before the computerUse block has none: it still reads as the preset it matched then.
+  const holds = !!sanitizeGuardrails(settings).computerUse;
   for (const level of ['permissive', 'normal', 'secure']) {
-    if (presetKey(GUARDRAIL_PRESETS[level]) === key) return level;
+    const { computerUse, ...rest } = GUARDRAIL_PRESETS[level];
+    if (presetKey(holds ? GUARDRAIL_PRESETS[level] : rest) === key) return level;
   }
   return null;
 }
@@ -375,11 +457,13 @@ export function unionGuardrails(list) {
     return arr;
   };
   const scrubbers = gs.filter((g) => g.envScrub);
-  return {
+  const out = {
     honorProjectSettings: gs.some((g) => g.honorProjectSettings),
     envScrub: scrubbers.length > 0,
     envAllowlist: unionList(scrubbers, 'envAllowlist'),
     protectedPaths: unionList(gs, 'protectedPaths'),
     deny: unionList(gs, 'deny'),
   };
+  if (gs.some((g) => g.computerUse)) out.computerUse = unionComputerUse(gs.map((g) => g.computerUse || {}));
+  return out;
 }

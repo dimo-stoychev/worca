@@ -411,6 +411,12 @@ async function buildExportSet({ workflowId, destination, projectDir, slug, inclu
     throw Object.assign(err(`export to Claude Code does not carry script cards yet: ${names.join(', ')}`, 'UNSUPPORTED'),
       { nodes: scriptNodes.map((n) => n.id) });
   }
+  // A Computer use card drives a desktop through worca's own runtime and review pauses: Claude Code cannot run it.
+  const cuNodes = (graph.template.nodes || []).filter((n) => n && n.kind === 'computer-use');
+  if (cuNodes.length) {
+    throw Object.assign(err(`export to Claude Code does not carry Computer use cards: ${cuNodes.map((n) => n.id).join(', ')}`, 'UNSUPPORTED'),
+      { nodes: cuNodes.map((n) => n.id) });
+  }
   const manifest = buildGraphManifest(graph.template, graph.agentsByKey,
     { overlays: { nodes: graph.nodes, wires: graph.wires } });
   const tnodeById = new Map((graph.template.nodes || []).map((n) => [n.id, n]));

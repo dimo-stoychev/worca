@@ -97,6 +97,15 @@ the network. [Choose a setup](choose-a-setup.md) compares the setups that do thi
   `~/.git-credentials`, `~/.claude/.credentials.json`, `~/.gnupg`, ...)
   protected from the Read/Edit tools.
 
+## The `computerUse` block
+
+A set may carry an optional nested `computerUse` block that governs the [Computer use](computer-use.md) card: which
+apps and actions are allowed, denied or held for review, the pause before sends and deletes, and the per-session
+caps. Fields you leave out take the defaults; the full field list, ranges and union rules are in
+[Computer use › Guardrail block reference](computer-use.md#guardrail-block-reference). Strict carries
+`computerUse: { allowed: false }`, so it refuses computer use; Normal and Permissive carry no block. When sets are
+combined, the block is never looser than any one set.
+
 ## Resolution and lifecycle
 
 Built-ins resolve from Worca's code at read time (never snapshotted), so

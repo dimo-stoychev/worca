@@ -8,7 +8,7 @@
 export const TEMPLATE_VERSION = 2;
 
 /** Every node kind a template may carry (palette order). */
-export const KINDS = Object.freeze(['agent', 'script', 'task', 'end', 'and', 'or', 'combine']);
+export const KINDS = Object.freeze(['agent', 'script', 'computer-use', 'task', 'end', 'and', 'or', 'combine']);
 
 /** The flow cards: every kind that is not a spawned card. They are pure engine
  *  executions — instant, $0, no spawn. */
@@ -49,6 +49,16 @@ export const AWAIT_PORT = Object.freeze({ id: 'await', type: 'any', required: fa
  *  `synthetic` — that flag means "the await gate" to geometry, the manifest and the view — so it
  *  draws, wires and schedules as an ordinary input; `engine` only marks it as not the script's own. */
 export const PARAMS_PORT = Object.freeze({ id: 'params', type: 'json', required: false, engine: 'params' });
+
+/** Computer-use card: one optional `goal` input and two always-firing run-store outputs (the result md and the
+ *  action log). Not a flow kind (it spawns a runtime and books cost) and not keyed (no registry sidecar). */
+export const CU_PORTS = Object.freeze({
+  inputs: Object.freeze([Object.freeze({ id: 'goal', type: 'md', required: false })]),
+  outputs: Object.freeze([
+    Object.freeze({ id: 'result', type: 'md', when: 'always', filename: '{base}-cu-result-{executionId}.md', store: 'run' }),
+    Object.freeze({ id: 'actions', type: 'json', when: 'always', filename: '{base}-cu-actions-{executionId}.json', store: 'run' }),
+  ]),
+});
 
 /** Task card — the graph's single source: zero inputs, one always-firing md
  *  output carrying the rendered task md. */

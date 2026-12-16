@@ -5,7 +5,7 @@
 // malformed template — an unknown agent key (V4), a dangling endpoint (V5) or
 // an unknown kind (V3) is an error for the validator to COLLECT, so every
 // lookup guards instead of crashing.
-import { AWAIT_PORT, PARAMS_PORT, FLOW_KINDS, gatePorts, TASK_PORTS, END_PORTS, PORT_ID_RE } from './constants.mjs';
+import { AWAIT_PORT, PARAMS_PORT, CU_PORTS, FLOW_KINDS, gatePorts, TASK_PORTS, END_PORTS, PORT_ID_RE } from './constants.mjs';
 import { hasBlocking } from './verdict.mjs';
 import { readConfigPorts, hasParamsPort } from './script-meta.mjs';
 import { roleReviewOf } from './role-review-step.mjs';
@@ -110,6 +110,7 @@ export function portsFnFor(agentsByKey, scriptsByKey = {}) {
     if (!node || typeof node !== 'object') return undefined;
     if (node.kind === 'agent') return sidecarPorts(agents.get(node.key), node);
     if (node.kind === 'script') return scriptPorts(scripts.get(node.key), node);
+    if (node.kind === 'computer-use') return { known: true, ported: true, inputs: [...CU_PORTS.inputs, AWAIT_PORT], outputs: [...CU_PORTS.outputs] };
     return flowPorts(node);
   };
 }

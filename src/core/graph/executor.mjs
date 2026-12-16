@@ -56,6 +56,7 @@ import { roleChecklistOf, genericRoleBrief, roleTargetOf } from '../../shared/gr
 import { requirementConcernBlock } from '../../shared/review/plan-concern.mjs';
 import { criterionIds } from '../../shared/review/coverage.mjs';
 import { runScriptExecution } from './script-runner.mjs';
+import { runComputerUseExecution } from './computer-use-runner.mjs';
 import { BUSY_PROBE_MS, treeBusy, watchSpawns } from '../agent-tree.mjs';
 // Skills registry §4.1: the CLI's refusal of `--plugin-dir` under managed `disableSideloadFlags` (P3's one regex).
 import { SIDELOAD_REFUSAL_RE as SIDELOAD_REFUSED_RE } from '../skills-registry/host.mjs';
@@ -1279,6 +1280,11 @@ export function runExecution(ctx, opts = {}) {
       // A child process, not a Claude spawn (spec §6.1). `runners.script` is the test seam.
       const injectedScript = (opts.runners || ctx.runners || {}).script;
       return typeof injectedScript === 'function' ? injectedScript(ctx) : runScriptExecution(ctx);
+    }
+    case 'computer-use': {
+      // A runtime session through the controller, never a Claude spawn. `runners['computer-use']` is the test seam.
+      const injectedCu = (opts.runners || ctx.runners || {})['computer-use'];
+      return typeof injectedCu === 'function' ? injectedCu(ctx) : runComputerUseExecution(ctx);
     }
     case 'agent': break;
     default:

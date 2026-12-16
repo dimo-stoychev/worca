@@ -89,7 +89,7 @@ test('settingsSecretSlots yields the field set settingsSecretRefs reads, every s
     assert.equal(resolver.settingsSecretField(kind, ...parts), x.field);
     if (x.path[0] === 'models') assert.equal(x.modelId, settings.models[x.path[1]].id);
   }
-  assert.deepEqual(resolver.settingsSecretSlots({}).map((x) => x.value), Array(8).fill(undefined));
+  assert.deepEqual(resolver.settingsSecretSlots({}).map((x) => x.value), Array(10).fill(undefined));
 });
 
 test('a reference resolved under another field returns \'\'', async () => {

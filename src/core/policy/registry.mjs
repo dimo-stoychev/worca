@@ -36,7 +36,7 @@ const ROLE_CODEX_EFFORTS = Object.freeze(['minimal', 'low', 'medium', 'high', 'x
 
 const GROUPS = Object.freeze({
   cost: 'Cost', ask: 'Chat', guardrails: 'Guardrails', models: 'Models', setup: 'Setup', plugins: 'Plugins', runs: 'Runs',
-  night: 'Away mode',
+  night: 'Away mode', computerUse: 'Computer use',
 });
 
 /**
@@ -57,6 +57,7 @@ export const FIELDS = Object.freeze([
   // branch is writable by whoever can push to the repo — so a policy may switch it off or cap the hosts, never widen.
   { key: 'ask.webEnabled', group: 'ask', label: 'Web access', help: 'Off switches Chat web access off for chats pinned to this project. A policy can never switch it on; each developer opts in.', type: 'bool', kinds: ['soft'], offOnly: true, local: 'askWeb.enabled' },
   { key: 'ask.webAllowedDomains', group: 'ask', label: 'Web allowlist', help: 'The most a developer may allow (example.com or *.example.com): hosts outside this list are dropped from their own Ask web allowlist. It never adds a host.', type: 'string[]', kinds: ['soft'], domains: true, local: 'askWeb.allowedDomains' },
+  { key: 'computerUse.enabled', group: 'computerUse', label: 'Computer use', help: 'Off switches computer use off for runs of this project. A policy can never switch it on.', type: 'bool', kinds: ['soft'], offOnly: true, local: 'computerUse.enabled' },
   { key: 'guardrails.default', group: 'guardrails', label: 'Default set', help: 'What the New run picker starts on. A built-in id, a user set id, or gp:<name> for a set this policy ships.', type: 'string', kinds: ['default'] },
   { key: 'guardrails.minimum', group: 'guardrails', label: 'Minimum tier', help: 'A run whose set ranks below this warns and is recorded.', type: 'enum', values: TIERS, kinds: ['soft'] },
   { key: 'models.allowed', group: 'models', label: 'Allowed models', help: 'A chosen step model outside this list warns and is recorded. Others still run.', type: 'string[]', kinds: ['soft'] },
@@ -120,6 +121,7 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 // catalog layer shares (model-bridge-design.md §6.3), night/config for the night.* rules.
 import { assertModelUpstream, upstreamEnvConflict, codexUpstreamProblem, MODEL_ENGINES, OWN_SIGNIN_ENGINES, aModelOf, modelIdProblem, effortsForEngine, defaultEffortsFor } from '../model-env.mjs';
 import { fieldError as nightFieldError, NIGHT_EFFORTS } from '../night/config.mjs';
+import { sanitizeGuardrails } from '../guardrails.mjs';
 // The MCP definition rules (MCP registry spec §4.1, §4.3): pure, shared with manual definitions.
 import { validateMcpDefinition, screenNonSecretValue, SERVER_NAME_RE } from '../mcp/definitions.mjs';
 // Skill names (skills registry spec §2b-9, the Agent Skills rule; two names are reserved): a pure leaf.
@@ -419,11 +421,13 @@ function normalizeGuardrailSets(raw, warnings) {
     if (seen.has(id)) { warnings.push(`catalogs.guardrailSets: duplicate id ${s.id} dropped`); continue; }
     seen.add(id);
     const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()) : []);
+    const cu = sanitizeGuardrails({ computerUse: s.computerUse }).computerUse;
     out.push({
       id: s.id, name: clip(typeof s.name === 'string' && s.name.trim() ? s.name : s.id, 80),
       honorProjectSettings: s.honorProjectSettings !== false,
       envScrub: s.envScrub === true,
       envAllowlist: list(s.envAllowlist), protectedPaths: list(s.protectedPaths), deny: list(s.deny),
+      ...(cu ? { computerUse: cu } : {}),
     });
   }
   return out;

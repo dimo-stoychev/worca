@@ -23,6 +23,7 @@ const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export function settingsSecretField(kind, ...parts) {
   const field = [kind, ...parts].join('.');
   if (kind === 'providers' && PROVIDER_FIELDS.has(field)) return field;
+  if (kind === 'computerUse' && parts.length === 2 && parts[0] === 'keys' && (parts[1] === 'gemini-live' || parts[1] === 'openai-realtime')) return field;
   if (kind === 'models' && parts.length === 2) {
     if (parts[0] === 'upstream' && parts[1] === 'apiKey') return field;
     if (parts[0] === 'env' && ENV_KEY_RE.test(parts[1])) return field;
@@ -143,6 +144,7 @@ export function settingsSecretSlots(settings) {
   provider(['providers', 'copilot', 'githubToken'], obj(p.copilot).githubToken);
   provider(['providers', 'speech', 'stt', 'apiKey'], obj(obj(p.speech).stt).apiKey);
   provider(['providers', 'speech', 'tts', 'apiKey'], obj(obj(p.speech).tts).apiKey);
+  for (const name of ['gemini-live', 'openai-realtime']) provider(['computerUse', 'keys', name], obj(obj(settings?.computerUse).keys)[name]);
   (Array.isArray(settings?.models) ? settings.models : []).forEach((m, i) => {
     const modelId = obj(m).id;
     out.push({ value: obj(obj(m).upstream).apiKey, field: 'models.upstream.apiKey', path: ['models', i, 'upstream', 'apiKey'], modelId });

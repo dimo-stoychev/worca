@@ -148,6 +148,7 @@ test('preset table snapshot — changing a preset is a deliberate, release-noted
     ],
   });
   assert.deepEqual(GUARDRAIL_PRESETS.secure, {
+    computerUse: { allowed: false },
     honorProjectSettings: true,
     envScrub: true,
     envAllowlist: [],
@@ -408,4 +409,65 @@ test('container secrets are denied under both spellings: /run/secrets and its /v
       assert.ok(deny.includes(`Read(${p})`), `${level}: Read(${p})`);
     }
   }
+});
+
+// ---- computer use block ----
+
+test('computerUse: permissive and normal carry no key; secure carries allowed:false; no built-in allows the real desktop', () => {
+  assert.equal('computerUse' in GUARDRAIL_PRESETS.permissive, false);
+  assert.equal('computerUse' in GUARDRAIL_PRESETS.normal, false);
+  assert.deepEqual(GUARDRAIL_PRESETS.secure.computerUse, { allowed: false });
+  for (const l of ['permissive', 'normal', 'secure']) assert.notEqual(GUARDRAIL_PRESETS[l].computerUse?.realDesktop, true);
+  assert.equal('computerUse' in sanitizeGuardrails(GUARDRAIL_PRESETS.normal), false);
+  assert.equal(detectPreset(GUARDRAIL_PRESETS.normal), 'normal');
+  assert.equal(detectPreset(GUARDRAIL_PRESETS.permissive), 'permissive');
+  assert.equal(detectPreset(resolveGuardrails({ level: 'secure' })), 'secure');
+  assert.equal(detectPreset({ ...GUARDRAIL_PRESETS.normal, computerUse: { allowed: false } }), null, 'a normal set with a block is custom');
+});
+
+test('computerUse: sanitize clamps numbers, cleans lists, drops unknown action kinds', () => {
+  const long = 'x'.repeat(201);
+  const cu = sanitizeGuardrails({ computerUse: {
+    allowed: 'yes', realDesktop: true, pauseBeforeMs: 99999, reviewTimeoutMs: 1, maxActions: 0, maxMinutes: 500, budgetUsd: 0,
+    denyApps: [' a ', 'a', long, ''], denyActions: ['click', 'explode'], reviewActions: ['type', 'type'],
+    pauseWords: Array.from({ length: 150 }, (_, i) => `w${i}`),
+  } }).computerUse;
+  assert.equal('allowed' in cu, false);
+  assert.equal(cu.realDesktop, true);
+  assert.deepEqual([cu.pauseBeforeMs, cu.reviewTimeoutMs, cu.maxActions, cu.maxMinutes, cu.budgetUsd], [30000, 5000, 1, 120, 0.1]);
+  assert.deepEqual(cu.denyApps, ['a']);
+  assert.deepEqual(cu.denyActions, ['click']);
+  assert.deepEqual(cu.reviewActions, ['type']);
+  assert.equal(cu.pauseWords.length, 100);
+  assert.equal('computerUse' in sanitizeGuardrails({ computerUse: 'x' }), false);
+});
+
+test('computerUse: validate names the bad field', () => {
+  assert.equal(validateGuardrails({ computerUse: { allowed: false } }).ok, true);
+  const v = validateGuardrails({ computerUse: { allowed: 'no', maxActions: 'many', denyApps: 'x', denyActions: ['nope'], extra: 1 } });
+  assert.equal(v.ok, false);
+  for (const f of ['computerUse.allowed', 'computerUse.maxActions', 'computerUse.denyApps', 'unknown action "nope"', 'computerUse.extra']) {
+    assert.ok(v.errors.some((e) => e.includes(f)), f);
+  }
+  assert.ok(validateGuardrails({ computerUse: [] }).errors.some((e) => e.includes('computerUse must be an object')));
+});
+
+test('computerUse: union ANDs, unions, intersects, ORs and takes min/max as specified', () => {
+  assert.equal('computerUse' in unionGuardrails([GUARDRAIL_PRESETS.normal, GUARDRAIL_PRESETS.permissive]), false);
+  const u = unionGuardrails([
+    { computerUse: { allowed: true, realDesktop: true, allowApps: ['a', 'b'], denyApps: ['x'], pauseWords: ['send'], pauseBeforeMs: 1000, maxActions: 50, privateAppRequired: false } },
+    { computerUse: { allowed: true, realDesktop: false, allowApps: ['b', 'c'], denyApps: ['y'], pauseWords: ['pay'], pauseBeforeMs: 5000, maxActions: 500, privateAppRequired: true } },
+  ]).computerUse;
+  assert.equal(u.realDesktop, false);
+  assert.equal(u.allowed, true);
+  assert.deepEqual(u.allowApps, ['b']);
+  assert.deepEqual(u.denyApps, ['x', 'y']);
+  assert.deepEqual(u.pauseWords, ['send', 'pay']);
+  assert.equal(u.pauseBeforeMs, 5000);
+  assert.equal(u.maxActions, 50);
+  assert.equal(u.privateAppRequired, true);
+  // one side empty allowApps → the other side's list; a set without a block counts as defaults
+  const w = unionGuardrails([{ computerUse: { allowApps: ['a'] } }, { computerUse: {} }]).computerUse;
+  assert.deepEqual(w.allowApps, ['a']);
+  assert.equal(unionGuardrails([GUARDRAIL_PRESETS.secure, {}]).computerUse.allowed, false);
 });

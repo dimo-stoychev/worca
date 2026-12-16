@@ -14,6 +14,7 @@ import { readConfigRow, readTeamMetricsPrefs } from '../config.mjs';
 import { projectKey } from '../store.mjs';
 import { readPluginsLock } from '../plugins-lock.mjs';
 import { readMarketplaces, writeMarketplaces, normalizeMarketplaceUrl, marketplaceId, addMarketplace } from '../marketplaces.mjs';
+import { flagEnabled } from '../flags.mjs';
 import { fieldsForRun } from './effective.mjs';
 import { semverAtLeast } from './registry.mjs';
 import { effectiveNightConfigLocalOnly } from '../night/effective.mjs';
@@ -55,6 +56,7 @@ export function localSnapshot(projectDir = null) {
     'models.roles': { value: modelRolesSetting(), set: Object.keys(modelRolesSetting()).length > 0 },
     'setup.uiLevel': { value: raw.uiLevel ?? null, set: has('uiLevel') },
     'setup.autoPrDescription': { value: raw.autoGeneratePrDescription ?? null, set: typeof raw.autoGeneratePrDescription === 'boolean' },
+    'computerUse.enabled': { value: flagEnabled('computerUse'), set: has('computerUse') },
     'setup.smartNaming': { value: raw.smartNaming ?? null, set: has('smartNaming') },
     'setup.runEngine': { value: raw.runEngine ?? null, set: has('runEngine') },
     'setup.sync': { value: raw.sync ?? null, set: has('sync') },

@@ -4,6 +4,8 @@ import { EFFORTS, agentSteps, listModels, modelCostConfig, readNightModePrefs, r
 import { SUBAGENT_MODEL_VALUES } from '../../../src/core/model-env.mjs';
 import { modelFacts } from '../../../src/core/model-tiers.mjs';
 import { effectiveNightConfig } from '../../../src/core/night/effective.mjs';
+import { computerUseSettings } from '../../../src/core/settings.mjs';
+import { REALTIME_PRICES } from '../../../src/core/list-prices.mjs';
 import { projectKey } from '../../../src/core/store.mjs';
 import { isSafeWorkflowId } from '../../../src/core/workflows.mjs';
 import { badRequest, resolveProjectDir, runs } from '../../server.mjs';
@@ -24,6 +26,9 @@ function projectNightMode(projectDir) {
   return { project: readNightModePrefs(projectKey(projectDir)), ...effectiveNightConfig(projectDir) };
 }
 
+/** The composer's Computer use card reads these: the default provider and the realtime prices by model id (the browser cannot import src/core). */
+const computerUseConfig = () => ({ defaultProvider: computerUseSettings().defaultProvider, prices: REALTIME_PRICES });
+
 app.get('/api/config', async (req, res) => {
   const raw = req.query.projectDir;
   // No project selected yet (e.g. a fresh clone): still return the catalog so
@@ -35,7 +40,7 @@ app.get('/api/config', async (req, res) => {
     return res.json({
       config: { steps: {}, customModels: [] },
       models, premiumModels: premiumModels(models), steps: agentSteps(), efforts: EFFORTS,
-      subagentModels: SUBAGENT_MODEL_VALUES,
+      subagentModels: SUBAGENT_MODEL_VALUES, computerUse: computerUseConfig(),
     });
   }
   const projectDir = resolveProjectDir(raw);
@@ -60,7 +65,7 @@ app.get('/api/config', async (req, res) => {
       // The sub-agent model policy vocabulary is a FIXED alias enum (the CLI's Task
       // tool refuses catalog ids), so it ships beside `efforts` rather than being
       // derived from `models`.
-      subagentModels: SUBAGENT_MODEL_VALUES,
+      subagentModels: SUBAGENT_MODEL_VALUES, computerUse: computerUseConfig(),
     });
   } catch (err) {
     res.status(500).json({ error: err && err.message ? err.message : String(err) });

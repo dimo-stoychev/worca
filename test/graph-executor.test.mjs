@@ -1349,3 +1349,11 @@ test('E1/E8: a spawn that stopped to ask questions is not checked yet — the re
     assert.equal(r.verdict.missing, true, 'no verdict yet, and no throw');
   } finally { _testing.runClaude = null; rmSync(qf, { force: true }); }
 });
+
+test('runExecution dispatches kind:computer-use to its runner seam; it is never an agent runner', async () => {
+  const seen = [];
+  const ctx = { node: { id: 'n_cu', kind: 'computer-use' }, runners: { 'computer-use': async (c) => { seen.push(c.node.id); return { summary: 'seam', outputs: {} }; }, producer: async () => { throw new Error('agent runner used'); } } };
+  assert.equal((await runExecution(ctx)).summary, 'seam');
+  assert.deepEqual(seen, ['n_cu']);
+  assert.equal((await runExecution({ node: { id: 'n_cu', kind: 'computer-use' } }, { runners: ctx.runners })).summary, 'seam', 'opts.runners wins as well');
+});

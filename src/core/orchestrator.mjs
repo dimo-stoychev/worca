@@ -50,7 +50,10 @@ import { runExecution, allocateOutputs, allocateVerdict, readDecomposition, deco
 import { serialQueue, measureCodeCursor, collectStepEvidence, withoutMembers } from './graph/human-evidence.mjs';
 import { estimateStepHours, resolveConstants, sumStepHours } from '../shared/human-estimate.mjs';
 import { diffNumstat } from './git-info.mjs';
-import { humanEstimateOverrides } from './settings.mjs';
+import { humanEstimateOverrides, computerUseSettings } from './settings.mjs';
+import { computerUsePolicyOf } from './computer-use/policy.mjs';
+import { effectiveComputerUseEnabled } from './policy/effective.mjs';
+import { worcaHome } from './projects.mjs';
 import { renderPromptArtifact } from './phases.mjs';
 import { listModels, modelHasBaseUrlRouting, resolveRunConfig, stepSlotDefaults, slotSourceLines, modelCostConfig, bridgedModelInfo } from './config.mjs';
 import { isPremiumModel } from './model-tiers.mjs';
@@ -164,6 +167,8 @@ export class GraphOrchestrator extends RunHarness {
    *  is P3's runExecution (node.kind, then meta.runnerType), never an agent key. */
   _initRunners(opts) {
     this._runners = { ...((opts && opts.runners) || {}) };
+    // Computer use: the tests' seam for the controller's deps (a fake runtime, halt, lock file, flag, team switch).
+    this._cuDeps = (opts && opts.cuDeps) || null;
   }
 
   // ── hook 1: topology ───────────────────────────────────────────────────────
@@ -1585,7 +1590,7 @@ export class GraphOrchestrator extends RunHarness {
       // here, not on the next spawn.
       this._checkAbort();
       this._checkPause();
-      if (!KEYED_KINDS.includes(node.kind)) return await this._runFlow(ctx);
+      if (!KEYED_KINDS.includes(node.kind) && node.kind !== 'computer-use') return await this._runFlow(ctx);
       // A decomposition task records what it changes in the working tree, so a resume can tell whether that work survived the pause.
       const sliceBefore = ctx.slice && !ctx.role ? await this._sliceTrees() : null;
       // P1: a Folder run's cwd is still the run's own copy — a link the agent swapped in would take the engine's
@@ -1593,6 +1598,15 @@ export class GraphOrchestrator extends RunHarness {
       // P5: a mixed workspace (a git run) checks its Folder members' copies too — fan-out agents work in them.
       if ((this.workMode === 'folder' || this.isWorkspace) && !(await this._folderCopyIntact())) throw new Error(`the run's copy is not the run's own folder: ${(this.isWorkspace && this._badFolderCopy) || this.runCwd}`);
       this._checkCostLimits();                  // budget gate at EVERY spawn (throws pauseErr)
+      if (node.kind === 'computer-use') {
+        // A session through the controller, not a Claude spawn: no premium gate (it has no Claude model), no questions,
+        // no session. A failure goes through the NODE site: CuStepError's class lands on the '*' row (pause as
+        // REASON.ERROR) or on `cu_budget`. A retry would replay desktop actions, so none is ever automatic: those
+        // rows are both(pause(...)).
+        let result = await this._runNodeAttempts(nc, ctx);
+        await this._afterExecution(nc, ctx, result);
+        return result;
+      }
       this._premiumGate(nc, ctx);               // #1450: a premium model nobody chose pauses before the spawn
       if (node.kind === 'script') {
         // A child process through the NODE site: every runner error carries
@@ -1749,7 +1763,7 @@ export class GraphOrchestrator extends RunHarness {
       // A script has no model: no per-model cost override, no cost-reliability observation.
       // The model the spawn gets (_engineModel drops a Claude model on another engine), so
       // a Claude model's cost override never prices another engine's tokens.
-      model: nc.kind === 'script' ? null : (modelPair || this._nodeModelPair(nc)).model,
+      model: nc.kind === 'script' || nc.kind === 'computer-use' ? null : (modelPair || this._nodeModelPair(nc)).model,
       // The step's harness (its role's or node's pin, else the run's): the cost warning reads it.
       engine: stepEngine,
     };
@@ -1867,6 +1881,8 @@ export class GraphOrchestrator extends RunHarness {
       script: nc.kind === 'script'
         ? { meta: nc.meta, runtime: nc.runtime, file: nc.file, command: nc.command, params: nc.params, paramsPort: nc.paramsPort === true, timeoutMs: nc.timeoutMs, mock: nc.mock }
         : undefined,
+      // The Computer use contract (graph/computer-use-runner.mjs): the engine's side of one session. Absent on every other kind.
+      cu: nc.kind === 'computer-use' ? this._cuCtx(attr) : undefined,
       runners: this._runners,             // P3's injection seam (runExecution reads ctx.runners)
       resumeSessionId,
       ...(coldRedispatch ? { coldRedispatch: true } : {}),
@@ -1894,6 +1910,22 @@ export class GraphOrchestrator extends RunHarness {
         mock: this.claude.mock,
         execEnv: this.execEnv || undefined,
       },
+    };
+  }
+
+  /** What a computer-use session needs from the run: its log, its booking, what budget the run has left and the
+   *  guardrails it is bound by. `this._cuDeps` is the tests' seam (a fake runtime, halt, lock file, flag). */
+  _cuCtx(attr) {
+    const home = { local: { value: true }, team: this.policyRun?.fields?.['computerUse.enabled'] ?? null };
+    return {
+      remainingBudgetUsd: () => this._remainingPipelineBudgetUsd(),
+      book: (usd) => this._recordCost(usd, attr.executionId),
+      log: (rec) => this._cuLog(rec, attr),
+      guardrail: computerUsePolicyOf(this.guardrails),
+      setName: this.guardrailSetName ?? this.guardrailsId ?? 'permissive',
+      machine: computerUseSettings(),
+      teamEnabled: effectiveComputerUseEnabled(home),
+      ...(this._cuDeps ? { deps: this._cuDeps } : {}),
     };
   }
 
@@ -2227,6 +2259,12 @@ export class GraphOrchestrator extends RunHarness {
       } catch (err) {
         if (this.pauseRequested && (isAbort(err) || isPause(err) || this.pauseAbort.signal.aborted)) throw pauseErr();
         if (isAbort(err) || isPause(err)) throw err;
+        // A session that ended without `done` still spent money: record its counters before the pause or the throw.
+        if (nc.kind === 'computer-use') {
+          if (err?.cu) this._recordCu(ctx, err.cu);
+          // A retry would replay desktop actions: an error the runner did not stamp lands on the '*' row, never a network retry.
+          if (err && typeof err === 'object' && err.errorClass === undefined) err.errorClass = null;
+        }
         if (this.abort.signal.aborted || this.state.status === 'stopped') throw err;  // a stop is in flight: _execute marks it 'stopped'
         // A lost E2B sandbox or a sandbox change that cannot reach the host: no retry, recovery prompt or pause
         // can fix it, and the Q&A wants a clean failure (plans/e2b-execution-design.md §10). Never on a local run.
@@ -2307,6 +2345,12 @@ export class GraphOrchestrator extends RunHarness {
    *    phase-mates edit the same tree in parallel and the composite stages once
    *    after the last phase (_finishComposite).
    */
+  _recordCu(ctx, cu) {
+    const step = this.state.steps.find((s) => s.key === ctx.executionId);
+    // Counters only: no frame, no record, no text of the session.
+    if (step && cu) step.cu = { sid: cu.sid, provider: cu.provider, model: cu.model, endStatus: cu.endStatus, counts: cu.counts, usage: cu.usage, parts: cu.parts, priced: cu.priced, usd: cu.usd, budgetUsd: cu.budgetUsd };
+  }
+
   async _afterExecution(nc, ctx, result) {
     this._autoLimitResumes = 0;   // D7: real progress ends an automatic-resume streak
     // `missing` = the verifier never wrote its verdict (MAJ-10). Persisting that as
@@ -2337,6 +2381,10 @@ export class GraphOrchestrator extends RunHarness {
     // an agent's.
     for (const port of ctx.ports?.outputs || []) {
       if (Array.isArray(port?.extraFiles) && port.extraFiles.length) await this._indexExtraFiles(ctx, port);
+    }
+    if (nc.kind === 'computer-use') {
+      this._recordCu(ctx, result?.cu);
+      return;                                    // no memory sync, no worktree staging
     }
     if (nc.kind === 'script') {
       // The envelope audit copy is an artifact under scripts/ (§6.5); the row gets the runtime facts (D17).

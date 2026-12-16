@@ -60,7 +60,7 @@ test('validateComposerPayload refuses a malformed node or wire (a 400, never a 5
     assert.equal(validateComposerPayload({ ...S, graph: { nodes: [T], wires: [W, wire] } }).error, 'composer.graph: malformed wire at index 1', JSON.stringify(wire));
   }
   // What the browser really sends passes: minted and seed ids, every kind, a node with no config, seed wire ids.
-  const nodes = [...KINDS.map((kind, i) => ({ id: `n_${kind}${i}`, kind, x: i * 10.5, y: -i, config: {} })), { id: 'n_ab12cd34', kind: 'end', x: 0, y: 0 }];
+  const nodes = [...KINDS.map((kind, i) => ({ id: `n_${kind.replace(/[^a-z0-9]/g, '')}${i}`, kind, x: i * 10.5, y: -i, config: {} })), { id: 'n_ab12cd34', kind: 'end', x: 0, y: 0 }];
   const ok = validateComposerPayload({ ...S, graph: { nodes, wires: [W, { ...W, id: 'w_ab12cd34' }, { ...W, id: 'w10', config: { maxCycles: 3 } }] }, selection: { kind: 'wire', id: 'w10' } });
   assert.equal(ok.ok, true, ok.error);
   assert.deepEqual(ok.value.selection, { kind: 'wire', id: 'w10' });

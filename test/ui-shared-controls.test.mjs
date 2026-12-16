@@ -165,6 +165,7 @@ const JS_CHECKBOX_OK = [
   ['workflows/test-dialogs.mjs', 'wft-keep-box', 'picks what to keep from the past run: its request and files, its answers'],
   ['workflows/test-dialogs.mjs', 'wft-tv-optin', 'opt-ins next to the estimate: reuse earlier results, the free quick check'],
   ['workflows/example-editor.mjs', 'wft-changes-box', 'opts in to keeping the uncommitted changes with the example, next to its start point (board 32)'],
+  ['computer-use-view.mjs', 'data-cu-set="realDesktop"', 'consent: allow control of the real desktop (a confirm dialog follows)'],
   ['design/export-dialog.mjs', 'dsx-replace', 'consent: replace the listed files'],
   ['requirements-attach/picker.mjs', 'attach-pick-', 'picks the features to attach to a run or a chat'],
   ['mcp-server-import.mjs', 'mcp-imp-pick', 'picks servers to import'],

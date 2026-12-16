@@ -244,6 +244,19 @@ function stepFacts(steps) {
   }));
 }
 
+/** Computer-use totals over the steps that ran a session: counts and numbers only (no goal, no actions). null when none ran. */
+export function computerUseFacts(steps) {
+  const cus = (steps || []).map((s) => s && s.cu).filter((cu) => cu && typeof cu === 'object');
+  if (!cus.length) return null;
+  let usd = 0; let framesSent = 0; let audioSeconds = 0;
+  for (const cu of cus) {
+    usd += Number(cu.usd) || 0;
+    framesSent += Number(cu.usage?.framesSent) || 0;
+    audioSeconds += Number(cu.usage?.audioSeconds) || 0;
+  }
+  return { sessions: cus.length, usd: Math.round(usd * 1e4) / 1e4, framesSent, audioSeconds };
+}
+
 function subAgentFacts(rows) {
   // Dropped (D13): `label` (free text, e.g. "investigate auth"), `skills` (user and
   // plugin skill names), `id` (a tool_use id), `stepKey` (an executionId),
@@ -335,6 +348,7 @@ async function guardrailFacts(guardrailsId) {
     denyCount: s ? (s.deny || []).length : null,
     protectedPathCount: s ? (s.protectedPaths || []).length : null,
     envAllowlistCount: s ? (s.envAllowlist || []).length : null,
+    computerUse: s?.computerUse?.allowed === false ? 'off' : (s?.computerUse?.realDesktop === true ? 'desktop' : 'sandbox'),
   };
   if (!builtin) {
     facts.id = guardrailsId;
@@ -542,6 +556,7 @@ export async function buildRunReport(pipelineId, opts = {}) {
     workflow,
     tools,
     steps,
+    ...(computerUseFacts(state && state.steps) ? { computerUse: computerUseFacts(state.steps) } : {}),
     subAgents,
     review,
     files,

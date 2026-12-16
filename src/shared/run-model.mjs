@@ -22,6 +22,7 @@ import { runProgress, groupProgress, askWhat } from './run-progress.mjs';
 import { liveRoleRows } from './review/role-review.mjs';
 import { parseAzurePrUrl } from './azure-remote.mjs';
 import { parseBitbucketPrUrl } from './bitbucket-remote.mjs';
+import { cuNeedsPerson } from './computer-use/control.mjs';
 
 export const RUN_STATES = Object.freeze({
   starting: Object.freeze({ word: 'Starting', dot: 'peach', pulse: true, symbol: null }),
@@ -147,6 +148,8 @@ function stateOf(run, pr) {
   const s = String(run.status || '');
   if (!s && run.ticket) return TICKET_STATE[run.ticket.status] || 'waiting';
   if (run.pendingQuestion != null && !ENDED.has(s)) return 'needs-you';
+  // A computer-use session waiting on a person (a review, or a takeover) is a run waiting on them.
+  if (cuNeedsPerson(run.computerUse) && !ENDED.has(s)) return 'needs-you';
   if (s === 'created' || s === 'starting') return 'starting';
   if (PARKED.has(s)) return 'paused';
   if (s === 'error') return 'failed';

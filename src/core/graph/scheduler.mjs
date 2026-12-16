@@ -211,7 +211,7 @@ export function createScheduler(opts) {
     agent: { active: 0, max: maxParallel, queue: [] },
     script: { active: 0, max: maxParallelScripts, queue: [] },
   };
-  const poolOf = (node) => (node.kind === 'script' ? 'script' : 'agent');
+  const poolOf = (node) => (node.kind === 'script' || node.kind === 'computer-use' ? 'script' : 'agent');
   function takeSlot(pool = 'agent') {
     const p = pools[pool];
     if (p.active < p.max) { p.active += 1; return Promise.resolve(); }

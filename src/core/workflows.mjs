@@ -821,7 +821,7 @@ export async function resolveGraph(projectDir, workflowId, registry, agentsDir =
       scriptKeys.add(node.key);
       continue;
     }
-    if (node.kind !== 'agent') {
+    if (node.kind !== 'agent') {   // flow cards and computer-use: no key, no registry entry
       nodes[node.id] = { nodeId: node.id, kind: node.kind, key: null, config: { ...(node.config || {}) } };
       continue;
     }

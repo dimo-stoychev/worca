@@ -719,3 +719,37 @@ test('V34: config.engine names a harness beside a model; a role\'s engine fails 
   assert.deepEqual(v31([{ key: 'security', label: 'Security', model: 'gpt-5.5', engine: 'codx' }]),
     ["node 'n_rev': roleReview.roles[0].engine must be one of claude, codex, copilot, cursor, gemini, goose, opencode, qwen"]);
 });
+
+// ── computer-use card (V35 errors, V36 warning) ──
+const CU = (id, config = {}) => ({ id, kind: 'computer-use', x: 0, y: 0, config });
+const cuGraph = (config, wireGoal = false) => {
+  const t = ok();
+  t.nodes.push(CU('n_cu', config));
+  t.wires.push(W('w20', 'n_cu', 'result', 'n_plan', 'await'));
+  if (wireGoal) t.wires.push(W('w21', 'n_task', 'task', 'n_cu', 'goal'));
+  return t;
+};
+
+test('computer-use: a goal is needed (typed or wired); the card is not keyed and validates clean with one', () => {
+  const none = V(cuGraph({}));
+  const e = none.errors.find((x) => x.code === 'V35');
+  assert.equal(e.message, 'Computer use card "n_cu" needs a goal: write one or wire the goal input.');
+  assert.equal(V(cuGraph({ goal: '  ' })).errors.some((x) => x.code === 'V35'), true, 'blank text is no goal');
+  for (const g of [V(cuGraph({ goal: 'open Mail' })), V(cuGraph({}, true))]) assert.deepEqual(g.errors, []);
+  const keyed = cuGraph({ goal: 'x' }); keyed.nodes.find((n) => n.id === 'n_cu').key = 'k';
+  assert.ok(V(keyed).errors.some((x) => x.code === 'V3'), 'a key on a computer-use card is V3');
+});
+
+test('computer-use: mode and provider must be listed; an unlisted model only warns; unknown keys are preserved with a warning', () => {
+  const bad = V(cuGraph({ goal: 'x', mode: 'remote', provider: 'nope' })).errors.filter((x) => x.code === 'V35').map((x) => x.message);
+  assert.equal(bad.length, 2);
+  assert.match(bad[0], /config\.mode must be one of attended, unattended/);
+  assert.match(bad[1], /config\.provider must be one of gemini-live, openai-realtime/);
+  const model = V(cuGraph({ goal: 'x', provider: 'gemini-live', model: 'gemini-9' }));
+  assert.deepEqual(model.errors, []);
+  assert.ok(model.warnings.some((w) => w.code === 'V36' && /gemini-9/.test(w.message)));
+  const listed = V(cuGraph({ goal: 'x', provider: 'gemini-live', model: 'gemini-live-2.5-flash-native-audio', mode: 'attended', budgetUsd: 1 }));
+  assert.deepEqual([listed.errors, listed.warnings.filter((w) => w.code === 'V36')], [[], []]);
+  const unk = V(cuGraph({ goal: 'x', extra: 1 }));
+  assert.ok(unk.warnings.some((w) => w.code === 'V17' && /unknown config key 'extra' for kind 'computer-use'/.test(w.message)));
+});

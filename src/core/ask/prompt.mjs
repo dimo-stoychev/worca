@@ -602,13 +602,13 @@ const DIFF_PATH_MAX = 512;
 // History calls its Q&A tab `clarify`; the Running page calls it `qa`.
 // Ask worca beside the page: Changes (a Folder run) and Actions are Details tabs too — a message sent from them was a 400;
 // so were Task and Memory (run page restyle 11, D23).
-export const RUN_PAGE_PARTS = ['glance', 'overview', 'task', 'diff', 'changes', 'artifacts', 'memory', 'actions', 'workflow', 'qa', 'clarify', 'logs', 'sessions', 'agents'];
+export const RUN_PAGE_PARTS = ['glance', 'overview', 'task', 'diff', 'changes', 'artifacts', 'memory', 'actions', 'workflow', 'qa', 'clarify', 'logs', 'sessions', 'agents', 'computer-use'];
 const RUN_PAGE_LABEL = {
   glance: 'the run summary (status, time, cost, changes, one row per tab)',
   overview: 'Details › Overview tab', task: 'Details › Task tab', diff: 'Details › Diff tab', changes: 'Details › Changes tab', artifacts: 'Details › Artifacts tab',
   memory: 'Details › Memory tab', actions: 'Details › Actions tab',
   workflow: 'Details › Workflow tab', qa: 'Details › Q&A tab', clarify: 'Details › Q&A tab',
-  logs: 'Details › Logs tab', sessions: 'Details › Sessions tab', agents: 'Details › Agents tab',
+  logs: 'Details › Logs tab', sessions: 'Details › Sessions tab', agents: 'Details › Agents tab', 'computer-use': 'Details › Computer use tab',
 };
 const TM_SCOPE_RE = /^(?:project:[a-z0-9][a-z0-9-]*-[0-9a-f]{8}|workspace:wks-[a-z0-9-]+-[0-9a-f]{8})$/;
 const TM_RANGES = ['this-month', 'last-month', 'quarter', 'year', 'all', 'custom'];
