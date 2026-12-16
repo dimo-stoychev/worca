@@ -23,7 +23,7 @@ import { looksLikeSecret } from '../policy/registry.mjs';
 import { detectDeployment } from '../deployment.mjs';
 
 export const DISCOVER_TOOLS = Object.freeze({
-  'claude-code': 'Claude Code', 'claude-desktop': 'Claude Desktop', cursor: 'Cursor', vscode: 'VS Code', codex: 'Codex', gemini: 'Gemini CLI',
+  'claude-code': 'Claude Code', 'claude-desktop': 'Claude Desktop', cursor: 'Cursor', vscode: 'VS Code', codex: 'Codex', gemini: 'Antigravity (AGY)',
 });
 export const DISCOVER_LIMITS = Object.freeze({ fileBytes: 16 * 1024 * 1024, serversPerFile: 200, args: 64, argChars: 2000 });
 
@@ -167,11 +167,11 @@ function serverOf(tool, name, e) {
   const given = typeof e.type === 'string' ? e.type : typeof e.transport === 'string' ? e.transport : '';
   const t = given.trim().toLowerCase();
   const httpUrl = typeof e.httpUrl === 'string' ? e.httpUrl : null;
-  const url = httpUrl ?? (typeof e.url === 'string' ? e.url : null);
+  const serverUrl = typeof e.serverUrl === 'string' ? e.serverUrl : null;
+  const url = httpUrl ?? serverUrl ?? (typeof e.url === 'string' ? e.url : null);
   if (t && !Object.hasOwn(TRANSPORTS, t)) problems.push(`its transport ${/^[a-z0-9_-]{1,20}$/.test(t) ? t : '(not a known name)'} is not one worca has (stdio, http, sse)`);
   const type = t ? (Object.hasOwn(TRANSPORTS, t) ? TRANSPORTS[t] : 'unsupported')
     : (typeof e.command === 'string' ? 'stdio'
-      : tool === 'gemini' && httpUrl === null && url !== null ? 'sse'   // Gemini CLI: url is SSE, httpUrl streamable HTTP
       : url !== null ? 'http' : '');
   const out = { name, type, env: {}, headers: {}, problems, notes };
   if (type === 'stdio') {
@@ -225,14 +225,14 @@ export function discoverySources({ home = homedir(), platform = process.platform
     ['cursor', join(home, '.cursor', 'mcp.json'), 'json', 'mcpServers'],
     ['vscode', join(appSupport, 'Code', 'User', 'mcp.json'), 'jsonc', 'servers'],
     ['codex', join(env.CODEX_HOME || join(home, '.codex'), 'config.toml'), 'toml', 'mcp_servers'],
-    ['gemini', join(home, '.gemini', 'settings.json'), 'jsonc', 'mcpServers'],
+    ['gemini', join(home, '.gemini', 'config', 'mcp_config.json'), 'json', 'mcpServers'],
   ].map(([tool, path, format, root]) => ({ tool, scope: 'user', path, format, root }));
   const proj = projects.flatMap((p) => [
     ['claude-code', ['.mcp.json'], 'json', 'mcpServers'],
     ['cursor', ['.cursor', 'mcp.json'], 'json', 'mcpServers'],
     ['vscode', ['.vscode', 'mcp.json'], 'jsonc', 'servers'],
     ['codex', ['.codex', 'config.toml'], 'toml', 'mcp_servers'],
-    ['gemini', ['.gemini', 'settings.json'], 'jsonc', 'mcpServers'],
+    ['gemini', ['.agents', 'mcp_config.json'], 'json', 'mcpServers'],
   ].map(([tool, rel, format, root]) => ({ tool, scope: 'project', project: p.key, path: join(resolve(p.path), ...rel), format, root })));
   return [...user, ...proj];
 }

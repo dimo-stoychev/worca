@@ -47,7 +47,8 @@ const arr = (v) => (Array.isArray(v) ? v.filter(Boolean) : []);
 /**
  * @param {{ doc: Document, host: HTMLElement, heroSlot?: HTMLElement|null, deps: object, storage?: Storage|null,
  *   timers?: { setInterval, clearInterval, setTimeout, clearTimeout } }} o
- * @returns {{ update(data?): void, armFlip(): boolean, setDesignVerb(on: boolean): void, destroy(): void }}
+ * @returns {{ update(data?): void, showDesign(opts?: { designs?: boolean }): void, pushDesignFrame(f: object): void,
+ *   onHello(): void, armFlip(): boolean, setDesignVerb(on: boolean): void, destroy(): void }}
  */
 export function createChatHome({ doc, host, heroSlot = null, deps, timers = null, storage = null }) {
   const win = doc.defaultView || globalThis;
@@ -62,7 +63,7 @@ export function createChatHome({ doc, host, heroSlot = null, deps, timers = null
   host.insertBefore(title, heroSlot && heroSlot.parentNode === host ? heroSlot : host.firstChild);
 
   const features = createFeatureBlock({
-    doc, storage,
+    doc, storage, timers: clock,   // the designs list's loading line and reloads run on the same unref'd timers
     deps,
     getRuns: () => {
       let r = null;
@@ -125,6 +126,7 @@ export function createChatHome({ doc, host, heroSlot = null, deps, timers = null
     void loadFlags(token);
     void loadPins(token);
     void loadPresets(token);
+    features.loadDesigns();   // the designs list, when it shows (Design in front, open)
   }
   function leave() {
     st.visiting = false;
@@ -148,7 +150,18 @@ export function createChatHome({ doc, host, heroSlot = null, deps, timers = null
       if (!data || typeof data !== 'object') return;
       if (data.flags) features.setFlags(data.flags);
       if (typeof deps.designOn === 'function') features.setDesignOn(deps.designOn());
+      if (st.visiting) features.loadDesigns();   // the flag back on: an open list shows, loaded
     },
+    /** The Design tab in front; `{ designs: true }` opens the list (neither stored). Loaded at once on a visited home;
+     *  before the visit (an address that runs this ahead of the observer's records) the visit loads it, once. */
+    showDesign(opts) {
+      features.showDesign(opts);
+      if (st.visiting) features.loadDesigns();
+    },
+    /** A design-* frame (live tiles); dropped while the home is not visited (the visit reads the list anew). */
+    pushDesignFrame(f) { if (st.visiting) features.pushDesignFrame(f); },
+    /** A hello (the socket is back): the designs list again, on a visited home. */
+    onHello() { if (st.visiting) features.loadDesigns(); },
     /** The intent add-on's transformSend (every Ask send): a send from the home arms the hero → dock glide. */
     armFlip() { return !!page && page.dataset.view === 'home' && flip.arm(); },
     /** A design format is set: the hero names it ("What should worca design?"); null gives the rotation back. */

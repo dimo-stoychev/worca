@@ -1,28 +1,26 @@
 // src/core/chat/card-render.mjs — freeform chat (D4/D10): what a chat conversation shows for one Ask message, built
 // from persisted data only. Executable controls come from this table and the card's own fields, never from model
 // prose. Pure: ids for refs come from the injected `issue(action, cardId, state)`.
-import { runSourceOf } from '../ask/source-spec.mjs';
+import { cardTarget, namedOf } from '../../shared/run-card-body.mjs';
+import { RUN_QUESTION_TYPE } from '../../shared/run-question.mjs';
+import { sequenceStopAlso, sequenceStopHead, sequenceStopLine, sequenceVerbWord } from '../../shared/run-sequence-words.mjs';
+import { oldShaperCard } from '../../shared/old-shaper-card.mjs';
 
 /** Run-card fields only worca can start. A task source (`source`, an issue-backed proposal) is NOT one: chat sends its
  *  reference exactly as the browser does (runBodyFromCard). src/core/ask/prompt.mjs renderChatChannelSection tells the
  *  model the same list: change both. */
-export const NATIVE_RUN_EXCLUDES = ['preset', 'shape', 'schedule'];
+export const NATIVE_RUN_EXCLUDES = ['preset', 'schedule'];
 /** Shown when chat has no Open in worca link (no worcaUrl configured): how to get there anyway, and how to add one. */
 export const NO_LINK_HINT = 'Open worca in a browser and pick this conversation under Chat. (A worca operator can add a link here: the chat plugin\'s "Worca address for links" setting.)';
 /** Discord's select menu holds at most 25 options (D12). */
 export const SELECT_MAX_OPTIONS = 25;
 /** A select option's value is at most 100 characters (channel-protocol CONTROL_LIMITS.optionValue). */
 const OPTION_VALUE_MAX = 100;
+/** A sequence stop told while a new planning run would stop the same way (`noRetry`): only Cancel the rest. */
+const NO_RETRY_CHOOSE = 'Choose in worca: Cancel the rest.';
+// 05-2a (C7): the Start body moved to src/shared/run-card-body.mjs, one builder for the browser and for chat channels.
+export { cardTarget, runBodyFromCard } from '../../shared/run-card-body.mjs';
 const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
-
-/** The run card's target exactly as the browser reads it (ask-panel.mjs:5093): `card.target` decides; a legacy card
- *  without `target` (before P3) is read from its ids. null = no usable target. */
-export function cardTarget(card) {
-  if (!card || typeof card !== 'object') return null;
-  if (card.target === 'none' || card.target === 'workspace' || card.target === 'project') return card.target;
-  if (card.target !== undefined && card.target !== null) return null;
-  return card.workspaceId ? 'workspace' : card.projectKey ? 'project' : null;
-}
 
 /** Is a proposed run card startable from chat (D4 row 1)? */
 export function isNativeRunCard(card) {
@@ -52,66 +50,9 @@ export function needsWorcaReason(card) {
   const why = [];
   if (c.preset !== undefined && c.preset !== null) why.push('a run preset');
   if (c.schedule !== undefined && c.schedule !== null) why.push('a schedule');
-  if (c.shape !== undefined && c.shape !== null) why.push('a planning shape');
   if (Array.isArray(c.attachments) && c.attachments.length) why.push('attachments');
   if (c.source !== undefined && c.source !== null && !startableSource(c.source)) why.push('a task source chat cannot read');
   return why.length ? why.join(', ') : 'a target chat cannot resolve';
-}
-
-/** The browser's Start body for an UNTOUCHED card (ask-panel.mjs collectCardBody + proposalOverlay with the lane not
- *  loaded), from the card's persisted fields only. null = the project is no longer registered. */
-export function runBodyFromCard(card, { projectDirOf, threadId, cardId }) {
-  const body = {
-    prompt: String(card.brief || ''),
-    workflowId: card.workflowId || 'wf_default',
-    guardrailsId: card.guardrailsId,
-    ...(card.title ? { title: card.title } : {}),
-    mock: false,
-    askThreadId: threadId, askCardId: cardId,
-  };
-  if (card.memoryScope && body.workflowId === 'wf_memory_defrag') body.memoryScope = card.memoryScope;
-  if (Array.isArray(card.tags) && card.tags.length) body.tags = card.tags;
-  if (card.engine) body.engine = card.engine;
-  // ask-panel.mjs collectCardBody: a tracker task is sent as its reference, never as a prompt (POST /api/run takes
-  // source OR prompt). runSourceOf keeps type/plugin/sourceId/taskId/profile/inputs; the display fields (displayName,
-  // title, url, profileVia) stay on the card. The run fetches the task itself when it starts.
-  if (card.source) { delete body.prompt; body.source = runSourceOf(card.source); }
-  const nodes = {};
-  // Parity with ask-panel.mjs:3824: the proposed per-agent picks apply only to the workflow they were proposed for.
-  if (card.workflowId === body.workflowId && card.nodes && typeof card.nodes === 'object' && !Array.isArray(card.nodes)) {
-    for (const [id, p] of Object.entries(card.nodes)) {
-      if (!p || typeof p !== 'object' || typeof p.model !== 'string' || !p.model) continue;
-      nodes[id] = { model: p.model, effort: typeof p.effort === 'string' ? p.effort : '',
-        ...(typeof p.subagentModel === 'string' && p.subagentModel ? { subagentModel: p.subagentModel } : {}) };
-    }
-  }
-  if (Object.keys(nodes).length) body.overlay = { nodes };
-  const target = cardTarget(card);
-  // ask-panel.mjs:5719: a No-project card sends noProject and NO branch field (validateProposal set every target id null).
-  if (target === 'none') return { ...body, noProject: true };
-  // ask-panel.mjs collectCardBody: the card's "Pull request when done" starts at its proposed pick, and a project run
-  // keeps the proposal's slices mode; none of either: the setting decides.
-  const pr = { ...(card.pr && typeof card.pr.open === 'string' && card.pr.open ? { open: card.pr.open } : {}),
-    ...(card.pr && card.pr.slices && target === 'project' ? { slices: card.pr.slices } : {}) };
-  if (Object.keys(pr).length) body.pr = pr;
-  // ask-panel.mjs:5721-5726: the "Run on the source branch" switch starts checked when the card proposes it; then the
-  // run commits onto the source branch and no featureBranch is sent.
-  if (card.sameAsSource === true) body.sameAsSource = true;
-  else if (card.featureBranch) {
-    body.featureBranch = card.featureBranch;
-    if (card.featureBranchDerived === true) body.featureBranchSuggested = true;
-  }
-  if (target === 'workspace') {
-    body.workspaceId = card.workspaceId;
-    if (card.sourceBranch) body.sourceBranch = card.sourceBranch;
-    if (card.sourceBranchByKey && typeof card.sourceBranchByKey === 'object') body.sourceBranchByKey = card.sourceBranchByKey;
-    return body;
-  }
-  const dir = projectDirOf(card.projectKey);
-  if (!dir) return null;      // the project is no longer registered: the bridge says so and offers Open in worca
-  body.projectDir = dir;
-  if (card.sourceBranch) body.sourceBranch = card.sourceBranch;
-  return body;
 }
 
 /** D12: No project, then projects by name, then workspaces by name, capped at SELECT_MAX_OPTIONS. `hidden` counts the
@@ -136,7 +77,16 @@ function runCardText(block) {
   const where = t === 'none' ? 'No project' : (t === 'workspace' ? c.workspaceName || c.workspaceId : c.projectName || c.projectKey) || '';
   const branch = c.sameAsSource === true ? ` · on ${c.sourceBranch || 'the source branch'}` : c.featureBranch ? ` · branch ${c.featureBranch}` : '';
   const lines = [`**Proposed run**: ${clip(c.title || c.brief || 'run', 120)}`,
-    `${where} · workflow ${c.workflowName || c.workflowId || 'wf_default'} · guardrails ${c.guardrailsId || 'default'}${branch}`];
+    // 05-2a (C16): guardrails only when the card named them; otherwise the run takes the install's default.
+    `${where} · workflow ${c.workflowName || c.workflowId || 'wf_default'}${namedOf(c).includes('guardrails') && c.guardrailsId ? ` · guardrails ${c.guardrailsId}` : ''}${branch}`];
+  // Plan 03 C9: a card with a plan names it after the second line; a text plan is quoted by its first sentence.
+  const p = c.plan && typeof c.plan === 'object' ? c.plan : null;
+  if (p) {
+    const from = p.from === 'run'
+      ? (typeof p.runTitle === 'string' && p.runTitle ? `, from "${clip(p.runTitle, 120)}"` : `, from run ${clip(p.run, 8)}`)
+      : p.from === 'file' ? ', in the project' : null;
+    lines.push(from === null ? `Plan: ${clip(p.first || p.name || 'plan', 200)}` : `Plan: ${clip(p.name, 120)}${from}`);
+  }
   if (c.brief) lines.push(`> ${clip(c.brief, 600).replace(/\n/g, '\n> ')}`);
   // An issue-backed card has no brief: show which task the run reads, as the browser card does. The card's title can be
   // the model's own (proposal.mjs prefers inp.title), so the task's title is shown when it differs; so is the profile.
@@ -156,6 +106,11 @@ export function renderCardPost(block, { issue, links }) {
   const c = block.card || {};
   const open = links.thread ? [{ kind: 'link', label: 'Open in worca', url: links.thread }] : [];
   const state = block.state;
+  // An old Shaper proposal or feature Changes card (plan 08, D14): one closed line, nothing to press. A started
+  // proposal is still its run, and a scheduled one its pending run (a nudge card's plain ticket still fires).
+  if (oldShaperCard(block) && state !== 'started' && state !== 'scheduled') {
+    return { state, text: `${c.title ? `**${clip(c.title, 120)}** · ` : ''}_This card is from an earlier version of Worca._`, controls: open };
+  }
   if (c.type === undefined) {
     if (state === 'proposed' && isNativeRunCard(c)) {
       return { state, text: runCardText(block), controls: [
@@ -167,6 +122,9 @@ export function renderCardPost(block, { issue, links }) {
     }
     const tail = state === 'proposed' ? `\n_This run needs worca to start: it uses ${needsWorcaReason(c)}, set there. Nothing was started._${open.length ? '' : `\n${NO_LINK_HINT}`}`
       : state === 'started' ? `\nRun started${block.runId ? ` · ${block.runId.slice(0, 8)}` : ''}.`
+      // 05-1 (C16): a revised proposal's old card, and a declined one (Undo is in worca).
+      : state === 'superseded' ? '\n_Replaced by a newer proposal._'
+      : state === 'dismissed' ? '\n_Declined._'
       : `\n_${state}_`;
     const runLink = state === 'started' && links.run && block.runId ? [{ kind: 'link', label: 'Open run', url: links.run(block.runId) }] : [];
     return { state, text: runCardText(block) + tail, controls: [...runLink, ...open] };
@@ -192,6 +150,45 @@ export function renderCardPost(block, { issue, links }) {
     const picked = c.type === 'question' ? (c.answerText || (c.options || []).find((o) => o.id === c.choice)?.label || '') : (c.choice === 'none' ? 'Continue without project' : c.choice || '');
     return { state, text: `**${clip(c.question || 'Which project is this for?', 300)}**\n${state === 'answered' ? `Answered: ${clip(picked, 200)}` : `_${state}_`}`, controls: [] };
   }
+  if (c.type === RUN_QUESTION_TYPE) {
+    // Plan 06 (C4): a run's question is answered in worca (the run page's own renderers); a channel gets one plain line.
+    return { state, text: `**${clip(c.summary || 'A question', 300)}**\n${state === 'proposed' ? 'Answer it in worca.' : `_${state}_`}`,
+      controls: state === 'proposed' && links.run && c.runId ? [{ kind: 'link', label: 'Open run', url: links.run(c.runId) }] : [] };
+  }
+  // Plan 05 C16 (05-5): several runs in a row are started in worca only: the runs in order, then "needs worca".
+  if (c.type === 'run-sequence') {
+    const members = Array.isArray(c.members) ? c.members.filter((m) => m && typeof m === 'object') : [];
+    const name = clip(c.title || '', 120);
+    // Chat flow C16: a plans-first card holds only its planning run; its plans (the build runs) come later: never "1 runs".
+    const plansFirst = Boolean(c.plansFirst && typeof c.plansFirst === 'object');
+    const what = plansFirst ? 'plans first, then build' : `${members.length} runs in a row`;
+    if (state === 'proposed') {
+      const rows = plansFirst ? [] : members.slice(0, 20).map((m, i) => `${i + 1}. ${clip(m.title || '', 120)}`);
+      return { state, text: [`**Proposed: ${what}**: ${name}`, ...rows, '_This needs worca to start._'].join('\n')
+        + (open.length ? '' : `\n${NO_LINK_HINT}`), controls: open };
+    }
+    const tail = state === 'started' ? 'Started.' : state === 'superseded' ? '_Replaced by a newer proposal._' : state === 'dismissed' ? '_Declined._' : `_${state}_`;
+    return { state, text: `**${plansFirst ? 'Plans first, then build' : what}**: ${name}\n${tail}`, controls: open };
+  }
+  // Plan 04 C8: a stopped run sequence is answered in worca only (Retry, Skip, Cancel the rest): its text and the link. A
+  // growth stop (chat flow C15, `grow`) says its sentence and offers Plan again (and Build anyway for open plans); a stop of
+  // a growing sequence's planning run (`planning`) offers no Skip. Told while its build workflow could not take the plans
+  // (`noRetry`), it offers only Cancel the rest.
+  if (c.type === 'sequence-stop') {
+    const verb = c.result ? sequenceVerbWord(c.result.verb, { grow: !!c.grow }) : null;
+    if (state !== 'proposed' && verb) return { state, text: `${verb}: ${clip(c.title || '', 120)}`, controls: open };
+    if (c.grow) {
+      const text = typeof c.text === 'string' && c.text ? clip(c.text, 600) : sequenceStopHead({ title: clip(c.title || '', 120), reason: c.reason });
+      const choose = c.noRetry ? NO_RETRY_CHOOSE
+        : c.reason === 'open-plans' ? 'Choose in worca: Build anyway, Plan again or Cancel the rest.' : 'Choose in worca: Plan again or Cancel the rest.';
+      return { state, text: [`**${text}**`, choose].join('\n'), controls: open };
+    }
+    const head = `**${sequenceStopHead({ title: clip(c.title || '', 120), reason: c.reason })}**`;
+    if (c.planning) return { state, text: [head, c.noRetry ? NO_RETRY_CHOOSE : 'Choose in worca: Retry or Cancel the rest.'].join('\n'), controls: open };
+    const lines = [head, sequenceStopLine(c.waiting),
+      sequenceStopAlso((Array.isArray(c.alsoSkips) ? c.alsoSkips : []).map((t) => clip(t, 120))), 'Choose in worca: Retry, Skip or Cancel the rest.'];
+    return { state, text: lines.filter(Boolean).join('\n'), controls: open };
+  }
   if (c.type === 'progress') {
     return { state, text: `**Run** ${clip(c.title || c.label || c.runId || '', 120)}, ${c.status || 'tracking'}`,
       controls: [...(links.run && c.runId ? [{ kind: 'link', label: 'Open run', url: links.run(c.runId) }] : []), ...open] };
@@ -207,7 +204,9 @@ export function renderMessageParts(msg, { issue, links, fromWorca = false }) {
   const parts = [];
   const text = typeof msg.text === 'string' ? msg.text.trim() : '';
   if (msg.role === 'system') {
-    const notes = (msg.blocks || []).filter((b) => b && b.kind === 'notice').map((b) => b.text).filter(Boolean);
+    // A notice with a lead (S12, "You answered") reads `{lead} · {text}`.
+    const notes = (msg.blocks || []).filter((b) => b && b.kind === 'notice' && b.text)
+      .map((b) => (typeof b.lead === 'string' && b.lead ? `${b.lead} · ${b.text}` : b.text));
     const t = notes.join('\n') || text;
     if (t) parts.push({ part: 'text:0', message: { title: null, severity: 'info', body: [{ kind: 'markdown', value: `_${t}_` }] } });
     return parts;

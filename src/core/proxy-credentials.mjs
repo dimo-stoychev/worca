@@ -6,7 +6,7 @@
 // guarded like an ssh key: 0600 on POSIX (refused when group/other can read it) and an
 // owner-only ACL through icacls on Windows, set on the tmp file before the rename.
 // `rejected` is the lockout breaker's memory across processes and restarts.
-// With the secretVault flag on, `ntHash` holds a Worca vault reference (owner `login.ntHash`) instead of the hex hash,
+// With the secret vault on, `ntHash` holds a Worca vault reference (owner `login.ntHash`) instead of the hex hash,
 // resolved when the login is read; saveProxyLogin and clearProxyLogin are async for that.
 import { readFileSync, lstatSync, openSync, fstatSync, closeSync, rmSync, statSync, constants as fsc } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -39,8 +39,8 @@ export class ProxyLoginError extends Error {
 /** The vault owner field of the saved login's NT hash. */
 export const NT_HASH_FIELD = 'login.ntHash';
 
-// The store-vault module while the vault is in use (flag on, or a vault file a migration left), else null (nothing but
-// flag.mjs loads). `sealing` is the flag itself: with it off a vault left in use still releases, but new values stay plain.
+// The store-vault module while the vault is in use (on, or a vault file a migration left), else null (nothing but
+// flag.mjs loads). `sealing` is whether the vault is on: with it off a vault left in use still releases, but new values stay plain.
 // In a container (place.mjs) the egress sidecar holds the login: never the vault, so null without loading anything.
 async function storeVault(env = process.env) {
   if (vaultUnavailableHere(env)) return null;
@@ -112,8 +112,8 @@ export function savedLoginRefusal(auth) {
 }
 
 /**
- * Hash `password` and save the login under a new `id`. Returns the public view (never the hash). With the secretVault
- * flag on the NT hash is sealed into a fresh vault entry first, and the previous login's entry is released after the
+ * Hash `password` and save the login under a new `id`. Returns the public view (never the hash). With the secret vault
+ * on the NT hash is sealed into a fresh vault entry first, and the previous login's entry is released after the
  * write. `newId` makes the id (tests compare bytes across runs).
  * @throws {ProxyLoginError} on a bad field; SettingsVaultError when the vault refused; any fs/icacls error as is (no
  *   file left behind)
@@ -160,7 +160,7 @@ function writeLogin(fields, { home, platform, exec, env, now, upstream, newId = 
   return loginView(record);
 }
 
-/** writeLogin through the vault: with the secretVault flag on (native install only) the NT hash is sealed into a fresh
+/** writeLogin through the vault: with the secret vault on (native install only) the NT hash is sealed into a fresh
  *  vault entry first, and the previous login's entry is released after the write. */
 async function writeLoginVaulted(fields, { home, platform, exec, env, now, upstream, newId }) {
   const file = proxyLoginFile(home);
@@ -300,7 +300,7 @@ function keptUpstream(r) {
   return typeof r?.upstream === 'string' && r.upstream ? { upstream: r.upstream } : {};
 }
 
-/** Delete the saved login, then (secretVault on) the vault entry it held. @returns {Promise<boolean>} true when one was there */
+/** Delete the saved login, then (vault in use) the vault entry it held. @returns {Promise<boolean>} true when one was there */
 export async function clearProxyLogin({ home = defaultHome(), env = process.env } = {}) {
   const file = proxyLoginFile(home);
   if (!file) return false;

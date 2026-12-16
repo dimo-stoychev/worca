@@ -36,7 +36,8 @@ test('an engine without sandbox support in the catalog (gemini, qwen, goose, ope
     assert.equal(ENGINES[engine].sandbox, false, engine);
     const errs = pre({ engine }).errors;
     assert.equal(errs.length, 1, engine);
-    assert.match(errs[0], new RegExp(`^E2B execution runs the claude, codex, copilot and cursor engines only \\(this run uses ${engine}\\): ${ENGINES[engine].label} runs locally only for now\\. Pick Local, or switch the engine\\.$`));
+    const esc = ENGINES[engine].label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(errs[0], new RegExp(`^E2B execution runs the claude, codex, copilot and cursor engines only \\(this run uses ${engine}\\): ${esc} runs locally only for now\\. Pick Local, or switch the engine\\.$`));
     assert.equal(remoteRefusesDefault({ engine }), `the ${engine} engine`);
   }
   assert.deepEqual(pre({ engine: 'claude' }).errors, []);
@@ -62,7 +63,7 @@ test('the remote engines: claude, codex, copilot and cursor pass; any other engi
     assert.equal(remoteRefusesDefault({ engine }), null, engine);
   }
   assert.match(remotePreflight({ title: 'Loopback', engine: 'gemini' }).join(),
-    /^Loopback execution runs the claude, codex, copilot and cursor engines only \(this run uses gemini\): Gemini CLI runs locally only for now\. Pick Local, or switch the engine\.$/);
+    /^Loopback execution runs the claude, codex, copilot and cursor engines only \(this run uses gemini\): Antigravity \(AGY\) runs locally only for now\. Pick Local, or switch the engine\.$/);
   assert.equal(remoteRefusesDefault({ engine: 'gemini' }), 'the gemini engine');
 });
 

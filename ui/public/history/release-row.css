@@ -1,0 +1,10 @@
+/* ---------- History detail: the release row (plan 08, slice 08-2: moved out of chat/chat-action.css) ---------- */
+.release-row{display:flex;flex-direction:column;gap:2px;font-size:12px;min-width:0;}
+.release-row-edit{padding:0;border:0;background:none;color:var(--blue-ink-strong);font:inherit;cursor:pointer;}
+.release-row-add{align-self:flex-start;}
+.release-row-edit:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:var(--r-sm);}
+.release-row-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 4px;color:var(--ink);}
+.release-row-input{width:9em;padding:2px 6px;border:1px solid var(--line);border-radius:var(--r-ctrl);background:var(--field);color:var(--ink);font-family:var(--mono);font-size:12px;}
+.release-row-source{font-size:11px;color:var(--ink-2);}
+.release-row-err{font-size:11px;color:var(--red-ink);}
+.release-row-err:empty{display:none;}

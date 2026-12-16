@@ -127,11 +127,11 @@ const row = (over) => ({ projectKey: KEY, projectName: 'Proj', projectDir: '/x/p
 // ---------------------------------------------------------------------------
 
 const histRows = (doc) => doc.querySelectorAll('#runs-list .runs-row[data-kind="hist"]');
-const dotOf = (r) => r.closest('.runs-item').querySelector(':scope > .runs-pick .status-dot');
+const ringOf = (r) => r.closest('.runs-item').querySelector(':scope > .runs-pick .status-ring');
 
-test('Runs list rows: status dot + line + title per finished run; interrupted reads Paused and is not Needs you', async () => {
+test('Runs list rows: status ring + line + title per finished run; interrupted reads Paused and is not Needs you', async () => {
   await checkRows([
-    { name: 'the Runs list renders one row per finished run (no <li>): status dot + line + title', run: async () => {
+    { name: 'the Runs list renders one row per finished run (no <li>): status ring + line + title', run: async () => {
       const ctx = await boot({
         fetchHandler: armsFor([
           row({ id: 'p-done', title: 'Done run', status: 'done', startedAt: '2026-01-01T00:00:00Z' }),
@@ -149,17 +149,17 @@ test('Runs list rows: status dot + line + title per finished run; interrupted re
 
       // No status .badge pill: the one status dot (run model) carries the state, the line says it.
       assert.equal(doc.querySelectorAll('#runs-list .badge').length, 0, 'no status badge pill on a row');
-      assert.equal(dotOf(rows[0]).dataset.state, 'ready', 'a done run with no PR is Ready');
+      assert.equal(ringOf(rows[0]).dataset.form, 'finished', 'a done run with no PR is Ready: the finished ring');
       assert.match(rows[0].querySelector('.runs-row-sub').textContent, /^Ready to ship · /);
-      assert.equal(dotOf(rows[1]).dataset.state, 'stopped');
+      assert.equal(ringOf(rows[1]).dataset.form, 'stopped');
       assert.match(rows[1].querySelector('.runs-row-sub').textContent, /^Stopped · /);
-      assert.equal(rows[0].closest('.runs-item').querySelectorAll('.status-dot').length, 1, 'exactly one dot per row');
+      assert.equal(rows[0].closest('.runs-item').querySelectorAll('.status-dot, .status-ring').length, 1, 'exactly one status mark per row');
 
       // Titles surface in .runs-row-title.
       assert.equal(rows[0].querySelector('.runs-row-title').textContent, 'Done run');
       assert.equal(rows[1].querySelector('.runs-row-title').textContent, 'Stopped run');
     } },
-    { name: 'interrupted reads "paused: interrupted" with the grey paused dot', run: async () => {
+    { name: 'interrupted reads "paused: interrupted" with the paused ring', run: async () => {
       const ctx = await boot({
         fetchHandler: armsFor([row({ id: 'pi', title: 'Stuck', status: 'interrupted', startedAt: '2026-06-02T00:00:00Z' })]),
       });
@@ -168,9 +168,10 @@ test('Runs list rows: status dot + line + title per finished run; interrupted re
       const doc = ctx.window.document;
       const r = doc.querySelector('#runs-list .runs-row[data-kind="hist"]');
       // An interrupted run can be resumed, so it reads Paused (run-model.mjs), never Failed.
-      assert.equal(dotOf(r).dataset.state, 'paused');
-      // The dot is decorative: the line is in the row link's own text, which names it.
-      assert.equal(dotOf(r).getAttribute('aria-hidden'), 'true');
+      assert.equal(ringOf(r).dataset.form, 'paused');
+      // The ring names itself (how far the run is is in no word beside it); the line is in the row link's own text.
+      assert.equal(ringOf(r).getAttribute('role'), 'img');
+      assert.match(ringOf(r).getAttribute('aria-label'), /^Paused, \d+% of its steps done$/);
       assert.match(r.textContent, /interrupted/);
       assert.equal(doc.querySelector('#runs-list .runs-sec[data-section="needs"]'), null, 'an interrupted run is not Needs you (D5)');
     } },

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
 import {
   chatScopeOf, withChatScope, sameScope, scopeBody, scopeRefusalText, targetInScope, scopeCardKeys,
-  validateScopeSwitch, scopeEventPrompt, scopeNoticeText,
+  validateScopeSwitch, scopeEventPrompt, scopeNoticeText, scopeCardTurnOrigin,
 } from '../src/core/ask/scope.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { createThread, updateThread, appendMessage } from '../src/core/ask/store.mjs';
@@ -109,6 +109,22 @@ test('scopeEventPrompt / scopeNoticeText: the event lines that continue the user
   assert.ok(scopeEventPrompt({ cardId: 'c', state: 'switched', projectKey: A.key, name: 'N', userText: 'y'.repeat(400) }).includes(`"${'y'.repeat(160)}…"`), 'the quote is clipped at 160');
   assert.equal(scopeNoticeText({ state: 'switched', name: 'Shop Android' }), 'Switched to Shop Android');
   assert.equal(scopeNoticeText({ state: 'declined' }), 'Continued without project');
+});
+
+test('scopeCardTurnOrigin: a card posted in the reply to a typed message is the person\'s; one posted in the reply to an event is an event\'s', () => {
+  const typed = (seq, text = ROOM) => ({ seq, role: 'user', text, blocks: [] });
+  const event = (seq) => ({ seq, role: 'user', text: '[worca event] run 1a2b3c4d ended', blocks: [{ kind: 'notice', synthetic: true, quiet: true, text: 'Run finished' }] });
+  const reply = (seq) => ({ seq, role: 'assistant', text: '', blocks: [{ kind: 'card', id: 'card_0000ab01', state: 'proposed', card: { type: 'scope-switch' } }] });
+  const note = (seq) => ({ seq, role: 'system', text: 'Run finished', blocks: [{ kind: 'notice', text: 'Run finished' }] });
+  assert.equal(scopeCardTurnOrigin([typed(1), reply(2)], reply(2)), 'person');
+  assert.equal(scopeCardTurnOrigin([typed(1), note(2), reply(3)], reply(3)), 'person', 'a system row in between is not who asked');
+  assert.equal(scopeCardTurnOrigin([typed(1), reply(2), event(3), reply(4)], reply(4)), 'event', 'the reply to an event row');
+  assert.equal(scopeCardTurnOrigin([event(1), reply(2), typed(3), reply(4)], reply(2)), 'event', 'a later typed message does not count');
+  assert.equal(scopeCardTurnOrigin([reply(4), typed(3), event(1)], reply(4)), 'person', 'the rows in any order: the newest user row before the card');
+  assert.equal(scopeCardTurnOrigin([reply(1)], reply(1)), 'event', 'no user row before the card');
+  for (const [rows, msg] of [[null, reply(2)], [[typed(1)], null], [[typed(1)], { role: 'assistant' }], [[null, 7, typed(1)], { seq: 'x' }]]) {
+    assert.equal(scopeCardTurnOrigin(rows, msg), 'event', 'anything unreadable is an event');
+  }
 });
 
 test('the real tool deps: pinnedScope is the chat scope of the stored row (no reader failure is ever a scope)', async () => {

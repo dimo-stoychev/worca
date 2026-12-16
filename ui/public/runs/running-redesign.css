@@ -46,8 +46,11 @@ body.view-runs .main{display:flex;flex-direction:column;overflow:hidden;padding:
 .runs-item:has(> a.runs-row.member-open):not(:has(> .runs-members)){background:var(--row-open);border-radius:var(--r-sm);border-bottom-color:transparent;}
 .runs-pick{display:grid;place-items:center;height:36px;}
 .runs-pick .runs-check{display:none;margin:0;}
-/* Only the row itself flips its dot: hovering or focusing an expanded member must not flip its group's dot too. */
-.runs-list.is-selecting .runs-pick:has(.runs-check) .status-dot{display:none;}
+/* A row's status mark is one size: the ring's 16px (running-detail-bar.css), and the dot's "?" and "!" with it.
+   Only the row itself flips its mark: hovering or focusing an expanded member must not flip its group's too. */
+.runs-pick .status-dot.has-sym{width:16px;height:16px;}
+.runs-pick .status-dot.has-sym > svg{width:16px;height:16px;}
+.runs-list.is-selecting .runs-pick:has(.runs-check) :is(.status-dot,.status-ring){display:none;}
 .runs-list.is-selecting .runs-pick .runs-check{display:block;}
 /* QA 2: the title keeps at least half the row; a right column (count, PR chip) that does not fit beside it wraps to
    the next line, still ending at the row's right edge (the layout audit's right-edge rule). */
@@ -60,38 +63,25 @@ body.view-runs .main{display:flex;flex-direction:column;overflow:hidden;padding:
 .chat-origin svg{display:block;}
 .runs-row-right{flex:0 0 auto;max-width:100%;margin-left:auto;display:inline-flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;align-items:center;font-variant-numeric:tabular-nums;}
 .runs-row-sub{flex:1 0 100%;color:var(--ink-2);font-size:12px;}
-.runs-row > .runs-row-prog{flex:1 0 100%;margin-top:6px;}
 .runs-row-tail{display:inline-flex;justify-content:flex-end;align-items:center;height:36px;}
 .runs-members{grid-column:1 / -1;list-style:none;margin:0;padding:0;}
 /* Rows inside a group draw no dividers; the group item's own bottom border separates it from the next top-level row. */
 .runs-members > .runs-item{border-bottom:0;}
 /* A member list where no row has a ⌄ keeps one action column, 28px (40px on touch, the ⋯'s width there), not the 56px
-   tail with an empty slot; the rows' 8px right padding (their own column gap) then ends a PR icon and the live line 8px
-   before the ⋯, and the ⋯ keeps its x. A list where any row folds keeps 56px for all, so its rows end on one line. The
-   chat rules come second: same specificity, wider status column. */
+   tail with an empty slot; the rows' 8px right padding (their own column gap) then ends a PR icon 8px before the ⋯,
+   and the ⋯ keeps its x. A list where any row folds keeps 56px for all, so its rows end on one line. The tree rules
+   come second: same specificity, wider status column. */
 .runs-members:not(:has(> .runs-item > .runs-row-tail > .runs-expand)) > .runs-item{grid-template-columns:28px minmax(0,1fr) 28px;}
-.runs-members-chat:not(:has(> .runs-item > .runs-row-tail > .runs-expand)) > .runs-item{grid-template-columns:44px minmax(0,1fr) 28px;}
+.runs-members-tree:not(:has(> .runs-item > .runs-row-tail > .runs-expand)) > .runs-item{grid-template-columns:52px minmax(0,1fr) 28px;}
 @media (pointer: coarse){
   .runs-members:not(:has(> .runs-item > .runs-row-tail > .runs-expand)) > .runs-item{grid-template-columns:28px minmax(0,1fr) 40px;}
-  .runs-members-chat:not(:has(> .runs-item > .runs-row-tail > .runs-expand)) > .runs-item{grid-template-columns:44px minmax(0,1fr) 40px;}
+  .runs-members-tree:not(:has(> .runs-item > .runs-row-tail > .runs-expand)) > .runs-item{grid-template-columns:52px minmax(0,1fr) 40px;}
 }
 .runs-members:not(:has(> .runs-item > .runs-row-tail > .runs-expand)) > .runs-item > a.runs-row{padding-right:8px;}
-.runs-members:not(:has(> .runs-item > .runs-row-tail > .runs-expand)) > .runs-item > a.runs-row > .runs-row-prog{right:8px;}
 .runs-members .runs-pick,.runs-members .runs-row-title{padding-left:16px;}
-/* The runs a chat started, under it (Chats column, View › Runs › Under chats): a wider status column and a tree line
-   from the chat's dot down to each run's. */
-.runs-members-chat > .runs-item{position:relative;grid-template-columns:44px minmax(0,1fr) 56px;}
-.runs-members-chat > .runs-item > .runs-pick{padding-left:16px;}
-.runs-members-chat > .runs-item > .runs-row .runs-row-title{padding-left:2px;}
-.runs-members-chat > .runs-item::before{content:'';position:absolute;left:13px;top:0;width:10px;height:13px;border-left:1px solid var(--ink-3);border-bottom:1px solid var(--ink-3);border-bottom-left-radius:var(--r-sm);pointer-events:none;}
-.runs-members-chat > .runs-item:not(:last-child)::after{content:'';position:absolute;left:13px;top:0;bottom:0;border-left:1px solid var(--ink-3);pointer-events:none;}
-@media (pointer: coarse){.runs-members-chat > .runs-item::before{height:20px;}}
-/* Select mode picks chats only: a chat's runs keep their dot and step back. */
-.runs-list.is-selecting .runs-members-chat > .runs-item{opacity:.55;}
 /* #955: two row levels. A row inside a group is one line: a 12px / 400 title, its status on the same line at the right
    (it ellipsises first), then the PR chip (its word ellipsises next, then the title; its 14px icon never shrinks);
-   26px (18px line + 4px + 4px), 40px on touch screens. A live member's 3px line sits under its title. The ⋯ keeps its
-   28px (list-row action) centred in the 26px tail. */
+   26px (18px line + 4px + 4px), 40px on touch screens. The ⋯ keeps its 28px (list-row action) centred in the tail. */
 .runs-members .runs-row{flex-wrap:nowrap;padding:4px 0;}
 .runs-members .runs-row-title{flex:1 1 auto;font-size:var(--fs-meta);font-weight:400;}
 .runs-members .runs-row-sub{order:1;flex:0 1000 auto;min-width:0;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -99,12 +89,28 @@ body.view-runs .main{display:flex;flex-direction:column;overflow:hidden;padding:
 .runs-members .runs-row-right:empty{min-width:0;}
 .runs-members .runs-pr{min-width:0;}
 .runs-members .runs-pr-word{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.runs-members .runs-row:has(> .runs-row-prog){position:relative;}
-.runs-members:not(.srows) .runs-row:has(> .runs-row-prog){padding-bottom:11px;}
-.runs-members.srows .runs-row > .runs-row-prog{bottom:2px;}
-.runs-members .runs-row > .runs-row-prog{position:absolute;left:16px;right:0;bottom:4px;margin:0;}
 .runs-members .runs-pick,.runs-members .runs-row-tail{height:26px;}
 @media (pointer: coarse){.runs-members .runs-pick,.runs-members .runs-row-tail{height:40px;}.runs-members .runs-row{min-height:40px;}}
+/* Nested runs, in both lists (the runs of a group in the Runs list, the runs a chat started in the Chats list): one
+   connector line (a trunk down the left, a rounded branch to each run; the last run ends it), then a 14px ring, 8px,
+   and the run's name, one 28px line each. The 52px status column holds the connector (13px in, 10px wide) and the ring
+   (30px in); the group's own bottom padding closes the block. */
+.runs-members-tree{padding-bottom:6px;}
+.runs-members-tree > .runs-item{position:relative;grid-template-columns:52px minmax(0,1fr) 56px;}
+.runs-members-tree > .runs-item > .runs-pick{padding-left:22px;}
+.runs-members-tree > .runs-item > .runs-row .runs-row-title{padding-left:0;}
+.runs-members-tree .runs-row{padding:5px 0;}
+.runs-members-tree .runs-pick,.runs-members-tree .runs-row-tail{height:28px;}
+.runs-members-tree .status-ring{width:14px;height:14px;}
+.runs-members-tree .runs-pick .status-dot.has-sym,.runs-members-tree .runs-pick .status-dot.has-sym > svg{width:14px;height:14px;}
+.runs-members-tree > .runs-item::before{content:'';position:absolute;left:13px;top:0;width:10px;height:13px;border-left:1px solid var(--ink-3);border-bottom:1px solid var(--ink-3);border-bottom-left-radius:var(--r-sm);pointer-events:none;}
+.runs-members-tree > .runs-item:not(:last-child)::after{content:'';position:absolute;left:13px;top:0;bottom:0;border-left:1px solid var(--ink-3);pointer-events:none;}
+@media (pointer: coarse){
+  .runs-members-tree .runs-pick,.runs-members-tree .runs-row-tail{height:40px;}
+  .runs-members-tree > .runs-item::before{height:20px;}
+}
+/* Select mode picks chats only: a chat's runs keep their ring and step back. */
+.runs-list.is-selecting .runs-members-chat > .runs-item{opacity:.55;}
 /* PR fix rounds stack under their run (plans/pr-fix-rounds-stacking-plan.md D6, D9): the stack line under the title
    with its accent "k rounds" toggle (a chevron icon), then, while open, one plain text link per round behind a 1px rule (no cards). */
 .runs-rounds-line{grid-column:2 / -1;display:flex;align-items:baseline;gap:8px;min-width:0;margin:-4px 0 8px;font-size:var(--fs-meta);color:var(--ink-2);}
@@ -124,8 +130,22 @@ body.view-runs .main{display:flex;flex-direction:column;overflow:hidden;padding:
 /* Inside a group the stack sits under the member's title, which is indented 16px. */
 .runs-members .runs-rounds-line,.runs-members .runs-rounds{margin-left:16px;}
 .runs-members .runs-rounds-line{margin-top:-2px;margin-bottom:4px;}
+/* A nested run's name starts at its column's edge, and so does its stack. */
+.runs-members-tree .runs-rounds-line,.runs-members-tree .runs-rounds{margin-left:0;}
 /* A group row heads its runs. */
-.runs-row-chain > .runs-row-title,.runs-row-chat-group > .runs-row-title{font-weight:600;}
+.runs-row-chat-group > .runs-row-title{font-weight:600;}
+/* The group row is set as any top-level row: the same 13px / 500 title, 12px status line, padding and 36px slots. What
+   tells it apart is the chain mark between its ring and its title (as a chat's platform mark, .chat-origin). Its ring
+   is its runs' average, and while its runs show and simply work it has no second line. The anchor stacks its children
+   so the status line stays one line with an ellipsis. */
+.runs-row-chain > .runs-row-title{min-width:0;}
+.runs-chain-mark{display:inline-block;line-height:0;vertical-align:-2px;margin-right:5px;color:var(--ink-2);}
+.runs-chain-mark svg{display:block;}
+.runs-item.is-group > a.runs-row{flex-direction:column;flex-wrap:nowrap;align-items:stretch;}
+.runs-item.is-group .runs-row-sub{flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.runs-item.is-group .runs-expand > .ic{transition:transform .2s ease;}
+.runs-item.is-group .runs-expand[aria-expanded="true"] > .ic{transform:rotate(180deg);}
+@media (prefers-reduced-motion: reduce){.runs-item.is-group .runs-expand > .ic{transition:none;}}
 .runs-pr{display:inline-flex;gap:4px;align-items:center;font-size:12px;}
 .runs-pr > .ic{flex:none;}
 .runs-pr.is-draft{color:var(--ink-2);}
@@ -135,6 +155,8 @@ body.view-runs .main{display:flex;flex-direction:column;overflow:hidden;padding:
 .runs-pr.is-closed{color:var(--red-ink);}
 .runs-pr.is-conflicts,.runs-pr.is-failing{color:var(--red-ink);}
 .runs-pr.is-running,.runs-pr.is-fixing{color:var(--ink-2);}
+/* The chip without its icon, on a row whose ring is the pull request's glyph: Merged reads in the glyph's violet. */
+.runs-pr.is-word.is-merged{color:var(--violet-ink);}
 /* On the selected row's --row-list-selected fill the plain inks drop under 4.5:1 (light --red-ink 4.1, --amber-ink 4.0, and
    lower on the Needs-you tint); the strong shades stay at 4.5:1 or more on both. */
 .runs-item:has(> a.runs-row.selected) .runs-pr.is-ready{color:var(--green-ink-strong);}
@@ -189,9 +211,6 @@ button.runs-sec-head:focus-visible{outline:2px solid var(--ink);outline-offset:-
 .runs-list{flex:1 1 auto;min-height:0;overflow-y:auto;padding-inline:8px;}
 .runs-list[aria-busy="true"]{cursor:progress;}
 .runs-count{font:600 var(--fs-caption) var(--sans);color:var(--ink-2);}   /* --ink-3 is ~2.6:1: small text needs --ink-2 */
-/* P7: the Runs list's 3px line, live rows only. */
-.runs-row-prog{display:block;height:3px;margin-top:5px;border-radius:var(--r-xs);background:var(--track);overflow:hidden;}
-.runs-row-prog > i{display:block;height:100%;width:0;background:var(--ink-2);transition:width .6s ease;}
 .runs-note{margin:0;padding:18px 12px;color:var(--ink-2);font-size:13px;text-align:center;}
 .runs-note-err{color:var(--red-ink);}
 .runs-note-err .runs-retry{margin-left:8px;}

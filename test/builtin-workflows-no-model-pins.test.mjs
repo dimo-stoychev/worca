@@ -5,7 +5,9 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { readWorkflow } from '../src/core/workflows.mjs';
-import { RESERVED_WORKFLOW_IDS, SHAPE_REQ_WORKFLOW_IDS, SHAPE_SLICE_REQ_WORKFLOW_IDS, SHAPE_VERIFY_WORKFLOW_IDS, AUTO_WORKFLOW_ID } from '../src/core/graph/builtin-workflows.mjs';
+import { RESERVED_WORKFLOW_IDS, AUTO_WORKFLOW_ID } from '../src/core/graph/builtin-workflows.mjs';
+import { BUILD_PLAN_WORKFLOW_ID } from '../src/core/graph/build-plan-workflow.mjs';
+import { SHAPER_WORKFLOW_ID } from '../src/core/graph/shaper-workflow.mjs';
 import { SEED_TEMPLATES } from '../src/core/graph/seed-templates.mjs';
 import { GRAPH_PRESENTATION_WORKFLOW } from '../src/core/graph/presentation-workflow.mjs';
 import { GRAPH_ARCHITECTURE_WORKFLOW } from '../src/core/graph/architecture-workflow.mjs';
@@ -30,7 +32,9 @@ function* walk(value, path) {
 }
 
 test('no built-in agent config names a model or an effort (Lean\'s planner sub-agent alias excepted)', async () => {
-  const ids = [...RESERVED_WORKFLOW_IDS.filter((id) => id !== AUTO_WORKFLOW_ID), ...SHAPE_REQ_WORKFLOW_IDS, ...SHAPE_SLICE_REQ_WORKFLOW_IDS];
+  // The seeded rows a fresh home holds (Build a plan, plan 03 C8; Shaper, plan 07 C15) are walked too: readWorkflow reads
+  // them from the DB.
+  const ids = [...RESERVED_WORKFLOW_IDS.filter((id) => id !== AUTO_WORKFLOW_ID), BUILD_PLAN_WORKFLOW_ID, SHAPER_WORKFLOW_ID];
   const hits = [];
   let agents = 0;
   for (const id of ids) {
@@ -52,16 +56,8 @@ test('no built-in agent config names a model or an effort (Lean\'s planner sub-a
   assert.equal(lean.config.subagentModel, 'sonnet', 'the allow-entry is still the one pin');
 });
 
-test('Shaper names its second opinion instead of pinning it', async () => {
-  for (const id of ['wf_shape', 'wf_shape_ux', ...SHAPE_REQ_WORKFLOW_IDS]) {
-    const roles = (await readWorkflow(id)).nodes.find((n) => n.id === 'n_roles');
-    assert.equal(roles.config.roleReview.secondOpinion, 'product', id);
-  }
-});
-
 test('no built-in workflow agent node carries a time or idle limit (#1646, R-qa-10)', async () => {
-  const ids = [...RESERVED_WORKFLOW_IDS.filter((id) => id !== AUTO_WORKFLOW_ID), ...SHAPE_REQ_WORKFLOW_IDS, ...SHAPE_SLICE_REQ_WORKFLOW_IDS,
-    ...SHAPE_VERIFY_WORKFLOW_IDS];
+  const ids = [...RESERVED_WORKFLOW_IDS.filter((id) => id !== AUTO_WORKFLOW_ID), BUILD_PLAN_WORKFLOW_ID, SHAPER_WORKFLOW_ID];
   const graphs = [...await Promise.all(ids.map((id) => readWorkflow(id))), ...SEED_TEMPLATES, GRAPH_PRESENTATION_WORKFLOW,
     GRAPH_ARCHITECTURE_WORKFLOW, GRAPH_PROMO_VIDEO_WORKFLOW];
   let agents = 0;

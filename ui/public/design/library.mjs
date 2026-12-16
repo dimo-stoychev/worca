@@ -1,8 +1,8 @@
-// ui/public/design/library.mjs — what the design start (studio.mjs createDesignStartPage) and its tiles
-// (designs-grid.mjs) share: the row of kind buttons and their icons, a tile's words (tileTime, tileMeta, kindWord), and
-// makeDesign, which makes a new design (the engine gate's dialog included) and keeps its first message for its chat
-// (keepStart, takeStart); a design's title is the brief's first line, never a model's (L6.13). Also the studio chat
-// head's More (L6.16): Rename and Delete. Every string reaches the DOM through `textContent`. Nothing runs at load time.
+// ui/public/design/library.mjs — what the designs' tiles (designs-grid.mjs) and a new design share: the kind icons, a
+// tile's words (tileTime, tileMeta, kindWord), and makeDesign / startDesign, which make a new design (the engine gate's
+// dialog included) and keep its first message for its chat (keepStart, takeStart); a design's title is the brief's first
+// line, never a model's (L6.13). Also the studio chat head's More (L6.16): Rename and Delete. Every string reaches the
+// DOM through `textContent`. Nothing runs at load time.
 
 import { createFlyout } from '../side-flyout.mjs';
 import { DESIGN_KIND_LABELS, DESIGN_FAST_DEFAULT, titleFromBrief } from '../../../src/shared/design-names.mjs';
@@ -14,7 +14,6 @@ const LIST_URL = '/api/design';
 const DAY_MS = 86_400_000;
 /** What a Delete loses, said on every Delete confirm (a re-opened one too). */
 const DELETE_LOSS = 'Its files go; its chat stays. What it cost stays in Statistics.';
-const KINDS = Object.freeze(['web', 'presentation', 'pitch', 'video', 'document']);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -27,7 +26,7 @@ const STATE_WORDS = Object.freeze({
 const GATE_CODES = Object.freeze(['engine-gated', 'engine-refused']);
 
 // The kind icons (canvas build.mjs:346-349, and a document's page with a folded corner and three lines), drawn with
-// the mockup's 1.75 stroke: a tile with no picture, and the design start's kind buttons.
+// the mockup's 1.75 stroke: a tile with no picture.
 const SVG_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
 export const KIND_ICONS = Object.freeze({
   web: `${SVG_OPEN}<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9h17"/></svg>`,
@@ -36,37 +35,7 @@ export const KIND_ICONS = Object.freeze({
   video: `${SVG_OPEN}<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M10.5 9.5v5l4-2.5z"/></svg>`,
   document: `${SVG_OPEN}<path d="M6 3.5h8.5L19 8v11a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1-1.5z"/><path d="M14.5 3.5V8H19M8.5 12h7M8.5 15h7M8.5 18h4"/></svg>`,
 });
-/** The row of kind buttons (Web page, Presentation, Pitch deck, Video, Document) under the design start's composer.
- *  `onPick(kind)` on a click; `set(kind)` paints the pressed one. */
-export function createKindRow(doc, { value = KINDS[0], onPick = () => {} } = {}) {
-  const el = doc.createElement('div');
-  el.className = 'dz-kinds';
-  el.setAttribute('role', 'group');
-  el.setAttribute('aria-label', 'Kind');
-  const btns = KINDS.map((k) => {
-    const b = doc.createElement('button');
-    b.className = 'btn btn-lg dz-kind-btn';   // the Chat home's quick-action size (home-features.mjs)
-    b.type = 'button';
-    b.dataset.kind = k;
-    b.innerHTML = KIND_ICONS[k];
-    b.append(DESIGN_KIND_LABELS[k]);
-    b.addEventListener('click', () => { set(k); onPick(k); });
-    return b;
-  });
-  el.append(...btns);
-  function set(kind) {
-    for (const b of btns) {
-      const on = b.dataset.kind === kind;
-      b.classList.toggle('is-on', on);
-      b.classList.toggle('btn-primary', on);   // the pressed kind is the dark one
-      b.setAttribute('aria-pressed', String(on));
-    }
-  }
-  set(value);
-  return { el, set, buttons: btns };
-}
-
-/** The composer's first messages by the design each created, until that design's chat takes its own (takeStart). */
+/** The first messages by the design each created, until that design's chat takes its own (takeStart). */
 const starts = new Map();
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -79,8 +48,8 @@ export function kindWord(kind) {
 }
 
 /**
- * The composer's message for the design it just created, once: the studio hands it to the chat as `initial`, and a
- * second call (another open of the same design) gets null.
+ * The message a new design was made with, once: the studio hands it to the chat as `initial`, and a second call
+ * (another open of the same design) gets null.
  * @param {string} designId
  * @returns {{text: string, files: object[]}|null}
  */
@@ -138,8 +107,7 @@ let menuSeq = 0;   // ids for the More menus on one page
  * One new design: `POST /api/design` with `body`. The engine gate's 409 (`engine-gated`, `engine-refused`) opens its
  * dialog (engine-gate-dialog.mjs; `onGate` gets it, null once it closes): Allow unguarded posts again with
  * `{allowUnguarded: true, engine}` naming the 409's engine, Use Claude with `{engine: 'claude'}` (and without `models`
- * when that moves the design off `engine()`, the engine its picks were made for). The design start (studio.mjs
- * createDesignStartPage) makes its designs here.
+ * when that moves the design off `engine()`, the engine its picks were made for). startDesign makes its designs here.
  * @returns {Promise<{ok: true, id: string} | {ok: false, error: string, canceled?: true}>}
  */
 export async function makeDesign({ doc, fetch: fetchFn, body, engine = () => null, onGate = () => {} }) {
@@ -182,7 +150,7 @@ export async function makeDesign({ doc, fetch: fetchFn, body, engine = () => nul
 }
 
 /**
- * The one way a design starts (the design start's send and the Chat home's Design cards): POST the body, keep the
+ * The one way a design starts (the Chat home's armed format chip, chat/design-format.mjs): POST the body, keep the
  * message for the design's chat, go to `#design/<id>`. A refusal navigates nowhere and keeps nothing, and so does an
  * answer that lands after `alive()` turned false (the page was left meanwhile).
  * @returns {Promise<{ok: true, id: string} | {ok: false, error: string, canceled?: true}>} the makeDesign result
@@ -237,7 +205,7 @@ export function designMoreMenu({ doc, win, button, getDesign, fetch: fetchFn, co
   menu.hidden = true;
   const renameItem = item('Rename');
   const deleteItem = item('Delete');
-  // `library`: a design chat's ⋯ also leads to every design (`#design`, the design start with all of them shown), first.
+  // `library`: a design chat's ⋯ also leads to every design (`#design`, the Chat home's Your designs), first.
   const libraryItem = library ? item('All designs') : null;
   menu.append(...[libraryItem, renameItem, deleteItem].filter(Boolean));
   button.setAttribute('aria-haspopup', 'menu');

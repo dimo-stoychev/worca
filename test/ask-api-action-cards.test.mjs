@@ -9,6 +9,8 @@ import { useTempHome } from './helpers/temp-home.mjs';
 import { gitDir } from './helpers/git-dir.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { stopAndSettle } from './helpers/stop-and-settle.mjs';
+import { runChangesCheck } from '../src/core/run-changes.mjs';
 import { _resetForTests as closeDbForTests } from '../src/core/db.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
@@ -342,42 +344,58 @@ test('startAskTurn wiring (askChatTurnDeps): chat actions run as "<person> via w
   } finally { h.apply = apply; h.awaySwitch = awaySwitch; }
 });
 
-test('askChatTurnDeps: changes/route go to askShapeAction with the turn\'s thread; other kinds stay on the host', async () => {
+test('askChatTurnDeps: changes goes to askChangesAction with the turn\'s thread; route and requirement stay on the host (plan 08, D18)', async () => {
   const d = mod._testing.askChatTurnDeps('ada@example.com');
   assert.deepEqual(await d.chatAction({ kind: 'changes', pipelineId: 'aaaa0001', request: 'x' }, { threadId: 'ask_x' }),
     { ok: false, notice: 'Not applied: this chat does not follow run aaaa0001' });
-  // Small runs C4 (D14): kind 'requirement' is a Shaper card tool too.
-  assert.deepEqual(await d.chatAction({ kind: 'requirement', featureId: 'f1', requirement: 'R-po-1', text: 'x', reason: 'r' }, { threadId: 'ask_x' }),
-    { ok: false, notice: 'Not applied: this chat follows no run or feature' });
+  const h = host(); const { apply } = h;
+  const seen = [];
+  h.apply = async (req) => { seen.push(req.kind); return { ok: false, notice: 'host' }; };
+  try {
+    for (const kind of ['route', 'requirement']) assert.deepEqual(await d.chatAction({ kind, featureId: 'f1', text: 'x' }, { threadId: 'ask_x' }), { ok: false, notice: 'host' });
+    await d.chatAction({ kind: 'changes', pipelineId: 'aaaa0001', request: 'x' }, { threadId: 'ask_x' });
+  } finally { h.apply = apply; }
+  assert.deepEqual(seen, ['route', 'requirement'], 'the old Shaper card tools are gone; changes never reaches the host');
 });
 
-test('Small runs C4: a req-change card applies once through the change path, flips to applied; a refusal keeps it proposed', async () => {
-  const { getDb } = await import('../src/core/db.mjs');
-  const { createSliceFeature } = await import('../src/core/shape/features.mjs');
-  const { id: pid } = await seedPipeline(project.path, { title: 'Run 1', status: 'done' });
-  getDb().prepare('UPDATE pipelines SET shape_stats = ? WHERE id = ?').run(JSON.stringify({ smallRuns: true }), pid);
-  const outline = { why: 'two', agreed: [{ id: 'R-po-1', text: 'one as agreed' }, { id: 'R-po-2', text: 'two as agreed' }],
-    slices: [1, 2].map((i) => ({ id: `s${i}`, title: `Part ${i}`, goal: 'g', inScope: [], outOfScope: [], acceptance: [], dependsOn: [], estimate: 'M', requirements: [`R-po-${i}`] })) };
-  const f = createSliceFeature({ pipelineId: pid, projectDir: project.path, title: 'Reset emails', outline, perspectives: ['product'], workflowId: 'wf_shape',
-    smallRuns: true, care: { position: 'lean', chosenBy: 'person', worcaPick: 'balanced' } });
-  const card = (over) => ({ state: 'proposed', card: { type: 'req-change', featureId: f.id, featureTitle: 'Reset emails', requirement: 'R-po-2',
-    from: 'two as agreed', to: 'two, changed', reason: 'r', landsAs: 'not-started', ...over } });
-  const stale = seed(card({ from: 'old text' }));
-  const no = await cardPost(stale, { verb: 'start' });
-  assert.equal(no.status, 409);
-  assert.deepEqual(await no.json(), { error: 'R-po-2 changed since: read it again', code: 'STALE' });
-  assert.equal(store.listMessages(stale.threadId).at(-1).blocks[0].state, 'proposed');
-  const s = seed(card());
-  assert.equal((await cardPost(s, { verb: 'save' })).status, 400, 'a route verb on a req-change card');
-  const ok = await cardPost(s, { verb: 'start' });
-  assert.equal(ok.status, 200, await ok.clone().text());
-  const body = await ok.json();
-  assert.equal(body.block.state, 'applied');
-  assert.deepEqual(body.block.card.result.changes, [{ id: 'R-po-2', case: 'not-started', run: 2 }]);
-  assert.equal(JSON.parse(getDb().prepare('SELECT outline FROM shape_features WHERE id = ?').get(f.id).outline).agreed[1].text, 'two, changed');
-  assert.equal((await cardPost(s, { verb: 'start' })).status, 409, 'not proposed any more');
-  const d = seed(card({ from: 'two, changed', to: 'three' }));
-  assert.equal((await (await cardPost(d, { verb: 'not-now' })).json()).block.state, 'declined');
+test('a stored ship, route or req-change card can only be dismissed: Start answers 4xx and the card stays proposed; Dismiss flips it (plan 08, 08-8a)', async () => {
+  const cards = {
+    ship: { type: 'ship', featureId: 'f_00000001', featureTitle: 'Invites', title: 'Invites' },
+    route: { type: 'route', featureId: 'f_00000001', text: 'make the legend smaller' },
+    'req-change': { type: 'req-change', featureId: 'f_00000001', featureTitle: 'Invites', requirement: 'R-po-2', from: 'two', to: 'three', landsAs: 'not-started' },
+  };
+  const presses = { ship: [{ mode: 'one' }, { verb: 'ship-one' }], route: [{ verb: 'own' }, { verb: 'save' }], 'req-change': [{ verb: 'start' }, { verb: 'not-now' }] };
+  for (const [type, card] of Object.entries(cards)) {
+    const s = seed({ state: 'proposed', card });
+    for (const body of presses[type]) {
+      const r = await cardPost(s, body);
+      assert.ok(r.status >= 400 && r.status < 500, `${type} ${JSON.stringify(body)}: ${r.status}`);
+      assert.equal(store.listMessages(s.threadId).at(-1).blocks[0].state, 'proposed', `${type} stays proposed`);
+    }
+    const d = await cardPost(s, { state: 'dismissed' });
+    assert.equal(d.status, 200, `${type}: ${await d.clone().text()}`);
+    assert.equal((await d.json()).block.state, 'dismissed');
+  }
+});
+
+test('a changes card with a featureId can only be dismissed; a plain run\'s changes card keeps its verbs (plan 08, 08-8a)', async () => {
+  const landing = { kind: 'round', title: 'Changes to Invites · on feat/x', start: 'Start round 2', target: { roundOf: 'aaaa0001', round: 2, sourceBranch: 'feat/x', pr: null } };
+  const s = seed({ state: 'proposed', card: { type: 'changes', text: 'smaller legend', landing, run: { prompt: 'smaller legend', projectDir: project.path, sourceBranch: 'feat/x', sameAsSource: true }, featureId: 'f_00000001', pipelineId: 'aaaa0001' } });
+  for (const body of [{ verb: 'start' }, { verb: 'not-now' }]) {
+    const r = await cardPost(s, body);
+    assert.ok(r.status >= 400 && r.status < 500, `${JSON.stringify(body)}: ${r.status}`);
+    assert.equal(store.listMessages(s.threadId).at(-1).blocks[0].state, 'proposed');
+  }
+  const d = await cardPost(s, { state: 'dismissed' });
+  assert.equal(d.status, 200, await d.clone().text());
+  assert.equal((await d.json()).block.state, 'dismissed');
+  // A landing in a feature's plan is a feature card too, whatever its featureId says (the closed line reads it the same way).
+  const nextPlan = seed({ state: 'proposed', card: { type: 'changes', text: 'x', landing: { kind: 'next-plan', title: "Changes to Charts · into Run 3's plan", target: {} }, featureId: null, pipelineId: 'aaaa0001' } });
+  assert.equal((await cardPost(nextPlan, { verb: 'start' })).status, 400);
+  assert.equal((await (await cardPost(nextPlan, { state: 'dismissed' })).json()).block.state, 'dismissed');
+  const plain = seed({ state: 'proposed', card: { type: 'changes', text: 'smaller legend', landing, run: { prompt: 'smaller legend' }, featureId: null, pipelineId: 'aaaa0001' } });
+  assert.equal((await cardPost(plain, { state: 'dismissed' })).status, 400, 'a plain run\'s changes card answers its own verbs');
+  assert.equal((await (await cardPost(plain, { verb: 'not-now' })).json()).block.state, 'declined');
 });
 
 test('one turn\'s set_away_now and change_setting both land: the Away switch shares the settings write queue (refine cycle 2)', async () => {
@@ -530,4 +548,57 @@ test('pull-request card of a mixed workspace run counts only its Git members: a 
   const w = await host().apply({ kind: 'pull-request', runId: ws.id }, { actor: 'local' });
   assert.equal(w.ok, true, JSON.stringify(w));
   assert.deepEqual([w.block.card.branch, w.block.card.filesChanged, w.block.card.additions, w.block.card.deletions], ['worca/ws-mixed', 2, 20, 0]);
+});
+
+test('a started Changes card links its run to the chat, for both landing kinds (#1949)', async () => {
+  const round = { kind: 'round', title: 'Changes to Invites · on feat/x', start: 'Start round 2', target: { roundOf: 'aaaa0001', round: 2, sourceBranch: 'feat/x', pr: null } };
+  const followUp = { kind: 'follow-up', title: 'Changes to Invites · from main', start: 'Start', target: {} };
+  // A `card` link's failed run wakes the chat (ui/routes/chat/run-events.mjs): the seam takes each turn's start, so this
+  // test starts no chat turn, which could outlive WORCA_MOCK (after() removes it) and spawn the real claude. It reads the
+  // seam after a few awaits: each pass waits for its wake before the next, and the seam goes back only after the last.
+  const wake = await import('../ui/routes/chat/run-events.mjs');
+  const prevStart = wake._testing.start;
+  const woke = [];
+  const startedRuns = [];
+  wake._testing.start = async (o) => { woke.push({ threadId: o.threadId, notice: o.synthetic?.notice }); return { ok: true, assistantMessageId: null, job: null }; };
+  try {
+    for (const landing of [followUp, round]) {
+      const s = seed({ state: 'proposed', card: { type: 'changes', text: 'smaller legend', landing, run: { prompt: 'smaller legend', title: 'Smaller legend', projectDir: project.path, mock: true }, featureId: null, pipelineId: 'aaaa0001' } });
+      const r = await cardPost(s, { verb: 'start' });
+      assert.equal(r.status, 200, `${landing.kind}: ${await r.clone().text()}`);
+      const { block } = await r.json();
+      if (block?.card?.result?.runId) startedRuns.push(block.card.result.runId);
+      assert.equal(block.state, 'applied');
+      const link = store.listRunLinks(s.threadId).find((l) => l.runId === block.card.result.runId);
+      assert.ok(link, `${landing.kind}: the new run is in the thread's links`);
+      // The link names the run line posted below the card (#1838), and the line names the Changes card that started it.
+      const line = store.findCard(s.threadId, link.cardId)?.block;
+      assert.equal(line?.card?.type, 'progress', `${landing.kind}: the link's card is the run line`);
+      assert.deepEqual(line.card.changes, { cardId: s.cardId, kind: landing.kind });
+      assert.equal(link.origin, 'card');
+      // Followed like a proposal card's run: the follower fills the pipeline id, which the Changes check needs.
+      assert.ok(mod.askFollowers.get(s.threadId)?.size, `${landing.kind}: a follower is attached`);
+      let pid = null;
+      for (let i = 0; i < 100 && !pid; i++) {
+        pid = store.listRunLinks(s.threadId).find((l) => l.runId === link.runId)?.pipelineId || null;
+        if (!pid) await new Promise((res) => setTimeout(res, 50));
+      }
+      assert.ok(pid, `${landing.kind}: the link gets the run's pipeline id`);
+      const check = runChangesCheck({ pipelineId: pid, request: 'x' }, store.listRunLinks(s.threadId), { findPipelineRowById: () => null });
+      assert.doesNotMatch(check.error || '', /does not follow/, `${landing.kind}: the chat follows the new run`);
+      // A request card is not a run card: the run failing never flips it to a live, refused Start card.
+      mod.liveRunEntry(link.runId).orch.emit('error', { message: 'boom' });
+      const failedWake = () => woke.some((w) => w.threadId === s.threadId && / failed$/.test(w.notice || ''));
+      for (let i = 0; i < 200 && !failedWake(); i++) await new Promise((res) => setTimeout(res, 25));
+      assert.ok(failedWake(), `${landing.kind}: the failure wakes the chat, through the seam`);
+      assert.equal(store.findCard(s.threadId, s.cardId).block.state, 'applied', `${landing.kind}: the card stays applied when the run fails`);
+      assert.equal(store.findCard(s.threadId, link.cardId).block.state, 'failed', `${landing.kind}: the run line fails with its run`);
+    }
+  } finally {
+    // The runs are real mock runs: stopped and settled here, while WORCA_MOCK is still set, so none is left doing git work
+    // or holding the process when after() removes it. Their followers go first, so a stop wakes nothing.
+    for (const set of mod.askFollowers.values()) for (const f of [...set]) if (startedRuns.includes(f.runId)) f.detach();
+    await stopAndSettle(mod.runs, (e) => startedRuns.includes(e.id));
+    wake._testing.start = prevStart;
+  }
 });

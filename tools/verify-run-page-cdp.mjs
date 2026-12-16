@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // tools/verify-run-page-cdp.mjs — headless-Chrome proof of the whole restyled run page (run page restyle 12 of 13, C14):
 // one mock run of wf_default, LIVE (held on its first question, Clarify) and FINISHED (answered, done: ready to ship with
-// no remote), on the full page at six run-screen widths (320, 460, 700, 760, 960, 1280px) and in the chat panel: beside
-// a new chat (460), as a sheet under a 900px window (320, 700, 760) and as the tool panel's Run tab, maximized (960,
-// 1280). Each host, state and width loads once and is read in light and dark: 24 loads, 48 states. Per state:
+// no remote), on the full page at six run-screen widths (320, 460, 700, 760, 960, 1280px). A run opened from a chat
+// opens there too (C14 of the chat flow: the Chat run panel is gone). Each state and width loads once and is read in
+// light and dark: 12 loads, 24 states. Per state:
 //   1 the header's order (C1), the tool group on the full page at every width, the state line's parts per tab;
 //   2 the buttons per state (C2): live, Stop and no Pause and no Answer in the bar, the one primary on the question card
 //     (I15); finished, no Create PR and no Push, at most Try it, no primary in the bar, Link remote primary in the card;
@@ -32,12 +32,9 @@ const THEMES = ['light', 'dark'];
 const STATES = ['live', 'finished'];
 const WIDTHS = [320, 460, 700, 760, 960, 1280];
 const SIDEBAR_W = 224, LIST_W = 340;
-/** The hosts: where the run screen sits and the run-screen widths each one is read at (C14's table). */
+/** The host: where the run screen sits and the run-screen widths it is read at (only the full page since the chat flow's C14). */
 const HOSTS = [
   { name: 'page', widths: WIDTHS },
-  { name: 'chat-beside', widths: [460] },
-  { name: 'chat-sheet', widths: [320, 700, 760] },
-  { name: 'tool-tab', widths: [960, 1280] },
 ];
 const SHOT_DIR = process.env.WORCA_SHOT_DIR || '';
 const T0 = Date.now();
@@ -74,7 +71,6 @@ execFileSync('git', ['commit', '-qm', 'init'], { cwd: proj });
 const imp = (rel) => import(new URL(rel, import.meta.url).href);
 const { server, runs } = await imp('../ui/server.mjs');
 const { projectKey } = await imp('../src/core/store.mjs');
-const askStore = await imp('../src/core/ask/store.mjs');
 srv = server;
 await new Promise((r, rej) => { srv.once('error', rej); srv.listen(Number(process.env.VERIFY_PORT || 0), '127.0.0.1', r); });
 const base = `http://127.0.0.1:${srv.address().port}`;
@@ -84,7 +80,7 @@ const api = async (p, body, method = body ? 'POST' : 'GET') => {
   try { return { status: r.status, body: JSON.parse(t) }; } catch { return { status: r.status, body: t }; }
 };
 // Expert once, before any page loads (a later POST /api/settings resets data-theme through loadSettings); no Welcome.
-for (const [p, b] of [['/api/settings', { uiLevel: 'expert' }], ['/api/onboarding', { welcomeSeen: true }], ['/api/worca-level/ack', { what: 'welcome' }]]) {
+for (const [p, b] of [['/api/settings', { uiLevel: 'expert' }], ['/api/onboarding', { welcomeSeen: true }]]) {
   const r = await api(p, b);
   if (r.status !== 200) throw new Error(`POST ${p} -> ${r.status} ${JSON.stringify(r.body)}`);
 }
@@ -112,14 +108,6 @@ try {
   if (!entry.pendingQuestion) throw new Error('the mock run never reached its first question');
   const pid = entry.pipelineId;
   log(`run ${runId} · pipeline ${pid} · holding at ${entry.pendingQuestion.id}`);
-  // The tool panel's Run tab opens from a chat linked to the run (verify-stop-anatomy-cdp.mjs).
-  const thread = askStore.createThread({ title: 'Run page proof' });
-  {
-    const cardId = askStore.newAskId('card');
-    askStore.appendMessage(thread.id, { role: 'assistant', status: 'done', text: 'Started.', blocks: [{ kind: 'card', id: cardId, state: 'tracked',
-      card: { type: 'progress', pipelineId: pid, runId, projectKey: pkey, title: 'add a flag', status: 'running' } }] });
-    askStore.linkRun(thread.id, { runId, cardId, pipelineId: pid, status: 'running' });
-  }
 
   // ---- Chrome on a debugging port of its own (no fixed port to clash in the CI group).
   profile = await mkdtemp(path.join(tmpdir(), 'worca-runpage-profile-'));
@@ -196,10 +184,10 @@ try {
   function probe() {
     const shown = (n) => !!n && n.isConnected && n.getClientRects().length > 0 && getComputedStyle(n).display !== 'none' && getComputedStyle(n).visibility !== 'hidden';
     const box = (n) => { const r = n.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
-    // C1's order of the bar's children (live / saved twins share a place); the panel ends it with its own buttons.
+    // C1's order of the bar's children (live / saved twins share a place).
     const BAR = [['rd-night-wrap'], ['tool-icons'], ['hd-save-preset'], ['rd-after', 'hd-after'], ['rd-actions'],
       ['rd-resume-split', 'hd-resume-split'], ['hd-pause'], ['rd-stop', 'hd-stop'], ['rd-bar-result'], ['rd-bar-more', 'hd-bar-more'],
-      ['run-menu-carriers'], ['crp-bar-btns']];
+      ['run-menu-carriers']];
     const place = (el) => BAR.findIndex((cls) => cls.some((c) => el.classList.contains(c)));
     const words = (n) => (n.textContent || '').replace(/\s+/g, ' ').trim();
     window.__rp = {
@@ -212,7 +200,7 @@ try {
         const d = (n) => !!n && !n.hidden && getComputedStyle(n).display !== 'none';
         return { mark: d(mark), word: d(word) && !!words(word), step: d(step), stepText: step ? words(step) : '', facts: d(facts), factsText: facts ? words(facts) : '' };
       },
-      measure(sel, { panel }) {
+      measure(sel) {
         const root = this.root(sel);
         const rr = box(root);
         const end = root.querySelector('.rd-bar-end');
@@ -220,11 +208,9 @@ try {
         const tools = end.querySelector(':scope > .tool-icons');
         const icons = tools ? [...tools.querySelectorAll('.tool-icon')].filter(shown).length : 0;
         const result = root.querySelector('.rd-bar-result');
-        const stateLine = root.querySelector(':is(.rd-header,.hd-header) > .run-state-line');
-        const scope = panel ? root.closest('[data-chat-panel]') || root : root;
         const btns = (host) => (host ? [...host.querySelectorAll('button, a.btn, [data-rd-cta]')].filter(shown) : []);
         const inBar = [...btns(end), ...(result && !end.contains(result) ? btns(result) : [])];
-        const questions = [...scope.querySelectorAll('.rd-questions')].filter(shown);
+        const questions = [...root.querySelectorAll('.rd-questions')].filter(shown);
         const acts = [...root.querySelectorAll('.rd-head-acts')].filter(shown);
         const tabs = root.querySelector('.rd-tabs, .hd-tabs');
         const tabBtns = [...tabs.querySelectorAll('.tab:not(.tab-more)')];
@@ -240,9 +226,9 @@ try {
         const scroll = { l: wb.l - well.scrollLeft, r: wb.l - well.scrollLeft + well.scrollWidth, t: wb.t, b: wb.b };
         const active = well.querySelector('.gv-world .node.is-active');
         const label = active && active.querySelector(':scope > .nlabel');
-        const scroller = panel ? root.querySelector('.rd-details, .hd-details') : document.scrollingElement;
-        const host = panel ? null : root.parentElement;
-        // The header's controls (the bar is its row on the full page, the panel's own top row) and the Overview's cards.
+        const scroller = document.scrollingElement;
+        const host = root.parentElement;
+        // The header's controls (the bar is its row on the full page) and the Overview's cards.
         const crossing = [...root.querySelectorAll(':is(.rd-header,.hd-header,.rd-bar,.hd-bar) :is(button,a,select,.btn)'), ...glance.querySelectorAll('.rov-card, .rov-strip')]
           .filter(shown).map((n) => ({ cls: String(n.className).slice(0, 60), r: box(n).r })).filter((x) => x.r > rr.r + 0.5);
         // What draws past the edge with no clipping box between it and the screen (named in a failure).
@@ -252,7 +238,6 @@ try {
         return {
           rd: rr.w,
           bar, tools: { shown: shown(tools), icons },
-          panelEnds: panel ? { lastIsPanel: bar.length > 0 && /crp-bar-btns/.test(bar[bar.length - 1].cls), resultAfterLine: !!stateLine && !!result && (stateLine.nextElementSibling?.classList.contains('tag-line') ? stateLine.nextElementSibling.nextElementSibling : stateLine.nextElementSibling) === result } : null,
           stop: !!root.querySelector('.rd-stop, .hd-stop') && shown(root.querySelector('.rd-stop, .hd-stop')),
           pause: [...root.querySelectorAll('.rd-pause, .hd-pause')].some(shown),
           answer: inBar.filter((b) => /^Answer\b/i.test(words(b)) || /^Answer\b/i.test(b.getAttribute('aria-label') || '')).length,
@@ -285,16 +270,11 @@ try {
   }
   const PROBE = `(${probe.toString()})();0`;
 
-  /** The screen root each host and state shows (C1 reads it the same way). */
-  const rootOf = (host, state) => (host === 'page'
-    ? (state === 'live' ? '#run-detail .rd' : '#hist-detail .hd')
-    : (state === 'live' ? '[data-chat-panel] .rd' : '[data-chat-panel] .hd[data-presentation="panel"]'));
-  const hashOf = (host, state) => (host === 'page'
-    ? (state === 'live' ? `running/${runId}` : `history/${pkey}/${pid}`)
-    : host === 'tool-tab' ? `chat/${thread.id}/run/${runId}` : `chat/new/run/${runId}`);
+  /** The screen root each state shows (C1 reads it the same way). */
+  const rootOf = (host, state) => (state === 'live' ? '#run-detail .rd' : '#hist-detail .hd');
+  const hashOf = (host, state) => (state === 'live' ? `running/${runId}` : `history/${pkey}/${pid}`);
   /** The first window for run-screen width w, and how fast the screen grows with the window. */
-  const firstWindow = (host, w) => (host === 'page' ? (w >= 960 ? [w + SIDEBAR_W + LIST_W, 1] : [w, 1])
-    : host === 'chat-beside' ? [1274, 0.44] : host === 'tool-tab' ? [w + 2, 1] : [w, 1]);
+  const firstWindow = (host, w) => (w >= 960 ? [w + SIDEBAR_W + LIST_W, 1] : [w, 1]);
   const fits = (w, target) => (target === 760 ? w >= 760 && w <= 761 : Math.abs(w - target) <= 1);
 
   let n = 0;
@@ -306,10 +286,9 @@ try {
     }
     const [w0, slope] = firstWindow(host, target);
     await win(w0);
-    const tools = host === 'tool-tab' ? JSON.stringify({ v: 1, tabs: [], active: {}, open: [], prefs: { width: 460, max: true } }) : null;
     await ev(`(()=>{const s=localStorage;s.removeItem('worca-cc.runs.last');s.setItem('worca-cc.runs.listWidth','${LIST_W}');
       ${stored == null ? "s.removeItem('worca-cc.run.showWorkflow');" : `s.setItem('worca-cc.run.showWorkflow',${JSON.stringify(stored)});`}
-      ${tools ? `s.setItem('worca-cc.tools',${JSON.stringify(tools)});` : "s.removeItem('worca-cc.tools');"}return 0;})()`);
+      s.removeItem('worca-cc.tools');return 0;})()`);
     const before = loads;
     n += 1;
     await cdp('Page.navigate', { url: `${base}/?p=${n}#${hashOf(host, state)}` });
@@ -331,11 +310,6 @@ try {
       if (next !== curWin && w2 !== w) k = Math.max(0.2, Math.min(1.5, (w2 - w) / (next - curWin)));
       curWin = next; w = w2;
     }
-    // The finished panel hands off from the live screen to the saved one: read once the hash has settled.
-    if (host !== 'page') {
-      let h = await ev('location.hash');
-      for (let i = 0; i < 10; i += 1) { await settle(); const h2 = await ev('location.hash'); if (h2 === h) break; h = h2; }
-    }
     await settle();
     return { sel, w, win: curWin };
   }
@@ -343,16 +317,14 @@ try {
   let states = 0;
   /** The seven checks of one state. */
   async function read(host, state, target, theme, at) {
-    const panel = host !== 'page';
     const tag = `${host} ${state} ${target} ${theme}`;
     const errs = errors.length;
     await setTheme(theme);
     await ev(`(()=>{const r=window.__rp.root(${JSON.stringify(at.sel)});for(const n of [document.scrollingElement,r.parentElement,r.querySelector('.rd-details, .hd-details')])if(n)n.scrollTop=0;return 0;})()`);
-    const m = await ev(`window.__rp.measure(${JSON.stringify(at.sel)}, ${JSON.stringify({ panel })})`);
+    const m = await ev(`window.__rp.measure(${JSON.stringify(at.sel)})`);
     states += 1;
     // 1 the header's order, the tool group, the state line's parts on the Overview, then on the Task tab.
     const ordered = m.bar.every((b, i) => b.at >= 0 && (i === 0 || b.at > m.bar[i - 1].at));
-    const toolsWanted = host === 'page';
     const ov = await ev(`window.__rp.stateLine(${JSON.stringify(at.sel)})`);
     const tabSel = state === 'live' ? '.rd-tab' : '.hd-tab';
     await ev(`window.__rp.root(${JSON.stringify(at.sel)}).querySelector('${tabSel}[data-sec="task"]').click();0`);
@@ -361,10 +333,9 @@ try {
     await ev(`window.__rp.root(${JSON.stringify(at.sel)}).querySelector('${tabSel}[data-sec="overview"]').click();0`);
     await settle();
     check(1, `${tag}: the header in C1's order, the tools on the full page at every width, the state line's parts per tab`,
-      ordered && m.tools.shown === toolsWanted && (!toolsWanted || m.tools.icons === 3)
-        && (!panel || (m.panelEnds.lastIsPanel && m.panelEnds.resultAfterLine))
+      ordered && m.tools.shown && m.tools.icons === 3
         && ov.mark && ov.word && ov.facts && !ov.step && (state !== 'live' || (task.step && !!task.stepText)),
-      { bar: m.bar, tools: m.tools, panelEnds: m.panelEnds, overview: ov, task });
+      { bar: m.bar, tools: m.tools, overview: ov, task });
     // 2 the buttons per state (C2), one primary per view (I15).
     if (state === 'live') {
       check(2, `${tag}: Stop, no Pause, no Answer in the bar; the question card holds the primary`,
@@ -424,12 +395,6 @@ try {
           continue;
         }
         log(`${host.name} ${state} ${target}: run screen ${at.w.toFixed(1)}px in a ${at.win}px window`);
-        // The width loop must not have turned the chat host into the other one: beside from a 900px window, a sheet under it.
-        if (host.name === 'chat-beside' || host.name === 'chat-sheet') {
-          const beside = host.name === 'chat-beside';
-          check('width', `${host.name} ${state} ${target}: ${beside ? 'beside the chat, in a window of 900px or more' : 'a sheet, in a window under 900px'}`,
-            beside ? at.win >= 900 : at.win < 900, { window: at.win });
-        }
         if (errors.length > errs) check(7, `${host.name} ${state} ${target}: no page error while it loaded`, false, errors.slice(errs, errs + 5));
         for (const theme of THEMES) await read(host.name, state, target, theme, at);
       }
@@ -485,12 +450,12 @@ try {
     const at = await load('page', 'finished', 1280, '1');
     await until(`document.querySelector(${JSON.stringify(`${at.sel} .rwf .rwf-well .gv-world .node`)})`, 'the finished card\'s graph');
     await settle();
-    const m = await ev(`window.__rp.measure(${JSON.stringify(at.sel)}, {"panel":false})`);
+    const m = await ev(`window.__rp.measure(${JSON.stringify(at.sel)})`);
     check('once', 'finished, 1280, stored "1": open, the whole graph in its 300px well, every card inside it',
       m.card.open === '1' && m.card.view === 'whole' && Math.abs(m.card.wellH - 300) <= 1 && m.card.stages === 1 && m.card.nodes > 0 && m.card.inside, m.card);
   }
   check(7, 'no page error and no console error over the whole proof (the switch, the answer and the wait too)', errors.length === 0, errors.slice(0, 5));
-  check('states', `${states} states read (24 loads, light and dark)`, states === 48, { states });
+  check('states', `${states} states read (12 loads, light and dark)`, states === 24, { states });
 } catch (e) {
   failed += 1;
   failedEarly = e;

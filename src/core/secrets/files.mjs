@@ -1,7 +1,7 @@
 // src/core/secrets/files.mjs
 // The names of Worca's secret files, in one place: the agent deny rules written now (guardrails, Ask)
 // and the files later vault slices create can never drift apart. Pure, no imports, so the guardrail and
-// Ask modules can take the names without pulling the flags and settings chain.
+// Ask modules can take the names without pulling the settings chain.
 
 /** The encrypted vault. */
 export const VAULT_FILE = 'worca-vault.enc';

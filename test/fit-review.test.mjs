@@ -6,11 +6,10 @@ import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runMock, fitDuplicates } from '../src/core/engines/mock.mjs';
-import { roleBriefBlock, houseBriefBlock, roleItems } from '../src/shared/shape/role-review.mjs';
+import { roleBriefBlock, houseBriefBlock, roleItems } from '../src/shared/review/role-review.mjs';
 import { roleRecord } from '../src/shared/graph/role-review-step.mjs';
-import { perspectiveByKey } from '../src/shared/shape/perspectives.mjs';
+import { perspectiveByKey } from '../src/shared/review/perspectives.mjs';
 import { renderHouseBrief } from '../src/core/house-brief.mjs';
-import { checkShape } from '../src/shared/shape/shape.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/fit-review/check-row-duplicate-plan.md', import.meta.url));
@@ -31,11 +30,9 @@ async function review(brief, tag) {
   return roleRecord({ key: 'fit', label: perspectiveByKey('fit').label }, 1, JSON.parse(readFileSync(json, 'utf8')), ids);
 }
 
-test('the 17 Oct fixture carries R-fit-1..5 and passes the shape check for Product, Architect, QA and Project fit', () => {
+// The old Shaper's shape check of this fixture left in plan 08 (08-12a).
+test('the 17 Oct fixture carries R-fit-1..5', () => {
   assert.deepEqual(ids, ['R-fit-1', 'R-fit-2', 'R-fit-3', 'R-fit-4', 'R-fit-5']);
-  const r = checkShape(PLAN, { perspectives: ['product', 'architect', 'qa', 'fit'], size: 'medium' });
-  const bad = r.items.filter((i) => !i.pass && ['sections', 'checklists', 'decisions'].includes(i.id));
-  assert.deepEqual(bad, []);
 });
 
 test('with the house brief, the fit reviewer flags the second check-row renderer: R-fit-1 unmet, one major naming check-row.mjs', async () => {

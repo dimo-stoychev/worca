@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { createChatHome, findFollowingThread, FOLLOW_SCAN_MAX } from '../ui/public/chat/home.mjs';
+import { fakeClock } from './helpers/design-clock.mjs';
 
 const trackDom = useDomRelease(afterEach);
 
@@ -19,13 +20,20 @@ const SHELL = (view) => `<!doctype html><html><body><section class="view" data-v
     <div class="ask-transcript"></div><div class="chat-dock" data-chat-dock></div></div></div></section></body></html>`;
 
 // holds: names of loaders whose answer the test releases itself (flags, pins, workflows, presets).
-function setup({ view = 'home', runs = RUNS(), flags = null, level = 'expert', pins = undefined, holds = [], presets = null, reducedMotion = false } = {}) {
+// storage: the home's localStorage (null: none). gets(): the GET /api/design calls (deps.fetch answers `designs`).
+// clock: true hands the home a fakeClock as its timers (`s.clock`); designOn(v) flips what deps.designOn answers.
+function setup({ view = 'home', runs = RUNS(), flags = null, level = 'expert', pins = undefined, holds = [], presets = null, reducedMotion = false,
+  storage = null, designs = [], design = true, clock: fake = false } = {}) {
   const dom = trackDom(new JSDOM(SHELL(view), { url: 'http://localhost:4317/' }));
   const { window } = dom;
   if (reducedMotion) window.matchMedia = (q) => ({ matches: /prefers-reduced-motion: reduce/.test(q), addEventListener() {}, removeEventListener() {} });
   const doc = window.document;
   const calls = [];
   const releases = {};
+  let listed = 0;
+  let designOn = design;
+  const clock = fake ? fakeClock() : null;
+  const timers = clock ? { setInterval: () => 0, clearInterval() {}, setTimeout: clock.set, clearTimeout: clock.clear } : null;
   const held = (name, value) => (holds.includes(name) ? new Promise((r) => { releases[name] = () => r(value); }) : Promise.resolve(value));
   const deps = {
     runs: () => runs,
@@ -37,20 +45,29 @@ function setup({ view = 'home', runs = RUNS(), flags = null, level = 'expert', p
     prefill: (text) => calls.push(['prefill', text]),
     focusComposer: () => calls.push(['focusComposer']),
     setDesignFormat: (k) => { calls.push(['setDesignFormat', k]); return true; },
-    designOn: () => true,
+    designOn: () => designOn,
     navigate: (hash) => calls.push(['navigate', hash]),
     addProject: () => calls.push(['addProject']),
     readinessCheck: () => calls.push(['readinessCheck']),
     project: () => 'demo',
     level: () => level,
+    async fetch(url, init = {}) {
+      if (String(init.method ?? 'GET').toUpperCase() === 'GET' && url === '/api/design') { listed += 1; return { ok: true, status: 200, json: async () => designs }; }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+    openDesign: (hash) => calls.push(['openDesign', hash]),
   };
   const host = doc.querySelector('[data-chat-home]');
-  const home = createChatHome({ doc, host, heroSlot: doc.querySelector('[data-chat-hero-slot]'), deps });
+  const home = createChatHome({ doc, host, heroSlot: doc.querySelector('[data-chat-hero-slot]'), deps, storage, timers });
   return {
-    window, doc, host, home, calls, releases,
+    window, doc, host, home, calls, releases, clock, gets: () => listed, designOn: (v) => { designOn = v; },
     page: doc.querySelector('[data-chat-page]'), section: doc.querySelector('section[data-view="chat"]'),
   };
 }
+const OPEN_DESIGN = () => ({ getItem: (k) => ({ 'worca-cc.chat.featureTab': 'design', 'worca-cc.chat.designsOpen': '1' })[k] ?? null, setItem() {} });
+const memStorage = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m }; };
+const END = { type: 'design-build', designId: 'd_000000000001', status: 'done', stats: {} };
+const DESIGNS = [{ id: 'd_000000000001', title: 'Landing', kind: 'web', status: 'done', updatedAt: '2026-11-05T10:00:00Z', costUsd: 0, thumb: null }];
 const settle = async (window, n = 4) => { for (let i = 0; i < n; i++) await new Promise((r) => window.setTimeout(r, 0)); };
 const moreItems = (s) => {
   s.doc.querySelector('.chat-feat-more').dispatchEvent(new s.window.Event('click', { bubbles: true }));
@@ -120,7 +137,9 @@ test('an answer after leave is dropped (flags, pins, presets, each held)', async
   s.page.dataset.view = 'home';
   await settle(s.window);
   const items = moreItems(s);
-  assert.ok(items.includes('Write a script'), 'the late flags (scripts off) were not applied');
+  assert.ok(s.host.querySelector('[data-card="script"]'), 'the late flags (scripts off) were not applied: the Build card shows');
+  s.host.querySelector('[data-tab="review"]').click();
+  assert.ok(moreItems(s).includes('Write a script'), 'on Review the menu keeps it');
   assert.ok(!items.includes('Payroll close'), 'the late pins were not applied');
 });
 
@@ -158,6 +177,89 @@ test('armFlip arms only on the home', async () => {
   await settle(s.window);
   s.page.dataset.view = 'thread';
   assert.equal(s.home.armFlip(), false);
+});
+
+test('Your designs while the home is not visited: a hello and a round-end frame ask nothing; the visit asks once; then each one asks; leaving stops them', async () => {
+  const s = setup({ view: 'thread', storage: OPEN_DESIGN(), designs: DESIGNS, clock: true });
+  await settle(s.window);
+  assert.equal(s.host.querySelector('#chat-feat-designs').hidden, false, 'precondition: the stored list shows on the Design tab');
+  s.home.onHello();
+  s.home.pushDesignFrame(END);
+  s.clock.tick(1000); await settle(s.window);
+  assert.equal(s.gets(), 0, 'not visited: nothing asked');
+  s.section.classList.add('hidden');
+  s.page.dataset.view = 'home';
+  await settle(s.window);
+  s.home.onHello();
+  s.home.showDesign({ designs: true });
+  s.clock.tick(1000); await settle(s.window);
+  assert.equal(s.gets(), 0, 'a hidden Chat section is no visit either');
+  s.section.classList.remove('hidden');
+  await settle(s.window);
+  assert.equal(s.gets(), 1, 'the visit asks once');
+  assert.equal(s.host.querySelectorAll('#chat-feat-designs a.dz-tile').length, 1);
+  s.home.onHello();
+  assert.equal(s.gets(), 2, 'a hello on a visited home reloads');
+  await settle(s.window);
+  s.home.pushDesignFrame(END);
+  s.clock.tick(200); await settle(s.window);
+  assert.equal(s.gets(), 3, 'a round end reloads');
+  s.page.dataset.view = 'thread';
+  await settle(s.window);
+  s.home.onHello();
+  s.home.pushDesignFrame(END);
+  s.clock.tick(1000); await settle(s.window);
+  assert.equal(s.gets(), 3, 'after leaving: nothing');
+});
+
+test('a stored open list with Design in front asks once, at the visit; building the home asks nothing', async () => {
+  const s = setup({ view: 'thread', storage: OPEN_DESIGN(), designs: DESIGNS });
+  await settle(s.window);
+  assert.equal(s.gets(), 0);
+  s.page.dataset.view = 'home';
+  await settle(s.window);
+  assert.equal(s.gets(), 1);
+  const closed = setup({ storage: memStorage(), designs: DESIGNS });
+  await settle(closed.window);
+  assert.equal(closed.gets(), 0, 'a closed list asks nothing at the visit');
+});
+
+test('showDesign({ designs: true }) before the visit asks once in all, at the visit; on a visited home it asks at once', async () => {
+  const s = setup({ view: 'thread', storage: memStorage(), designs: DESIGNS });
+  await settle(s.window);
+  // An alias route: the page turns to the home and showDesign runs in the same task, before the observer's records.
+  s.page.dataset.view = 'home';
+  s.home.showDesign({ designs: true });
+  assert.equal(s.gets(), 0, 'not visited yet: the visit will load');
+  await settle(s.window);
+  assert.equal(s.gets(), 1, 'once, at the visit');
+  const tab = s.host.querySelector('.chat-feat-tab[aria-selected="true"]');
+  assert.equal(tab.dataset.tab, 'design');
+  const v = setup({ storage: memStorage(), designs: DESIGNS });
+  await settle(v.window);
+  assert.equal(v.gets(), 0);
+  v.home.showDesign({ designs: true });
+  assert.equal(v.gets(), 1, 'visited: at once');
+  v.home.showDesign();
+  assert.equal(v.gets(), 2, 'showDesign on a visited home loads the list again while it shows');
+});
+
+test('update() with the design flag turned on while visited loads the open list; not visited, it waits for the visit', async () => {
+  const s = setup({ storage: OPEN_DESIGN(), designs: DESIGNS, design: false });
+  await settle(s.window);
+  assert.equal(s.gets(), 0, 'flag off: no Design tab, no list');
+  s.designOn(true);
+  s.home.update({});
+  assert.equal(s.gets(), 1);
+  assert.equal(s.host.querySelector('#chat-feat-designs').hidden, false);
+  const away = setup({ view: 'thread', storage: OPEN_DESIGN(), designs: DESIGNS, design: false });
+  await settle(away.window);
+  away.designOn(true);
+  away.home.update({});
+  assert.equal(away.gets(), 0);
+  away.page.dataset.view = 'home';
+  await settle(away.window);
+  assert.equal(away.gets(), 1);
 });
 
 test('findFollowingThread: chats that wait or follow a live run first, at most `max` snapshots, runId or pipelineId', async () => {

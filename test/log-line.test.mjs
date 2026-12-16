@@ -3,10 +3,9 @@
 // composer-ui): className, clipboard serialization, and cycle separators.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import {
   logLineClass, logLineTime, logLineText, serializeLog, cycleSeparatorBefore, newCycleState,
-  projectLogRecord, planApprovedLine,
+  projectLogRecord, thinkingExcerpt, isThinkingRec, compactLogText,
 } from '../ui/public/log-line.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
@@ -33,8 +32,8 @@ test('log-line helpers: class names, hh:mm:ss + "<ts> [source] text", serializeL
     } },
     { name: 'logLineText keeps the sub-agent source tag verbatim', run: () => {
       assert.equal(
-        logLineText({ ts: TS, source: 'planner ▸ research auth', text: '← result ok r1' }),
-        '14:05:09 [planner ▸ research auth] ← result ok r1',
+        logLineText({ ts: TS, source: 'planner ▸ research auth', text: '← Read a.js ok' }),
+        '14:05:09 [planner ▸ research auth] ← Read a.js ok',
       );
     } },
     { name: 'logLineText tolerates a missing source / text', run: () => {
@@ -190,19 +189,24 @@ test('projectLogRecord: keeps attribution axes, omits absent ones, preserves art
   ]);
 });
 
-const RECORDED = JSON.parse(readFileSync(new URL('./fixtures/role-review/recorded-run.json', import.meta.url), 'utf8')).plan.roleReviews;
-
-test('planApprovedLine: the plan receipt names the roles reviewed and the open issues accepted', () => {
-  assert.equal(planApprovedLine(RECORDED), 'Plan approved · 5 roles reviewed · 1 open issue accepted');
-  const clean = structuredClone(RECORDED);
-  for (const r of clean.rounds.at(-1).roles) for (const f of r.findings) { f.status = 'fixed'; f.fixedIn = 3; }
-  assert.equal(planApprovedLine(clean), 'Plan approved · 5 roles reviewed');
-  assert.equal(planApprovedLine(null), 'Plan approved');
-});
-
 test('projectLogRecord keeps a Bash description (desc) and leaves it absent otherwise', () => {
   const rec = projectLogRecord({ source: 'implementer', level: 'debug', text: '→ Bash ls', ts: 't', desc: 'List files' });
   assert.equal(rec.desc, 'List files');
   assert.equal('desc' in projectLogRecord({ source: 's', level: 'info', text: 'x', ts: 't' }), false);
   assert.equal('desc' in projectLogRecord({ source: 's', level: 'info', text: 'x', ts: 't', desc: '' }), false);
+});
+
+test('thinking helpers: projection keeps kind and the full text; excerpt, isThinkingRec, compactLogText', () => {
+  const text = 'one\n\ntwo\n' + 'x'.repeat(6000);
+  const p = projectLogRecord({ source: 's', level: 'debug', text, ts: 1, kind: 'thinking' });
+  assert.equal(p.kind, 'thinking');
+  assert.equal(p.text, text);
+  assert.equal(thinkingExcerpt('\n  first  \nsecond'), 'first');
+  assert.equal(thinkingExcerpt('a'.repeat(130)), 'a'.repeat(120) + '…');
+  assert.equal(thinkingExcerpt(null), '');
+  assert.equal(isThinkingRec({ kind: 'thinking', level: 'debug' }), true);
+  assert.equal(isThinkingRec({ kind: 'thinking', level: 'artifact' }), false);
+  assert.equal(isThinkingRec({ kind: 'plan' }), false);
+  assert.equal(compactLogText({ kind: 'thinking', level: 'debug', text: 'hm\nmore' }), 'Thinking: hm');
+  assert.equal(compactLogText({ level: 'info', text: 'hello\nthere' }), 'hello\nthere');
 });

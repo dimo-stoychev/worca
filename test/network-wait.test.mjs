@@ -72,14 +72,14 @@ test('createNetworkWatch: probes each origin once, resumes only eligible rows, s
   assert.equal(logs.filter((l) => /p3: total cost limit reached/.test(l)).length, 1, 'same refusal logged once');
 });
 
-test('createNetworkWatch: a resume held for its turn (Shaper small runs) is not counted as resumed', async () => {
+test('createNetworkWatch: every resume that answers counts as resumed; its answer is not read (plan 08: no held stops)', async () => {
   const watch = createNetworkWatch({
     settings: () => ({ enabled: true, maxWaitMs: 4 * H }), now: () => H,
     listRuns: () => [row('paused', netRp()), { ...row('paused', netRp()), id: 'p2' }], hasResumeTicket: () => false,
     probe: async () => true,
     resume: async (r) => (r.id === 'p2' ? { ok: true, held: true, pipelineId: 'p2', after: 3 } : { ok: true, runId: 'r1' }),
   });
-  assert.deepEqual(await watch.tick(), ['p1']);
+  assert.deepEqual(await watch.tick(), ['p1', 'p2']);
 });
 
 test('createNetworkWatch: off, or the probe still failing, resumes nothing', async () => {

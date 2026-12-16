@@ -11,7 +11,8 @@ const home = useTempHome(after);
 const REAL = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
 process.env.HOME = home; process.env.USERPROFILE = home;      // settings.json lives under HOME, not WORCA_HOME
 
-const { detectSetup, DETECT_CHECKS } = await import('../src/core/setup/detect.mjs');
+const { detectSetup, DETECT_CHECKS, defaultProbes } = await import('../src/core/setup/detect.mjs');
+const { _testing: gitInfo } = await import('../src/core/git-info.mjs');
 const { detectClaude } = await import('../src/core/onboarding.mjs');
 const { CLAUDE_SIGNED_OUT_HINT } = await import('../src/core/model-test.mjs');
 const { INTERNAL_KEY } = await import('../src/core/settings-errors.mjs');
@@ -20,6 +21,7 @@ const fast = (out) => async () => out;
 const mockProbes = {
   claude: fast({ ready: true, bin: 'claude', hint: null, auth: 'signed-in', connected: true }),
   git: fast({ available: true, version: '2.47.0', reason: 'ok' }),
+  gh: fast({ installed: true, signedIn: true }),
   sourceEnv: () => ({ HTTPS_PROXY: 'http://jdoe:secret@proxy.acme.example:8080', NO_PROXY: 'localhost' }),
   processEnv: () => ({}),
   direct: fast(false),
@@ -47,10 +49,49 @@ test('the Claude check names the folder it checked, only when signed out', async
   const out = await at({ ready: true, auth: 'signed-out', configDirectory: '/tmp/scratch/.claude' });
   assert.equal(out.state, 'no');
   assert.equal(out.line, `${CLAUDE_SIGNED_OUT_HINT}. Worca checked /tmp/scratch/.claude. If your terminal is signed in, Worca may be running with a different HOME or CLAUDE_CONFIG_DIR.`);
-  assert.deepEqual(out.facts, { configDirectory: '/tmp/scratch/.claude' });
+  assert.deepEqual(out.facts, { installed: true, auth: 'signed-out', configDirectory: '/tmp/scratch/.claude' });
   const inn = await at({ ready: true, auth: 'signed-in', configDirectory: '/tmp/scratch/.claude' });
   assert.equal(inn.line, 'Claude Code is installed and signed in.');
-  assert.equal(inn.facts, undefined, 'signed in: no folder');
+  assert.deepEqual(inn.facts, { installed: true, auth: 'signed-in' }, 'signed in: no folder');
+  assert.deepEqual((await at({ ready: true, auth: 'signed-out' })).facts, { installed: true, auth: 'signed-out' }, 'signed out with no folder');
+  assert.deepEqual((await at({ ready: true, auth: 'unknown' })).facts, { installed: true, auth: 'unknown' });
+  assert.deepEqual((await at({ ready: false, bin: null, hint: null, auth: null })).facts, { installed: false, auth: null }, 'not found');
+  assert.deepEqual((await at({ ready: false, bin: null, hint: null })).facts, { installed: false, auth: null }, 'not found, no auth key');
+  assert.deepEqual((await at({ ready: false, bin: null, hint: null, auth: 'signed-out' })).facts, { installed: false, auth: null }, 'not found: auth is null whatever the probe said');
+});
+
+test('the gh check: not installed, installed and signed out, signed in', async () => {
+  const at = (g) => detectSetup({ probes: { ...mockProbes, gh: fast(g) } }).then(({ checks }) => checks.find((x) => x.id === 'gh'));
+  assert.deepEqual(await at({ installed: false, signedIn: false }),
+    { id: 'gh', label: 'GitHub CLI', state: 'no', line: 'GitHub CLI is not installed.', facts: { installed: false, signedIn: false } });
+  assert.deepEqual(await at({ installed: true, signedIn: false }),
+    { id: 'gh', label: 'GitHub CLI', state: 'warn', line: 'GitHub CLI is installed but not signed in.', facts: { installed: true, signedIn: false } });
+  assert.deepEqual(await at({ installed: true, signedIn: true }),
+    { id: 'gh', label: 'GitHub CLI', state: 'ok', line: 'GitHub CLI is installed and signed in.', facts: { installed: true, signedIn: true } });
+  // The default probe: hasGh, then gh auth token only when installed; recheck re-runs gh --version (fresh: true).
+  const calls = [];
+  const answers = { version: true, token: false };
+  gitInfo.setRunner(async (cmd, args) => { calls.push([cmd, ...args]); const ok = args[0] === '--version' ? answers.version : answers.token; return { ok, stdout: '', stderr: '', code: ok ? 0 : 1 }; });
+  const host = process.env.GH_HOST; delete process.env.GH_HOST;
+  try {
+    assert.deepEqual(await defaultProbes().gh(), { installed: true, signedIn: false });
+    assert.deepEqual(calls, [['gh', '--version'], ['gh', 'auth', 'token', '--hostname', 'github.com']]);
+    answers.token = true; calls.length = 0;
+    assert.deepEqual(await defaultProbes().gh(), { installed: true, signedIn: true });
+    assert.deepEqual(calls, [['gh', 'auth', 'token', '--hostname', 'github.com']], 'no recheck: the memoised gh --version');
+    answers.version = false; calls.length = 0;
+    assert.deepEqual(await defaultProbes().gh(), { installed: true, signedIn: true }, 'memoised: still installed');
+    calls.length = 0;
+    assert.deepEqual(await defaultProbes({ recheck: true }).gh(), { installed: false, signedIn: false }, 'recheck asks gh --version again');
+    assert.deepEqual(calls, [['gh', '--version']], 'not installed: no auth token call');
+    assert.equal(await (await import('../src/core/git-info.mjs')).hasGh(), false, 'the fresh answer updates the memo');
+    answers.version = true; process.env.GH_HOST = 'ghe.acme.example'; calls.length = 0;
+    assert.deepEqual(await defaultProbes({ recheck: true }).gh(), { installed: true, signedIn: true });
+    assert.deepEqual(calls, [['gh', '--version'], ['gh', 'auth', 'token', '--hostname', 'ghe.acme.example']], 'GH_HOST names the host');
+  } finally {
+    gitInfo.reset();
+    if (host === undefined) delete process.env.GH_HOST; else process.env.GH_HOST = host;
+  }
 });
 
 test('AC-3.1: every check, a state and a line, under 3 s', async () => {
@@ -58,7 +99,8 @@ test('AC-3.1: every check, a state and a line, under 3 s', async () => {
   const { checks } = await detectSetup({ probes: mockProbes });
   assert.ok(Date.now() - t0 < 3000);
   assert.deepEqual(checks.map((c) => c.id), DETECT_CHECKS.map((c) => c.id));
-  assert.equal(checks.length, 10);
+  assert.equal(checks.length, 11);
+  assert.deepEqual(checks.map((c) => c.id), ['claude', 'git', 'gh', 'proxyEnv', 'direct', 'harnesses', 'ollama', 'apiKey', 'docker', 'e2b', 'teamSetup']);
   for (const c of checks) {
     assert.ok(['ok', 'warn', 'no'].includes(c.state), c.id);
     assert.ok(c.line.length > 0, c.id);
@@ -76,7 +118,27 @@ test('AC-3.1: every check, a state and a line, under 3 s', async () => {
 
 test('a hung probe becomes warn and never holds the answer', async () => {
   const { checks } = await detectSetup({ probes: { ...mockProbes, git: () => new Promise(() => {}) }, budgetMs: 100 });
-  assert.deepEqual(checks.find((c) => c.id === 'git'), { id: 'git', label: 'Git', state: 'warn', line: "Couldn't check this in time." });
+  assert.deepEqual(checks.find((c) => c.id === 'git'), { id: 'git', label: 'Git', state: 'warn', line: "Couldn't check this in time.", timedOut: true });
+  assert.ok(!('timedOut' in checks.find((c) => c.id === 'claude')), 'a normal row has no timedOut key');
+});
+
+test('the engines facts keep cause and broker', async () => {
+  const { checks } = await detectSetup({ probes: { ...mockProbes, engines: fast([
+    { name: 'claude', label: 'Claude Code', ready: true, reason: null },
+    { name: 'codex', label: 'Codex', ready: false, reason: 'codex was not found', cause: 'missing' },
+    { name: 'gemini', label: 'Gemini', ready: false, reason: 'sign in through the broker', broker: true },
+  ]) } });
+  const [ready, missing, broker] = checks.find((c) => c.id === 'harnesses').facts.engines;
+  assert.equal(missing.cause, 'missing');
+  assert.ok(!('broker' in missing));
+  assert.equal(broker.broker, true);
+  assert.ok(!('cause' in broker));
+  assert.ok(!('cause' in ready) && !('broker' in ready), 'a ready entry has neither');
+});
+
+test('the answer names the platform', async () => {
+  assert.equal((await detectSetup({ probes: mockProbes, platform: 'win32' })).platform, 'win32');
+  assert.equal((await detectSetup({ probes: mockProbes })).platform, process.platform);
 });
 
 test('the default budget keeps a hung probe under 3 s', async () => {
@@ -96,7 +158,7 @@ test('the engines check gets 4× the budget: a slow first run (every CLI started
 
 test('a throwing probe is warn with a fixed line that echoes nothing', async () => {
   const { checks } = await detectSetup({ probes: { ...mockProbes, git: async () => { throw new Error('spawn failed http://jdoe:secret@proxy.acme.example'); } } });
-  assert.deepEqual(checks.find((c) => c.id === 'git'), { id: 'git', label: 'Git', state: 'warn', line: "Couldn't check this." });
+  assert.deepEqual(checks.find((c) => c.id === 'git'), { id: 'git', label: 'Git', state: 'warn', line: "Couldn't check this." }, 'a probe that threw never reads as timed out');
   assert.doesNotMatch(JSON.stringify(checks), /spawn failed/);
 });
 
@@ -176,12 +238,14 @@ test('E2B: a key and the SDK is ok, a key alone warns, no key is no; the key nev
   assert.equal((await at({ keySet: false, installed: true, server: 'E2B Cloud' })).state, 'no');
 });
 
-test('GET /api/setup/detect answers the 10 checks from the injected probes', async () => {
+test('GET /api/setup/detect answers the 11 checks from the injected probes', async () => {
   testing.setSetupProbes(mockProbes);
   const r = await fetch(`${base}/api/setup/detect`);
   assert.equal(r.status, 200);
   const body = await r.json();
   assert.deepEqual(body.checks.map((c) => c.id), DETECT_CHECKS.map((c) => c.id));
+  assert.equal(body.checks.length, 11);
+  assert.equal(body.platform, process.platform);
   assert.doesNotMatch(JSON.stringify(body), /secret|jdoe/);
 });
 

@@ -36,7 +36,7 @@ export const SEED_ID_KEYS = ['runId', 'heldRunId', 'pipelineId', 'threadId', 'he
 export const idMasks = (page, seed) => SEED_ID_KEYS.filter((k) => seed[k]).map((k) => page.getByText(seed[k], { exact: false }));
 
 /** No transitions, animations or caret in a shot. A dev-vs-dev CI run showed 1–38 px on rounded corners (the search
- *  box, the Profile avatar, the "Getting started" pill): focus or hover state caught mid-transition.
+ *  box, the "Getting started" pill): focus or hover state caught mid-transition.
  *  The last rule gives a masked element one box: a mask covers its element's box, and the run pages' state line facts
  *  (" · sandbox · started 12:26") are as wide as their text. A and B read the clock a minute apart and its digits differ
  *  in width, so the mask's right edge moved by a pixel (20 px on live-run and history, tree against package). */

@@ -3,9 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { paintProgressBar, paintChainBar, renderRowLine } from '../ui/public/run-progress-bar.mjs';
-// A namespace read, so the missing new export (paintBarAria) fails only its own tests.
-import * as BAR from '../ui/public/run-progress-bar.mjs';
+import { paintProgressBar, paintChainBar } from '../ui/public/run-progress-bar.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { readStyleCss } from '../src/core/read-style-css.mjs';
 
@@ -163,57 +161,6 @@ test('paintChainBar', async () => {
   ]);
 });
 
-test('renderRowLine', async () => {
-  await checkRows([
-    { name: 'sets tone and width on an aria-hidden span', run() {
-      const line = renderRowLine(doc, { fraction: 0.4, tone: 'blue' });
-      assert.equal(line.tagName, 'SPAN');
-      assert.equal(line.className, 'runs-row-prog');
-      assert.equal(line.getAttribute('aria-hidden'), 'true');
-      assert.equal(line.dataset.tone, 'blue');
-      assert.equal(pct(line.querySelector('i')), 40);
-    } },
-    { name: 'from sets the start width, not the target', run() {
-      const line = renderRowLine(doc, { fraction: 0.6, tone: 'amber' }, '20.00%');
-      assert.equal(line.dataset.tone, 'amber');
-      assert.equal(pct(line.querySelector('i')), 20);
-    } },
-    { name: 'a missing progress object paints an empty blue line', run() {
-      const line = renderRowLine(doc, null);
-      assert.equal(line.dataset.tone, 'blue');
-      assert.equal(pct(line.querySelector('i')), 0);
-    } },
-  ]);
-});
-
-// ── slice 9 (D7): the one painter of a feature bar's progressbar values ────────────────────────────────────────────
-const featureBarValues = (over = {}) => ({ fill: 0.9375, full: false, label: 'All 15 runs done · the Verifier is checking', valueNow: 15, valueMax: 16,
-  valueText: 'All 15 runs done · the Verifier is checking', ...over });
-const ARIA = ['role', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext'];
-
-test('s9 paintBarAria sets the progressbar and its values and removes aria-hidden', () => {
-  assert.equal(typeof BAR.paintBarAria, 'function', 'run-progress-bar.mjs exports paintBarAria');
-  const line = renderRowLine(doc, { fraction: 0.5 });
-  BAR.paintBarAria(line, featureBarValues());
-  assert.deepEqual(ARIA.map((a) => line.getAttribute(a)),
-    ['progressbar', 'Runs', '0', '16', '15', 'All 15 runs done · the Verifier is checking']);
-  assert.equal(line.hasAttribute('aria-hidden'), false);
-  assert.doesNotThrow(() => BAR.paintBarAria(null, featureBarValues()));
-});
-
-test('s9 paintBarAria writes an attribute only when its value changes', () => {
-  assert.equal(typeof BAR.paintBarAria, 'function', 'run-progress-bar.mjs exports paintBarAria');
-  const host = doc.createElement('div');
-  BAR.paintBarAria(host, featureBarValues());
-  const observer = new window.MutationObserver(() => {});
-  observer.observe(host, { attributes: true });
-  BAR.paintBarAria(host, featureBarValues());
-  assert.deepEqual(observer.takeRecords().map((r) => r.attributeName), [], 'the same values');
-  BAR.paintBarAria(host, featureBarValues({ valueNow: 16, valueText: 'All 15 runs done · checked' }));
-  assert.deepEqual(observer.takeRecords().map((r) => r.attributeName).sort(), ['aria-valuenow', 'aria-valuetext']);
-  observer.disconnect();
-});
-
 // Layout guards (no layout engine in jsdom): the bars must not share a flex row with the Live view switch,
 // which squeezed them to ~128px so the four stage labels overlapped.
 const css = readStyleCss();
@@ -226,10 +173,8 @@ test('neutral bar CSS: ink steps 40/60/80/100%, --line-2 upcoming, no tone colou
   assert.match(rule('.run-prog-sec'), /background:var\(--line-2\)/);
   assert.doesNotMatch(css, /data-tone="(?:amber|green|red)"\][^{]*\.run-prog-fill/);
   assert.match(rule('.run-chain-track > .run-prog-fill'), /background:var\(--ink-2\)/);
-  // A1: the Runs list row bar is ink-grey too; its data-tone stays for other readers, but no CSS colours it.
-  assert.match(rule('.runs-row-prog > i'), /background:var\(--ink-2\)/);
-  assert.doesNotMatch(css, /\.runs-row-prog\[data-tone/);
-  assert.doesNotMatch(css, /\.runs-row-prog[^{]*\{[^}]*--blue/);
+  // A list row draws no bar at all: its status ring says how far the run is (test/ui-runs-list-ring.test.mjs).
+  assert.doesNotMatch(css, /\.runs-row-prog/);
   assert.match(css, /prefers-reduced-motion: reduce\)\{[^@]*\.run-prog\[data-pulse="on"\] \.run-prog-sec\.is-current > \.run-prog-fill::after\{animation:none;\}/);
 });
 
@@ -275,24 +220,9 @@ test('stage labels line up with their segments: the marks row shares the track\'
   assert.match(rule('.run-prog.is-compact .run-prog-marks'), /display:none/);
 });
 
-// Shaper small runs slice 8 (R-po-5, G11): a held run's bar is marked still. Only a still bar carries the mark: a bar
-// that never was still keeps dev's attributes (test/shape-card-flag-off-golden.test.mjs).
-test('paintProgressBar: `still` sets data-still="on", a later paint clears it, and the pulse and tone are left as they are', () => {
-  const host = doc.createElement('div');
-  paintProgressBar(host, staged(), { still: true });
-  assert.equal(host.dataset.still, 'on');
-  assert.equal(host.dataset.pulse, 'off');
-  const tone = host.dataset.tone;
-  paintProgressBar(host, staged(), { pulse: true });
-  assert.notEqual(host.dataset.still, 'on', 'a later paint without it');
-  assert.equal(host.dataset.pulse, 'on');
-  assert.equal(host.dataset.tone, tone);
-  paintProgressBar(host, { mode: 'nodes', fraction: 0.2, tone: 'blue', stages: [], passes: 0 }, { still: true });
-  assert.equal(host.dataset.still, 'on', 'the nodes bar too');
-});
-
-test('paintProgressBar: a bar that is not still gets no data-still attribute (dev\'s markup)', () => {
-  for (const opts of [undefined, {}, { pulse: true }, { still: false }]) {
+// 08-7b: a held run's still bar left with the old Shaper; no paint marks a bar still, whatever it is given.
+test('paintProgressBar: no bar gets a data-still attribute (dev\'s markup)', () => {
+  for (const opts of [undefined, {}, { pulse: true }, { still: false }, { still: true }]) {
     const host = doc.createElement('div');
     paintProgressBar(host, staged(), opts);
     assert.equal(host.getAttribute('data-still'), null, JSON.stringify(opts));

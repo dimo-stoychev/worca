@@ -39,7 +39,7 @@ project's working tree, so nothing is ever committed to your repo.
                                         connection, the ticket key and the attachment id; NULL for an upload).
                                         The tool panel's tab mirror (v97): tool_tabs (one row per chat or
                                         project tab the page mirrors, and the tabs the assistant opened with
-                                        open_tab, undelivered until a page takes them in; never run tabs);
+                                        open_tab, undelivered until a page takes them in);
                                         tool_tabs.target holds a Files tab's file or folder and line (JSON).
                                         v98: designs.origin_thread_id (the chat that asked for the design).
                                         v99: a design chat from before (ask_threads.mode 'design') becomes a
@@ -55,10 +55,31 @@ project's working tree, so nothing is ever committed to your repo.
                                         wf_test_judge_answers, wf_test_checker_rounds, wf_test_liked, wf_test_judge_ledger
                                         v110: ask_threads.active_design_id (the chat's active design, when it
                                         holds several; NULL = its newest design).
-                                        v111: expression indexes on scheduled_runs.request for a feature's
-                                        tickets (idx_scheduled_runs_slice_feature, _verify_feature).
-                                        v112: Shaper node picks of the other Shaper ids (config_workflow_nodes) move into
-                                        wf_shape; the old rows are removed; wires and feedbacks untouched.
+                                        v111: ask_run_links.origin (where a chat's run link came from: card,
+                                        sequence, track, feature or fix; NULL = track).
+                                        v112: ask_threads.widgets (the chat's widget column, one JSON document
+                                        per chat; NULL = none).
+                                        v113: the built-in Build a plan workflow (wf_build_plan), seeded once
+                                        like Promo video; refreshed on later bumps only while untouched.
+                                        v115: the built-in Shaper workflow (wf_plans), seeded once like
+                                        Build a plan; refreshed on later bumps only while untouched.
+                                        v116: the old Shaper work still open is closed once (open features
+                                        canceled, its runs stopped, tickets canceled, schedules paused, presets
+                                        and project defaults reset), after a copy at worca-cc.db.pre-v116.bak;
+                                        store_meta "old-shaper-closed" records every row it changed.
+                                        A database a dev build stamped 112 (#1829's old-Shaper run-group
+                                        indexes and Shaper pick home, never released) runs 113–116; v116
+                                        drops the two indexes. One a dev build stamped 113 (#1898 used that
+                                        number for pipelines.started_by_source, v118 here) runs them too.
+                                        v117: ask_threads.read_outside (when the chat first read outside
+                                        content: a web page, a tracker's issue, a command's output; NULL =
+                                        never; never cleared: its proposals then ask first) and
+                                        run_sequences.grow (a sequence that grows from its planning run's
+                                        plans; NULL = a plain sequence). The bump also refreshes an
+                                        unedited Build a plan seed to its new shape, with a Decompose step
+                                        before Implementation; an edited copy is left as it is.
+                                        v118: pipelines.started_by_source (the identity source that named
+                                        started_by: access, header, operator or local; NULL = unknown).
   backup-<ts>/                          legacy JSON archived on first upgrade (see below)
   store/no-project-00000000/            runs without a project: one store, the History group "No project";
                                         a run's work/ moves into its pipeline folder as work/ when it ends
@@ -80,6 +101,9 @@ project's working tree, so nothing is ever committed to your repo.
       skills/            the run's set skills (docs/skills.md): one generated plugin per set, passed
                          with --plugin-dir; rebuilt on resume, never inside a checkout
       extras/            any optional extra files you attached (a Requirements start's switched-on files too)
+                         and the attachments a task source shared;
+                         a run given a plan keeps its copy here too, worca-plan-<first 8 of sha256>.md
+                         (indexed as kind `plan`, not `extra`; never under a folder named plans/)
                          Internal, line-anchored review comments on that diff are DB
                          rows (diff_comments), never files; ask_card_comments carries
                          a proposal's comment ids from propose_run through to launch.
@@ -103,6 +127,9 @@ project's working tree, so nothing is ever committed to your repo.
                                         notifications (see scheduled-runs.md).
                                         (v34: after_kind/after_id/after_policy/
                                         source_from_previous — a run that waits for another run.)
+  sequences/<id>/<position>/            a run sequence member's plan and files, copied when the sequence is created
+                                        (see run-sequences.md); the rows are run_sequences and
+                                        run_sequence_members (v114)
   ask/<threadId>/att/<attachmentId>.<ext>  Chat attachment bodies — .txt for text kinds,
                                         the sniffed type's extension for images/PDFs (threads, messages and
                                         run links live in the DB: ask_threads, ask_messages,
@@ -200,7 +227,7 @@ project's working tree, so nothing is ever committed to your repo.
                                          skills, with consent), project assignments
     secrets.json                         set secrets — the only place a registry secret value is stored;
                                          runs and chats get them as spawn env, never in a file. With the
-                                         secretVault flag on (Labs) a typed secret is a worca:vault:v1:…
+                                         secret vault on, a typed secret is a worca:vault:v1:…
                                          reference instead, its value in the vault; deleting the set, the
                                          server or the secret removes its vault entry
     tests.json                           the last Test per set and server (tools, stale fingerprint)
@@ -217,8 +244,8 @@ project's working tree, so nothing is ever committed to your repo.
   plugins/                              installed plugin checkouts
     .cache/<slug>.tree/<sha>/            without git: a GitHub commit's plugin folders and marketplace file
                                          (the newest three and every installed pin kept; <sha>.meta.json beside it)
-    <name>/data/secrets.json             the plugin's secret settings per profile (0600); with the secretVault flag on
-                                         (Labs) a typed secret is a worca:vault:v1:… reference, its value in the vault.
+    <name>/data/secrets.json             the plugin's secret settings per profile (0600); with the secret vault on
+                                         a typed secret is a worca:vault:v1:… reference, its value in the vault.
                                          Dropped with its profile; kept by uninstall with its vault entries (a reinstall
                                          of the same name reads them; purge removes the plugin's saved secrets); removed
                                          with its vault entries by purge and by the purge of a removed plugin's data
@@ -239,9 +266,9 @@ project's working tree, so nothing is ever committed to your repo.
                                         from elsewhere and a custom projects root are only unregistered
   projects.json                         registered project index
   proxy-login.json                      the saved corporate proxy login (domain, user, NT hash; 0600); with the
-                                        secretVault flag on (Labs) the NT hash is a worca:vault:v1:… reference, and
+                                        secret vault on, the NT hash is a worca:vault:v1:… reference, and
                                         logout removes its vault entry
-  worca-vault.enc                       the encrypted secret vault (secretVault flag; AES-256-GCM, 0600); its key is
+  worca-vault.enc                       the encrypted secret vault (AES-256-GCM, 0600; docs/secrets.md); its key is
                                         in the OS key store
   worca-vault.key                       WSL2 without a Secret Service: the vault key, wrapped by Windows DPAPI (0600)
   worca-vault.lock                      the cross-process vault lock (transient)
@@ -441,27 +468,46 @@ The Runs list's groups (runs redesign §3.3) are the one new named state of the 
 
 - `run_groups` holds the groups a person creates (`grp_` + 12 hex, a title, the first run's project).
 - `run_group_members` holds one row per ad-hoc member: `pipeline_id` is the primary key, so a run is in one group at a
-  time. Its `group_id` names either a `run_groups.id` or a Shaper feature (`shape_features.id`); it has no foreign key,
-  `src/core/run-groups.mjs` checks it. A feature's own slices are not rows here: they come from `shape_feature_slices`.
-  A feature's row in `shape_features` also holds its Care position and the kind of each agreed requirement (schema v106):
-  `care` (default `balanced`), `care_chosen_by` (default `default`), `care_worca_pick` (NULL = no pick) and
-  `requirement_kinds` (JSON keyed by requirement id; NULL = every requirement is owned by its run).
+  time. Its `group_id` names a `run_groups.id`, or, on a database from before v116, an old Shaper feature
+  (`shape_features.id`); it has no foreign key, `src/core/run-groups.mjs` checks it.
   Removing the last member of a user group deletes the group. Shipping a user group as one PR writes a branch named
   after the group (`worca-cc/` + slug + group id) and records the PR on every member's `pr_url`; no new column.
-- `shape_feature_figures` (schema v107) holds one row per finished feature (flag `shaperSmallRuns`), keyed by `feature_id`, with
-  no foreign key: its `care` position plus the figures JSON. It is rewritten each time the feature finishes again. Statistics
-  and the team metrics record never read it, and it is never sent anywhere.
 - `run_groups.name_source` (v79) is `'suggested'` or `'user'`, as `ask_chat_groups.name_source`: whether Smart naming
   named the group. Add to group takes several runs; a run already in another user group moves (the group it leaves is
-  deleted once empty), and a Shaper slice is skipped. Its Undo is an in-memory one-shot token
+  deleted once empty), and a run of a run sequence is skipped. Its Undo is an in-memory one-shot token
   (`src/core/undo-tokens.mjs`, 10 minutes, per actor): it puts each run back, recreating a group the move deleted with
   its id, title and source. Nothing about Undo is stored; a restart drops the tokens.
 - `pipelines.deleted_at` marks a run deleted from the Runs list. Delete keeps an anonymised row (title "deleted run",
   no prompt, no starter, no tags, no group) so its cost stays in Statistics; every feed skips it.
+- `pipelines.plan_ref` (plan 03; no version of its own, added like `rerun_of` with the incremental columns) names the
+  plan a run was given, as JSON: `{ from: 'run'|'file'|'text', run?, path?, name, bytes, sha256 }`; NULL = none. It is
+  written when the row is created and never changed; archive and delete keep it, as they keep `extras_names`. The plan
+  itself is the run's copy in `extras/` (above), which every agent reads as the task (resume reads the copy again), and
+  which archive deletes with the run folder. `pipelines.prompt` keeps only the person's own request, `''` when none.
 - `pipelines.pr_verdict` is the last CI, mergeability, draft and review verdict the PR refresh read for an open GitHub
   PR (JSON). The Runs list's PR chip ("Checks failing", "Conflicts", …) reads it through `readPrState`.
+- `pipelines.pr_base` (no version of its own, added with the incremental columns) is the branch the recorded PR merges
+  into; NULL = never read. No list read asks for it: `src/core/pr-base.mjs` reads it from the PR's host once, for the
+  merged PR of the last run of a run sequence or of a Run-after chain without a fork, after `GET /api/run-groups` or
+  `GET /api/schedules` answered. A group whose last run's PR is merged into the branch its first run started from
+  reads Merged (`groupModel`'s `landed`). Recording another PR for the run clears it.
 - `run_labels` (v67): one row per (run, label), `added_at` keeps the order on the run; survives archive and restore,
   removed with the run on a hard delete; never read by Statistics or the team metrics record.
+
+### Run sequences (v114)
+
+A [run sequence](run-sequences.md) is two tables:
+
+- `run_sequences`: one row per sequence (`seq_` + 12 hex): its title, project key and folder, the branch it started
+  from, its pull request setting (`pr_open`, `pr_mode`, `pr_url`), the chat card that started it (NULL over the API),
+  who started it and when, and `canceled_at` / `ended_at`.
+- `run_sequence_members`: one row per run, keyed by `(sequence_id, position)`: its title, the members it builds on
+  (`depends_on`, JSON), the run request its scheduled run replays (`request`, JSON), the current `ticket_id`, the
+  `pipeline_id` its run became (written once, as soon as it is known), earlier attempts and `skipped_at`.
+
+Each member's ticket is an ordinary `scheduled_runs` row; member 2 and on carry `after_policy = 'hold'`. A sequence's
+state (waiting, working, needs you, stopped, done, canceled) is read from these rows and its runs, never stored. Its files live in
+`sequences/<id>/` (above).
 
 ## Resolution rules
 

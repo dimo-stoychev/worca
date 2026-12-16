@@ -61,7 +61,6 @@ function assertComplete(db) {
   assert.ok(cols(db, 'req_attachments').includes('fetch_json'), 'req_attachments.fetch_json (v88)');
   assert.ok(cols(db, 'pipelines').includes('pr_auto'), 'pipelines.pr_auto (v87)');
   assert.ok(cols(db, 'workspaces').includes('settings_json'), 'workspaces.settings_json (v87)');
-  for (const c of ['pr_open', 'pr_slices', 'pr_source', 'pr_outcome']) assert.ok(cols(db, 'shape_features').includes(c), `shape_features.${c} (v87)`);
   for (const t of CHAT) assert.ok(cols(db, t).length, `${t} (v85)`);
   assert.ok(cols(db, 'req_features').includes('early_start_reason'), 'req_features.early_start_reason (v85)');
   assert.ok(cols(db, 'chat_conversations').includes('header_new_off'), 'chat_conversations.header_new_off (v86)');
@@ -94,8 +93,7 @@ const DEV88 = 'ALTER TABLE req_export_links DROP COLUMN origin; ALTER TABLE req_
 // dev's rungs 87 (PR-when-done) and 88 (A6.1) that a DB at dev's 86, or one these branches stamped 88 or below, never ran.
 // Every set below that drops req_export_links or req_attachments puts this first (it drops a column of each).
 const DEV87_88 = 'ALTER TABLE pipelines DROP COLUMN pr_auto; ALTER TABLE workspaces DROP COLUMN settings_json; '
-  + 'ALTER TABLE shape_features DROP COLUMN pr_open; ALTER TABLE shape_features DROP COLUMN pr_slices; '
-  + `ALTER TABLE shape_features DROP COLUMN pr_source; ALTER TABLE shape_features DROP COLUMN pr_outcome; ${DEV88}`;
+  + DEV88;
 // dev's rung 86 that a DB at dev's 85 never ran.
 const DEV86 = 'ALTER TABLE chat_conversations DROP COLUMN header_new_off;';
 // dev's rungs 85 and 86 (the freeform chat tables, with header_new_off, and req_features.early_start_reason) that a DB

@@ -80,7 +80,7 @@ test('GET /api/usage-limits returns the shape; a write broadcasts once, a repeat
   assert.equal(presence, 2, 'a page socket opening and closing each tell the poller');
 });
 
-test('a paused usage_limit row shows Session 100% (Day for gemini) until its reset', async () => {
+test('a paused usage_limit row shows Session 100% until its reset', async () => {
   clearPauses();
   const p = seedPause({ engine: 'claude' });
   const a = await getAnswer();
@@ -89,7 +89,7 @@ test('a paused usage_limit row shows Session 100% (Day for gemini) until its res
   clearPauses();
   const g = seedPause({ engine: 'gemini' });
   const gem = (await getAnswer()).harnesses.find((h) => h.engine === 'gemini');
-  assert.deepEqual(gem.windows, [{ kind: 'day', pct: 100, resetsAt: Date.parse(g.resetAt) }]);
+  assert.deepEqual(gem.windows, [{ kind: 'session', pct: 100, resetsAt: Date.parse(g.resetAt) }]);
   clearPauses();
 });
 

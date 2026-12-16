@@ -7,10 +7,10 @@ import { validateModelEffort } from '../../../src/core/ask/models.mjs';
 import { chatScopeOf, sameScope } from '../../../src/core/ask/scope.mjs';
 import { revealTargetFor as askRevealTargetFor } from '../../../src/core/ask/show-files-deps.mjs';
 import { isSurfaceMode } from '../../../src/core/ask/thread-modes.mjs';
-import { THREAD_SORTS, attachmentPath as askAttachmentPath, setActiveDesign as askSetActiveDesign, countThreads as askCountThreads, createThread as askCreateThread, getAttachment as askGetAttachment, getThread as askGetThread, listAttachments as askListAttachments, listMessages as askListMessages, listRunLinks as askListRunLinks, listThreadIds as askListThreadIds, listThreads as askListThreads, listThreadsPage as askListThreadsPage, readAttachmentText as askReadAttachmentText, setArchived as askSetArchived, setPinned as askSetPinned, updateThread as askUpdateThread, askOutDir, findCard as askFindCard, attachmentSourcePath as askAttachmentSourcePath } from '../../../src/core/ask/store.mjs';
+import { THREAD_SORTS, attachmentPath as askAttachmentPath, setActiveDesign as askSetActiveDesign, countThreads as askCountThreads, createThread as askCreateThread, getAttachment as askGetAttachment, getThread as askGetThread, listAttachments as askListAttachments, listMessages as askListMessages, listRunLinks as askListRunLinks, listThreadIds as askListThreadIds, listThreads as askListThreads, listThreadsPage as askListThreadsPage, readAttachmentText as askReadAttachmentText, setArchived as askSetArchived, setPinned as askSetPinned, updateThread as askUpdateThread, askOutDir, findCard as askFindCard, attachmentSourcePath as askAttachmentSourcePath, browserThread } from '../../../src/core/ask/store.mjs';
 import { removeAskWorktree as askRemoveWorktree } from '../../../src/core/ask/worktrees.mjs';
 import { buildThreadOverview } from '../../../src/core/ask/overview.mjs';
-import { roundsOf } from '../../../src/core/shape/rounds.mjs';
+import { roundsOf } from '../../../src/core/run-rounds.mjs';
 import { findPipelineRowById, readPrState } from '../../../src/core/artifacts.mjs';
 import { getDb } from '../../../src/core/db.mjs';
 import { chatOrigins } from '../../../src/core/chat/conversations.mjs';
@@ -198,14 +198,14 @@ app.post('/api/ask/threads', (req, res) => {
       if (design.threadId && askGetThread(design.threadId)) return res.status(409).json({ error: 'this design already has its chat', threadId: design.threadId });
       const thread = createDesignThread({ design, by: actorOf(req) });
       attachDesignToThread(design.id, thread.id);
-      return res.status(201).json({ thread: askGetThread(thread.id) });
+      return res.status(201).json({ thread: browserThread(askGetThread(thread.id)) });
     }
     // Workflows view (D9): the editor's chat is a composer thread — its own toolset, prompt and history list.
     if (body.mode !== undefined && body.mode !== null && body.mode !== 'composer') return badRequest(res, 'mode must be "composer"');
     const thread = askCreateThread({ createdBy: actorOf(req), mode: body.mode === 'composer' ? 'composer' : null });
     askUpdateThread(thread.id, { context: { pinned: false } });   // P4 (U5): a new chat starts in No project
     if (title) askUpdateThread(thread.id, { title });
-    res.status(201).json({ thread: askGetThread(thread.id) });
+    res.status(201).json({ thread: browserThread(askGetThread(thread.id)) });
   } catch (err) {
     res.status(500).json({ error: err && err.message ? err.message : String(err) });
   }
@@ -216,7 +216,7 @@ app.post('/api/ask/threads', (req, res) => {
  *  head's switch). A chat with none has neither key. */
 function threadView(id, thread) {
   const designId = designIdForThread(id);
-  return { ...thread, engine: askChatEngine(id, thread), ...(designId ? { designId, designs: designsForThread(id) } : {}) };
+  return { ...browserThread(thread), engine: askChatEngine(id, thread), ...(designId ? { designId, designs: designsForThread(id) } : {}) };
 }
 
 app.get('/api/ask/threads/:id', (req, res) => {
@@ -288,7 +288,7 @@ app.patch('/api/ask/threads/:id', async (req, res) => {
       if (body.archived !== undefined) askSetArchived(id, body.archived);
       if (body.archived === true) { await closeChatTerminals(id, 'chat archived'); toolTabs.dropScope(tabScope('chat', id)); }
       if (body.pinned !== undefined) askSetPinned(id, body.pinned);
-      return res.json({ thread: askGetThread(id) });
+      return res.json({ thread: browserThread(askGetThread(id)) });
     }
     // Several designs per chat: the head's switch makes another design of the chat its active one, alone in the body.
     // Refused while a reply runs (its tools read the active design on every call). Never bumps Last activity.
@@ -351,7 +351,7 @@ app.patch('/api/ask/threads/:id', async (req, res) => {
     if (scopeNext) { try { await switchThreadScope(id, scopeNext.body, { divider: scopeNext.divider }); } catch (err) { if (err.code === 'TURN_IN_FLIGHT') return res.status(409).json({ error: ASK_SCOPE_BUSY, code: 'TURN_IN_FLIGHT' }); throw err; } }
     const thread = Object.keys(patch).length ? askUpdateThread(id, patch) : askGetThread(id);
     if (!thread) return res.status(404).json({ error: 'thread not found' });
-    res.json({ thread });
+    res.json({ thread: browserThread(thread) });
   } catch (err) {
     res.status(500).json({ error: err && err.message ? err.message : String(err) });
   }

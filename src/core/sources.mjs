@@ -16,6 +16,7 @@ import { getDb } from './db.mjs';
 import { runDirForRow, readStoreMeta, readPromptFile, appendAuditById } from './artifacts.mjs';
 import { RESULTS_FILE } from './results.mjs';
 import { anyPrHost, findPrForBranch } from './git-info.mjs';
+import { liveFeature } from './workspace-prs.mjs';
 import { moveFor } from './ticket-updates.mjs';
 
 /** Profile roster for a plugin; never throws — the pane must render even when a
@@ -88,6 +89,27 @@ function taskPromptText(task) {
   return text;
 }
 
+/** `convert(v)`, else `fallback`: JSON such as {"toString":1} makes String() and Number() throw. */
+function converted(convert, v, fallback) {
+  try { return convert(v); } catch { return fallback; }
+}
+
+/**
+ * A task's attachments as getTask listed them, normalised: metadata only, nothing is fetched here. Never throws. The name is
+ * the tracker's, unsanitised (task-attachments.mjs names the copies); an entry without a usable id keeps `id: null`.
+ * @param {unknown} task  getTask's answer
+ * @returns {Array<{id:string|null, name:string, mime:string, bytes:number}>}
+ */
+export function taskAttachments(task) {
+  if (!Array.isArray(task?.attachments)) return [];
+  return task.attachments.filter((a) => a && typeof a === 'object').map((a) => ({
+    id: (typeof a.id === 'string' && a.id) || Number.isFinite(a.id) ? String(a.id) : null,
+    name: converted(String, a.name ?? '', ''),
+    mime: typeof a.mime === 'string' ? a.mime : '',
+    bytes: Math.max(0, converted(Number, a.bytes, 0) || 0),
+  }));
+}
+
 /** The title a plugin-source run starts with, before its task is read (ui/server.mjs fallbackRunTitle). */
 export function sourcePlaceholderTitle(source) {
   return `${source.plugin}: ${source.taskId}`;
@@ -111,7 +133,9 @@ export function ticketRunTitle(meta) {
  *   { type:'prompt', prompt } | { type:'markdown', promptText?, promptFile? }
  * | { type:'plugin', plugin, sourceId, taskId, inputs?, profile? }
  * @returns {Promise<{promptText:string, promptFile:string|null,
- *   sourceMeta:{plugin,sourceId,taskId,profile,url,title,project?}|null}>}
+ *   sourceMeta:{plugin,sourceId,taskId,profile,url,title,project?}|null,
+ *   attachments?:Array<{id:string|null, name:string, mime:string, bytes:number}>}>}
+ *   `attachments` is a plugin source's only: the harness copies them (task-attachments.mjs), this only reads the list.
  */
 export async function resolveTaskInput(source, { projectDir } = {}) {
   const src = source && typeof source === 'object' ? source : { type: 'prompt', prompt: '' };
@@ -177,6 +201,7 @@ export async function resolveTaskInput(source, { projectDir } = {}) {
         // picks its rule; the host never parses an id. Left out when the connector does not say.
         ...(typeof task.meta?.project === 'string' && task.meta.project.trim() ? { project: task.meta.project.trim() } : {}),
       },
+      attachments: taskAttachments(task),   // beside sourceMeta, never in it: the row's source_ref stays as it was
     };
   }
 
@@ -396,9 +421,9 @@ function loadRunForReport(pipelineId) {
   return { row };
 }
 
-/** The row's feature branch, or null. */
+/** The row's feature branch, or null (also when it was dropped as unchanged). */
 function featureBranchOf(row) {
-  try { return row.branch ? (JSON.parse(row.branch)?.feature ?? null) : null; } catch { return null; }
+  try { return row.branch ? liveFeature(JSON.parse(row.branch)) : null; } catch { return null; }   // 07-3 C14: never a dropped name
 }
 
 /** The bundle a terminal or pause report carries: results.json, the feature branch and its PR (best-effort). */

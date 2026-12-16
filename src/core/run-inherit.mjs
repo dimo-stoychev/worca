@@ -1,27 +1,24 @@
 // src/core/run-inherit.mjs — what a run worca starts FROM an earlier run (a round, a follow-up, a Watch PR fix, a
 // resolve) takes over from it: the files the person attached to that run and the run choices it recorded
 // (pipelines.run_setup, its manifest). One reader, so a derived run never silently drops what the person gave the
-// first one: a mockup attached to a run is the brief of its follow-up too. Shaper slices carry the same from the live
-// run (orchestrator _sliceRequestBase), with the files staged per feature (stageFeatureFiles).
+// first one: a mockup attached to a run is the brief of its follow-up too.
 //
 // Files are never read from the origin's extras folder by a stored path: under agent isolation the origin's agent can
 // write in its run folder, so a path there may by then be a link to any file worca can read. Each file is copied once,
 // through openArtifactUnder (no link, a regular file still under the run folder, not hard-linked), into a folder worca
 // owns; later runs read that copy.
 import { randomUUID } from 'node:crypto';
-import { createWriteStream, rmSync } from 'node:fs';
+import { createWriteStream } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { findPipelineRowById, listArtifacts, openArtifactUnder, resolveIndexedArtifactFileForRow } from './artifacts.mjs';
+import { findPipelineRowById, listArtifacts, openArtifactUnder, resolveIndexedArtifactFileForRow, runDirForRow } from './artifacts.mjs';
 import { readRunSetup } from './run-presets-store.mjs';
 import { scheduleStageDir } from './scheduler.mjs';
+import { readWorkflow } from './workflows.mjs';
 
 /** The recorded choices every derived run keeps: where and how it runs, never its task, target, branch or PR. */
 export const INHERITED_SETUP_KEYS = Object.freeze(['engine', 'mock', 'nightMode', 'mcpOptOut', 'humanInLoop']);
-
-/** Shaper's own workflows need the feature's shape context: a run started outside a feature never takes one over. */
-const isShaperWorkflow = (id) => typeof id === 'string' && id.startsWith('wf_shape');
 
 /** The run's manifest (pipelines.stepper), or null. */
 function manifestOf(pipelineId) {
@@ -42,8 +39,8 @@ function pickedOverlayOf(manifest) {
 
 /**
  * The origin's recorded choices for a derived run, as POST /api/run body fields. `workflow: true` also takes its
- * workflow and the per-agent picks the person made (they name that workflow's nodes, so they never go without it),
- * unless that is a Shaper workflow. A run with no recorded setup (before v62, a CLI start) gives {}. Never throws.
+ * workflow and the per-agent picks the person made (they name that workflow's nodes, so they never go without it).
+ * A run with no recorded setup (before v62, a CLI start) gives {}. Never throws.
  * @returns {Record<string, unknown>}
  */
 export function inheritedSetup(pipelineId, { workflow = false } = {}) {
@@ -52,7 +49,7 @@ export function inheritedSetup(pipelineId, { workflow = false } = {}) {
   if (!setup) return {};
   const out = {};
   for (const k of INHERITED_SETUP_KEYS) if (setup[k] !== undefined && setup[k] !== null) out[k] = structuredClone(setup[k]);
-  if (workflow && typeof setup.workflowId === 'string' && setup.workflowId && !isShaperWorkflow(setup.workflowId)) {
+  if (workflow && typeof setup.workflowId === 'string' && setup.workflowId) {
     out.workflowId = setup.workflowId;
     const picked = pickedOverlayOf(manifestOf(pipelineId));
     if (picked) out.overlay = structuredClone(picked);
@@ -77,7 +74,7 @@ function keepsEngineConsent(pipelineId, body) {
 }
 
 /** The names of a run's attached files: the ones kept at the start (they survive Archive), else its `extra` artifacts. */
-async function extrasNamesOf(row) {
+export async function runFileNames(row) {
   if (typeof row.extras_names === 'string') {
     try { const v = JSON.parse(row.extras_names); if (Array.isArray(v)) return v.filter((n) => typeof n === 'string' && n); } catch { /* fall through */ }
   }
@@ -109,6 +106,38 @@ export async function copyRunFiles(runDir, names, destDir) {
 }
 
 /**
+ * The named attached files of run `pipelineId`, copied into `destDir` (plan 03 C3, O12: the files that go with one
+ * plan). The run folder is found from the row (runDirForRow); each copy goes through copyRunFiles (no link, a regular
+ * file, one hard link only). A name that is not one of the run's files (runFileNames), or whose copy failed, is in
+ * `missing`. Never throws.
+ * @returns {Promise<{ paths: string[], missing: string[] }>}
+ */
+export async function stageRunFiles(pipelineId, names, destDir) {
+  const asked = Array.isArray(names) ? names : [];
+  const paths = [];
+  const missing = [];
+  let row = null;
+  let known = new Set();
+  let runDir = null;
+  try {
+    row = typeof pipelineId === 'string' && pipelineId ? findPipelineRowById(pipelineId) : null;
+    if (row && !row.deleted_at) {
+      known = new Set(await runFileNames(row));
+      runDir = await runDirForRow(row);
+    }
+  } catch { runDir = null; }
+  for (const name of asked) {
+    let copied = [];
+    if (runDir && typeof name === 'string' && known.has(name)) {
+      try { copied = await copyRunFiles(runDir, [name], destDir); } catch { copied = []; }
+    }
+    if (copied.length) paths.push(copied[0]);
+    else missing.push(name);
+  }
+  return { paths, missing };
+}
+
+/**
  * The origin run's attached files, copied into a folder worca owns for one derived start. `drop` removes that folder:
  * the caller calls it once the new run has its own copy (invokeStartRun's staging copies them before it returns;
  * startRunAs's `_dropOnceCopied` waits for the new run's createPipeline). Empty when the run has none, is gone, or
@@ -120,7 +149,7 @@ export async function stageInheritedFiles(pipelineId) {
   try {
     const row = typeof pipelineId === 'string' && pipelineId ? findPipelineRowById(pipelineId) : null;
     if (!row || row.deleted_at) return none;
-    const names = await extrasNamesOf(row);
+    const names = await runFileNames(row);
     let runDir = null;
     for (const name of names) {
       const hit = await resolveIndexedArtifactFileForRow(row, `extras/${name}`);
@@ -138,34 +167,25 @@ export async function stageInheritedFiles(pipelineId) {
 /**
  * `body` with the origin's recorded choices under it (the body's own fields win), its consent to an unguarded engine
  * where it still applies, and copies of its files. `workflow`: also its workflow and per-agent picks, only when `body`
- * names no workflow and is not shaped. The caller drops the copies (`drop`) once the new run has its own.
+ * names no workflow. The caller drops the copies (`drop`) once the new run has its own.
  * @returns {Promise<{ body: object, extrasPaths: string[], drop: () => Promise<void> }>}
  */
 export async function inheritFromRun(body, pipelineId, { workflow = false } = {}) {
   if (!pipelineId) return { body, extrasPaths: [], drop: async () => {} };
-  const setup = inheritedSetup(pipelineId, { workflow: workflow && !body.workflowId && !body.shape });
+  const setup = inheritedSetup(pipelineId, { workflow: workflow && !body.workflowId });
+  // Plan 08 (08-12a): the origin's workflow and its picks go only while that workflow still exists, so a round of a run
+  // on a workflow that is gone (an old Shaper one, a deleted one) starts on the default workflow.
+  if (setup.workflowId && !(await workflowExists(setup.workflowId))) { delete setup.workflowId; delete setup.overlay; }
   const merged = { ...setup, ...body };
   if (keepsEngineConsent(pipelineId, merged)) merged.allowUnguardedEngine = true;
   const files = await stageInheritedFiles(pipelineId);
   return { body: merged, extrasPaths: files.paths, drop: files.drop };
 }
 
+/** Whether `id` still names a workflow (a built-in or a saved row). A read that fails counts as gone. */
+async function workflowExists(id) {
+  try { return !!(await readWorkflow(id)); } catch { return false; }
+}
+
 /** invokeStartRun's `extrasFiles` ([{ name, path }]) for staged paths. */
 export const stagedFilesOf = (paths) => (Array.isArray(paths) ? paths : []).map((p) => ({ name: basename(p), path: p }));
-
-/** Where a Shaper feature's later runs read the files attached to the run that approved its outline. */
-export const featureFilesDir = (featureId) => join(scheduleStageDir(`feature-files-${featureId}`), 'extras');
-
-/**
- * Copies of the live run's attached files for feature `featureId`'s tickets, which may fire days later (the run folder
- * goes on Archive). Cleaned up with the feature (removeFeatureFiles). Never throws.
- * @returns {Promise<string[]>} the staged paths
- */
-export const stageFeatureFiles = (runDir, names, featureId) => copyRunFiles(runDir, names, featureFilesDir(featureId));
-
-/** A feature canceled, re-planned or never created: its staged files go. Synchronous, for the feature store's own
- *  writes. Never throws. */
-export function removeFeatureFiles(featureId) {
-  if (typeof featureId !== 'string' || !featureId) return;
-  try { rmSync(dirname(featureFilesDir(featureId)), { recursive: true, force: true }); } catch { /* best-effort */ }
-}

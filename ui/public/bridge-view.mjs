@@ -667,7 +667,7 @@ export function renderEndpointRow(providers, name, { doc = globalThis.document }
   if (keyIn.value) keyIn.dataset.original = keyIn.value;
   keyIn.placeholder = 'sk-…, or ${VAR} to read your shell env';
   ctl.appendChild(tippedField(doc, 'API key', keyIn, 'Stored masked; leave masked to keep. A model can override this key on its Connection.'));
-  addVaultNote(keyIn);
+  addVaultNote(keyIn, { settingsKey: true });
   ctl.appendChild(numberField(doc, 'mv-pv-conc', 'Max concurrent requests', k.maxConcurrent, { provider: name }));
   row.appendChild(ctl);
 
@@ -903,10 +903,12 @@ function copyCodeButton(doc, code, status) {
 }
 
 // In the order it is used: the code (its own copy button), then Open (the primary step); below, the wait (a spinner
-// while it lasts) with Cancel on the same line.
-export function renderCopilotSignIn(flow, { doc = globalThis.document } = {}) {
+// while it lasts) with Cancel on the same line. `bordered`: Cancel keeps the plain button's border (the setup guide,
+// where every button has one), not the quiet style.
+export function renderCopilotSignIn(flow, { doc = globalThis.document, bordered = false } = {}) {
   const box = h(doc, 'div', 'mv-cp-signin-box');
-  box.appendChild(h(doc, 'small', 'hint', 'Copy this code, then enter it on GitHub to connect your Copilot account.'));
+  const tenant = flow.host && flow.host !== 'github.com' ? flow.host : null;   // a GHE.com sign-in names its own host
+  box.appendChild(h(doc, 'small', 'hint', `Copy this code, then enter it on ${tenant || 'GitHub'} to connect your Copilot account.`));
   const status = h(doc, 'small', `hint mv-cp-status${flow.error ? ' err' : ''}`, flow.error || flow.status || 'Waiting for approval…');
   status.setAttribute('role', 'status');
   const codeRow = h(doc, 'div', 'mv-cp-code-row');
@@ -921,7 +923,7 @@ export function renderCopilotSignIn(flow, { doc = globalThis.document } = {}) {
   const wait = h(doc, 'div', 'mv-cp-wait');
   if (!flow.error) { const spin = h(doc, 'span', 'mk-phase-spin'); spin.setAttribute('aria-hidden', 'true'); wait.appendChild(spin); }
   wait.appendChild(status);
-  const cancel = h(doc, 'button', 'btn btn-quiet mv-cp-cancel', flow.error ? 'Dismiss' : 'Cancel');
+  const cancel = h(doc, 'button', bordered ? 'btn btn-sm mv-cp-cancel' : 'btn btn-quiet mv-cp-cancel', flow.error ? 'Dismiss' : 'Cancel');
   cancel.type = 'button';
   foot.append(wait, cancel);
   box.appendChild(foot);
@@ -1044,6 +1046,66 @@ export function renderOpencodeSheet(models, { doc = globalThis.document } = {}) 
     allTh.appendChild(all);
     hr.appendChild(allTh);
     for (const t of ['Model', 'Provider', 'Status']) hr.appendChild(h(doc, 'th', null, t));
+    thead.appendChild(hr);
+    tbl.appendChild(thead);
+    const tbody = h(doc, 'tbody');
+    for (const m of list) {
+      const tr = h(doc, 'tr');
+      tr.dataset.id = m.id;
+      const cbTd = h(doc, 'td');
+      const cb = sheetBox(doc, m);
+      cbTd.appendChild(cb);
+      tr.appendChild(cbTd);
+      const nameTd = h(doc, 'td');
+      const nameRow = h(doc, 'div', 'mdl-sheet-name');
+      nameRow.appendChild(sheetMark(doc, m));
+      const nameTx = h(doc, 'span', 'mdl-sheet-name-tx');
+      nameTx.appendChild(h(doc, 'b', null, m.name || m.id));
+      nameTx.appendChild(h(doc, 'small', 'hint mvi-id', m.id || ''));
+      nameRow.appendChild(nameTx);
+      nameTd.appendChild(nameRow);
+      tr.appendChild(nameTd);
+      tr.appendChild(h(doc, 'td', null, m.provider || '—'));
+      const status = [];
+      if (m.inCatalog) status.push('In catalogue');
+      tr.appendChild(h(doc, 'td', 'mvi-status', status.join(' · ') || '—'));
+      tbody.appendChild(tr);
+    }
+    tbl.appendChild(tbody);
+    root.appendChild(tbl);
+  }
+  const msg = h(doc, 'p', 'form-msg mvi-msg');
+  msg.setAttribute('aria-live', 'polite');
+  root.appendChild(msg);
+  const btns = h(doc, 'div', 'mv-editor-btns');
+  const go = h(doc, 'button', 'btn btn-primary mvi-go', 'Import selected');
+  go.type = 'button'; go.disabled = !list.length;
+  const cancel = h(doc, 'button', 'btn mvi-cancel', 'Cancel');
+  cancel.type = 'button';
+  btns.appendChild(go); btns.appendChild(cancel);
+  root.appendChild(btns);
+  return root;
+}
+
+/** The import sheet over GET /api/providers/gemini/models: what YOUR installed Antigravity CLI (`agy models`) can run. */
+export function renderGeminiSheet(models, { doc = globalThis.document } = {}) {
+  const list = Array.isArray(models) ? models : [];
+  const root = h(doc, 'section', 'card mv-editor mvi');
+  root.dataset.source = 'gemini';
+  root.appendChild(h(doc, 'h3', 'mv-editor-title', 'Import from Antigravity (AGY)'));
+  root.appendChild(h(doc, 'small', 'hint',
+    'The models your installed Antigravity CLI (`agy models`) can run. Each is added under the Antigravity (AGY) harness with the exact id `agy --model` takes.'));
+  if (!list.length) {
+    root.appendChild(h(doc, 'div', 'hist-empty', 'agy lists no models.'));
+  } else {
+    const tbl = h(doc, 'table', 'tm-tbl mvi-tbl');
+    const thead = h(doc, 'thead');
+    const hr = h(doc, 'tr');
+    const allTh = h(doc, 'th');
+    const all = h(doc, 'input', 'mvi-all'); all.type = 'checkbox'; all.title = 'Select all importable';
+    allTh.appendChild(all);
+    hr.appendChild(allTh);
+    for (const t of ['Model', 'Vendor', 'Status']) hr.appendChild(h(doc, 'th', null, t));
     thead.appendChild(hr);
     tbl.appendChild(thead);
     const tbody = h(doc, 'tbody');
@@ -1654,7 +1716,8 @@ export function applyConnectionMode(connEl) {
       ? 'This model has no reasoning control, so only medium is offered.'
       : levels ? `Maps to this model's levels: ${levels.join(', ')}.`   // ≤ 80 with all seven (L18)
         : translated ? 'Maps to reasoning_effort low / medium / high (xhigh and max are not distinct).'
-          : 'All checked = every effort (the default).';
+          : codex ? 'Default: minimal to high. Tick xhigh, max or ultra only if the model takes them.'
+            : 'All checked = every effort (the default).';
   }
 }
 

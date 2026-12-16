@@ -1,7 +1,7 @@
 // src/shared/team-metrics/people.mjs
 // Who a team record belongs to. PURE: no I/O, no node: imports. One person can be on the branch under several actors:
 // a git user name (a laptop, the CLI), `HASH@shared` (a shared instance), an older spelling without a key. joinPeople
-// names the one actor they all count under, so By person, the leaderboard, Cost and the Timeline agree.
+// names the one actor they all count under, so By person, Cost and the Timeline agree.
 
 const SHARED_RE = /^([0-9a-f]{16})@shared$/;
 const text = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '');

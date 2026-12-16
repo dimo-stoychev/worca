@@ -14,7 +14,6 @@ export const NO_PROJECT_ERRORS = Object.freeze({
   type: 'noProject must be true or false',
   schedule: 'a run without a project cannot be scheduled yet',
   memory: 'memoryScope needs a project',
-  slices: 'a run without a project cannot be planned in slices yet',
   register: 'this folder belongs to a run without a project',
   proposalTarget: 'provide one of projectKey, workspaceId or noProject',
 });

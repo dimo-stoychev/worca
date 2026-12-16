@@ -262,3 +262,15 @@ test('spawn: secrets are redacted from events and the reply', POSIX, async () =>
   assert.ok(!r.text.includes('sk-goose-7f3a9c21'));
   assert.ok(!JSON.stringify(events).includes('sk-goose-7f3a9c21'));
 });
+
+test('normalizer: thinking content is a thinking event, ahead of the text it precedes; redacted thinking has no text', () => {
+  const { events } = replay('shell-streamed-text.jsonl');
+  assert.deepEqual(events.slice(0, 2).map((e) => e.type), ['session', 'thinking']);
+  assert.equal(events[1].text, '(thinking)');
+  const n = createGooseNormalizer({ sessionName: 'worca-x' });
+  const evs = n.push({ type: 'message', message: { id: 'm1', role: 'assistant', content: [
+    { type: 'text', text: 'Let me look.' }, { type: 'redactedThinking', data: 'opaque' }, { type: 'thinking', thinking: '  ' }] } });
+  assert.deepEqual(evs.map((e) => e.type), ['session', 'text', 'thinking']);
+  assert.deepEqual(evs[2], { type: 'thinking', text: '', parentId: null, messageId: 'm1', redacted: true });
+  assert.equal(n.finish().text, 'Let me look.', 'reasoning is never the answer');
+});

@@ -36,7 +36,7 @@ test('the tables: one mark per engine, the four providers, the vendors with thei
   assert.deepEqual(Object.keys(HARNESS_MARKS).sort(), [...ENGINE_NAMES].sort());
   assert.deepEqual(HARNESS_MARKS, {
     claude: 'claudecode-color', codex: 'codex-color', copilot: 'githubcopilot', cursor: 'cursor',
-    gemini: 'geminicli-color', goose: 'goose', opencode: 'opencode', qwen: 'qwen-color',
+    gemini: 'antigravity-color', goose: 'goose', opencode: 'opencode', qwen: 'qwen-color',
   });
   assert.deepEqual(Object.keys(PROVIDER_MARKS).sort(), ['anthropic', 'copilot', 'openai', 'openrouter']);
   assert.deepEqual(PROVIDER_MARKS, { copilot: 'githubcopilot', openrouter: 'openrouter', openai: 'openai', anthropic: 'anthropic' });

@@ -1,14 +1,12 @@
-// test/ui-ship-group-dialog.test.mjs — one ship flow, slice 2: the Create PR dialog's Pull requests zone for a Shaper
-// feature or a Run-after chain (ui/public/ship-group-dialog.mjs), painted over the real #shipit-modal in index.html.
+// test/ui-ship-group-dialog.test.mjs — one ship flow, slice 2: the Create PR dialog's Pull requests zone for a
+// Run-after chain or a user group (ui/public/ship-group-dialog.mjs), painted over the real #shipit-modal in index.html.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { paintGroupShip, groupShipChoice, resetGroupShip, PER_RUN_NOTE, CHECKING_COMBINE, ONE_GROUP_NOTE, ONE_RUN_GROUP, ONE_LOOSE_REASON } from '../ui/public/ship-group-dialog.mjs';
 import * as DIALOG from '../ui/public/ship-group-dialog.mjs';
-// A namespace read, so a missing new export (followUpsRowText) fails only its own tests, not the whole file.
 import * as WORDS from '../ui/public/ship-words.mjs';
-import { notify } from '../ui/public/feedback.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
 
 const trackDom = useDomRelease(afterEach);
@@ -17,25 +15,24 @@ const modalOf = () => trackDom(new JSDOM(html)).window.document.getElementById('
 const setLabel = (modal) => (l) => { modal.querySelector('.shipit-title').textContent = l; modal.querySelector('.shipit-ok').textContent = l; };
 const pick = (modal, v) => { const r = modal.querySelector(`.shipit-prs input[value="${v}"]`); r.checked = true; r.dispatchEvent(new modal.ownerDocument.defaultView.Event('change')); };
 const zones = (modal) => [...modal.querySelectorAll('.shipit-zone')].filter((z) => !z.hidden).map((z) => z.querySelector('.shipit-zone-label').textContent);
-const FEATURE = { kind: 'feature', suggested: 'one', hint: 'This feature adds 840 lines: one PR is easier to review.',
-  members: [1, 2, 3].map((position) => ({ position, pr: null })) };
+const CHAIN3 = { kind: 'chain', members: [1, 2, 3].map((position) => ({ position, pr: null })) };
 
-test('a 3-run feature: One under the suggestion reads Create PR; 3 stacked reads Create 3 PRs', () => {
+test('a 3-run chain opens on 3 stacked, Create 3 PRs, with no suggestion; One reads Create PR', () => {
   const modal = modalOf();
-  paintGroupShip(modal, FEATURE, { setLabel: setLabel(modal) });
+  paintGroupShip(modal, CHAIN3, { setLabel: setLabel(modal) });
   assert.deepEqual(zones(modal), ['Into', 'Pull requests', 'After it opens']);
-  assert.equal(modal.querySelector('.shipit-prs input[value="one"]').checked, true);
-  assert.equal(modal.querySelector('.shipit-prs-hint').textContent, FEATURE.hint);
+  assert.equal(modal.querySelector('.shipit-prs input[value="stacked"]').checked, true);
+  assert.equal(modal.querySelector('.shipit-prs-hint').hidden, true);
   assert.equal(modal.querySelector('.shipit-prs-stacked-label').textContent, '3 stacked');
-  assert.equal(modal.querySelector('.shipit-title').textContent, 'Create PR');
-  assert.equal(modal.querySelector('.shipit-ok').textContent, 'Create PR');
-  pick(modal, 'stacked');
   assert.equal(modal.querySelector('.shipit-title').textContent, 'Create 3 PRs');
   assert.equal(modal.querySelector('.shipit-ok').textContent, 'Create 3 PRs');
   assert.equal(modal.querySelector('.shipit-slice-note').textContent, PER_RUN_NOTE);
+  pick(modal, 'one');
+  assert.equal(modal.querySelector('.shipit-title').textContent, 'Create PR');
+  assert.equal(modal.querySelector('.shipit-ok').textContent, 'Create PR');
 });
 
-test('a member with a PR: One disabled with its reason, N counts the rest; a feature\'s slice draft does not count', () => {
+test('a member with a PR: One disabled with its reason, N counts the rest; a draft PR counts as a PR', () => {
   const chain = { kind: 'chain', members: [{ position: 1, pr: { url: 'u1', state: 'OPEN' } }, { position: 2, pr: null }, { position: 3, pr: null }] };
   assert.deepEqual(groupShipChoice(chain), { n: 2, oneOff: 'A run already has a PR', mode: 'stacked' });
   const modal = modalOf();
@@ -46,8 +43,8 @@ test('a member with a PR: One disabled with its reason, N counts the rest; a fea
   assert.equal(why.hidden, false);
   assert.equal(one.getAttribute('aria-describedby'), why.id);
   assert.equal(modal.querySelector('.shipit-ok').textContent, 'Create 2 PRs');
-  const drafts = { ...FEATURE, members: FEATURE.members.map((m) => ({ ...m, pr: { url: `d${m.position}`, state: 'OPEN', draft: true } })) };
-  assert.deepEqual(groupShipChoice(drafts), { n: 3, oneOff: '', mode: 'one' });
+  const drafts = { ...CHAIN3, members: CHAIN3.members.map((m) => ({ ...m, pr: m.position === 1 ? { url: 'd1', state: 'OPEN', draft: true } : null })) };
+  assert.deepEqual(groupShipChoice(drafts), { n: 2, oneOff: 'A run already has a PR', mode: 'stacked' });
 });
 
 test('a chain run that did not start from the previous run\'s branch disables One with its reason', () => {
@@ -69,9 +66,9 @@ test('a chain\'s One shows Title and description with Draft and without Generate
   assert.equal(ctl.count(), 1);
 });
 
-test('the radiogroup is described by the suggestion; one run left reads "1 more"', () => {
+test('the radiogroup is described by the check line; one run left reads "1 more"', () => {
   const modal = modalOf();
-  paintGroupShip(modal, FEATURE, { setLabel: setLabel(modal) });
+  paintGroupShip(modal, CHAIN3, { setLabel: setLabel(modal) });
   const group = modal.querySelector('.shipit-prs-opts');
   assert.equal(group.getAttribute('aria-describedby'), modal.querySelector('.shipit-prs-hint').id);
   const chain = { kind: 'chain', members: [{ position: 1, pr: { url: 'u1', state: 'OPEN' } }, { position: 2, pr: null }] };
@@ -82,8 +79,7 @@ test('the radiogroup is described by the suggestion; one run left reads "1 more"
 
 test('markCreated after a partly failed stacked ship: N drops, One turns disabled, the labels follow', () => {
   const modal = modalOf();
-  const ctl = paintGroupShip(modal, FEATURE, { setLabel: setLabel(modal) });
-  pick(modal, 'stacked');
+  const ctl = paintGroupShip(modal, CHAIN3, { setLabel: setLabel(modal) });
   ctl.markCreated(1);                                      // the server created run 1's PR, then run 2 failed
   assert.equal(modal.querySelector('.shipit-prs input[value="one"]').disabled, true);
   assert.equal(modal.querySelector('.shipit-prs-one-why').hidden, false);
@@ -93,7 +89,7 @@ test('markCreated after a partly failed stacked ship: N drops, One turns disable
 
 test('resetGroupShip: after a group paint the single-run zones, note and Generate are back', () => {
   const modal = modalOf();
-  paintGroupShip(modal, FEATURE, { setLabel: setLabel(modal) });
+  paintGroupShip(modal, CHAIN3, { setLabel: setLabel(modal) });
   resetGroupShip(modal);
   assert.deepEqual(zones(modal), ['Into', 'Title and description', 'After it opens']);
   assert.equal(modal.querySelector('.shipit-slice-note').hidden, true);
@@ -178,314 +174,16 @@ test('a check that lands after the dialog was reset for another open is ignored'
   assert.equal(modal.querySelector('.shipit-prs input[value="one"]').disabled, true);
 });
 
-// ---- A feature planned in small runs (R-po-1): One is on until a run has its own PR. `oneOk` = the flag. ----------------
-const PER_RUN_REASON = 'small runs ship a PR per run';   // with the flag off, word for word as before
-const url = (n) => `https://github.com/me/repo/pull/${n}`;
-const runs = (n, prs = {}) => Array.from({ length: n }, (_, i) => ({ position: i + 1, pr: prs[i + 1] || null }));
-const marked = (prs = {}, over = {}) => ({ kind: 'feature', suggested: 'one', hint: '', members: runs(5, prs), all: runs(5, prs), smallRuns: true, oneOk: true, ...over });
-const parts = (modal) => ({ one: modal.querySelector('.shipit-prs input[value="one"]'), stacked: modal.querySelector('.shipit-prs input[value="stacked"]'),
-  why: modal.querySelector('.shipit-prs-one-why'), ok: modal.querySelector('.shipit-ok') });
-
-test('small runs, 5 finished runs and no PR: the dialog shows One enabled and Stacked; picking One reads Create PR', () => {
-  assert.deepEqual(groupShipChoice(marked()), { n: 5, oneOff: '', mode: 'stacked' }, 'stacked stays the pick, whatever the suggestion');
-  const modal = modalOf();
-  const ctl = paintGroupShip(modal, marked(), { setLabel: setLabel(modal) });
-  const { one, stacked, why, ok } = parts(modal);
-  assert.deepEqual([one.disabled, stacked.disabled, stacked.checked], [false, false, true]);
-  assert.equal(why.hidden, true);
-  assert.equal(modal.querySelector('.shipit-prs-stacked-label').textContent, '5 stacked');
-  assert.equal(ok.textContent, 'Create 5 PRs');
-  assert.equal(modal.querySelector('.shipit-prs-hint').hidden, true, 'no size hint');
-  pick(modal, 'one');
-  assert.deepEqual([ctl.mode(), ctl.count(), ok.textContent], ['one', 1, 'Create PR']);
-});
-
-test('small runs, run 2\'s PR #40 open: One is disabled with its reason, and Stacked can still be picked', () => {
-  const view = marked({ 2: { url: url(40), number: 40, state: 'OPEN' } });
-  const reason = 'Run 2 already has pull request #40 open';
-  assert.deepEqual(groupShipChoice(view), { n: 4, oneOff: reason, mode: 'stacked' });
-  const modal = modalOf();
-  const ctl = paintGroupShip(modal, view, { setLabel: setLabel(modal) });
-  const { one, stacked, why, ok } = parts(modal);
-  assert.deepEqual([one.disabled, stacked.disabled, stacked.checked], [true, false, true]);
-  assert.deepEqual([why.hidden, why.textContent], [false, reason]);
-  assert.equal(one.getAttribute('aria-describedby'), why.id);
-  pick(modal, 'stacked');
-  assert.deepEqual([ctl.mode(), ctl.count(), ok.textContent], ['stacked', 4, 'Create 4 PRs']);
-});
-
-test('small runs: the reason reads the number from the url, names a merged PR as merged, and a closed PR or a slice draft leaves One on', () => {
-  const why = (pr) => groupShipChoice(marked({ 2: pr })).oneOff;
-  assert.equal(why({ url: url(40), state: 'OPEN' }), 'Run 2 already has pull request #40 open');
-  assert.equal(why({ url: url(40), number: 40, state: 'MERGED' }), "Run 2's pull request #40 is already merged");
-  assert.equal(why({ url: url(40), number: 40, state: 'CLOSED' }), '');
-  assert.equal(why({ url: url(40), number: 40, state: 'OPEN', draft: true }), '');
-  // The first run that owns one is named.
-  assert.equal(groupShipChoice(marked({ 4: { url: url(44), number: 44, state: 'OPEN' }, 3: { url: url(43), number: 43, state: 'OPEN' } })).oneOff,
-    'Run 3 already has pull request #43 open');
-});
-
-test('small runs: `all` wins over `members`, so a carried run\'s PR still turns One off; without `all` the members are read', () => {
-  const owned = { url: url(40), number: 40, state: 'OPEN' };
-  const listed = runs(5).filter((m) => m.position !== 2);              // run 2 is carried: it is not a listed member
-  assert.deepEqual(groupShipChoice(marked({}, { members: listed, all: runs(5, { 2: owned }) })),
-    { n: 4, oneOff: 'Run 2 already has pull request #40 open', mode: 'stacked' });
-  const noAll = marked({ 2: owned });
-  delete noAll.all;
-  assert.equal(groupShipChoice(noAll).oneOff, 'Run 2 already has pull request #40 open');
-});
-
-test('small runs with the flag off (no oneOk): One is off with the reason as before, PR or not; unmarked unchanged', () => {
-  for (const prs of [{}, { 2: { url: url(40), number: 40, state: 'OPEN' } }]) {
-    const view = marked(prs);
-    delete view.oneOk;
-    assert.deepEqual(groupShipChoice(view), { n: prs[2] ? 4 : 5, oneOff: PER_RUN_REASON, mode: 'stacked' });
-  }
-  const modal = modalOf();
-  paintGroupShip(modal, { kind: 'feature', suggested: 'one', members: runs(3), smallRuns: true }, { setLabel: setLabel(modal) });
-  assert.deepEqual([parts(modal).one.disabled, parts(modal).why.textContent], [true, PER_RUN_REASON]);
-  assert.equal(groupShipChoice({ kind: 'feature', members: runs(2), suggested: 'one' }).mode, 'one', 'unmarked unchanged');
-  assert.equal('SMALL_RUNS_REASON' in DIALOG, false, 'the old reason export is gone');
-});
-
-test('small runs, a part-way stacked ship: once run 1\'s PR is made, One turns off and names run 1', () => {
-  const modal = modalOf();
-  const ctl = paintGroupShip(modal, marked(), { setLabel: setLabel(modal) });
-  assert.equal(parts(modal).one.disabled, false);
-  ctl.markCreated(1);                                      // the server created run 1's PR, then run 2 failed
-  const { one, why, ok } = parts(modal);
-  assert.deepEqual([one.disabled, why.hidden, why.textContent], [true, false, 'Run 1 already has a pull request open']);
-  assert.deepEqual([ctl.mode(), ctl.count(), ok.textContent], ['stacked', 4, 'Create 4 PRs']);
-});
-
-// ---- Slice 5 (R-po-2): the zone names the carried runs; N counts the pull requests Ship will open ----------------
-const CARRIED_BARE = "Run 2's work ships in run 3's pull request";
-const CARRIED_LINE = `${CARRIED_BARE} (#40 is open)`;
-const listedBut2 = (prs = {}) => runs(5, prs).filter((m) => m.position !== 2);   // run 2 is carried by run 3
-const open40 = { url: url(40), number: 40, state: 'OPEN' };
-/** A marked feature whose run 2 is carried; `pr` is run 2's, `line` the server's words for it. */
-const carrying = (pr, line, over = {}) => marked({}, { members: listedBut2(), all: runs(5, pr ? { 2: pr } : {}),
-  carried: [{ index: 2, by: 3, title: 'Slice 2', pr: pr ? { number: pr.number, url: pr.url, state: pr.state } : null, line }], ...over });
-function carriedParts(modal) {
-  const box = modal.querySelector('.shipit-prs .shipit-prs-carried');
-  const kept = modal.querySelector('.shipit-prs .shipit-prs-kept');
-  assert.ok(box, 'the Pull requests zone has .shipit-prs-carried');
-  assert.ok(kept, 'the Pull requests zone has .shipit-prs-kept');
-  return { box, kept, lines: () => [...box.querySelectorAll('small.hint')].map((x) => x.textContent) };
-}
-
-test('a marked feature with a carried run: .shipit-prs-carried shows the line, .shipit-prs-kept reads "The open pull request is not counted.", the confirm reads Create 4 PRs', () => {
-  const modal = modalOf();
-  const ctl = paintGroupShip(modal, carrying(open40, CARRIED_LINE), { setLabel: setLabel(modal) });
-  const { box, kept, lines } = carriedParts(modal);
-  assert.deepEqual([box.hidden, lines()], [false, [CARRIED_LINE]]);
-  assert.deepEqual([kept.hidden, kept.textContent, kept.classList.contains('hint')], [false, 'The open pull request is not counted.', true]);
-  assert.deepEqual([ctl.mode(), ctl.count(), parts(modal).ok.textContent], ['stacked', 4, 'Create 4 PRs']);
-  assert.equal(modal.querySelectorAll('.shipit-prs-kept').length, 1);
-  const after = modal.ownerDocument.defaultView.Node.DOCUMENT_POSITION_FOLLOWING;
-  assert.ok(modal.querySelector('.shipit-prs-hint').compareDocumentPosition(box) & after, 'the lines come after the suggestion');
-  assert.ok(box.compareDocumentPosition(kept) & after, 'the note under the lines');
-});
-
-test('a marked feature: one hint per carried line, the server\'s own words', () => {
-  const modal = modalOf();
-  const second = { index: 4, by: 5, title: 'Slice 4', pr: null, line: 'the server\'s line for run 4' };
-  const view = carrying(open40, CARRIED_LINE);
-  paintGroupShip(modal, { ...view, carried: [...view.carried, second] }, { setLabel: setLabel(modal) });
-  assert.deepEqual(carriedParts(modal).lines(), [CARRIED_LINE, 'the server\'s line for run 4']);
-});
-
-test('a marked feature with a carried run and no open PR (One enabled): checking One hides .shipit-prs-carried and .shipit-prs-kept and the confirm reads Create PR; Stacked shows the line again', () => {
-  const modal = modalOf();
-  const ctl = paintGroupShip(modal, carrying(null, CARRIED_BARE), { setLabel: setLabel(modal) });
-  const { box, kept, lines } = carriedParts(modal);
-  const { one, ok } = parts(modal);
-  assert.equal(one.disabled, false);
-  assert.deepEqual([box.hidden, lines(), kept.hidden, ok.textContent], [false, [CARRIED_BARE], true, 'Create 4 PRs'], 'no open PR: no note');
-  pick(modal, 'one');
-  assert.deepEqual([box.hidden, kept.hidden, ctl.mode(), ok.textContent], [true, true, 'one', 'Create PR']);
-  pick(modal, 'stacked');
-  assert.deepEqual([box.hidden, lines(), kept.hidden, ok.textContent], [false, [CARRIED_BARE], true, 'Create 4 PRs']);
-});
-
-test('a carried run\'s draft PR leaves One on: the note shows with Stacked and hides with One', () => {
-  const modal = modalOf();
-  paintGroupShip(modal, carrying({ ...open40, draft: true }, CARRIED_LINE), { setLabel: setLabel(modal) });
-  const { box, kept } = carriedParts(modal);
-  assert.equal(parts(modal).one.disabled, false);
-  assert.deepEqual([box.hidden, kept.hidden, kept.textContent], [false, false, 'The open pull request is not counted.']);
-  pick(modal, 'one');
-  assert.deepEqual([box.hidden, kept.hidden], [true, true]);
-  pick(modal, 'stacked');
-  assert.deepEqual([box.hidden, kept.hidden, kept.textContent], [false, false, 'The open pull request is not counted.']);
-});
-
-test('a reopen without carried runs hides both, and resetGroupShip empties them', () => {
-  const modal = modalOf();
-  paintGroupShip(modal, carrying(open40, CARRIED_LINE), { setLabel: setLabel(modal) });
-  const { box, kept, lines } = carriedParts(modal);
-  assert.equal(lines().length, 1);
-  paintGroupShip(modal, marked(), { setLabel: setLabel(modal) });
-  assert.deepEqual([box.hidden, lines(), kept.hidden, kept.textContent], [true, [], true, '']);
-  paintGroupShip(modal, carrying(open40, CARRIED_LINE), { setLabel: setLabel(modal) });
-  assert.equal(lines().length, 1, 'painted once per open');
-  resetGroupShip(modal);
-  assert.deepEqual([box.hidden, lines(), kept.hidden, kept.textContent], [true, [], true, '']);
-});
-
-test('a marked feature\'s slice draft counts as having a PR (n excludes it), while One stays enabled', () => {
-  const draft = { url: url(41), number: 41, state: 'OPEN', draft: true };
-  const view = marked({ 1: draft });
-  assert.deepEqual(groupShipChoice(view), { n: 4, oneOff: '', mode: 'stacked' });
-  const modal = modalOf();
-  const ctl = paintGroupShip(modal, view, { setLabel: setLabel(modal) });
-  const { one, why, ok } = parts(modal);
-  assert.deepEqual([one.disabled, ok.textContent], [false, 'Create 4 PRs']);
-  // A part-way stacked ship made one PR: the server skips the draft's run, so it was run 2's.
-  ctl.markCreated(1);
-  assert.deepEqual([ctl.count(), ok.textContent, why.textContent], [3, 'Create 3 PRs', 'Run 2 already has a pull request open']);
-});
-
-test('small runs with the flag off (no oneOk): a slice draft still counts as needing a PR, in n and in markCreated, as before', () => {
-  const draft = { url: url(41), number: 41, state: 'OPEN', draft: true };
-  const view = marked({ 1: draft });
-  delete view.oneOk;
-  assert.deepEqual(groupShipChoice(view), { n: 5, oneOff: PER_RUN_REASON, mode: 'stacked' });
-  const modal = modalOf();
-  const ctl = paintGroupShip(modal, view, { setLabel: setLabel(modal) });
-  assert.equal(parts(modal).ok.textContent, 'Create 5 PRs');
-  ctl.markCreated(1);                                      // run 1's draft counts as the next run without a PR
-  assert.deepEqual([ctl.count(), parts(modal).ok.textContent], [4, 'Create 4 PRs']);
-});
-
-// ── Slice 7 (D16, owner direction): each pull request is named once ───────────────────────────────────────────
-/** The Pull requests zone as a person reads it: its text without the hidden elements. */
-const shownZone = (modal) => { const c = modal.querySelector('.shipit-prs').cloneNode(true); c.querySelectorAll('[hidden], .hidden').forEach((x) => x.remove()); return c.textContent; };
-const named = (text, n) => text.split(`#${n}`).length - 1;
-
-test('s7: the dialog names #40 once', () => {
-  const modal = modalOf();
-  paintGroupShip(modal, carrying(open40, CARRIED_LINE), { setLabel: setLabel(modal) });
-  const { one, why } = parts(modal);
-  const { kept, lines } = carriedParts(modal);
-  const zone = shownZone(modal);
-  assert.equal(named(zone, 40), 1, zone);
-  // Every fact stays: why One is off, who carries run 2's work, that the open one is not counted.
-  assert.deepEqual([one.disabled, why.hidden, why.textContent], [true, false, 'Run 2 already has a pull request open']);
-  assert.deepEqual(lines(), [CARRIED_LINE]);
-  assert.deepEqual([kept.hidden, kept.textContent], [false, 'The open pull request is not counted.']);
-});
-
-test('s7: One\'s reason keeps the number when no carried line names that pull request', () => {
-  const bare = modalOf();
-  paintGroupShip(bare, marked({ 2: open40 }), { setLabel: setLabel(bare) });
-  assert.equal(parts(bare).why.textContent, 'Run 2 already has pull request #40 open');
-  assert.equal(named(shownZone(bare), 40), 1);
-  // Run 1's own #43 turns One off; run 2's carried #40 is another pull request, so both are named once.
-  const other = modalOf();
-  const open43 = { url: url(43), number: 43, state: 'OPEN' };
-  paintGroupShip(other, carrying(open40, CARRIED_LINE, { members: listedBut2({ 1: open43 }), all: runs(5, { 1: open43, 2: open40 }) }), { setLabel: setLabel(other) });
-  assert.equal(parts(other).why.textContent, 'Run 1 already has pull request #43 open');
-  const zone = shownZone(other);
-  assert.deepEqual([named(zone, 43), named(zone, 40)], [1, 1], zone);
-});
-
-// ── Slice 17 (R-po-6, R-ux-6): the Follow-ups row, there only with a follow-up, and the ship's toast ─────────────────
-const LISTED_ONE = '1 follow-up is listed in the pull request';
-const LISTED_TWO = '2 follow-ups are listed in the pull request';
-const OFF_ONE = '1 follow-up cannot be listed in stacked pull requests here; choose One to list it';
-const OFF_TWO = '2 follow-ups cannot be listed in stacked pull requests here; choose One to list them';
-const zoneOf = (modal) => modal.querySelector('.shipit-follow-ups');
-const zoneText = (modal) => [...(zoneOf(modal)?.children || [])].map((c) => c.textContent);
-const paintWith = (over) => { const modal = modalOf(); const ctl = paintGroupShip(modal, marked({}, over), { setLabel: setLabel(modal) }); return { modal, ctl }; };
-
-test('s17 D11: the dialog\'s Follow-ups words, listed and not listable, for one and for two', () => {
-  assert.equal(WORDS.FOLLOW_UPS_LABEL, 'Follow-ups');
-  assert.equal(typeof WORDS.followUpsRowText, 'function', 'ship-words.mjs exports followUpsRowText');
-  assert.equal(typeof WORDS.followUpsOffText, 'function', 'ship-words.mjs exports followUpsOffText');
-  assert.deepEqual([WORDS.followUpsRowText(1), WORDS.followUpsRowText(2)], [LISTED_ONE, LISTED_TWO]);
-  assert.deepEqual([WORDS.followUpsOffText(1), WORDS.followUpsOffText(2)], [OFF_ONE, OFF_TWO]);
-});
-
-test('s17 R-po-6, R-qa-10: with one follow-up the dialog has the row "Follow-ups · 1 follow-up is listed in the pull request", before After it opens', () => {
-  const { modal } = paintWith({ followUps: 1 });
-  const zone = zoneOf(modal);
-  assert.ok(zone, 'a .shipit-follow-ups zone');
-  assert.equal(zone.tagName, 'SECTION');
-  assert.ok(zone.classList.contains('shipit-zone'));
-  assert.deepEqual(zoneText(modal), ['Follow-ups', LISTED_ONE]);
-  const label = zone.querySelector('.shipit-zone-label');
-  assert.deepEqual([label.id, zone.getAttribute('aria-labelledby')], ['shipit-follow-ups-label', 'shipit-follow-ups-label']);
-  assert.equal(zone.querySelector('button, input, a, select, textarea'), null, 'no control');
-  assert.deepEqual(zones(modal), ['Into', 'Pull requests', 'Follow-ups', 'After it opens']);
-  assert.equal(modal.querySelectorAll('.shipit-follow-ups').length, 1);
-});
-
-test('s17: two follow-ups read the plural, in One and in Stacked', () => {
-  const { modal } = paintWith({ followUps: 2 });
-  assert.deepEqual(zoneText(modal), ['Follow-ups', LISTED_TWO]);
-  pick(modal, 'one');
-  assert.deepEqual(zoneText(modal), ['Follow-ups', LISTED_TWO]);
-});
-
-test('s17 D10: where stacked pull requests cannot carry the list, Stacked says so and One lists it', () => {
-  for (const [followUps, off, listed] of [[1, OFF_ONE, LISTED_ONE], [2, OFF_TWO, LISTED_TWO]]) {
-    const { modal } = paintWith({ followUps, followUpsStackedOff: true });
-    assert.equal(modal.querySelector('.shipit-prs input[value="stacked"]').checked, true);
-    assert.deepEqual(zoneText(modal), ['Follow-ups', off]);
-    pick(modal, 'one');
-    assert.deepEqual(zoneText(modal), ['Follow-ups', listed]);
-    pick(modal, 'stacked');
-    assert.deepEqual(zoneText(modal), ['Follow-ups', off]);
-  }
-});
-
-test('s17: resetGroupShip removes the Follow-ups row, so a later open shows no stale one', () => {
-  const { modal } = paintWith({ followUps: 1 });
-  assert.ok(zoneOf(modal), 'painted');
-  resetGroupShip(modal);
-  assert.equal(zoneOf(modal), null);
-  assert.deepEqual(zones(modal), ['Into', 'Title and description', 'After it opens']);
-  paintGroupShip(modal, marked(), { setLabel: setLabel(modal) });
-  assert.equal(zoneOf(modal), null);
-});
-
-test('s17 R-qa-12: with no follow-up (0, absent or no number) the dialog is today\'s, byte for byte', () => {
-  const today = paintWith({}).modal.innerHTML;
-  assert.doesNotMatch(today, /follow-up/i);
-  for (const over of [{ followUps: 0 }, { followUps: undefined }, { followUps: 0, followUpsStackedOff: true }, { followUpsStackedOff: false },
-    { followUps: '1' }, { followUps: 1.5 }]) {
-    assert.equal(paintWith(over).modal.innerHTML, today, JSON.stringify(over));
-  }
-});
-
-const NOT_LISTED = 'slice 3: follow-ups not listed in its pull request: <img src=x onerror=alert(1)>';
+// ── The ship's toast ──
 const notice = (out) => {
   assert.equal(typeof DIALOG.shipNotice, 'function', 'ship-group-dialog.mjs exports shipNotice');
   return DIALOG.shipNotice(out);
 };
 
-test('s17 R-qa-12: a ship with no follow-up warning keeps today\'s toast', () => {
+test('a ship\'s toast reads PR created, whatever warnings it carries', () => {
   for (const out of [{ ok: true }, { ok: true, warnings: [] }, { ok: true, warnings: ['slice 2: links not refreshed'] },
     { ok: true, warnings: ['could not close slice 1\'s draft: boom'] }, null]) {
     assert.deepEqual(notice(out), { tone: 'ok', title: WORDS.PR_CREATED }, JSON.stringify(out));
   }
 });
 
-test('s17 D23: a follow-up that was not listed turns the toast into a warning that names it', () => {
-  const second = 'the one pull request: follow-ups not listed in its pull request: Translate the emails';
-  assert.deepEqual(notice({ ok: true, warnings: ['slice 2: links not refreshed', NOT_LISTED] }),
-    { tone: 'warn', title: WORDS.PR_CREATED, detail: NOT_LISTED });
-  assert.deepEqual(notice({ ok: true, warnings: [NOT_LISTED, second] }),
-    { tone: 'warn', title: WORDS.PR_CREATED, detail: `${NOT_LISTED}\n${second}` });
-});
-
-test('s17 R-sec-2: the warning toast shows a hostile follow-up as literal text', () => {
-  const modal = modalOf();
-  const doc = modal.ownerDocument;
-  notify(notice({ ok: true, warnings: [NOT_LISTED] }), { doc });
-  const toast = doc.querySelector('#toasts > .toast.warn');
-  assert.ok(toast, 'a warn toast');
-  assert.equal(toast.querySelector('.td').textContent, NOT_LISTED);
-  assert.equal(toast.querySelector('img'), null);
-});

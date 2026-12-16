@@ -66,6 +66,21 @@ test('rowToHistoryEntry: a live branch reports survived/sourceBranch/added/remov
       assert.equal(row.added, 0);
       assert.equal(row.removed, 0);
     } },
+    // 07-3 C14: a single run that changed nothing keeps its feature NAME in the record, but the branch was dropped at
+    // teardown. The entry names no branch (Try it, the run head and Create PR read it), even when a branch of the same
+    // name exists again later.
+    { name: 'rowToHistoryEntry names no branch for a single run whose branch was dropped as unchanged', run: async () => {
+      const { listPipelines } = await import('../src/core/artifacts.mjs');
+      const { id } = await seedPipeline(repo, {
+        title: 'Unchanged', status: 'done', startedAt: '2026-06-01T00:00:00Z',
+        branch: { source: 'main', feature: 'worca-cc/feat-1', branchKept: false, branchDeleted: { reason: 'unchanged', at: '2026-06-01T01:00:00Z' } },
+      });
+      const row = (await listPipelines(repo)).find((r) => r.id === id);
+      assert.equal(row.branch, null);
+      assert.equal(row.sourceBranch, 'main');
+      assert.equal(row.survived, false);
+      assert.equal(row.added, 0);
+    } },
   ]);
 });
 

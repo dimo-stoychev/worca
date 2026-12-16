@@ -14,6 +14,7 @@ import { getDb, prepare } from '../db.mjs';
 import { listProjects } from '../projects.mjs';
 import { readStoreMeta, findPipelineRowById } from '../artifacts.mjs';
 import { branchExists } from '../git-info.mjs';
+import { liveFeature } from '../workspace-prs.mjs';
 import { createDetachedWorktree, removeWorktree, worktreeHead, isValidSourceRef, runGitCapture } from '../worktree.mjs';
 import { resolveSourceRef, fetchRemote, INTERACTIVE_TTL_MS } from '../git-sync.mjs';
 import { effectiveSyncSettings } from '../project-sync.mjs';
@@ -99,14 +100,14 @@ async function resolveTarget({ projectKey, ref, runId }) {
       }
       const member = members.find((m) => m.projectKey === projectKey);
       const b = (meta.branches || {})[projectKey];
-      if (!member || !b || !b.feature) throw new AskWorktreeError(`run ${runId} has no member ${projectKey} with a feature branch`);
+      if (!member || !b || !liveFeature(b)) throw new AskWorktreeError(`run ${runId} has no member ${projectKey} with a feature branch`);
       if (!(await branchExists(member.projectDir, b.feature))) {
         throw new AskWorktreeError(`branch ${b.feature} no longer exists; use get_run_diff for the recorded diff`);
       }
       return { projectKey, projectDir: member.projectDir, ref: b.feature, runId };
     }
     const branch = parse(row.branch, {}) || {};
-    if (!branch.feature) throw new AskWorktreeError(`run ${runId} has no feature branch`);
+    if (!liveFeature(branch)) throw new AskWorktreeError(`run ${runId} has no feature branch`);
     const meta = readStoreMeta(row.project_key);
     const projectDir = meta && meta.path;
     if (!projectDir) throw new AskWorktreeError(`run ${runId}: project directory unknown`);

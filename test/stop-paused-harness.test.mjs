@@ -12,7 +12,7 @@ import { execSync, execFileSync } from 'node:child_process';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { ENGINES } from './helpers/engines.mjs';
 import { getDb } from '../src/core/db.mjs';
-import { readPipelineForResume } from '../src/core/artifacts.mjs';
+import { readPipelineForResume, claimForResume } from '../src/core/artifacts.mjs';
 import { createOrchestratorFor } from '../src/core/engine-select.mjs';
 import { enqueuePipelineCommand, controlCheckIntervalMs } from '../src/core/pipeline-commands.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
@@ -222,10 +222,20 @@ test('a resume prepared before the stop is refused: the stopped row stays stoppe
   const stale = await createOrchestratorFor({ projectDir: dir, claude: { mock: true }, resume: readPipelineForResume(id) });
   const { o } = await stopper(dir, id);
   await o.stopPaused('ada');
-  await assert.rejects(stale.resume(), /not resumable/);
+  await assert.rejects(stale.resume(), (e) => /not resumable/.test(e.message) && e.code === 'RESUME_CLAIM_LOST' && e.rowStatus === 'stopped');
   const row = rowOf(id);
   assert.equal(row.status, 'stopped', 'never re-parked or errored over');
   assert.equal(row.resume_point, null);
+});
+
+test('a resume that comes second loses the claim: it rejects with RESUME_CLAIM_LOST and the row stays the winner\'s', async () => {
+  const { dir, id } = await pausedRun();
+  const stale = await createOrchestratorFor({ projectDir: dir, claude: { mock: true }, resume: readPipelineForResume(id) });
+  assert.equal(claimForResume(id, { pid: 4242, host: 'winner-host' }), true);
+  await assert.rejects(stale.resume(), (e) => /pipeline is "running", not resumable/.test(e.message) && e.code === 'RESUME_CLAIM_LOST' && e.rowStatus === 'running');
+  const row = getDb().prepare('SELECT status, owner_pid FROM pipelines WHERE id = ?').get(id);
+  assert.equal(row.status, 'running');
+  assert.equal(row.owner_pid, 4242);
 });
 
 // test/stop-paused-harness.test.mjs — folder cases (new). okVerifier / stopper / rowOf exist in the file.

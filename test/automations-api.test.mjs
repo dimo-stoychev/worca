@@ -18,7 +18,6 @@ process.env.WORCA_AUTOMATIONS_POLL = '0';
 const SECRET = 'hook-secret-1';
 const JSONH = { 'Content-Type': 'application/json' };
 let srv, base, repo, adoRepo, server, gitInfo, db, addProject;
-const prevFlags = process.env.WORCA_FLAGS;
 
 const call = (method, p, body) => fetch(`${base}${p}`, { method, headers: JSONH, ...(body ? { body: JSON.stringify(body) } : {}) });
 const sign = (raw, secret = SECRET) => `sha256=${createHmac('sha256', secret).update(raw).digest('hex')}`;
@@ -56,7 +55,6 @@ after(async () => {
   await stopAndSettle(server.runs, () => true).catch(() => {});
   if (srv) await new Promise((r) => srv.close(r));
   gitInfo.reset();
-  if (prevFlags === undefined) delete process.env.WORCA_FLAGS; else process.env.WORCA_FLAGS = prevFlags;
   delete process.env.WORCA_GH_WEBHOOK_SECRET;
   delete process.env.WORCA_ADO_WEBHOOK_SECRET;
   await rm(repo, { recursive: true, force: true });
@@ -64,7 +62,6 @@ after(async () => {
 });
 
 beforeEach(() => {
-  process.env.WORCA_FLAGS = 'gitAutomations';
   process.env.WORCA_GH_WEBHOOK_SECRET = SECRET;
   process.env.WORCA_ADO_WEBHOOK_SECRET = 'ado-secret';
   db.getDb().exec('DELETE FROM automation_rules; DELETE FROM automation_events; DELETE FROM automation_cursors; DELETE FROM automation_deliveries');
@@ -72,11 +69,12 @@ beforeEach(() => {
   gitInfo.setRunner((cmd, args, o) => (cmd === 'gh' ? Promise.resolve({ ok: false, stdout: '', stderr: 'offline', code: 1 }) : gitInfo.defaultRun(cmd, args, o)));
 });
 
-test('with the flag off every route and the webhook answer 404', async () => {
-  delete process.env.WORCA_FLAGS;
-  assert.equal((await call('GET', '/api/automations')).status, 404);
-  assert.equal((await call('POST', '/api/automations/rules', {})).status, 404);
-  assert.equal((await hook('issues', { action: 'opened' })).status, 404);
+test('with no WORCA_FLAGS every route answers and a signed webhook is accepted', async () => {
+  assert.equal(process.env.WORCA_FLAGS, undefined);
+  assert.equal((await call('GET', '/api/automations')).status, 200);
+  assert.equal((await call('POST', '/api/automations/rules', {})).status, 400);
+  assert.equal((await hook('issues', { action: 'opened' }, { sig: null })).status, 404, 'unsigned: still 404');
+  assert.equal((await hook('ping', { zen: 'x' })).status, 200);
 });
 
 test('rules: create needs a registered project with a GitHub remote; list, patch, delete', async () => {

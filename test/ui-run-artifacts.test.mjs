@@ -244,27 +244,18 @@ test('renderMarkdown hardens untrusted content: strips stray classes, neutralize
   assert.ok(cb && cb.hasAttribute('disabled'), 'checkbox force-disabled');
 });
 
-test('the Agents tab carries a per-node "Artifacts (N)" affordance that opens rows', async () => {
+test('the Agents tab shows its agent cards with no artifacts button, and asks for no artifact list', async () => {
   const ctx = await boot();
-  await openRunWithArtifacts(ctx);
+  await openRunWithArtifacts(ctx);                       // both nodes have attributed files
   click(ctx.window, tabOf(ctx.window, 'agents'));
   await settle(ctx.window);
   const sec = secOf(ctx.window, 'agents');
-  const toggles = [...sec.querySelectorAll('.rd-ag-group .node-artifacts .artifact-toggle')];
-  // plan produced one displayable (plan.md; its questions.json scratch is dropped)
-  // and implement produced one (result.diff) — so both affordances read "Artifacts (1)".
-  assert.deepEqual(toggles.map((t) => t.textContent), ['Artifacts (1)', 'Artifacts (1)']);
-  // Expand both and prove the questions scratch file is never offered as a row.
-  const names = [];
-  for (const toggle of toggles) {
-    const body = toggle.parentElement.querySelector('.artifact-list');
-    assert.equal(body.hidden, true, 'the list starts collapsed');
-    click(ctx.window, toggle);
-    assert.equal(body.hidden, false, 'clicking expands the list');
-    for (const r of body.querySelectorAll('.artifact-row .artifact-name')) names.push(r.textContent);
-  }
-  assert.deepEqual(names.sort(), ['plan.md', 'result.diff']);
-  assert.ok(!names.includes('questions.json'), 'the transient questions file is not offered');
+  assert.equal(sec.querySelectorAll('.rd-ag-group').length, 2, 'the plan and implement cards are still there');
+  assert.equal(sec.querySelector('.node-artifacts'), null);
+  assert.deepEqual([...sec.querySelectorAll('button')].map((n) => n.textContent)
+    .filter((text) => text.startsWith('Artifacts (')), []);
+  assert.deepEqual(ctx.calls.filter((c) => c.url.includes('/api/runs/p1/artifacts')), [],
+    'the Artifacts tab is the one place that lists a run\'s files');
 });
 
 // One extra artifact event, attributed to the implement node like the fixtures above.
@@ -523,30 +514,6 @@ test('two files whose basenames collide across directories stay distinct', async
   const names = [...secOf(ctx.window, 'artifacts').querySelectorAll('.afb-name')].map((n) => n.textContent);
   assert.equal(names.filter((n) => n === 'index.html').length, 2,
     `both index.html files must be listed: ${names.join(',')}`);
-});
-
-// rdAgentsBody attaches the per-node affordance synchronously AND again when
-// hydration resolves, and attachNodeArtifactAffordances just appended — so a run
-// opened mid-flight (live events already in r.artifacts, earlier rows still only
-// on the server) got TWO "Artifacts (N)" toggles on every node card. It
-// self-healed on the next state frame, so on a paused run it simply stayed.
-test('hydrating the Agents tab does not leave two affordances on a card', async () => {
-  const ctx = await boot({
-    fetchHandler: (url) => (url.includes('/api/runs/p1/artifacts')
-      ? ok({ runId: 'p1', artifacts: [
-        { kind: 'plan', relPath: 'plans/older.md', nodeId: 'plan', stepKey: 'plan#1', cycle: 1 },
-      ], truncated: false })
-      : null),
-  });
-  await openRunWithArtifacts(ctx);                       // live events land first
-  click(ctx.window, tabOf(ctx.window, 'agents'));
-  await settle(ctx.window, 16);
-
-  const sec = secOf(ctx.window, 'agents');
-  const perCard = [...sec.querySelectorAll('.rd-ag-group, .artifact-group')]
-    .map((card) => card.querySelectorAll('.node-artifacts').length);
-  for (const n of perCard) assert.ok(n <= 1, `a card carries ${n} affordances: ${perCard.join(',')}`);
-  assert.ok(sec.querySelectorAll('.node-artifacts').length >= 1, 'and at least one is present');
 });
 
 // Before the first state event a run carries only its launcher UUID, and the
@@ -981,20 +948,6 @@ test('the popup viewer owns Escape over the Running detail, and every opener rea
       assert.equal(doc.querySelector('.apv .apv-title').textContent, 'result.diff', 'the file name, never the absolute path');
       assert.ok(doc.querySelector('.apv .artifact-view.kind-diff .artifact-diff'));
     } },
-    { name: 'the Agents tab\'s per-node row opens the popup', run: async () => {
-      const ctx = await boot({
-        fetchHandler: (url) => (url.includes('/api/runs/p1/artifact?rel=') ? ok({ rel: 'plans/plan.md', text: '# plan' }) : null),
-      });
-      await openRunWithArtifacts(ctx);
-      click(ctx.window, tabOf(ctx.window, 'agents'));
-      await settle(ctx.window);
-      const sec = secOf(ctx.window, 'agents');
-      click(ctx.window, sec.querySelector('.node-artifacts .artifact-toggle'));
-      click(ctx.window, sec.querySelector('.node-artifacts .artifact-list .artifact-row'));
-      await settle(ctx.window, 8);
-      assert.ok(ctx.window.document.querySelector('.apv'), 'the popup opened');
-      assert.equal(ctx.window.document.querySelector('#viewer-card').classList.contains('hidden'), true);
-    } },
     { name: 'the popup\'s Download saves through the download form of the raw route', run: async () => {
       const heads = [];
       const ctx = await boot({
@@ -1127,24 +1080,7 @@ test('a log line\'s artifact takes size, step and cycle from the run\'s own row;
   assert.equal(doc.querySelector('.apv .apv-meta').textContent, '', 'no row says which step made it: no step, never "Run"');
 });
 
-test('the Agents tab\'s per-node row steps through its node\'s files', async () => {
-  const ctx = await boot({
-    fetchHandler: (url) => (url.includes('/api/runs/p1/artifact?rel=') ? ok({ rel: 'x', text: 'x' }) : null),
-  });
-  await openRunWithArtifacts(ctx);
-  frame(ctx, { type: 'artifact', runId: 'r1', kind: 'review', path: 'review.json', nodeId: 'implement', executionId: 'implement#1', cycle: 1 });
-  click(ctx.window, tabOf(ctx.window, 'agents'));
-  await settle(ctx.window);
-  const sec = secOf(ctx.window, 'agents');
-  const toggle = [...sec.querySelectorAll('.node-artifacts .artifact-toggle')].find((t) => t.textContent === 'Artifacts (2)');
-  assert.ok(toggle, 'the implement node lists two files');
-  click(ctx.window, toggle);
-  click(ctx.window, toggle.parentElement.querySelector('.artifact-list .artifact-row'));
-  await settle(ctx.window, 8);
-  assert.equal(ctx.window.document.querySelector('.apv .apv-pos').textContent, '1 / 2');
-});
-
-test('a saved run\'s tab names the step in the popup with no History detail open (the Chat run panel re-hosts it)', async () => {
+test('a saved run\'s tab names the step in the popup with no History detail open', async () => {
   const ctx = await boot({
     fetchHandler: (url) => {
       if (url.includes('/api/runs/p1/artifacts')) {
@@ -1174,91 +1110,6 @@ test('a section something cleared gets a fresh browser on its next paint (a buil
   await settle(ctx.window, 12);
   assert.equal(sec.querySelectorAll('.afb-file').length, 1);
   assert.doesNotMatch(sec.textContent, /Loading artifacts/);
-});
-
-// Chat P4 + P5 (lead ruling): the Chat run panel re-hosts the real Artifacts tab, so its browser rows open the same
-// body-level popup. The popup's WINDOW-capture Escape runs before the panel's document-capture one and stops there:
-// one Escape closes only the popup (focus back on the row), the next closes the panel. The search field owns its
-// Escapes the same way (clear, then fold), and only then is Escape the panel's. A document capture spy (added after
-// app.js's own listeners) proves the page never saw the Escapes the popup or the field kept.
-test('in the Chat run panel the Artifacts tab opens the popup, and Escape closes the popup, then the field, then the panel', async () => {
-  const panelBoot = async () => {
-    const ctx = await boot({
-      fetchHandler: (url, opts) => {
-        if (opts.method === 'HEAD') return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
-        return url.includes('/api/runs/p1/artifact?rel=') ? ok({ rel: 'plans/plan.md', text: '# plan' }) : null;
-      },
-    });
-    frame(ctx, { type: 'run-created', runId: 'r1', title: 'Add dark mode', projectDir: PROJECT, status: 'running', startedAt: '2026-08-19T10:00:00Z', kind: 'run' });
-    frame(ctx, { type: 'state', runId: 'r1', id: 'p1', status: 'running', phase: 'implement', cycle: 1,
-      stepper: STEPPER(), steps: STEPS(), subAgents: SUBS(), totalCostUsd: 1.5, prompt: 'Add a dark mode toggle.' });
-    for (const a of ARTIFACTS) frame(ctx, { ...a, runId: 'r1' });
-    go(ctx.window, 'chat/new/run/r1/artifacts');
-    await settle(ctx.window, 8);
-    const doc = ctx.window.document;
-    const panel = doc.querySelector('[data-chat-panel]');
-    assert.ok(panel && !panel.hidden, 'the run panel is open');
-    const sec = panel.querySelector('.rd-sec[data-sec="artifacts"]');
-    assert.ok(sec && sec.querySelector('.afb'), 'the panel\'s Artifacts tab is the folder browser');
-    const seen = [];
-    doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') seen.push(e.target); }, true);
-    const esc = () => (doc.activeElement || doc.body).dispatchEvent(new ctx.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    return { ctx, doc, panel, sec, seen, esc };
-  };
-  await checkRows([
-    { name: 'a row opens the popup; Escape closes only it and focus is back on the row; the next Escape closes the panel', run: async () => {
-      const { ctx, doc, panel, sec, seen, esc } = await panelBoot();
-      const hash = ctx.window.location.hash;
-      assert.equal(hash, '#chat/new/run/r1/artifacts');
-      const main = [...sec.querySelectorAll('.afb-main')].find((m) => m.querySelector('.afb-name').textContent === 'plan.md');
-      const key = main.dataset.focusKey;
-      main.focus();
-      click(ctx.window, main);
-      await settle(ctx.window, 8);
-      const v = doc.querySelector('.apv');
-      assert.ok(v, 'the popup opened');
-      assert.equal(v.parentElement, doc.body, 'body-level, not inside the panel');
-      assert.equal(v.querySelector('.apv-title').textContent, 'plan.md');
-      assert.ok(v.contains(doc.activeElement), 'focus is in the popup');
-      esc();
-      await settle(ctx.window);
-      assert.equal(doc.querySelector('.apv'), null, 'Escape closed the popup');
-      assert.equal(panel.hidden, false, 'and left the panel open');
-      assert.equal(ctx.window.location.hash, hash, 'on the same address');
-      assert.equal(seen.length, 0, 'the page never saw the popup\'s Escape');
-      assert.equal(doc.activeElement && doc.activeElement.dataset.focusKey, key, 'focus is back on the row');
-      esc();
-      await settle(ctx.window);
-      assert.equal(panel.hidden, true, 'the next Escape is the panel\'s');
-    } },
-    { name: 'the search field: the first Escape clears it, the second folds it, the third closes the panel', run: async () => {
-      const { ctx, doc, panel, sec, seen, esc } = await panelBoot();
-      const head = sec.querySelector('.afb-head');
-      const btn = sec.querySelector('.afb-sbtn');
-      click(ctx.window, btn);
-      const input = sec.querySelector('.afb-filter');
-      assert.equal(doc.activeElement, input, 'the field has the focus');
-      input.value = 'plan';
-      input.dispatchEvent(new ctx.window.Event('input', { bubbles: true }));
-      await settle(ctx.window);
-      assert.equal(sec.querySelectorAll('.afb-main').length, 1, 'one match');
-      esc();
-      await settle(ctx.window);
-      assert.equal(input.value, '', 'the first Escape cleared the query');
-      assert.ok(head.classList.contains('is-searching'), 'and kept the field open');
-      assert.equal(panel.hidden, false);
-      esc();
-      await settle(ctx.window);
-      assert.equal(head.classList.contains('is-searching'), false, 'the second Escape folded the field');
-      assert.equal(doc.activeElement, btn, 'focus is on the search button');
-      assert.equal(panel.hidden, false, 'the panel is still open');
-      assert.equal(ctx.window.location.hash, '#chat/new/run/r1/artifacts');
-      assert.equal(seen.length, 0, 'the page never saw the field\'s Escapes');
-      esc();
-      await settle(ctx.window);
-      assert.equal(panel.hidden, true, 'the third Escape is the panel\'s');
-    } },
-  ]);
 });
 
 test('a page the History pager loads hands the focus on (the control pressed is gone): the next page\'s control, else the list', async () => {

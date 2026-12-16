@@ -83,3 +83,30 @@ test('archive refresh: a workspace run is observed per member, the rollup follow
   assert.deepEqual(Object.keys(readMemberPrStates(id)), ['web-00000002'], 'recorded against web, not the primary');
   assert.equal(readPrState(id).url, 'https://github.com/o/web/pull/6');
 });
+
+test('archive refresh: a branch dropped as unchanged (07-3 C14) is never looked up by name (a newer run may reuse it)', async () => {
+  const dropped = { source: 'main', feature: 'f-gone', branchKept: false, branchDeleted: { reason: 'unchanged', at: 'x' } };
+  const heads = [];
+  gitInfo.setRunner((cmd, args) => {
+    const ok = (stdout) => Promise.resolve({ ok: true, stdout, stderr: '', code: 0 });
+    if (cmd === 'gh' && args[0] === '--version') return ok('gh 2');
+    if (cmd === 'gh' && args[1] === 'list') { heads.push(args[args.indexOf('--head') + 1]); return ok('[{"number":9,"state":"OPEN","url":"https://github.com/o/r/pull/9"}]'); }
+    return ok('');
+  });
+  try {
+    // A single run: no lookup at all, no PR attached.
+    await refreshFinalPrs({ id: 'dropped01', pr_url: null }, { id: 'dropped01', target: 'project', projectDir: '/r/api', branch: dropped });
+    assert.deepEqual(heads, [], 'the dropped name was not looked up');
+    assert.equal(readPrState('dropped01'), null);
+    // A workspace run: only the member that kept its branch is looked up.
+    const primary = tmpDir('worca-cc-mpr-drop-');
+    const { id } = await seedWorkspacePipeline(primary, 'wks-drop-00000003', {
+      title: 'Drop', status: 'done', projects: MEMBERS, projectKeys: MEMBERS.map((m) => m.projectKey),
+      branches: { 'api-00000001': { source: 'main', feature: 'f-api' }, 'web-00000002': dropped },
+    }, MEMBERS);
+    await refreshFinalPrs({ id, pr_url: null }, { id, target: 'workspace', projectDir: '/r/api', branch: { source: 'main', feature: 'f-api' },
+      projects: MEMBERS, branches: { 'api-00000001': { source: 'main', feature: 'f-api' }, 'web-00000002': dropped } });
+    assert.deepEqual(heads, ['f-api']);
+    assert.deepEqual(Object.keys(readMemberPrStates(id)), ['api-00000001']);
+  } finally { gitInfo.reset(); }
+});

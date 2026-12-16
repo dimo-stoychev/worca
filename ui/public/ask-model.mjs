@@ -267,6 +267,7 @@ export function createThreadModel({ threadId }) {
           cardId: frame.cardId ?? cur.cardId,
           status: frame.status ?? cur.status,
           phase: frame.phase ?? cur.phase,
+          ...(frame.origin || cur.origin ? { origin: frame.origin ?? cur.origin } : {}),   // plan 06 (C9): where the link came from
         });
         dirty.runLinks = true;
         return { ok: true };
@@ -313,7 +314,7 @@ export function createThreadModel({ threadId }) {
       attachments = Array.isArray(snapshot.attachments) ? snapshot.attachments.slice() : [];
       links.clear();
       for (const l of Array.isArray(snapshot.runLinks) ? snapshot.runLinks : []) {
-        links.set(l.runId, { pipelineId: l.pipelineId ?? null, cardId: l.cardId ?? null, status: l.status ?? null, phase: l.phase ?? null });
+        links.set(l.runId, { pipelineId: l.pipelineId ?? null, cardId: l.cardId ?? null, status: l.status ?? null, phase: l.phase ?? null, ...(l.origin ? { origin: l.origin } : {}) });
       }
       worktrees = Array.isArray(snapshot.worktrees) ? snapshot.worktrees.slice() : [];   // the fresh-thread load carries no key
       live = null;

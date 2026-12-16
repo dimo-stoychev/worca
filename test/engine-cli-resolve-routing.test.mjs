@@ -10,7 +10,7 @@ import { codexPreflight, codexAskSupport } from '../src/core/engines/codex.mjs';
 import { copilotPreflight, copilotAskSupport } from '../src/core/engines/copilot.mjs';
 import { cursorPreflight } from '../src/core/engines/cursor.mjs';
 import { goosePreflight, gooseAskSupport } from '../src/core/engines/goose.mjs';
-import { geminiPreflight, geminiAskSupport } from '../src/core/engines/gemini.mjs';
+import { geminiPreflight } from '../src/core/engines/gemini.mjs';
 import { qwenPreflight, qwenAskSupport } from '../src/core/engines/qwen.mjs';
 import { opencodePreflight, opencodeAskSupport } from '../src/core/engines/opencode.mjs';
 
@@ -22,7 +22,7 @@ const CHECKS = {
   copilot: { checks: [copilotPreflight, copilotAskSupport], tail: 'npm i -g @github/copilot' },
   cursor: { checks: [cursorPreflight], tail: 'cursor-agent' },
   goose: { checks: [goosePreflight, gooseAskSupport], tail: 'install the Goose CLI' },
-  gemini: { checks: [geminiPreflight, geminiAskSupport], tail: 'npm i -g @google/gemini-cli' },
+  gemini: { checks: [geminiPreflight], tail: 'install Antigravity CLI' },
   qwen: { checks: [qwenPreflight, qwenAskSupport], tail: 'npm i -g @qwen-code/qwen-code' },
   opencode: { checks: [opencodePreflight, opencodeAskSupport], tail: 'opencode.ai' },
 };

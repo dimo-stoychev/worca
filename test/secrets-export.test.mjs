@@ -1,8 +1,7 @@
 // test/secrets-export.test.mjs — `worca secrets export`'s core (exportSecrets), in process over the file-backed OS-store
-// fake, after a real migration: a full restore at 0600 with the vault, the item and the flag gone; leftover entries go
-// with the vault; every refusal changes no byte; an entry sealed after the snapshot refuses `changed`; the no-vault
-// branch; and two child-process crash points that a rerun completes. The flag is turned on in settings.json (setFlags)
-// with WORCA_FLAGS deleted, so export can turn it off.
+// fake, after a real migration: a full restore at 0600 with the vault and the item gone and the setting off; leftover
+// entries go with the vault; every refusal changes no byte; an entry sealed after the snapshot refuses `changed`; the no-vault
+// branch, also with a store that cannot answer; and two child-process crash points that a rerun completes.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -26,19 +25,20 @@ after(() => {
 });
 
 const { exportSecrets } = await import('../src/core/secrets/export.mjs');
-const { migrateSecretsIfEnabled } = await import('../src/core/secrets/flag.mjs');
-const { flagEnabled, setFlags } = await import('../src/core/flags.mjs');
+const { migrateSecretsIfEnabled, startSecretVault } = await import('../src/core/secrets/flag.mjs');
+const { secretVaultSettingOn, setSecretVaultEnabled } = await import('../src/core/settings.mjs');
 const { osItemName } = await import('../src/core/secrets/os-store.mjs');
 const { createVault } = await import('../src/core/secrets/vault.mjs');
 const { newVaultRef } = await import('../src/core/secrets/refs.mjs');
 const { vaultForHome } = await import('../src/core/secrets/settings-vault.mjs');
-const { MIGRATE_LOCK_FILE } = await import('../src/core/secrets/files.mjs');
+const { MIGRATE_LOCK_FILE, VAULT_LOCK_FILE } = await import('../src/core/secrets/files.mjs');
+const { acquireLock } = await import('../src/core/metrics/lock.mjs');
 
 const POSIX = process.platform !== 'win32';
 const yes = async () => true;
 let n = 0;
 
-/** A fresh install with the flag on in settings.json; seeded and migrated unless told otherwise. */
+/** A fresh install with the vault on (the default); seeded and migrated unless told otherwise. */
 async function fresh({ migrate = true, seed = true } = {}) {
   const dir = mkdtempSync(join(ROOT, `c${++n}-`));
   const tree = join(dir, 'tree');
@@ -50,7 +50,6 @@ async function fresh({ migrate = true, seed = true } = {}) {
   Object.assign(process.env, { HOME: home, USERPROFILE: home, WORCA_HOME: home, WORCA_TEST_OS_STORE: state });
   delete process.env.WORCA_FLAGS;
   if (seed) seedLiterals({ home, worca });
-  await setFlags({ secretVault: true });
   if (migrate) assert.equal((await migrateSecretsIfEnabled({ deployment: 'local', log: () => {} })).state, 'done');
   const item = osItemName(worca);
   const vault = createVault({ home: worca, store: fileFakeOsStore(state, { item }) });
@@ -68,19 +67,21 @@ async function assertPlain(c) {
   }
 }
 
-test('full restore: 9 literals back at 0600, no vault, no item, the flag off', async () => {
+test('full restore: 9 literals back at 0600, no vault, no item, the setting off; a start after it moves nothing', async () => {
   const c = await fresh();
   assert.ok(existsSync(vaultFile(c)));
   const r = await exportSecrets({ confirm: yes });
   assert.equal(r.outcome, 'exported');
   assert.deepEqual(r.restored, { settings: 4, mcp: 2, plugin: 2, proxy: 1 });
   assert.equal(r.keyRemoved, true);
-  assert.equal(r.flag, 'off');
+  assert.equal(r.setting, 'off');
   await assertPlain(c);
   assert.equal(existsSync(vaultFile(c)), false);
   assert.equal(peekKey(c.state, c.item), null, 'the fake item is gone');
-  assert.equal(flagEnabled('secretVault'), false);
-  assert.notEqual(JSON.parse(readFileSync(secretFiles(c.home, c.worca).settings, 'utf8')).flags?.secretVault, true);
+  assert.equal(secretVaultSettingOn(), false);
+  assert.deepEqual(JSON.parse(readFileSync(secretFiles(c.home, c.worca).settings, 'utf8')).secretVault, { enabled: false });
+  assert.deepEqual(await startSecretVault({ deployment: 'local', home: c.worca, log: () => {} }), { state: 'off' });
+  await assertPlain(c);
   if (POSIX) for (const f of Object.values(secretFiles(c.home, c.worca))) assert.equal(statSync(f).mode & 0o777, 0o600, f);
   for (const s of secretSlots()) assert.ok(!JSON.stringify(r).includes(s.value));
 });
@@ -96,7 +97,7 @@ test('leftover entries: a dropped entry and an MCP orphan go with the vault', as
   await assertPlain(c);
 });
 
-test('no-change refusals: cancel, unreadable, server-running, flag-locked, unresolved and a held migrate lock', async () => {
+test('no-change refusals: cancel, unreadable, server-running, unresolved and a held migrate lock', async () => {
   const cases = {
     cancelled: async () => ({ confirm: async () => false }),
     unreadable: async (c) => {
@@ -108,7 +109,6 @@ test('no-change refusals: cancel, unreadable, server-running, flag-locked, unres
       writeFileSync(join(c.worca, 'ui.json'), JSON.stringify({ pid: process.pid, port: 4999, host: '127.0.0.1' }));
       return {};
     },
-    'flag-locked': async () => { process.env.WORCA_FLAGS = 'secretVault'; return {}; },
     unresolved: async (c) => {
       const f = secretFiles(c.home, c.worca).settings;
       const raw = JSON.parse(readFileSync(f, 'utf8'));
@@ -122,14 +122,13 @@ test('no-change refusals: cancel, unreadable, server-running, flag-locked, unres
     },
   };
   const want = { cancelled: ['cancelled', undefined], unreadable: ['refused', 'tampered'], 'server-running': ['refused', 'server-running'],
-    'flag-locked': ['refused', 'flag-locked'], unresolved: ['refused', 'unresolved'], 'lock-busy': ['refused', 'lock-busy'] };
+    unresolved: ['refused', 'unresolved'], 'lock-busy': ['refused', 'lock-busy'] };
   for (const [name, arrange] of Object.entries(cases)) {
     const c = await fresh();
     const opts = await arrange(c);
     const before = c.snap();
     const key = peekKey(c.state, c.item);
     const r = await exportSecrets({ confirm: yes, ...opts });
-    delete process.env.WORCA_FLAGS;
     assert.deepEqual([r.outcome, r.reason], want[name], name);
     assert.deepEqual(diffTrees(before, c.snap()), [], `${name}: no byte changed`);
     assert.deepEqual(peekKey(c.state, c.item), key, `${name}: the item is kept`);
@@ -162,12 +161,10 @@ test('changed: an entry sealed after the snapshot keeps the vault and the item; 
   await assertPlain(c);
 });
 
-test('no vault file: a reference left refuses unresolved with 0 deleteKey; zero references and the flag on remove the item once; flag off and empty is nothing', async () => {
+test('no vault file: a reference left refuses unresolved with 0 deleteKey; zero references and the setting on remove the item once; setting off and empty is nothing', async () => {
   const c = await fresh({ migrate: false, seed: false });
   const f = secretFiles(c.home, c.worca).settings;
-  const raw = JSON.parse(readFileSync(f, 'utf8'));
-  raw.providers = { openai: { apiKey: newVaultRef() } };
-  writeFileSync(f, JSON.stringify(raw), { mode: 0o600 });
+  writeFileSync(f, JSON.stringify({ providers: { openai: { apiKey: newVaultRef() } } }), { mode: 0o600 });
   const r = await exportSecrets({ confirm: yes });
   assert.deepEqual([r.outcome, r.reason, r.unresolved], ['refused', 'unresolved', ['Provider key: openai']]);
   assert.equal(ops(c, 'deleteKey'), 0);
@@ -182,19 +179,76 @@ test('no vault file: a reference left refuses unresolved with 0 deleteKey; zero 
   assert.equal(ops(k, 'deleteKey'), 0);
   const kr = await exportSecrets({ confirm: yes });
   assert.equal(kr.outcome, 'key-removed');
-  assert.equal(kr.flag, 'off');
+  assert.equal(kr.setting, 'off');
+  assert.equal(secretVaultSettingOn(), false);
   assert.equal(ops(k, 'deleteKey'), 1);
   assert.equal(peekKey(k.state, k.item), null);
 
   const e = await fresh({ migrate: false, seed: false });
-  await setFlags({ secretVault: false });
+  await setSecretVaultEnabled(false);
   const er = await exportSecrets({ confirm: yes });
   assert.equal(er.outcome, 'nothing');
   assert.deepEqual(readFakeCalls(e.state), []);
 });
 
+test('a key delete that fails after a real export keeps the setting on; the rerun ends off even when it fails again', async () => {
+  const c = await fresh();
+  const stuck = () => {
+    const real = fileFakeOsStore(c.state, { item: c.item });
+    return { ...real, deleteKey: async () => { throw Object.assign(new Error('locked'), { code: 'locked' }); } };
+  };
+  const first = await exportSecrets({ confirm: yes, store: stuck() });
+  assert.equal(first.outcome, 'exported');
+  assert.ok(first.keyError);
+  assert.equal(first.setting, 'unchanged');
+  assert.equal(secretVaultSettingOn(), true);
+  await assertPlain(c);
+  const again = await exportSecrets({ confirm: yes, store: stuck() });
+  assert.deepEqual([again.outcome, again.setting], ['key-removed', 'off']);
+  assert.ok(again.keyError, 'kept as information');
+  assert.equal(secretVaultSettingOn(), false);
+});
+
+test('nothing vaulted, and another process seals its first secret before the delete: refused changed, the setting stays on', async () => {
+  for (const failure of [{}, { state: 'locked' }]) {
+    const c = await fresh({ migrate: false, seed: false });
+    await c.vault.transaction(async (tx) => { await tx.put({ store: 'settings', field: 'providers.openai.apiKey', value: 'sk-acme-late-0001' }); });
+    const bytes = readFileSync(vaultFile(c));
+    const key = peekKey(c.state, c.item);
+    rmSync(vaultFile(c));
+    writeFakeState(c.state, { state: 'available', ...failure, items: { [c.item.account]: key } });
+    const release = await acquireLock(join(c.worca, VAULT_LOCK_FILE), { timeoutMs: 1000, mode: 0o600 });
+    const running = exportSecrets({ confirm: yes });
+    await new Promise((r) => setTimeout(r, 300));
+    writeFileSync(vaultFile(c), bytes, { mode: 0o600 });
+    await release();
+    const r = await running;
+    assert.deepEqual([r.outcome, r.reason, r.setting], ['refused', 'changed', 'unchanged'], JSON.stringify(failure));
+    assert.equal(secretVaultSettingOn(), true);
+    assert.ok(existsSync(vaultFile(c)));
+  }
+});
+
+test('nothing vaulted and a store that is missing, locked or does not answer: the setting goes off all the same', async () => {
+  const keep = process.env.WORCA_TEST_STORE_TIMEOUT_MS;
+  process.env.WORCA_TEST_STORE_TIMEOUT_MS = '200';
+  try {
+    for (const state of ['unavailable', 'locked', 'never-answers']) {
+      const c = await fresh({ migrate: false, seed: false });
+      writeFakeState(c.state, { state });
+      let asked = null;
+      const r = await exportSecrets({ confirm: async (o) => { asked = o; return true; } });
+      assert.deepEqual([r.outcome, r.setting], ['key-removed', 'off'], state);
+      assert.deepEqual(asked, { nothingVaulted: true }, state);
+      assert.equal(secretVaultSettingOn(), false, state);
+    }
+  } finally {
+    if (keep === undefined) delete process.env.WORCA_TEST_STORE_TIMEOUT_MS; else process.env.WORCA_TEST_STORE_TIMEOUT_MS = keep;
+  }
+});
+
 for (const point of ['after-restore', 'after-vault-unlink']) {
-  test(`crash at ${point}@export (child process): a rerun ends with no vault, no item, 9 plain values and the flag off`, async () => {
+  test(`crash at ${point}@export (child process): a rerun ends with no vault, no item, 9 plain values and the setting off`, async () => {
     const c = await fresh();
     const env = { ...process.env, NODE_TEST_CONTEXT: 'child-v8', WORCA_TEST_SECRETS_CRASH: `${point}@export` };
     delete env.WORCA_FLAGS;
@@ -210,6 +264,25 @@ for (const point of ['after-restore', 'after-vault-unlink']) {
     assert.equal(existsSync(vaultFile(c)), false);
     assert.equal(peekKey(c.state, c.item), null);
     await assertPlain(c);
-    assert.equal(flagEnabled('secretVault'), false);
+    assert.equal(secretVaultSettingOn(), false);
   });
 }
+
+test('a Worca home that does not own settings.json: the settings keys its vault holds come back, others are left alone', async () => {
+  const c = await fresh({ migrate: false, seed: false });
+  const other = join(c.dir, 'other');
+  const worca = join(other, '.worca-cc');
+  mkdirSync(worca, { recursive: true });
+  process.env.WORCA_HOME = other;
+  const vault = createVault({ home: worca, store: fileFakeOsStore(c.state, { item: osItemName(worca) }) });
+  const held = await vault.put({ store: 'settings', field: 'providers.openai.apiKey', value: 'sk-legacy' });
+  const foreign = newVaultRef();   // the owning install's
+  const settings = join(c.worca, 'settings.json');
+  writeFileSync(settings, JSON.stringify({ providers: { openai: { apiKey: held }, anthropic: { apiKey: foreign } } }), { mode: 0o600 });
+  const r = await exportSecrets({ confirm: yes });
+  assert.equal(r.outcome, 'exported', r.reason);
+  assert.equal(r.restored.settings, 1);
+  const after = JSON.parse(readFileSync(settings, 'utf8')).providers;
+  assert.deepEqual([after.openai.apiKey, after.anthropic.apiKey], ['sk-legacy', foreign]);
+  assert.equal(existsSync(join(worca, 'worca-vault.enc')), false);
+});

@@ -16,9 +16,9 @@ import { buildCatalog } from './catalog.mjs';
 import { validateProposal } from './proposal.mjs';
 import { chatScopeOf, scopeCardKeys, validateScopeSwitch } from './scope.mjs';
 import { validateQuestion } from './question-card.mjs';
-import { shapeChoiceToolDep } from './shape-choice.mjs';
 import { conversationForThread } from '../chat/conversations.mjs';
-import { readAttachmentText, readAttachmentRaw, getAttachment, attachmentPath, getThread, listAttachments, listMessages } from './store.mjs';
+import { readAttachmentText, readAttachmentRaw, getAttachment, attachmentPath, getThread, listAttachments, listMessages, findCard } from './store.mjs';
+import { replacesError } from './proposal-check.mjs';
 import { redactAskText } from './redact.mjs';
 import { htmlToText } from './html-text.mjs';
 import { ASK_LIMITS } from './limits.mjs';
@@ -27,12 +27,14 @@ import { getDb } from '../db.mjs';
 import { listProjects, displayPath } from '../projects.mjs';
 import { runStatusLine } from '../run-status.mjs';
 import { readNightDecisions } from '../night/store.mjs';
-import { PERSPECTIVE_KEYS } from '../../shared/shape/perspectives.mjs';
 import { listPresets } from '../run-presets-store.mjs';
 import { defaultGuardrailSetId } from '../guardrail-store.mjs';
 import { REMOTE_ENGINES } from '../../shared/exec-env.mjs';
 import { execEnvNames } from '../exec-env/registry.mjs';
 import { isSecretPath } from '../secret-paths.mjs';
+import { chatPrefs } from '../settings.mjs';
+import { runStartVerdict } from '../../shared/chat-run-start.mjs';
+import { chatReadOutside } from './outside-runs.mjs';
 
 /** Who started runs (pipelines.started_by), one row per person, most active first. Scope: a
  *  projectKey or a workspaceKey, else everything. Archived and pre-attribution (NULL) runs are
@@ -99,6 +101,9 @@ export async function readRunMemory(row) {
  * @param {{threadId:string}} opts  attachments are readable only for this thread (spec §6.4 read_attachment)
  */
 export function defaultToolDeps({ threadId, viewer = null }) {
+  // Chat flow C3: a chat bound to a chat channel never starts a run by itself. Read once; a failed read counts as bound.
+  let channelBound = false;
+  if (threadId) { try { channelBound = !!conversationForThread(threadId); } catch { channelBound = true; } }
   return {
     // The person signed in to this chat on a shared sign-in (WORCA_ASK_READER), else null: list_runs "me".
     viewer: typeof viewer === 'string' && viewer ? viewer : null,
@@ -155,8 +160,6 @@ export function defaultToolDeps({ threadId, viewer = null }) {
     // converter). Injected, never imported — tools.mjs stays import-free by house rule.
     htmlToText,
     validateProposal,
-    // Shape it first (spec D9, D12): the propose_run schema's perspective keys. Injected: tools.mjs stays import-free.
-    perspectiveKeys: PERSPECTIVE_KEYS,
     // The run card's attachment pills (propose_run attachmentIds): the ledger of
     // the owning thread only — never another thread's files. An unreadable DB means
     // "no attachments", never an error: tools.call does not catch handler throws, so
@@ -164,6 +167,13 @@ export function defaultToolDeps({ threadId, viewer = null }) {
     listAttachments: () => {
       if (!threadId) return [];
       try { return listAttachments(threadId); } catch { return []; }
+    },
+    // 05-1 (C3): propose_run's `replaces`, checked on this thread's own cards with the parent's words (proposal-check.mjs).
+    // No thread or an unreadable DB finds no card: the id is then not one of this chat's proposals.
+    replacesCheck: (input) => {
+      let found = null;
+      if (threadId && input && typeof input.replaces === 'string') { try { found = findCard(threadId, input.replaces); } catch { found = null; } }
+      return replacesError(input, found);
     },
     // the chat scope of the owning thread (P4: null = No project) — {projectKey}|
     // {workspaceId}|null — read fresh from the thread row per call, so a scope change
@@ -191,6 +201,15 @@ export function defaultToolDeps({ threadId, viewer = null }) {
         return validateScopeSwitch(input, { scope: chatScopeOf(thread?.context ?? null), projects, asked: scopeCardKeys(messages) });
       },
     },
+    // Chat flow C3: the verdict the child can take for propose_run / propose_run_sequence's answer (start). It knows
+    // the setting, the channel, the turn's origin (passed at the call) and the chat's mark or stored replies, read per
+    // call; this reply's own reads and the counts are the parent's (turn.mjs, C5). An unreadable chat counts as outside.
+    channelBound,
+    startVerdict: ({ card, input, origin } = {}) => {
+      let readOutside = false;
+      if (threadId) { try { readOutside = chatReadOutside(getThread(threadId), listMessages(threadId)); } catch { readOutside = true; } }
+      return runStartVerdict({ mode: chatPrefs().runStart, origin, channel: channelBound, confirm: input?.confirm, card, readOutside, tries: 0, triesThisHour: 0 });
+    },
     // ask_question (freeform chat D5): only on a thread bound to a chat conversation (read per tool list, like
     // pinnedScope). Absent everywhere else, so browser chats keep their exact tool list.
     chatQuestions: (() => {
@@ -199,9 +218,6 @@ export function defaultToolDeps({ threadId, viewer = null }) {
       try { bound = conversationForThread(threadId); } catch { bound = null; }
       return bound ? { validate: (input) => validateQuestion(input) } : null;
     })(),
-    // "Plan it first?" (shape-choice.mjs): only on a browser chat. gate() decides a propose_run card; validateQuestion() accepts
-    // the one ask_question that follows an `ask` answer, and only in this child (one child serves one turn).
-    shapeChoice: shapeChoiceToolDep(threadId),
     // The SECURE preset is the floor, not the run's own set: guardrailsId defaults
     // to 'permissive' (empty protectedPaths), so resolving per row would show the
     // model every credential file on most runs. This only ever omits more.

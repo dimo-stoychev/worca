@@ -1,0 +1,23 @@
+{
+  "key": "planSizer",
+  "metaVersion": 2,
+  "progressStage": "plan",
+  "mockRole": "decomposer",
+  "inputs": [{ "id": "task", "type": "md" }],
+  "outputs": [{ "id": "split", "type": "json", "filename": "plan-split.json",
+    "extraFiles": [{ "kind": "brief", "glob": "tasks/*.md" }] }],
+  "domain": "planning",
+  "displayName": "Split",
+  "description": "Sizes a task worth planning before it is built: one plan for most tasks, two to five for a large one, each need owned once, a brief per plan. Writes no code.",
+  "color": "blue",
+  "icon": "<path d=\"M12 4v6M12 10l-6 6M12 10l6 6M4 20h4M16 20h4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+  "agentFile": "worca-cc-plan-sizer.md",
+  "runnerType": "producer",
+  "needsRepo": true,
+  "writesProject": false,
+  "fanOut": true,
+  "asksQuestions": true,
+  "questionsLocked": false,
+  "questionsDefault": true,
+  "order": 83
+}

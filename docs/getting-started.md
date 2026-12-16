@@ -13,11 +13,8 @@ walk from the first hop, so a replayed guide explains every stop again.
 ## How the page is laid out
 
 When setup is not finished, a **Finish setup** tile comes first; it opens the setup assistant and is not one of the nine
-steps. Below Runner the checklist has two sections: **Toward Runner** (steps 1 to 6 and a "Real runs · n of 3" counter) and
-**Later** (steps 7 to 9, each tagged "Helps Hooked"). The team steps (8 and 9) are listed before Runner only in Expert mode;
-from Runner on they are listed in every mode for a person on a team and hidden for a solo one. At Runner and above the page
-folds to one line plus the undone Later steps that are visible. The sidebar pill reads "Finish setup" until setup is done,
-then "Runner · n of 7" until Runner, then "Getting started" with its count.
+steps. Below it the checklist has two sections, always listed: **First steps** (1 to 6) and **Later** (7 to 9). The
+sidebar pill reads "Finish setup" until all nine steps are done, then hides.
 
 ## The nine steps
 
@@ -68,8 +65,8 @@ it → know the workflows → real work → scale.
 
 On a fresh install (the welcome not seen, no project and no run: `fresh` in `GET /api/onboarding`, derived and
 never stored), the setup assistant (`docs/setup-assistant.md`) opens before the welcome. **Skip all** closes
-it at once and goes straight to the welcome; finishing it ends on its ready screen instead: the welcome is marked seen and does not open, and **Start your
-first run** goes to the New run page. A re-run that applied something ends on the welcome's three doors. Settings ›
+it at once and goes straight to the welcome; finishing it ends on its ready screen instead: the welcome is marked seen and does not open, and
+**Finish** goes to Chat. A re-run that applied something ends on the welcome's three doors. Settings ›
 General › Setup assistant › **Run setup** reopens it later with the saved values.
 
 **Signed out.** When Claude Code is installed but not signed in, a run that has nothing else to run on does not

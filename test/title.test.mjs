@@ -1,7 +1,7 @@
 // test/title.test.mjs
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeTitle, clipTitle, generateTitle, isRefusalTitle } from '../src/core/title.mjs';
+import { sanitizeTitle, clipTitle, capTitleWords, TITLE_MAX_WORDS, generateTitle, isRefusalTitle } from '../src/core/title.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -49,6 +49,34 @@ test('sanitizeTitle: strips quotes/labels/fences, first line only, caps at 60 on
   ]);
 });
 
+test('capTitleWords: a title keeps at most five words, a cut never ends on a joining word, a short title passes whole', () => {
+  assert.equal(TITLE_MAX_WORDS, 5);
+  assert.equal(capTitleWords('Add User Auth'), 'Add User Auth');
+  assert.equal(capTitleWords('Fix Login Redirect Bug Today'), 'Fix Login Redirect Bug Today', 'five words pass');
+  assert.equal(capTitleWords('Improve History Diff Viewer Scroll Speed'), 'Improve History Diff Viewer Scroll');
+  assert.equal(capTitleWords('Add Dark Mode Toggle To The Settings Page'), 'Add Dark Mode Toggle', 'a cut never ends on "To"');
+  assert.equal(capTitleWords('Rename Runs Page To The Activity Page'), 'Rename Runs Page', 'every joining word at the cut goes');
+  assert.equal(capTitleWords('Fix login, logout, signup, reset, and billing flows'), 'Fix login, logout, signup, reset', 'no comma left at the cut');
+  assert.equal(capTitleWords('What Is This For'), 'What Is This For', 'a title that was not cut is never touched');
+  assert.equal(capTitleWords('To The Of And For In'), 'To The Of And For', 'never empty: the plain cut when only joining words are left');
+  assert.equal(capTitleWords('  spaced\n  out  '), 'spaced out');
+  assert.equal(capTitleWords(null), '');
+  assert.equal(capTitleWords('One Two Three Four', 3), 'One Two Three', 'the cap is a parameter');
+});
+
+test('generateTitle: a long reply is cut to five words, a ramble is still refused, the model is asked for 2–5 words', async () => {
+  const run = (text) => async () => ({ text });
+  const offline = { bin: '/nonexistent/claude-must-not-spawn', mock: false };
+  assert.equal(await generateTitle('add the toggle', { ...offline, run: run('Add Dark Mode Toggle To The Settings Page') }), 'Add Dark Mode Toggle');
+  // Fifteen words inside the 60 characters: the refusal check reads the reply before the cut, so a ramble never
+  // becomes its own first five words.
+  assert.equal(await generateTitle('hey', { ...offline, run: run('No task is in it at all so we can not do it as is') }), '');
+  let seen = null;
+  await generateTitle('add the toggle', { ...offline, run: async (o) => { seen = o; return { text: 'Dark Mode Toggle' }; } });
+  assert.match(seen.systemPrompt, /2–5 words, never more than 5/);
+  assert.doesNotMatch(seen.systemPrompt, /3–8/);
+});
+
 test('isRefusalTitle: refusals flagged, real titles (incl. What/Which/Unable/Please starts) pass', async () => {
   await checkRows([
     { name: 'isRefusalTitle flags clarifying-question / refusal output', run: () => {
@@ -60,7 +88,7 @@ test('isRefusalTitle: refusals flagged, real titles (incl. What/Which/Unable/Ple
       assert.ok(isRefusalTitle('Sorry, I cannot write a title without more information'));
       assert.ok(isRefusalTitle('Please provide the task description'));
       assert.ok(isRefusalTitle("I'm unable to determine what this task is about"));
-      // prose far beyond the 3–8 word instruction is a refusal/ramble, not a title
+      // prose far beyond the 2–5 word instruction is a refusal/ramble, not a title
       assert.ok(isRefusalTitle('The user has not actually described any software task that could be titled here'));
     } },
     { name: 'isRefusalTitle passes real titles through', run: () => {

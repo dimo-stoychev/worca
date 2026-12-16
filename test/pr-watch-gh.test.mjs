@@ -268,7 +268,7 @@ test('the snapshot asks how far the PR is behind its base', async () => {
   runner(async (cmd, args) => {
     const { query } = graphqlArgs(args);
     assert.match(query, /baseRef @include\(if:\$withBase\)\{compare\(headRef:\$headRef\)\{behindBy\}/);
-    assert.match(query, /CheckRun\{[^}]*checkSuite\{workflowRun\{event\}\}/);
+    assert.match(query, /CheckRun\{[^}]*checkSuite\{workflowRun\{event workflow\{name\}\}\}/);
     assert.doesNotMatch(query, /workflowRun\{databaseId/, 'no workflow run id: Watch never re-runs a check');
     return ok(prNode({ contexts: page([check(1, { checkSuite: { workflowRun: { event: 'pull_request_target' } } }), check(2, { checkSuite: null })]) }));
   });

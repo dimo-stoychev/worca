@@ -2,7 +2,7 @@
 // tabs in the browser (ui/public/tool-tabs.mjs) and mirrors every chat and project scope here (PUT /api/tools/tabs),
 // so the chat's tab tools (src/core/tab-tools.mjs) work from the list even when no Worca page has the chat open. A tab
 // the assistant opens (open_tab) is stored first, undelivered, until a page takes it in (GET /api/tools/tabs): a page's
-// PUT never drops such a tab unless that page names it in `seen`. Run tabs are never mirrored: no tool reaches them.
+// PUT never drops such a tab unless that page names it in `seen`.
 // One table, tool_tabs (db.mjs v87); the worca server is its only writer (the MCP child reaches it over the tab bridge).
 import { randomBytes } from 'node:crypto';
 import { getDb, tx } from './db.mjs';

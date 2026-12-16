@@ -301,11 +301,17 @@ export function createGooseNormalizer({ model = null, sessionName, mcpServers = 
             const t = str(item.toolCall.error) || 'goose could not read this tool call';
             out.push({ type: 'toolResult', parentId: null, meta: null, results: [{ toolUseId: call.toolUseId, isError: true, text: t, content: t }] });
           }
+        } else if (msg.role === 'assistant' && item.type === 'thinking' && str(item.thinking).trim()) {
+          out.push(...flush());
+          out.push({ type: 'thinking', text: item.thinking, parentId: null, ...(id ? { messageId: id } : {}) });
+        } else if (msg.role === 'assistant' && item.type === 'redactedThinking') {
+          out.push(...flush());
+          out.push({ type: 'thinking', text: '', parentId: null, ...(id ? { messageId: id } : {}), redacted: true });
         } else if (msg.role === 'user' && item.type === 'toolResponse' && str(item.id)) {
           const r = toolResult(item);
           out.push({ type: 'toolResult', parentId: null, meta: null, results: [{ toolUseId: item.id, isError: r.isError, text: r.text, content: r.text }] });
         }
-        // thinking, the user's own prompt echo: nothing worca reads
+        // the user's own prompt echo: nothing worca reads
       }
       return out;
     }

@@ -1,5 +1,5 @@
 // test/ui-design-engine-gate.test.mjs — Design P8 Task 2 (L8.1, L8.3, L8.25): a new design meets the engine gate
-// (library.mjs makeDesign, which the design start's send uses). A 409 `engine-gated` or `engine-refused` from POST
+// (library.mjs makeDesign, which startDesign uses for a new design). A 409 `engine-gated` or `engine-refused` from POST
 // /api/design opens one consent dialog; Allow unguarded re-posts the engine the dialog named, Use Claude re-posts
 // `engine: 'claude'`, and the result says what came of it: `{ok: true, id}`, `{ok: false, error}` with the server's
 // words, or `{ok: false, error: '', canceled: true}` for Cancel and Escape. Plain DOM in jsdom with a fake fetch (a queue
@@ -220,4 +220,9 @@ test('startDesign posts kind/fast/title/projectKey, keeps the start and navigate
   const fail = await bad.go({ kind: 'web', text: 'x' });
   assert.equal(fail.ok, false);
   assert.deepEqual(bad.nav, []);
+  // An answer that lands after the page was left (`alive()` false): the design is made, the person stays where they are.
+  const left = mk([created('d_c')]);
+  assert.deepEqual(await left.go({ kind: 'web', text: 'A tea shop page', alive: () => false }), { ok: true, id: 'd_c' });
+  assert.deepEqual(left.nav, [], 'the person is not pulled to the design');
+  assert.equal(takeStart('d_c'), null, 'no start message was kept for it');
 });

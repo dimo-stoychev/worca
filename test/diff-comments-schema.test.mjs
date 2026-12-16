@@ -54,7 +54,7 @@ test('fresh schema: diff_comments columns/FKs/index/rowid, ask_card_comments FK,
       assert.equal(prepare('PRAGMA foreign_key_list(ask_card_comments)').all()[0].table, 'diff_comments');
       // ALTER appends, so comment_ids is LAST — the same order ask-db-schema.test.mjs:33 now pins.
       assert.deepEqual(prepare('PRAGMA table_info(ask_run_links)').all().map((c) => c.name),
-        ['thread_id', 'run_id', 'pipeline_id', 'card_id', 'status', 'phase', 'created_at', 'comment_ids']);
+        ['thread_id', 'run_id', 'pipeline_id', 'card_id', 'status', 'phase', 'created_at', 'comment_ids', 'origin']);
     } },
   ]);
 });

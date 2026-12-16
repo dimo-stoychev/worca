@@ -266,3 +266,45 @@ test('a stored Raw choice is read on the next load', async () => {
   assert.deepEqual(msgs(pane), ['→ Bash node --test test/naming.test.mjs']);
   assert.equal(sec.querySelector('[data-log-view="raw"]').getAttribute('aria-pressed'), 'true');
 });
+
+// ------------------------------------------------------------ Thinking rows
+const THINK = { source: 'planner', level: 'debug', kind: 'thinking', ts: 0, stepIndex: 0, cycle: 1 };
+
+test('a thinking record renders a collapsed row that expands per row, survives a repaint, and never injects HTML', async () => {
+  const ctx = await bootLive();
+  const { np, r, sec, pane } = await openLogs(ctx, 'r-think');
+  np.onLog(r, { ...THINK, text: 'first line of reasoning\nsecond <b>x</b> line' });
+  np.onLog(r, { ...THINK, text: 'another thought\nmore' });
+  await settle();
+  const rows = () => [...pane.querySelectorAll('.log-thinking')];
+  assert.equal(rows().length, 2, 'visible with the default filter');
+  const head = (row) => row.querySelector('.log-thinking-head');
+  const body = (row) => row.querySelector('.log-thinking-body');
+  assert.equal(body(rows()[0]).hidden, true);
+  assert.equal(head(rows()[0]).getAttribute('aria-expanded'), 'false');
+  assert.match(head(rows()[0]).textContent, /^Thinking — first line of reasoning/);
+  assert.equal(head(rows()[0]).textContent.includes('second'), false);
+
+  head(rows()[0]).click();
+  assert.equal(body(rows()[0]).hidden, false);
+  // the tooltip's caution, repeated in the body for touch screens (no hover there)
+  assert.match(body(rows()[0]).querySelector('.log-thinking-note').textContent, /model's own account.*summary/);
+  assert.equal(body(rows()[0]).querySelector('.log-thinking-text').textContent, 'first line of reasoning\nsecond <b>x</b> line');
+  assert.equal(body(rows()[0]).querySelector('b'), null, 'text, not HTML');
+  assert.equal(body(rows()[1]).hidden, true, 'other rows stay collapsed');
+
+  // a search repaint rebuilds the DOM from the same records; the open row stays open
+  const box = sec.querySelector('.log-search');
+  box.value = 'thought';
+  box.dispatchEvent(new ctx.window.Event('input', { bubbles: true }));
+  await new Promise((res) => setTimeout(res, 200));
+  box.value = '';
+  box.dispatchEvent(new ctx.window.Event('input', { bubbles: true }));
+  await new Promise((res) => setTimeout(res, 200));
+  assert.equal(rows().length, 2);
+  assert.equal(body(rows()[0]).hidden, false, 'expanded state survives the repaint');
+  assert.equal(body(rows()[1]).hidden, true);
+
+  head(rows()[0]).click();
+  assert.equal(body(rows()[0]).hidden, true, 'second click collapses');
+});

@@ -621,16 +621,15 @@ const turn = (threadId, usd, hoursAgo) => db.prepare('INSERT INTO ask_cost_ledge
   const pageRun = DONE['Paginate the search endpoint'];
   askStore.appendMessage(askThread.id, { role: 'user', text: 'The contacts search in nimbus-crm gets slow once we pass 10k rows. Can you page it?' });
   const cardId = askStore.newAskId('card');
-  const started = await validateProposal({ projectKey: pageRun.projectKey, workflowId: 'wf_default', guardrailsId: 'normal', title: 'Paginate the search endpoint',
+  const started = await validateProposal({ projectKey: pageRun.projectKey, workflowId: 'wf_default', title: 'Paginate the search endpoint',
     brief: FINISHED.find((f) => f[1] === 'Paginate the search endpoint')[2],
     note: 'GET /contacts reads every row on each call; a cursor keeps the first page fast.' }, { cardId });
   if (!started.ok) throw new Error(`ask proposal: ${started.errors.join('; ')}`);
   askStore.appendMessage(askThread.id, { role: 'assistant', status: 'done',
     text: '`GET /contacts` filters the whole table in memory on every request, so the time grows with the table. A cursor (`limit` + `cursor`) keeps each page cheap; the old shape can stay behind `?all=1` for scripts that rely on it.\n\nHere is a run for it:',
     blocks: [{ kind: 'card', id: cardId, state: 'started', runId: pageRun.pipelineId, card: started.card }] });
-  askStore.linkRun(askThread.id, { runId: pageRun.pipelineId, cardId, pipelineId: pageRun.pipelineId, status: 'done' });
-  askStore.appendMessage(askThread.id, { role: 'system', text: 'Run started — "Paginate the search endpoint"',
-    blocks: [{ kind: 'notice', text: 'Run started — "Paginate the search endpoint"', href: `#history/${pageRun.projectKey}/${pageRun.pipelineId}` }] });
+  // A card's Start links its run with origin 'card' and posts no 'Run started' row (the card becomes its one line).
+  askStore.linkRun(askThread.id, { runId: pageRun.pipelineId, cardId, pipelineId: pageRun.pipelineId, status: 'done', origin: 'card' });
   askStore.appendMessage(askThread.id, { role: 'user', text: 'Does the docs site need a change too?' });
   askStore.appendMessage(askThread.id, { role: 'assistant', status: 'done',
     text: 'Yes. `docs/api.md` in lumen-docs still documents `GET /contacts` as returning every row. It needs the `limit` and `cursor` parameters, the `nextCursor` field and `?all=1`. Want me to propose a docs run for it?' });
@@ -971,7 +970,7 @@ const SHOTS = [
       await until2("document.querySelectorAll('#wfv-canvas .gv-world .node').length >= 4", 'agent nodes'); } },
   { name: 'stats', level: 'advanced', hash: () => 'stats',
     prep: async () => { await click(`#stats-range button[data-range="${statsRange()}"]`); await sleep(800); await until2("document.querySelectorAll('[data-view=\"stats\"] svg').length >= 2", 'stats charts'); } },
-  { name: 'schedules', level: 'advanced', hash: () => 'schedules/repeating',
+  { name: 'schedules', level: 'advanced', hash: () => 'schedules',
     prep: () => until2("document.querySelector('[data-view=\"schedules\"]').innerText.includes('Nightly dependency audit')", 'schedules list') },
   { name: 'team-metrics', level: 'expert', hash: () => 'team-metrics', before: `localStorage.setItem('worca.teamMetrics.scope', ${JSON.stringify(`project:${PROJECTS['nimbus-crm'].key}`)})`,
     prep: async () => { await until2("document.querySelector('#tm-body .tm-kpis')", 'team metrics'); await click('#tm-range button[data-range="last-month"]'); await sleep(800);
@@ -996,9 +995,9 @@ const SHOTS = [
       await until2("!document.getElementById('engine-hint').hidden", 'engine hint');
       await sleep(600);
     } },
-  // worca Chat: the chat is a page; its address opens the seeded chat.
+  // worca Chat: the chat is a page; its address opens the seeded chat, its started run one line (chat flow C18).
   { name: 'ask-worca', level: 'simple', hash: () => `chat/${askThread.id}`,
-    prep: async () => { await until2('document.querySelector(\'[data-chat-page] .ask-card.ask-rc\')', 'ask run card'); await sleep(800); } },
+    prep: async () => { await until2('document.querySelector(\'[data-chat-page] .rpc-line[data-line="started"]\')', 'the run\'s line'); await sleep(800); } },
   // Agent mode: the chat's command card with its output open, beside the terminal pane showing that shell.
   { name: 'ask-terminal', level: 'simple', hash: () => `chat/${termThread.id}`,
     before: "localStorage.setItem('worca-cc.terminal.width','640')",

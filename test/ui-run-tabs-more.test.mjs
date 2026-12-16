@@ -8,10 +8,10 @@ import { readFileSync } from 'node:fs';
 import { bootApp, helloRun } from './helpers/run-page-boot.mjs';
 import { bootDetail, openDetail, ROW, KEY, RESULTS, TABS_DETAIL, ok, click } from './helpers/history-detail-boot.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { readStyleCss } from '../src/core/read-style-css.mjs';
+import { cssRules } from './helpers/css-rules.mjs';
 import { applyLevel } from '../ui/public/ui-level.mjs';
 import { applyGit } from '../ui/public/git-gate.mjs';
-import { applyFlags } from '../ui/public/flags.mjs';
-import { careRunPlan } from '../src/shared/shape/feature-record.mjs';
 
 const RANK = { simple: 0, advanced: 1, expert: 2 };
 
@@ -318,27 +318,6 @@ test('a level change while the page is open: the open tab gives way and More fol
   assert.equal(p.active(), 'overview');
 });
 
-test('a Care run known while the page is open keeps Agents on the line, open, and at Simple too', async () => {
-  const agent = (id, key) => ({ id, kind: 'agent', key, label: key });
-  const p = await openLive();                               // no manifest yet, so no careRun
-  applyFlags({ shaperSmallRuns: true }, p.doc);
-  allOnLine(p, LIVE_ROW);
-  click(p.window, p.btn('agents'));
-  assert.equal(p.active(), 'agents');
-  const careRun = careRunPlan('balanced', { runRoles: ['product'] });
-  p.ctx.dispatch(stateFrame({ stepper: { version: 2, template: { id: 'wf_shape_slice_req' }, careRun,
-    graph: { nodes: [agent('n_plan', 'planner'), agent('n_impl', 'implementer')], wires: [] } } }));
-  await p.ctx.settle(8);
-  assert.equal(p.btn('agents').hidden, false);
-  assert.equal(p.btn('agents').dataset.minLevel, 'simple');
-  assert.equal(p.active(), 'agents');
-  allOnLine(p, LIVE_ROW);
-  applyLevel('simple', p.doc);                              // slice 10 (R-ux-2): a flag-started run's tab is at every level
-  await p.ctx.settle(6);
-  assert.equal(p.active(), 'agents');
-  allOnLine(p, ['overview', 'task', 'diff', 'workflow', 'qa', 'agents']);
-});
-
 // --- the width fit (tab-fold.mjs) --------------------------------------------
 
 // A 375px screen leaves the bar 311px inside the page's 32px gutters.
@@ -381,24 +360,6 @@ test('narrow (375px): the tabs fold from the right end, Overview and the open ta
   } })));
 });
 
-test('a flag-started run\'s Agents under More: its count is a hint at Expert only (R-ux-8)', async () => {
-  const agent = (id, key) => ({ id, kind: 'agent', key, label: key });
-  const p = await openLive({ layout: true });
-  applyFlags({ shaperSmallRuns: true }, p.doc);
-  p.ctx.dispatch(stateFrame({ subAgents: [{ id: 'a1', nodeId: 'n_impl', cycle: 0, status: 'running' }],
-    stepper: { version: 2, template: { id: 'wf_shape_slice_req' }, careRun: careRunPlan('balanced', { runRoles: ['product'] }),
-      graph: { nodes: [agent('n_plan', 'planner'), agent('n_impl', 'implementer')], wires: [] } } }));
-  await p.ctx.settle(8);
-  p.resize(NARROW);
-  assert.ok(p.btn('agents').hasAttribute('data-overflow'));
-  assert.ok(p.menu().includes('Agents 1'), 'Expert: the folded tab keeps its count');
-  applyLevel('simple', p.doc);
-  await p.ctx.settle(6);
-  p.resize(NARROW);
-  const rows = p.menu();
-  assert.ok(rows.includes('Agents'), `Simple: the tab, without its count (${rows})`);
-});
-
 test('open a folded tab from More: it joins the line, lit, and another gives way', async () => {
   await checkRows(PAGES.map(({ name, open }) => ({ name, run: async () => {
     const p = await open({ layout: true });
@@ -434,12 +395,21 @@ test('the run headers have no box and sit on the body\'s edges; .pd-header keeps
   assert.doesNotMatch(css('history/detail-header.css'), /\.hd-header,\s*\.pd-header/, 'the shared box rule is split');
   const pd = rule('history/detail-header.css', '.pd-header');
   assert.deepEqual([pd.background, pd.border, pd['border-radius'], pd.padding], ['var(--panel)', '1px solid var(--line)', 'var(--r-card)', '20px 24px 18px']);
-  const panel = rule('chat/chat-run-panel.css', '.crp :is(.rd-header,.hd-header)');
-  assert.equal(panel.padding, '0');
-  assert.match(panel.margin, /^\d+px 16px 0$/);
   assert.equal(rule('runs/running-detail-tab.css', '.tabs > .tab[data-overflow]:not(.active)').display, 'none');
   // The run pages' line never scrolls; the group and feature pages wear .rd-tabs too and never fold, so they keep theirs.
   assert.equal(rule('runs/running-detail-tab.css', '.tabs:is(.rd-tabs,.hd-tabs):not(.gpage-tabs)')['overflow-x'], 'hidden');
+});
+
+// Run page restyle 11 (C13), moved from the removed run panel's view test: a tab count shows at every width.
+test('run page restyle 11 (C13): no rule of the assembled CSS hides a tab count at any width; Q&A\'s waiting count is amber', () => {
+  const rules = cssRules(readStyleCss());
+  const hides = rules.filter((r) => /:is\([^)]*\.(?:rd|hd)-tab-badge|\.(?:rd|hd)-tab-badge(?![\w-])/.test(r.sel)
+    && /(?:^|;)\s*(?:display:none|visibility:hidden)/.test(r.body));
+  assert.deepEqual(hides.map((r) => `${r.media} ${r.sel}`), [], 'a tab count shows at every width');
+  const attn = rules.filter((r) => r.media === '' && r.sel === '.rd-tab-badge.is-attn');
+  assert.equal(attn.length, 1, 'one amber count rule');
+  assert.match(attn[0].body, /background:var\(--amber-bg\);/);
+  assert.match(attn[0].body, /color:var\(--amber-ink-strong\);/, 'the checked 4.5 pair (--amber-ink is 3.90:1 in light)');
 });
 
 // --- run page restyle 11 (C9): the Memory tab on the line -------------------------------------------------------------

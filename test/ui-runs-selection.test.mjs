@@ -30,7 +30,7 @@ test('selection: toggle, select all, prune rows that left the list', () => {
 
 test('the bar: "2 selected", per-action counts, a group stop counts its waiting members, skips named in the title', () => {
   const targets = [
-    { id: 'g', title: 'Feature', state: 'working', groupId: 'feat_1', groupKind: 'feature', members: [
+    { id: 'g', title: 'Group', state: 'working', groupId: 'g_1', groupKind: 'user', members: [
       { id: 'p1', title: 'S1', state: 'working' }, { id: 't2', title: 'S2', state: 'waiting' }] },
     { id: 'h', title: 'Old', state: 'merged', pipelineId: 'h' },
   ];
@@ -39,7 +39,7 @@ test('the bar: "2 selected", per-action counts, a group stop counts its waiting 
   assert.deepEqual([bar.stop.count, bar.archive.count, bar.delete.count], [2, 1, 2]);
   assert.equal(bar.archive.title, 'Skipped 1 still running: S1. Skipped 1 not started yet: S2.');
   assert.deepEqual(bulkBody('stop', targets), { action: 'stop', targets: [{ pipelineId: 'h', runId: null, ticketId: null }],
-    groups: [{ id: 'feat_1', kind: 'feature', title: 'Feature' }] });
+    groups: [{ id: 'g_1', kind: 'user', title: 'Group' }] });
 });
 
 test('a plain Run-after chain is sent as a group with its member refs, so the server cancels its waiting members', () => {
@@ -49,6 +49,21 @@ test('a plain Run-after chain is sent as a group with its member refs, so the se
   assert.equal(barModel([chain]).stop.count, 2);
   assert.deepEqual(bulkBody('stop', [chain]), { action: 'stop', targets: [], groups: [{ id: 'p:p1', kind: 'chain', title: 'Chain',
     members: [{ pipelineId: 'p1', runId: 'r1', ticketId: null }, { pipelineId: null, runId: null, ticketId: 't2' }] }] });
+});
+
+test('a run sequence\'s waiting member is never counted for Stop or Delete: the bar skips it, as the server does (integration reach)', () => {
+  const waiting = { state: 'waiting' };
+  const seq = rowTarget({ kind: 'chain', key: 'chain:seq_1', title: 'Team accounts', model: { state: 'working' }, groupId: 'seq_1', groupKind: 'sequence', members: [
+    { key: 'member:seq_1/p1', kind: 'live', title: 'Roles', pipelineId: 'p1', runId: 'r1', model: { state: 'working' }, run: { status: 'running' } },
+    { key: 'member:seq_1/t2', kind: 'sched', ticketId: 't2', title: 'Invites', model: waiting, run: { ticket: { status: 'scheduled', sequence: true } } }] });
+  const bar = barModel([seq]);
+  assert.equal(bar.stop.count, 1, 'the running member is stopped; the waiting one is left to the sequence');
+  assert.equal(bar.delete.count, 0);
+  assert.equal(bar.delete.title, 'Skipped 1 still running; stop it first: Roles. Skipped 1 part of a run sequence: Invites.');
+  // The same member alone (its row's ⋯ menu) is skipped too.
+  assert.equal(barModel([rowTarget({ kind: 'sched', key: 'sched:t2', ticketId: 't2', title: 'Invites', model: waiting, run: { ticket: { sequence: true } } })]).delete.count, 0);
+  // A plain chain's waiting member is still cancelled.
+  assert.equal(barModel([{ ...seq, groupKind: 'chain', members: seq.members.map(({ sequence, ...m }) => m) }]).delete.count, 1);
 });
 
 test('rangeKeys (A11, spec §3.2): Shift-click selects the visible keys from the anchor through the key, either way', () => {

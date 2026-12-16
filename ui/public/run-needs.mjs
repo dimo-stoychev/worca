@@ -5,7 +5,7 @@
 import { canResolvePr } from './run-head.mjs';
 import { scopeSummaryText } from './graph/run-decor.mjs';
 import { normalizeLevel } from './ui-level.mjs';
-import { WATCH_WHY } from '../../src/shared/run-model.mjs';
+import { watchWhy } from '../../src/shared/run-model.mjs';
 import { awayAnswersSummary } from '../../src/shared/away-mode/labels.mjs';
 import { prWatchWaiting, prWatchReasonText } from './chat/pr-watch-words.mjs';
 
@@ -18,6 +18,8 @@ const ENDED = new Set(['done', 'stopped', 'error']);
 const WATCH_FIXING = new Set(['starting', 'fixing', 'publishing']);
 const QUOTE_MAX = 140;
 const KEPT_WORDS = 'The changes could not be committed.';
+// Kept work the run's steps never write (the head's not-written line, run-head.mjs): no commit failed.
+const NOT_WRITTEN_WORDS = "The changes were left uncommitted: this run's steps do not change the project.";
 const FIX_IN_TERMINAL = Object.freeze({ id: 'base-terminal', label: 'Fix in terminal', icon: 'terminal', minLevel: 'advanced' });
 const COST_ACTIONS = Object.freeze({
   cost_pipeline: [['open-settings', 'link', 'Open Settings'], ['cost-override', 'button', 'Continue without cap', 'Continue without cap (this pipeline)']],
@@ -77,8 +79,9 @@ function kept(x) {
   const k = obj(x.kept);
   const end = obj(x.end) || {};
   const failed = x.status === 'error';
-  const text = failed ? `${end.step ? `${str(end.step)} failed.` : 'The run failed.'} ${KEPT_WORDS}`
-    : x.status === 'stopped' ? `Stopped. ${KEPT_WORDS}` : KEPT_WORDS;
+  const words = k && k.notWritten ? NOT_WRITTEN_WORDS : KEPT_WORDS;
+  const text = failed ? `${end.step ? `${str(end.step)} failed.` : 'The run failed.'} ${words}`
+    : x.status === 'stopped' ? `Stopped. ${words}` : words;
   const patch = obj(k.patch);
   const actions = [
     ...(failed ? [openLogs(x)] : []),
@@ -100,7 +103,8 @@ function cost(x, pause) {
 /** Case 9's words: how many fix runs, and why the watch stopped. */
 function watchStopped(x, watch) {
   const n = countOf(watch.fixRuns);
-  const why = Object.hasOwn(WATCH_WHY, watch.reason) ? cap(WATCH_WHY[watch.reason]) : 'It needs a person';
+  const words = watchWhy(watch.reason);
+  const why = words ? cap(words) : 'It needs a person';
   const chat = x.chat;
   const more = chat === undefined ? { disabled: true } : chat ? { title: "Opens the run's chat" } : { disabled: true, title: 'No chat follows this run' };
   return need('watch-stopped', 'warn', n ? `Watch stopped after ${plural(n, 'fix run')}. ${why}.` : `Watch stopped. ${why}.`,

@@ -1,7 +1,7 @@
 # Network proxy
 
 Use Worca behind a corporate proxy that asks for an NTLMv2 login (also inside Negotiate), or a Digest
-or Basic login. Turn it on with **Use a corporate proxy** in Settings › Runs › Network proxy
+or Basic login. Turn it on with **Use a corporate proxy** in Settings › General › Network proxy
 (`networkProxy.enabled` in `settings.json`). It used to be the Labs flag `corporateProxy`: an install
 with that flag on gets `networkProxy.enabled: true` on first start.
 
@@ -38,7 +38,7 @@ carries a login (`ALL_PROXY` and the tool-specific ones too) is withheld from ag
 
 ## Set it up
 
-1. Open Settings › Runs › Network proxy and turn on **Use a corporate proxy**.
+1. Open Settings › General › Network proxy and turn on **Use a corporate proxy**.
 2. Enter the proxy host and port, or press **Auto-detect** to fill them in from this machine's own proxy
    settings (see [Auto-detect](#auto-detect)). Choose **Login: NTLMv2** and list the hosts that go direct. The
    timeouts and the local proxy port are under **More**.
@@ -150,7 +150,8 @@ The **Log in** button on the Settings card does the same.
 
 **What is stored:** the domain, the user name and the NT hash of the password, in
 `<WORCA_HOME>/proxy-login.json` (`~/.worca-cc/proxy-login.json` by default). The password itself is
-never stored. The NT hash is still a password equivalent for NTLM: anyone who copies the file can
+never stored. On a native install with the [secret vault](secrets.md) on, the file holds a reference and the NT hash is
+encrypted in the vault; otherwise the file holds the hash. The NT hash is still a password equivalent for NTLM: anyone who copies the file can
 log in to the proxy as you (pass-the-hash). Worca therefore protects the file like an ssh private
 key:
 
@@ -258,7 +259,7 @@ The Chat assistant can read, test and change the proxy settings for you, the way
   changes until you press Apply; Apply tests a new proxy first, then saves exactly as the Save button does.
 - **Turn it on**: with the proxy off, the assistant can offer a card that sets `networkProxy.enabled: true`.
 - **Log in and out yourself**: the chat never asks for, takes or repeats your password. Use Log in / Log out on
-  Settings › Runs › Network proxy, or `worca proxy login` / `worca proxy logout`.
+  Settings › General › Network proxy, or `worca proxy login` / `worca proxy logout`.
 
 Under agent isolation the assistant can read the proxy status but not test it; use the Test button through Worca's
 published address.
@@ -412,7 +413,7 @@ on its next call.
 
 | Setup | Where the proxy login is stored | Can agents read it? |
 | --- | --- | --- |
-| Native | `~/.worca-cc/proxy-login.json` | Yes. Agents run as you. |
+| Native | `~/.worca-cc/proxy-login.json` (with the [secret vault](secrets.md) on, the NT hash is in the vault) | Yes. Agents run as you. |
 | Hardened box | In the egress sidecar, on its own volume | No. The box has no copy, and the API never returns it. |
 | Shared instance | In the egress sidecar: a technical user's login, optionally managed by the operator (`WORCA_EGRESS_LOGIN_FILE`) | No, as in the hardened box. |
 | Plain container (`worca container up`) with a proxy login | In the egress sidecar, which starts by itself, in open mode | No. The box has no copy. |

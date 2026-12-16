@@ -180,7 +180,7 @@ test('P4: no amber scope warning — a stored block still flagged scopeMismatch 
   ctx.panel.open();
   await ctx.tick(); await ctx.tick(); await ctx.tick(); await ctx.tick();
   assert.equal(ctx.doc.querySelectorAll('.ask-card-scope-warn').length, 0, 'no warning card, flagged or not (U16)');
-  assert.equal(ctx.doc.querySelectorAll('.ask-rp').length, 2, 'both proposals still render');
+  assert.equal(ctx.doc.querySelectorAll('.rpc-card').length, 2, 'both proposals still render');
   ctx.panel.destroy();
 });
 

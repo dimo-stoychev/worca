@@ -830,6 +830,60 @@ test('late fonts measure only the skeleton on the page: not one the steps replac
   assert.equal(g.reads() - was, 0);
 });
 
+/** Split, Plan, Sweep and one plan's stop (a sequence's line in the chat card): the same step ids, the last name given. */
+const planLine = (last) => L(at({ stepper: chain(4, ['Split', 'Plan', 'Sweep', last]), steps: ledger([{ node: 'n_s1' },
+  { node: 'n_s2' }]) }, 'x:n_s2:1'));
+const PLAN_TITLE = 'Remove worca levels and the leaderboard from the product';
+
+test('a caller\'s width and narrowness hold when the painter repaints by itself: the fonts watch nothing, the names stay off', async () => {
+  const { paintRunLine } = await painter();
+  // The chat card's paint: a width and `narrow` given. Names this short would fit the run page's rule at 378px.
+  const m = observed();
+  let ready;
+  Object.defineProperty(m.doc, 'fonts', { configurable: true, value: { ready: new Promise((r) => { ready = r; }) } });
+  paintRunLine(m.host, planLine('Plan 1'), { width: 378, narrow: true });
+  assert.equal(m.host.querySelector('.rl').dataset.names, '0');
+  ready();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(m.watching().length, 0, 'a width was given: the fonts\' repaint watches nothing');
+  m.resize(378);
+  assert.equal(m.host.querySelector('.rl').dataset.names, '0', 'narrow holds');
+  assert.equal(m.host.querySelector('.rl-foot').hidden, false, 'the footer stays');
+  assert.equal(m.host.querySelector('.rl-zone').style.height, '52px');
+  // The run page's paint (no width given) is still watched, and the fonts' repaint keeps it so.
+  const p = observed();
+  let go;
+  Object.defineProperty(p.doc, 'fonts', { configurable: true, value: { ready: new Promise((r) => { go = r; }) } });
+  paintRunLine(p.host, planLine('Plan 1'));
+  go();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(p.watching().length, 1);
+  p.resize(378);
+  assert.equal(p.host.querySelector('.rl').dataset.names, '1');
+});
+
+test('a name that changes under the same steps is measured again: one that no longer fits takes the names off', async () => {
+  const { paintRunLine } = await painter();
+  const m = mount();
+  let asked = 0;
+  const opts = { width: 378, textWidth: (l, w) => { asked += 1; return tw(l, w); } };
+  const short = planLine('Plan 1');
+  const long = planLine(PLAN_TITLE);
+  assert.equal(short.key, long.key, 'the same steps: one skeleton');
+  paintRunLine(m.host, short, opts);
+  assert.equal(m.host.querySelector('.rl').dataset.names, '1');
+  assert.equal(asked, 8);
+  paintRunLine(m.host, short, opts);
+  assert.equal(asked, 8, 'the same names are not read again');
+  paintRunLine(m.host, long, opts);
+  assert.equal(asked, 16, 'a new name: read again');
+  assert.equal(m.host.querySelector('.rl').dataset.names, '0', 'the plan\'s title does not fit under its dot');
+  assert.equal(m.host.querySelector('.rl-foot').hidden, false);
+  assert.equal(all(m.host, '.rl-lb')[3].textContent, PLAN_TITLE);
+  paintRunLine(m.host, short, opts);
+  assert.equal(m.host.querySelector('.rl').dataset.names, '1', 'and back');
+});
+
 test('a glide never replays: a host shown again lands still, and a glide\'s classes go once its own animation ended', async () => {
   const { paintRunLine } = await painter();
   // A glide, then the host hidden (the observer answers 0) and shown again: a CSS animation would start over on the show,

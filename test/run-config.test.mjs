@@ -5,7 +5,7 @@ import { rm } from 'node:fs/promises';
 
 import {
   readConfig, setStep,
-  readRunConfig, setNodeModel, setFeedbackCycles, setWireCycles, resolveRunConfig,
+  readRunConfig, setNodeModel, setFeedbackCycles, resolveRunConfig,
 } from '../src/core/config.mjs';
 import { getDb, _resetForTests } from '../src/core/db.mjs';
 import { projectKey } from '../src/core/store.mjs';
@@ -133,67 +133,4 @@ test('a legacy setStep does NOT wipe the run-config layer or webUiTesting (integ
   assert.deepEqual(rc.workflows.wf_x.nodes.s1_0, { model: 'claude-opus-4-8', effort: 'high' }, 'run-config survived setStep');
   assert.equal(rc.webUiTesting.startCommand, 'npm run dev', 'webUiTesting (extra) survived setStep');
   assert.deepEqual(rc.steps.reviewer, { model: 'claude-sonnet-4-6', effort: 'high' }, 'the legacy step itself was written');
-});
-
-const SHAPER_RUN_IDS = ['wf_shape', 'wf_shape_req', 'wf_shape_slice_req', 'wf_shape_verify', 'wf_shape_slice', 'wf_shape_ux', 'wf_shape_ux_req', 'wf_shape_ux_slice_req'];
-const UX_IDS = ['wf_shape_ux', 'wf_shape_ux_req', 'wf_shape_ux_slice_req'];
-
-test('resolveRunConfig: a pick under wf_shape reaches every Shaper run id', async () => {
-  const p = await freshProject();
-  await setNodeModel(p, 'wf_shape', 'n_plan', { model: 'claude-opus-5-5', effort: 'high' });
-  await setNodeModel(p, 'wf_shape', 'n_verify', { model: 'claude-haiku-4-5' });
-  for (const id of SHAPER_RUN_IDS) {
-    const rc = await resolveRunConfig(p, id);
-    assert.equal(rc.nodes.n_plan.model, 'claude-opus-5-5', id);
-    assert.equal(rc.nodes.n_verify.model, 'claude-haiku-4-5', id);
-  }
-});
-
-test('resolveRunConfig: a UX-only pick under wf_shape_ux reaches the UX ids only', async () => {
-  const p = await freshProject();
-  await setNodeModel(p, 'wf_shape_ux', 'n_plan', { model: 'claude-haiku-4-5' });
-  for (const id of SHAPER_RUN_IDS) {
-    const rc = await resolveRunConfig(p, id);
-    if (UX_IDS.includes(id)) assert.equal(rc.nodes.n_plan?.model, 'claude-haiku-4-5', id);
-    else assert.equal(rc.nodes.n_plan, undefined, id);
-  }
-});
-
-test('resolveRunConfig: wf_shape_ux replaces a wf_shape node whole, node by node', async () => {
-  const p = await freshProject();
-  await setNodeModel(p, 'wf_shape', 'n_plan', { model: 'claude-opus-5-5', effort: 'max' });
-  await setNodeModel(p, 'wf_shape', 'n_impl', { model: 'claude-sonnet-4-6' });
-  await setNodeModel(p, 'wf_shape_ux', 'n_plan', { model: 'claude-haiku-4-5' });
-  const rc = await resolveRunConfig(p, 'wf_shape_ux_req');
-  assert.equal(rc.nodes.n_plan.model, 'claude-haiku-4-5');
-  assert.equal(rc.nodes.n_plan.effort, undefined);
-  assert.equal(rc.nodes.n_impl.model, 'claude-sonnet-4-6');
-});
-
-test('resolveRunConfig: an ordinary workflow id ignores the Shaper entry', async () => {
-  const p = await freshProject();
-  await setNodeModel(p, 'wf_shape', 'n_plan', { model: 'claude-opus-5-5' });
-  await setNodeModel(p, 'wf_x', 'n_impl', { model: 'claude-haiku-4-5' });
-  const rc = await resolveRunConfig(p, 'wf_x');
-  assert.deepEqual(rc.nodes, (await readRunConfig(p)).workflows.wf_x.nodes);
-  assert.equal(rc.nodes.n_plan, undefined);
-});
-
-test('resolveRunConfig: a row under the run\'s exact Shaper id stays on top; wires stay exact id', async () => {
-  const p = await freshProject();
-  await setNodeModel(p, 'wf_shape', 'n_impl', { model: 'claude-opus-5-5' });
-  await setNodeModel(p, 'wf_shape_slice_req', 'n_impl', { model: 'claude-haiku-4-5' });
-  await setWireCycles(p, 'wf_shape', 'w9', 7);
-  const rc = await resolveRunConfig(p, 'wf_shape_slice_req');
-  assert.equal(rc.nodes.n_impl.model, 'claude-haiku-4-5');
-  assert.deepEqual(rc.wires, {});
-});
-
-test('resolveRunConfig: resolving a Shaper id writes nothing', async () => {
-  const p = await freshProject();
-  await setNodeModel(p, 'wf_shape', 'n_plan', { model: 'claude-opus-5-5' });
-  const before = JSON.stringify((await readRunConfig(p)).workflows);
-  await resolveRunConfig(p, 'wf_shape_req');
-  assert.equal(JSON.stringify((await readRunConfig(p)).workflows), before);
-  assert.equal((await readRunConfig(p)).workflows.wf_shape_req, undefined);
 });

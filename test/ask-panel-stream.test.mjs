@@ -596,3 +596,22 @@ test('ask-panel-stream: a stale suggestion is dropped — typed before it landed
   ctx.flush();
   assert.equal(input.placeholder, 'Ask about any run, agent, or project…');
 });
+
+test('ask-panel-stream: a run question posted as its own card is announced; a flip of it is not (review cycle 1, issue 5)', async () => {
+  const ref = { body: snapBody() };
+  const ctx = await openWith(ref);
+  const live = () => ctx.doc.querySelector('.sr-only[aria-live="polite"]').textContent;
+  const qMsg = (state) => ({ id: 'askm_q0000001', threadId: TID, seq: 2, role: 'assistant', text: '', status: 'done',
+    blocks: [{ kind: 'card', id: 'card_q0000001', state, card: { type: 'run-question', run: 'p1', runId: 'r1', questionId: 'q1', step: 'Plan', questionKind: 'question', summary: 'Plan asks' } }] });
+  ctx.panel.pushServerFrame({ type: 'ask-message', threadId: TID, message: qMsg('proposed'), unread: true });
+  ctx.flush();
+  assert.equal(live(), 'run needs an answer');
+  ctx.doc.querySelector('.sr-only[aria-live="polite"]').textContent = '';
+  ctx.panel.pushServerFrame({ type: 'ask-message', threadId: TID, message: qMsg('proposed') });
+  ctx.panel.pushServerFrame({ type: 'ask-message', threadId: TID, message: qMsg('answered'), unread: true });
+  ctx.flush();
+  assert.equal(live(), '', 'a re-broadcast or an answered card says nothing');
+  ctx.panel.pushServerFrame({ type: 'ask-message', threadId: TID, message: { id: 'askm_n0000001', threadId: TID, seq: 3, role: 'system', text: 'Run "x" is waiting for your answer (clarify)', blocks: [] } });
+  ctx.flush();
+  assert.equal(live(), 'run needs an answer', 'the notice of an uncarded run still announces');
+});

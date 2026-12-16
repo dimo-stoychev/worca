@@ -1,6 +1,6 @@
-// test/ui-ask-progress-card.test.mjs — the live run progress card driven from
-// inside the real app shell: app.js's askRunStore seam (plan D1/D17/D23) feeding
-// ask-panel's progress cards. Boot preamble copied from
+// test/ui-ask-progress-card.test.mjs — a run's line in the chat driven from inside
+// the real app shell (chat flow plan C18): app.js's askRunStore seam (plan D1/D17/D23)
+// feeding the run lines of a started proposal and of a track_run card. Boot preamble copied from
 // test/ui-ask-card.test.mjs:1-189 (the house convention: duplicated per suite,
 // no shared harness), including the `runResponse` override, the `runBodies`
 // recorder and the fetch arms feeding the card's option loaders.
@@ -203,40 +203,51 @@ const STATE = (over = {}) => ({ runId: 'run-uuid-1', type: 'state', id: 'abcd123
   steps: [{ key: 'x:n_plan:1', executionId: 'x:n_plan:1', nodeId: 'n_plan', ordinal: 1, cycle: 1, status: 'running', activeMs: 3000, runningSince: null, costUsd: 0.2, startedAt: '2026-09-07T10:00:01.000Z' }],
   active: [{ nodeId: 'n_plan', executionId: 'x:n_plan:1' }], totalCostUsd: 0.2, subAgents: [], ...over });
 
-test('ui-ask-progress-card: a started card goes live from the run store, repaints on frames, freezes on done, and Open run opens the run in the Chat run panel', async () => {
+test('ui-ask-progress-card: a started proposal and a track_run card are each one line that follows the run store, repaints in place on done, and View run opens the run on the Runs page', async () => {
   const ctx = await boot();
   const store = ctx.window.__np.askRunStore;
   assert.ok(store && typeof store.get === 'function', 'the store is on the test hook (assigned AFTER its declaration — never inside the 2183 literal)');
   await openCard(ctx, CARD);
-  ctx.window.document.querySelector('[data-ask-card-start]').click();
+  ctx.window.document.querySelector('.rpc-card .rpc-start').click();
   await settle(ctx.window, 6);
   ctx.recv({ type: 'run-created', runId: 'run-uuid-1', title: 'Fix login', projectDir: '/repos/proj', kind: 'run', status: 'starting', startedAt: '2026-09-07T10:00:00.000Z' });
   ctx.recv({ type: 'ask-card', block: { kind: 'card', id: 'card_00000001', state: 'started', runId: 'run-uuid-1', card: CARD }, threadId: TID, messageId: MID, seq: 3 });
   await settle(ctx.window);
-  const el = ctx.window.document.querySelector('.ask-card.ask-rc');
-  assert.ok(el);
-  assert.equal(el.querySelector('.chat-rc-status').dataset.state, 'starting');
+  // Plan 05 (C10, 05-3): the started proposal is its one line, never the live card.
+  const line = ctx.window.document.querySelector('.rpc-card .rpc-line[data-line="started"]');
+  assert.ok(line);
+  assert.equal(line.dataset.state, 'starting');
+  assert.equal(ctx.window.document.querySelector('.ask-card.ask-rc'), null);
+  // A track_run card is the run's line too (C18): no large run card on the page.
+  ctx.recv({ type: 'ask-card', block: { kind: 'card', id: 'card_00000002', state: 'tracked',
+    card: { type: 'progress', runId: 'run-uuid-1', pipelineId: 'abcd1234', projectKey: 'proj-00000001', title: 'Fix login' } }, threadId: TID, messageId: MID, seq: 4 });
+  await settle(ctx.window);
+  const lines = () => [...ctx.window.document.querySelectorAll('.rpc-card .rpc-line[data-line="started"]')];
+  assert.equal(lines().length, 2, 'the proposal\'s line and the track_run card\'s');
+  const tracked = lines().find((l) => l !== line);
+  const card = tracked.closest('.rpc-card.rpc-run-line');
+  assert.ok(card, 'the registered line card');
+  assert.equal(tracked.dataset.state, 'starting');
+  assert.equal(ctx.window.document.querySelector('.ask-card.ask-rc, .chat-rc'), null);
   ctx.recv(STATE());
   await settle(ctx.window);
-  // Runs redesign slice 4: the one model's state and line, as on the Runs list (no pill, no Progress tile).
-  assert.equal(el.querySelector('.chat-rc-status').dataset.state, 'working', 'Running-list parity');
-  assert.equal(el.querySelector('.ask-rc-pill'), null);
-  assert.equal(el.querySelector('.ask-rc-prog'), null);
-  assert.equal(el.querySelector('.ask-rc-sub').textContent, 'proj', 'run 4 D20: no id in visible text');
-  assert.equal(el.querySelector('.chat-rc-where').title, 'Run abcd1234');
-  const stage = el.querySelector('.chat-rc-graph .gv-stage');   // Chat P3: the registered chat run card (Workflows well)
-  assert.ok(stage, 'the workflow graph is mounted from the live stepper');
+  for (const l of lines()) {
+    assert.equal(l.dataset.state, 'working', 'both lines follow the run store');
+    assert.equal(l.querySelector('.rpc-line-word').textContent, l === tracked ? 'Tracking run' : 'Started run');
+    // The anchor says no step: the run's card beside the chat has it.
+    assert.equal(l.querySelector('.rpc-line-step, .rpc-line-time'), null);
+    assert.equal(l.querySelector('.rpc-line-end').hidden, true, 'nothing after the name while it works');
+  }
   ctx.recv({ runId: 'run-uuid-1', type: 'done', status: 'done' });
   await settle(ctx.window);
-  assert.equal(ctx.window.document.querySelector('.ask-card.ask-rc'), el, 'patched in place');
-  assert.equal(el.querySelector('.chat-rc-graph .gv-stage'), stage, 'the mount survives the terminal frame');
-  assert.equal(el.querySelector('.chat-rc-status').dataset.state, 'ready');
-  assert.equal(el.querySelector('a.ask-rc-open').getAttribute('href'), '#running/run-uuid-1', 'still in the live map');
-  el.querySelector('a.ask-rc-open').click();
+  assert.equal(tracked.closest('.rpc-card.rpc-run-line'), card, 'patched in place');
+  assert.ok(card.isConnected);
+  assert.equal(tracked.dataset.state, 'ready');
+  tracked.querySelector('.rpc-line-act').click();
   await settle(ctx.window);
-  assert.equal(ctx.window.document.querySelector('section[data-view="chat"]').classList.contains('hidden'), false, 'Chat P4: Chat stays; the run opens in its run panel');
-  assert.equal(ctx.window.location.hash, '#chat/ask_00000001/run/run-uuid-1', 'the panel address keeps the chat');
-  assert.ok(ctx.window.document.querySelector('[data-chat-panel] .crp-host > .rd'), 'the live run screen is in the panel');
+  assert.equal(ctx.window.document.querySelector('section[data-view="chat"]').classList.contains('hidden'), true, 'C14: the run opens on the Runs page');
+  assert.equal(ctx.window.location.hash, '#running/run-uuid-1', 'still in the live map');
+  assert.ok(ctx.window.document.querySelector('#run-detail > .rd'), 'the live run page shows');
   assert.equal(store.byPipeline('abcd1234').runId, 'run-uuid-1');
   assert.equal(store.get('nope'), null);
 });

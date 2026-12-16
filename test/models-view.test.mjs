@@ -400,6 +400,29 @@ test('editor: Cursor takes no env, no endpoint, no effort and no pricing; the fi
   assert.deepEqual([...el.querySelectorAll('.mv-effort-cb')].map((c) => c.value), CODEX_EFFORTS);
 });
 
+test('editor: Codex\'s seven efforts — a new model starts on the four defaults (sent as []); xhigh, max and ultra are stored only when ticked', () => {
+  const SEVEN = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+  const ticked = (el) => [...el.querySelectorAll('.mv-effort-cb')].filter((c) => c.checked).map((c) => c.value);
+  const el = renderModelEditor(null, EFFORTS, { doc, codexEfforts: SEVEN });
+  setModelEngine(el, 'codex');
+  assert.deepEqual([...el.querySelectorAll('.mv-effort-cb')].map((c) => c.value), SEVEN);
+  assert.deepEqual(ticked(el), ['minimal', 'low', 'medium', 'high'], 'a new Codex model: the four defaults ticked');
+  assert.equal(el.querySelector('.mv-efforts-hint').textContent, 'Default: minimal to high. Tick xhigh, max or ultra only if the model takes them.');
+  el.querySelector('.mv-id').value = 'cx-new';
+  assert.deepEqual(collectModelEditor(el).body.efforts, [], 'the defaults: no list stored');
+  for (const cb of el.querySelectorAll('.mv-effort-cb')) cb.checked = true;
+  assert.deepEqual(collectModelEditor(el).body.efforts, SEVEN, 'all seven, chosen: sent by name');
+  setModelEngine(el, 'claude');
+  assert.deepEqual(ticked(el), EFFORTS, 'Claude Code: every effort ticked, the default');
+  assert.deepEqual(collectModelEditor(el).body.efforts, []);
+  // An entry stored without efforts reads back as the four: the editor shows them, and an untouched save keeps no list.
+  const old = renderModelEditor({ id: 'cx-old', engine: 'codex', efforts: ['minimal', 'low', 'medium', 'high'] }, EFFORTS, { doc, codexEfforts: SEVEN });
+  assert.deepEqual(ticked(old), ['minimal', 'low', 'medium', 'high']);
+  assert.deepEqual(collectModelEditor(old).body.efforts, []);
+  const all = renderModelEditor({ id: 'cx-all', engine: 'codex', efforts: SEVEN }, EFFORTS, { doc, codexEfforts: SEVEN });
+  assert.deepEqual(collectModelEditor(all).body.efforts, SEVEN);
+});
+
 test('editor: Goose takes no env and no endpoint; its efforts are GOOSE_THINKING_EFFORT values and Pricing stays', () => {
   const el = renderModelEditor(null, EFFORTS, { doc, codexEfforts: CODEX_EFFORTS, cursorEfforts: [], gooseEfforts: ['low', 'medium', 'high', 'max'] });
   setModelEngine(el, 'goose');
@@ -452,13 +475,13 @@ test('editor: editing an OpenCode model offers only its own providers', () => {
   assert.equal(el.querySelector('.mv-conn-body').hidden, true);
 });
 
-for (const [engine, label, efforts] of [['gemini', 'Gemini CLI', ['low', 'medium', 'high']], ['qwen', 'Qwen Code', ['low', 'medium', 'high', 'xhigh', 'max']]]) {
+for (const [engine, label, efforts] of [['gemini', 'Antigravity (AGY)', ['none', 'low', 'medium', 'high', 'xhigh', 'max']], ['qwen', 'Qwen Code', ['low', 'medium', 'high', 'xhigh', 'max']]]) {
   test(`editor: ${label} — its own sign-in only, no env, its own efforts, a price for its chats`, () => {
     const el = renderModelEditor(null, EFFORTS, { doc, codexEfforts: CODEX_EFFORTS });
     setModelEngine(el, engine);
     assert.deepEqual([...el.querySelectorAll('.mv-effort-cb')].map((c) => c.value), efforts, "the engine's own efforts");
     assert.equal(el.querySelector('.mv-env').closest('.mv-field').hidden, true);
-    assert.equal(el.querySelector('.mv-cost-edit').closest('.mv-field').hidden, false, "a chat's cost cap and spend use the price");
+    assert.equal(el.querySelector('.mv-cost-edit').closest('.mv-field').hidden, engine !== 'qwen', "a chat's cost cap and spend use the price (hidden on non-chat engines)");
     const conn = el.querySelector('.mv-conn');
     // On its CLI's sign-in it runs on that CLI alone.
     assert.deepEqual(wheresFor(engine), ['signin']);

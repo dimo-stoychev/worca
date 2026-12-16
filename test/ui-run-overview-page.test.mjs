@@ -220,29 +220,6 @@ test('stylesheet: the nav hide rules apply — a nav with nothing shown matches 
   assert.equal(hides(simpleHide), false, 'the Simple rule is for Simple only');
 });
 
-test('live, shaped run waiting: .rd-sheet is the hidden node, and the Live workflow card hides by its own rule', async () => {
-  const PLAN_Q = { id: 'plan-q-1', kind: 'plan', plan: { round: 1, file: 'plans/demo-plan.md', revisable: true, perspectives: ['ux'],
-    check: { ok: true, passed: 3, total: 4, items: [{ key: 'a', label: 'Has goals', pass: true }], grounding: [] } } };
-  const { screen } = await live(null, { run: { shaping: { perspectives: ['ux'], rounds: [], approved: null, savedTo: null }, pendingQuestion: PLAN_Q } });
-  const glance = screen.querySelector('.rd-glance');
-  assert.equal(glance.dataset.shaperWait, 'plan', 'the glance waits on the person');
-  const sheet = glance.querySelector(':scope > .rd-sheet');
-  const card = glance.querySelector(':scope > .rwf');
-  assert.ok(card && !sheet.contains(card), 'the Live workflow card is outside the sheet');
-  const cardWait = rulesOf('.rd-glance[data-shaper-wait] > .rwf');
-  assert.ok(cardWait.some((r) => /(^|;)\s*display:none\s*(;|$)/.test(r.body)), 'its own wait rule hides it');
-  assert.equal(card.matches(cardWait[0].sel), true, 'and it applies to the card while the glance waits');
-  delete glance.dataset.shaperWait;
-  assert.equal(card.matches(cardWait[0].sel), false, 'never once the run works again');
-  glance.dataset.shaperWait = 'plan';
-  assert.ok(sheet.contains(glance.querySelector('.rov-lead')), 'the Progress card hides with the sheet');
-  assert.ok(sheet.contains(glance.querySelector('.rov-pair')), 'and the pair');
-  assert.ok(sheet.contains(glance.querySelector('.rd-kv.rov-strip')), 'and the Details strip');
-  const wait = rulesOf('.rd-glance[data-shaper-wait] > .rd-sheet');
-  assert.ok(wait.some((r) => /(^|;)\s*display:none\s*(;|$)/.test(r.body)), 'the wait rule hides .rd-sheet');
-  noErrors();
-});
-
 // ── T9: the live screen ─────────────────────────────────────────────────────────────────────────────────────────────
 /** [id, label, value, href] of every Progress numeral. A value is the `data-text` of its dd, or of its link (Changes). */
 const numsOf = (screen) => [...screen.querySelectorAll('.rd-sheet.rov > .rov-lead > .rov-head > .rov-nums > .rov-num')].map((n) => {
@@ -990,28 +967,6 @@ test('saved, finished: the strip\'s cells, each with its label over its value an
   noErrors();
 });
 
-test('saved: a late /slice answer puts the facts shell first', async () => {
-  {
-    const hold = holder();
-    const SLICE = { featureId: 'feat_late', index: 2, owns: [], startsFrom: null, links: { waitsFor: [], neededBy: [] } };   // a slice, no Care run
-    const { screen } = await saved({ status: 'done' }, {}, { flags: { shaperSmallRuns: true },
-      detail: { results: { summary: SUMMARY, keyThingsToCheck: [FINDING] }, skillMount: SKILLS },
-      arms: (u) => (/\/api\/shape\/pipelines\/[^/]+\/slice$/.test(u) ? hold.gate.then(() => ok(SLICE)) : null) });
-    const side = screen.querySelector('.rd-sheet-nav > .hd-ov');
-    assert.equal(side.querySelector('.rd-run-facts'), null, 'no facts before the answer');
-    assert.ok(side.children.length >= 2, 'the findings and the skills are there first');
-    hold.release();
-    await app.settle(6);
-    const shell = side.firstElementChild;
-    assert.ok(shell.matches('.rov-card.rov-extra'), 'the facts shell leads');
-    assert.ok(shell.querySelector(':scope > .rd-run-facts:not([hidden])'));
-    const stop = shell.firstElementChild;
-    assert.equal(stop.nextElementSibling, shell.querySelector('.rd-run-facts'), 'the stop line\'s home, then the facts');
-    assert.equal(stop.hidden, true, 'no stop line: its home is hidden');
-  }
-  noErrors();
-});
-
 test('hand-off: a run that ends on the live page lands on the saved page with the same card order', async () => {
   const pid = app.uid('p');
   const runId = app.uid('r');
@@ -1363,11 +1318,16 @@ test('saved, open PR: failing checks show the Watch switch, which posts; a faile
   noErrors();
 });
 
+/** The chat that follows the saved run, as findFollowingThread reads it: the chat list, then that chat's run links
+ *  (the History row's pipeline). */
+const CHAT_LIST = '/api/ask/threads?limit=50';
+const followArm = (threadId) => (u, _o, box) => (u === CHAT_LIST ? ok({ threads: [{ id: threadId, runLinks: 1 }] })
+  : u === `/api/ask/threads/${threadId}` ? ok({ runLinks: ((box && box.rows) || []).map((r) => ({ pipelineId: r.id })) }) : null);
+
 test('saved, watch stopped: Ask for changes posts to the run\'s chat, then opens it', async () => {
   const stopped = { watching: true, status: 'needs-person', reason: 'cap', fixRuns: 2 };
-  const slice = (threadId) => (u) => (/^\/api\/shape\/pipelines\/[^/]+\/slice$/.test(u) ? ok({ threadId }) : null);
   const box = { watch: stopped, changes: 201 };
-  const arms = (u, o) => checksArm(box)(u) || slice('ask_0000abcd')(u)
+  const arms = (u, o, b) => checksArm(box)(u) || followArm('ask_0000abcd')(u, o, b)
     || (/^\/api\/ask\/threads\/ask_0000abcd\/changes$/.test(u)
       ? Promise.resolve({ ok: box.changes < 300, status: box.changes, json: async () => (box.changes < 300 ? { message: {} } : { error: 'a reply is still being written' }) }) : null);
   const { pid, screen } = await saved({ status: 'done' }, { pr: PR }, { arms, gh: true });
@@ -1419,13 +1379,13 @@ test('saved, watch stopped: Ask for changes posts to the run\'s chat, then opens
 
   // No chat follows the run: disabled, and the read is asked once across frames.
   const lone = await saved({ status: 'done' }, { pr: PR }, { arms: (u) => checksArm({ watch: stopped })(u)
-    || (/\/slice$/.test(u) ? Promise.resolve({ ok: false, status: 404, json: async () => ({ error: 'not a slice' }) }) : null), gh: true });
+    || (u === CHAT_LIST ? ok({ threads: [] }) : null), gh: true });
   const off = act(lone.screen, 'ask-changes');
   assert.equal(off.disabled, true);
   assert.equal(off.title, 'No chat follows this run');
   for (let i = 0; i < 3; i += 1) { app.dispatch({ type: 'pipelines-changed' }); await app.settle(6); }
-  const sliceReads = () => gets(new RegExp(`/api/shape/pipelines/${lone.pid}/slice$`)).length;
-  assert.equal(sliceReads(), 1, 'one slice read');
+  const sliceReads = () => gets(/^\/api\/ask\/threads\?limit=50$/).length;   // opening the page emptied app.calls
+  assert.equal(sliceReads(), 1, 'one read of the chat list');
   // Opening the run screen again asks again (a chat may follow it by now).
   app.go('new');
   await app.settle(4);
@@ -1438,7 +1398,7 @@ test('saved, watch stopped: Ask for changes posts to the run\'s chat, then opens
 test('saved, Ask for changes: half-typed words survive a History reload and a watch change', async () => {
   const stopped = { watching: true, status: 'needs-person', reason: 'cap', fixRuns: 1 };
   const box = { watch: stopped };
-  const arms = (u) => checksArm(box)(u) || (/\/slice$/.test(u) ? ok({ threadId: 'ask_0000abce' }) : null);
+  const arms = (u, o, b) => checksArm(box)(u) || followArm('ask_0000abce')(u, o, b);
   const { pid, screen } = await saved({ status: 'done' }, { pr: PR }, { arms, gh: true });
   click(act(screen, 'ask-changes'));
   const input = needOf(screen).querySelector('.ask-changes input');

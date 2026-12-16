@@ -1,22 +1,21 @@
 // test/ui-design-studio.test.mjs — a design chat on the Chat page (ui/public/design/studio.mjs, docs/design.md "In the
 // chat"): the dock in the chat column with its bar (kind, All designs, More), the stage in the tool panel's Design tab
-// (attachStage / detachStage), the frames' route to both, pins, the plan list's Retry, Export, pictures, and the new
-// design's start. The rig is a JSDOM page holding the chat slot and the tab's host, its window on the fake clock (as
-// test/helpers/design-stage-rig.mjs), and a fake `fetch` by route.
+// (attachStage / detachStage), the frames' route to both, pins, the plan list's Retry, Export, pictures, and a new
+// design's first message reaching its chat. The rig is a JSDOM page holding the chat slot and the tab's host, its window
+// on the fake clock (as test/helpers/design-stage-rig.mjs), and a fake `fetch` by route.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { useDomRelease } from './helpers/jsdom-release.mjs';
 import { fakeClock } from './helpers/design-clock.mjs';
 import { DID, BID, A1, build, plan, agent, snapshot } from './helpers/design-stage-frames.mjs';
-import { createDesignStudio, createDesignStartPage } from '../ui/public/design/studio.mjs';
-import { takeStart } from '../ui/public/design/library.mjs';
+import { createDesignStudio } from '../ui/public/design/studio.mjs';
+import { keepStart } from '../ui/public/design/library.mjs';
 import { createDesignMemory, DESIGN_KEY } from '../ui/public/design/design-memory.mjs';
-import { createDesignStartSettings, _resetDesignStartSettings } from '../ui/public/design/start-settings.mjs';
 
 const trackDom = useDomRelease(afterEach);
 const mounted = [];
-afterEach(() => { while (mounted.length) mounted.pop().destroy(); _resetDesignStartSettings(); });
+afterEach(() => { while (mounted.length) mounted.pop().destroy(); });
 
 const NS = 'worca-design';
 const NEW_ID = 'd_0000000000aa';
@@ -30,15 +29,11 @@ const ROW = { id: BID, designId: DID, round: 1, kind: 'first', status: 'building
 
 /**
  * @param {{detail?: object, detailStatus?: number, createChat?: Function, promptAnswers?: Array<object|null>,
- *   confirmAnswers?: boolean[], pictures?: object[], attach?: boolean, designId?: string, start?: boolean}} [o]
- *   `attach` (default true) mounts the Design tab at once; `showStage` attaches it on demand otherwise. `start` mounts
- *   the new design's start page instead of a studio, with `all` and `onAll` passed to it. `list` is the answer of
- *   GET /api/design (default `[]`); `limits` of GET /api/design/limits (absent: the 404); `images` of GET /api/images
- *   (absent: the 404). `creates` is a queue of [status, body] answers to POST /api/design, one per post; past its end
- *   (or with none) the post gets the 201.
+ *   confirmAnswers?: boolean[], pictures?: object[], attach?: boolean, designId?: string}} [o]
+ *   `attach` (default true) mounts the Design tab at once; `showStage` attaches it on demand otherwise.
  */
-function rig({ detail = DETAIL, detailStatus, createChat, promptAnswers = [], confirmAnswers = [], pictures, attach = true, designId = DID, start = false, setComposer, onCards,
-  list = [], limits, all = false, onAll, images, creates = [], designs, onSwitch, memory } = {}) {
+function rig({ detail = DETAIL, detailStatus, createChat, promptAnswers = [], confirmAnswers = [], pictures, attach = true, designId = DID, setComposer, onCards,
+  designs, onSwitch, memory } = {}) {
   // `hold.on` makes every GET of the design's detail wait for `hold.release()`.
   const hold = { on: false, p: null, release: () => {} };
   hold.p = new Promise((res) => { hold.release = res; });
@@ -61,18 +56,10 @@ function rig({ detail = DETAIL, detailStatus, createChat, promptAnswers = [], co
     if (method === 'POST') {
       const body = JSON.parse(init.body ?? '{}');
       posts.push({ url, body });
-      if (url === '/api/design') {
-        const next = creates.shift();
-        if (next) return reply(...next);
-        return reply(201, { design: { id: NEW_ID, kind: body.kind, title: 'Untitled design', version: 0, threadId: 'ask_2' }, threadId: 'ask_2' });
-      }
       if (/\/preview-token$/.test(url)) return reply(200, { base: '/design-preview/TOK', expiresAt: clock.now + 43200000 });
       return reply(404, { error: 'not found' });
     }
     gets.push(url);
-    if (url === '/api/design') return reply(200, list);
-    if (url === '/api/design/limits' && limits !== undefined) return reply(200, limits);
-    if (url === '/api/images' && images !== undefined) return reply(200, images);
     if (/^\/api\/design\/d_[0-9a-f]{12}$/.test(url)) { if (hold.on) await hold.p; }
     if (/^\/api\/design\/d_[0-9a-f]{12}$/.test(url)) return detailStatus ? reply(detailStatus, { error: 'Design not found' }) : reply(200, detail);
     if (url === `/api/design/${DID}/pictures` && pictures !== undefined) return reply(200, pictures);
@@ -81,11 +68,6 @@ function rig({ detail = DETAIL, detailStatus, createChat, promptAnswers = [], co
   const slot = doc.getElementById('slot');
   const tab = doc.getElementById('tab');
   const deps = { doc, win, host: slot, fetch, navigate: (h) => nav.push(h), ...(setComposer ? { setComposer } : {}), ...(onCards ? { onCards } : {}) };
-  if (start) {
-    const page = createDesignStartPage({ ...deps, all, ...(onAll ? { onAll } : {}) });
-    mounted.push(page);
-    return { page, win, doc, clock, q: (s) => doc.querySelector(s), posts, gets, nav, tick: flush };
-  }
   let studio = null;
   studio = createDesignStudio({
     ...deps, designId, headSlot: doc.getElementById('hs'), sendWs: (m) => ws.push(m), ...(designs ? { designs } : {}), ...(onSwitch ? { onSwitch } : {}), ...(memory ? { memory } : {}),
@@ -129,11 +111,13 @@ test('one head row: the kind and ⋯ sit beside the title, ⋯ leads to All desi
   assert.deepEqual([q('.menu.dz-more .menu-item').textContent, nav], ['All designs', ['#design']]);
   assert.equal(q('#tab').children.length, 0, 'no stage until the Design tab mounts');
 });
-test('a missing design says so with All designs; a failed load has Try again', async () => {
+test('a missing design says so with All designs, which leads to #design; a failed load has Try again', async () => {
   let r = rig({ detailStatus: 404 });
   await r.settle();
   assert.match(r.q('#slot').textContent, /Design not found/);
   assert.equal(r.q('#slot [data-dz-retry]'), null);
+  r.q('#slot [data-dz-all]').click();
+  assert.deepEqual(r.nav, ['#design']);
   r = rig({ detailStatus: 500 });
   await r.settle();
   assert.match(r.q('#slot').textContent, /Could not load the design/);
@@ -187,7 +171,7 @@ test('Point at the page with the Design tab away opens it first; unpin and onRes
   chat.onRestored(); await tick();
   assert.equal(qa('iframe').length, docs + 1, 'onRestored loads the run doc again');
 });
-test('More: Rename PATCHes and repaints the Chat head; Delete is off while the build is open, paused too, and leads to the design start', async () => {
+test('More: Rename PATCHes and repaints the Chat head; Delete is off while the build is open, paused too, and leads to #design', async () => {
   const { studio, q, qa, sent, nav, titles, settle, tick } = rig({ detail: { ...DETAIL, design: { ...DETAIL.design, status: 'building' } }, promptAnswers: [{ title: 'Ship radar' }], confirmAnswers: [true] });
   await settle();
   const btn = q('#hs [data-dz-more]');
@@ -251,7 +235,7 @@ test('a snapshot moves Export as a design-build frame does; another design\'s or
   studio.pushFrame(snapshot({ build: { ...snapshot().build, status: 'done' } })); paint();
   assert.equal(head.hidden, true);
 });
-test('the chat composer: a chat\'s design lends it its pins, Point, gear and payload, nothing more; a new design\'s kind buttons pick the kind its send makes, its first message reaching the dock once (takeStart)', async () => {
+test('the chat composer: a chat\'s design lends it its pins, Point, gear and payload, nothing more; a new design\'s first message reaches the dock once (takeStart)', async () => {
   const handed = [];
   const own = { lead: 'pins', nodes: ['point', 'gear'], payload: () => ({}), sent: () => {} };
   const docks = [];
@@ -264,24 +248,7 @@ test('the chat composer: a chat\'s design lends it its pins, Point, gear and pay
   assert.ok(cards >= 1, 'the transcript\'s design cards are drawn once the dock is up');
   await rig({ createChat: lend, attach: false }).settle();
   assert.equal(docks[1].inline, false, 'with no chat composer to lend, the dock keeps its own');
-  let ext = null;
-  const s = rig({ start: true, setComposer: (e) => { ext = e; return { refresh() {}, restore() {} }; } });
-  assert.equal(s.q('.dz-input'), null, 'no composer of its own');
-  assert.equal(ext.composerSlot, s.q('.dz-start-composer'), 'the chat composer goes under the heading');
-  assert.deepEqual([ext.sets, ext.nodes, ext.endNodes.map((n) => n.className)], [false, undefined, ['dz-set']], 'the gear joins the row; Sets do not');
-  // The kind: the Design page's row of buttons under the composer (not a pill in it).
-  assert.equal(ext.pills, undefined, 'no Kind pill in the composer');
-  const btn = (k) => s.q(`.dz-kinds .dz-kind-btn[data-kind="${k}"]`);
-  assert.deepEqual([...s.q('.dz-kinds').querySelectorAll('.dz-kind-btn')].map((b) => b.dataset.kind), ['web', 'presentation', 'pitch', 'video', 'document']);
-  assert.equal(btn('web').getAttribute('aria-pressed'), 'true');
-  btn('video').click();
-  assert.deepEqual([btn('video').getAttribute('aria-pressed'), btn('web').getAttribute('aria-pressed')], ['true', 'false']);
-  const r = await ext.send({ text: 'A launch page', files: [], projectKey: null });
-  assert.deepEqual(r, { ok: true });
-  assert.deepEqual(s.posts.map((p) => p.url), ['/api/design']);
-  assert.deepEqual([s.posts[0].body.kind, s.posts[0].body.title, s.posts[0].body.fast], ['video', 'A launch page', true]);
-  assert.equal(s.nav.at(-1), `#design/${NEW_ID}`, 'the 201 opens the new design (its chat)');
-  assert.deepEqual([s.q('[data-dz-all]'), s.q('.dz-start-foot')], [null, null], 'no All designs button under the kinds');
+  keepStart(NEW_ID, { text: 'A launch page', files: [] });   // what a new design's send keeps (library.mjs startDesign)
   const made = [];
   const createChat = (o) => { made.push(o); return { destroy() {} }; };
   const detail = { ...DETAIL, design: { ...DETAIL.design, id: NEW_ID } };
@@ -318,124 +285,6 @@ test('pictures reach the stage too: the Agents popover ends with the round\'s pi
   studio.stage().showAgent(A1);
   assert.deepEqual([q('.dz-arow-pics .dz-aact')?.textContent, q('.dz-arow-pics .dz-acost')?.textContent], ['2 made', '$0.08']);
 });
-const TEN = Array.from({ length: 10 }, (_, i) => ({ id: `d_${String(i + 1).padStart(12, '0')}`, title: `Design ${i + 1}`, kind: 'web',
-  status: 'done', updatedAt: '2026-11-05T10:00:00Z', costUsd: 0, costKnown: true, thumb: null }));
-const tileCount = (s) => s.doc.querySelectorAll('.dz-designs a.dz-tile').length;
-
-test('a new design\'s start: the newest nine designs under the kinds, then Show all designs', async () => {
-  const alls = [];
-  const s = rig({ start: true, list: TEN, onAll: (on) => alls.push(on), setComposer: () => null });
-  await s.tick(); await s.tick();
-  assert.deepEqual([...s.q('.dz-start-in-chat').children].map((n) => n.className), ['chat-hero-slot dz-start-hero', 'dz-designs']);
-  assert.deepEqual([...s.q('.dz-start-hero').children].map((n) => n.classList[0]), ['chat-home-title', 'dz-start-composer', 'dz-kinds']);
-  assert.equal(tileCount(s), 9);
-  s.q('[data-dz-show-all]').click();
-  assert.deepEqual([tileCount(s), alls], [10, [true]]);
-  s.q('.dz-designs a.dz-tile').click();
-  assert.equal(s.nav.at(-1), `#design/${TEN[0].id}`);
-  const open = rig({ start: true, list: TEN, all: true, setComposer: () => null });
-  await open.tick(); await open.tick();
-  assert.equal(tileCount(open), 10, 'all: true starts with every design');
-});
-test('the start\'s tiles take the design frames; a hello loads the list again; destroy stops both', async () => {
-  const s = rig({ start: true, list: TEN, setComposer: () => null });
-  await s.tick(); await s.tick();
-  const listed = () => s.gets.filter((u) => u === '/api/design').length;
-  s.page.pushFrame({ type: 'design-build', designId: TEN[0].id, status: 'paused', stats: {} });
-  assert.equal(s.q('.dz-designs a.dz-tile .dz-tile-m').textContent, 'Web page · Paused');
-  const n = listed();
-  s.page.onHello({ rebooted: false }); await s.tick();
-  assert.equal(listed(), n + 1);
-  s.page.pushFrame({ type: 'design-restored', designId: TEN[0].id });
-  s.page.destroy();
-  s.clock.tick(250); await s.tick();
-  assert.deepEqual([s.q('.dz-designs'), listed()], [null, n + 1]);
-});
-test('the start\'s Build fast label reads the server\'s cap', async () => {
-  let ext = null;
-  const s = rig({ start: true, limits: { fast: 6, calm: 3 }, setComposer: (e) => { ext = e; return null; } });
-  const cap = () => ext.endNodes[0].querySelector('.dz-fast-cap');
-  assert.equal(cap().textContent, 'up to 12', 'until the answer comes');
-  await s.tick(); await s.tick();
-  assert.equal(cap().textContent, 'up to 6');
-  assert.equal(s.gets.filter((u) => u === '/api/design/limits').length, 1, 'asked once');
-  for (const bad of [undefined, { fast: '6', calm: 3 }, { fast: 6 }, { fast: 6.5, calm: 3 }, [6, 3]]) {   // undefined: the 404
-    let e2 = null;
-    const b = rig({ start: true, limits: bad, setComposer: (e) => { e2 = e; return null; } });
-    await b.tick(); await b.tick();
-    assert.equal(e2.endNodes[0].querySelector('.dz-fast-cap').textContent, 'up to 12', JSON.stringify(bad));
-  }
-  // jsdom fires `change` only on an attached checkbox: Build fast off hides the cap.
-  s.doc.body.append(ext.endNodes[0]);
-  ext.endNodes[0].querySelector('.dz-fast-input').click();
-  assert.equal(cap().hidden, true);
-});
-test('a pick made on another start-settings instance shows on the start\'s gear, and the start sends it', async () => {
-  const other = rig({ start: true, setComposer: () => null });
-  const gear = createDesignStartSettings({ doc: other.doc, win: other.win, fetch: async () => ({ ok: false, status: 404, json: async () => ({}) }) });
-  other.doc.body.append(gear.el);
-  const box = gear.el.querySelector('.dz-fast-input');
-  box.click();                                       // Build fast off, on the Chat home's gear
-  let ext = null;
-  const s = rig({ start: true, setComposer: (e) => { ext = e; return null; } });
-  await s.tick();
-  assert.equal(ext.endNodes[0].querySelector('.dz-fast-input').checked, false, 'the start\'s gear shows the pick');
-  await ext.send({ text: 'A page', files: [], projectKey: null });
-  assert.equal(s.posts.find((p) => p.url === '/api/design').body.fast, false);
-});
-const READY = { configured: true, settable: true, keyMissing: false, model: 'gpt-image-2.6-flare' };
-const gated = [409, { error: 'Codex runs unguarded.', code: 'engine-gated', overridable: true, engine: 'codex', label: 'Codex', reasons: ['Codex runs unguarded.'], notes: [] }];
-
-test('the start\'s send: Pictures off is sent as off, on as on, and nothing while the service is not set up; a Document is a document', async () => {
-  let ext = null;
-  const s = rig({ start: true, images: READY, setComposer: (e) => { ext = e; return null; } });
-  await s.tick(); await s.tick();
-  const sw = ext.endNodes[0].querySelector('.dz-pics-on input[role=switch]');
-  assert.equal(sw.checked, true);
-  await ext.send({ text: 'A tea shop page', files: [], projectKey: null });
-  assert.equal(s.posts.at(-1).body.pictures, true);
-  sw.click();
-  s.q('.dz-kind-btn[data-kind="document"]').click();
-  await ext.send({ text: 'A Q3 review', files: [], projectKey: null });
-  assert.deepEqual([s.posts.at(-1).body.pictures, s.posts.at(-1).body.kind], [false, 'document']);
-  s.doc.body.append(ext.endNodes[0]);
-  ext.endNodes[0].querySelector('.dz-set-btn').click(); await s.tick();   // studio.mjs:268: the gear asks again
-  assert.equal(s.gets.filter((u) => u === '/api/images').length, 2, 'once at the start, again at each gear open');
-  let e2 = null;
-  const off = rig({ start: true, images: { configured: false, settable: true, model: '' }, setComposer: (e) => { e2 = e; return null; } });
-  await off.tick(); await off.tick();
-  await e2.send({ text: 'A page', files: [], projectKey: null });
-  assert.equal('pictures' in off.posts.at(-1).body, false);
-});
-test('the start\'s send meets the engine gate: Cancel is quiet, a refusal is the server\'s words, leaving takes an open dialog', async () => {
-  let ext = null;
-  const s = rig({ start: true, creates: [gated, [409, { error: 'That design is busy.', code: 'conflict' }], gated], setComposer: (e) => { ext = e; return null; } });
-  const press = (name) => [...s.doc.querySelectorAll('.viewer-modal button')].find((b) => b.textContent === name).click();
-  const first = ext.send({ text: 'A landing page', files: [], projectKey: null });
-  await s.tick(); await s.tick();
-  press('Cancel');
-  assert.deepEqual(await first, { ok: false, error: '', quiet: true });
-  assert.deepEqual(await ext.send({ text: 'A landing page', files: [], projectKey: null }), { ok: false, error: 'That design is busy.', quiet: false });
-  void ext.send({ text: 'A landing page', files: [], projectKey: null });
-  await s.tick(); await s.tick();
-  assert.ok(s.doc.querySelector('.viewer-modal'));
-  s.page.destroy();
-  assert.equal(s.doc.querySelector('.viewer-modal'), null, 'no dialog left on document.body');
-  assert.deepEqual(s.nav, []);
-});
-test('the start\'s send answered after the page was left navigates nowhere and keeps no message', async () => {
-  takeStart(NEW_ID);   // the start store is module-level: earlier rows left their message under the same id
-  let ext = null;
-  const s = rig({ start: true, setComposer: (e) => { ext = e; return null; } });
-  await s.tick(); await s.tick();
-  const sent = ext.send({ text: 'A tea shop page', files: [], projectKey: null });   // the POST is in flight
-  s.page.destroy();
-  assert.deepEqual(await sent, { ok: false, quiet: true });
-  assert.equal(s.posts.length, 1, 'precondition: the POST went out and was answered');
-  assert.deepEqual(s.nav, [], 'the person is not pulled to the design');
-  assert.equal(takeStart(NEW_ID), null, 'no start message was kept for it');
-});
-
 // Several designs per chat: the head's switch between the chat's designs.
 const OTHER = { id: 'd_00000000beef', title: 'Launch deck', kind: 'presentation' };
 const TWO = [{ id: DID, title: 'Apsida landing page', kind: 'web' }, OTHER];

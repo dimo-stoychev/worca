@@ -21,14 +21,15 @@ import { isBusy } from './interview.mjs';
 import { REASON_MAX } from './start.mjs';
 import { reachReason, reachSentence } from '../source-reach.mjs';
 import { isStarting, STARTING_MESSAGE, markExporting, unmarkExporting, isExporting } from './starting.mjs';
-import { trackersWith, defaultConnection, bindingsOf, sourceName, connectionLabel, sameConn, firstLine, heardMove, _resetTrackerCaches } from './trackers.mjs';
+import { trackersWith, defaultConnection, bindingsOf, sourceName, connectionLabel, sameConn, firstLine, heardMove, trackerTimeoutMs, _resetTrackerCaches } from './trackers.mjs';
 import { buildTicket, exportChanges, changeSummary, renderExportComment, ticketHash, exportDate, exportTime, exportLabel, normalizeLabels } from './ticket.mjs';
 
 export { isExporting };
 // D11's reach sentences live in src/core/source-reach.mjs (shared with Ticket updates); re-exported.
 export { reachReason, reachSentence };
 
-/** Every export op's time limit (D14): a create makes up to three tracker calls; exportOptions pages through projects. */
+/** Every export op's time limit (D14), or the source's longer `timeoutMs`: a create makes up to three tracker calls;
+ *  exportOptions pages through projects. */
 export const EXPORT_TIMEOUT_MS = 60_000;
 
 /** The shim, or a test's stand-in (d.callSource). */
@@ -69,11 +70,11 @@ const mintMarker = () => `rexp_${randomBytes(6).toString('hex')}`;
 const webUrl = (u) => (typeof u === 'string' && /^\s*https?:\/\//i.test(u) ? u.trim() : null);
 const options = (v) => (Array.isArray(v) ? v.filter((x) => x && x.value != null).map((x) => ({ value: String(x.value), label: String(x.label ?? x.value) })) : []);
 
-/** One op through the connection, in EXPORT_TIMEOUT_MS; any failure is D11's sentence (TRACKER, 502). An op the connector
+/** One op through the connection, in EXPORT_TIMEOUT_MS (trackerTimeoutMs); any failure is D11's sentence (TRACKER, 502). An op the connector
  *  no longer has (a cached "yes", then a downgrade) says so instead of "connector does not implement op …". */
 async function trackerCall(d, name, conn, op, args) {
   try {
-    return await callOf(d)({ plugin: conn.plugin, sourceId: conn.sourceId, profile: conn.profile || undefined, op, args, timeoutMs: EXPORT_TIMEOUT_MS });
+    return await callOf(d)({ plugin: conn.plugin, sourceId: conn.sourceId, profile: conn.profile || undefined, op, args, timeoutMs: trackerTimeoutMs(d, conn, EXPORT_TIMEOUT_MS) });
   } catch (err) {
     const kind = (err && err.kind) || 'plugin';
     console.error(`requirements: export op ${op} via ${conn.plugin}/${conn.sourceId} failed (${kind}):`, firstLine(err));

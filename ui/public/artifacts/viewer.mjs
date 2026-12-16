@@ -45,16 +45,14 @@ export function closeOpenViewer(doc, opts) {
   if (open) open.close(opts);
 }
 
-/** Where a popup is: the view (the first hash segment) and the run it belongs to — a run page's run (`#running/<id>…`,
- *  `#history/<key>/<id>…`, its Details suffix dropped), the run the Chat panel shows (`#chat/<thread>/run/<id>…`). */
+/** Where a popup is: the view (the first hash segment) and, on a run page, the run it belongs to (`#running/<id>…`,
+ *  `#history/<key>/<id>…`, its Details suffix dropped). Any other page, Chat included, is its view. */
 export function routeKeyOf(win) {
   const parts = String((win && win.location && win.location.hash) || '').replace(/^#/, '').split('/');
   const view = parts[0] || '';
   if (view === 'running') return `running|${parts[1] || ''}`;
   if (view === 'history') return `history|${parts.slice(1).join('/').replace(/\/details(?:\/[a-z]+)?$/, '')}`;
-  if (view !== 'chat') return view;
-  const at = parts.indexOf('run', 2);          // after the thread id: a thread is never mistaken for the segment
-  return `chat|${at > 0 ? (parts[at + 1] || '') : ''}`;
+  return view;
 }
 let seq = 0;
 
@@ -137,7 +135,7 @@ export function openArtifactViewer({ doc, win = doc.defaultView, fetch: fetchFn,
 
   const titleId = `apv-title-${++seq}`;
   // `viewer-modal` (never `.hidden` while open): every "a dialog is up, it owns Escape" check in the app — the mobile
-  // nav, the top-bar search, the Chat run panel — yields to the popup. Body-level, so it sits above the Chat panel.
+  // nav, the top-bar search — yields to the popup. Body-level, so it sits above the Chat page.
   const root = h('div', 'viewer-modal apv');
   root.dataset.artifactViewer = '';
   root.setAttribute('role', 'dialog');
@@ -377,8 +375,8 @@ export function openArtifactViewer({ doc, win = doc.defaultView, fetch: fetchFn,
     if (e.key === 'Tab') trap(e);
   };
   // A rewrite of the address inside the place the popup was opened from (a chat getting its id on first send, a tab
-  // hop, a Back to the run's glance, the panel's live → saved hand-off under the same run segment) keeps the file open;
-  // leaving that view or its run (a Back to another run's page, the Chat panel switching runs) closes it.
+  // hop, a Back to the run's glance) keeps the file open; leaving that view or its run (a Back to another run's page)
+  // closes it.
   const onHash = () => { if (routeKeyOf(win) !== route) close({ restore: false }); };
   const onFs = () => {
     // Esc in browser full screen leaves it without a keydown reaching the page: follow the browser.

@@ -128,6 +128,8 @@
                       </select>
                     </div>
                     <small class="hint" id="needsRepoNote" hidden>Some steps expect a code repository.</small>
+                    <!-- The Plan source with a workflow that writes its own plan: its refusal (app.js#refreshPlanRefusal). -->
+                    <small class="hint err" id="planWorkflowNote" hidden></small>
                   </div>
 
                   <!-- Default harness (harness bridge §10.4): who runs the pipeline's agent nodes that inherit
@@ -144,7 +146,7 @@
                         <option value="codex">Codex</option>
                         <option value="copilot">Copilot</option>
                         <option value="cursor">Cursor</option>
-                        <option value="gemini">Gemini CLI</option>
+                        <option value="gemini">Antigravity (AGY)</option>
                         <option value="goose">Goose</option>
                         <option value="opencode">OpenCode</option>
                         <option value="qwen">Qwen Code</option>
@@ -199,10 +201,12 @@
                   <div class="seg" id="source-seg">
                     <button type="button" data-src="prompt" class="on" aria-pressed="true">Prompt</button>
                     <button type="button" data-src="markdown" aria-pressed="false">Markdown</button>
+                    <button type="button" data-src="plan" aria-pressed="false">Plan</button>
                   </div>
                   <!-- hidden radios kept as the source of truth read at submit -->
                   <input type="radio" name="source" value="prompt" checked hidden />
                   <input type="radio" name="source" value="markdown" hidden />
+                  <input type="radio" name="source" value="plan" hidden />
                 </div>
 
                 <!-- Attach Requirements features: right after the Task source switch, but outside the advanced-only field so basic level sees it. -->
@@ -224,8 +228,9 @@
                       <span id="mdFileName" class="state hint"></span>
                       <input id="mdFile" type="file" accept=".md,.markdown,text/markdown,text/plain" hidden />
                     </div>
-                    <p class="shape-chat-link" id="shapeChatLink" data-min-level="advanced">Not sure what to build yet? <button type="button" class="link-btn" id="shapeChatLinkBtn">Try Shaper</button></p>
                   </div>
+                  <!-- Plan (docs/runs.md "Build from a plan"): app.js mounts new-run/plan-pane.mjs here. -->
+                  <div id="plan-pane" class="source-pane hidden"></div>
                   <div id="plugin-source-pane" class="source-pane hidden"></div>
                   <!-- #687: a started run takes its task with it; this puts it back (app.js#clearTask). -->
                   <p id="reuse-task" class="reuse-task" hidden><button type="button" class="link-btn" id="reuse-task-btn">Reuse last task</button></p>
@@ -354,12 +359,6 @@
                       <label for="prOpen">Pull request when done</label>
                       <div class="select-wrap"><select id="prOpen" class="select" aria-label="Pull request when done"></select></div>
                       <small class="hint" id="prOpenSource"></small>
-                    </div>
-                    <div class="field field-compact" id="pr-slices-row" hidden>
-                      <label for="prSlices">Shaper features: pull requests</label>
-                      <div class="select-wrap"><select id="prSlices" class="select" aria-label="Shaper features: pull requests"></select></div>
-                      <small class="hint" id="prSlicesSource"></small>
-                      <small class="hint">Used when Shaper plans this run in slices.</small>
                     </div>
                     <!-- Away mode per-run mark (src/core/night/*): worca may answer this run's
                          questions while you are away (Settings › Away mode sets when and how). -->

@@ -9,9 +9,6 @@
    strip still passes. */
 .qpanel{margin-top:18px;padding:14px 16px 13px;background:var(--amber-wash);
   border:1px solid var(--amber-bg);border-radius:var(--r-ctrl);}
-/* Shaper small runs slice 8 (G12): a held answer is one receipt line, with no question frame (step-card.mjs sets
-   data-held on the run page and its side panel). The run page's own panel rule (run-detail.css) loads later. */
-.qpanel[data-held],:is(.rd-questions,.chat-rc-q) .qpanel[data-held]{padding:0;background:none;border:0;}
 .qpanel-head{display:flex;align-items:center;gap:11px;}
 .qpanel-head svg{stroke:var(--amber-ink);flex:0 0 auto;}
 .qpanel-head b{flex:1;min-width:0;font-weight:600;font-size:var(--fs-body);color:var(--amber-ink);}

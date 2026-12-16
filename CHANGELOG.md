@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Repeating schedules made from a Chat card start (#1567)
+
+- A repeating schedule made from a Chat run card (a `propose_run` with `every`) now starts each occurrence, and **Run now** on its Schedules row works. Before, every start was refused with "could not start: card is scheduled" and the schedule paused itself after three failures. The card keeps following the series: it stays scheduled with the next occurrence's time, each run is linked to the chat, and a failed occurrence is the thread's notice and the schedule's failure streak, never a failed card. Series that already exist are repaired too, with nothing to redo. A run's failure marks only the card that run still owns, also after a resume: an occurrence still running after its series was deleted can no longer fail the card someone started again by hand. A Start by hand on a scheduled card now says where to go (Schedules) instead of just "card is scheduled".
+
+### Antigravity CLI replaces Gemini CLI
+
+- **The Gemini engine now runs Google's Antigravity CLI (`agy`)** instead of the retired Gemini CLI. Install it (`brew install --cask antigravity-cli` on macOS) and sign in once with `agy login`. Your engine choices and settings keep working. Worca finds `agy` on `PATH` or through `WORCA_AGY_BIN`. `WORCA_GEMINI_BIN` still counts, but a binary named `gemini` is refused. Checked on agy 1.5.30; an older agy gets a warning.
+- **Models come from your account.** Models › Add model › Antigravity (AGY) imports what `agy models` lists. At Start, a run whose model `agy models` does not list gets a warning; agy itself refuses an id it does not know.
+- **Chat and Requirements are not available on Antigravity.** agy cannot turn off its own web search and scheduling. A Chat engine saved as Gemini shows as **Antigravity (AGY) (unavailable)** in Settings › Chat; new chats use Claude Code until you pick another engine. Old Gemini chats keep their history and continue on another engine. A Requirements feature set to Gemini asks you to pick another model.
+- **A repository's own `.agents/mcp_config.json` needs approval.** agy starts every server in that file by itself, so an Antigravity run is refused until you approve the servers on **Project › Sets**. An approval allows the server's current command only: if the repository changes it, approve it again. Approving a server of the same name in `.mcp.json` does not count. Your own servers in `~/.gemini/config/mcp_config.json` attach to every Antigravity run; New run, the run gate and the run log name them.
+- **Deny rules on Antigravity:** a Read, Edit or Write rule for a file, or for a folder with `/**` (`Read(/secrets/**)`), stops agy's file tools but not its shell. Other wildcard path rules are reported as not enforced.
+- **Usage rings** show the limits `agy usage` reports (on some plans only a weekly one), and a run that hits a limit pauses until it resets.
+
+### The old Shaper is gone
+
+- The old Shaper is gone. Work it had open was closed at upgrade; a notice lists it.
+
+### Task lists: a source can show a short key instead of the task id
+
+- A task source's list shows each task's id before its title, which reads well for `PROJ-123` and badly for an opaque id such as an Outlook conversation id.
+- A task in `listTasks` may now carry an optional `key`. The list shows it instead of the id, and `""` shows nothing. The id still picks the task, so nothing else changes.
+- Sources that send no `key` look exactly as before.
+
 ### Chat runs: source branch gets four options
 
 - **Four options** for what a chat run starts from when the chat names no branch: **Auto (HEAD)**, **Chat asks me**, **Chat decides** and **Fixed branch**. Set per project under Settings › Chat, and in Add project.
@@ -9,6 +32,19 @@
 - **Fixed branch** starts from the branch you pick (local or remote only). A fixed branch that no longer exists refuses Start with a message naming it and pointing at the setting.
 - **Chat decides** lets the chat pick a branch from the conversation, and falls back to Auto (HEAD).
 - A stored **Ask me on the card** now reads as **Chat asks me**; **Current (checked out)** and **Only when the chat names one** keep their behaviour under the new names. A Start from a chat app of a card with no branch now asks the question in the conversation.
+
+### Ticket attachments reach the run
+
+- A run started from a Jira issue now gets the issue's attachments in its files before the first agent starts: every type, up to 20 files, 25 MB each and 100 MB in all. A file over a limit, or one that cannot be downloaded, is skipped and named in the run log and in an "Attachments not copied: …" note at the end of the task. See [Plugins](docs/plugins.md).
+- For plugin authors: list `getTask`'s `attachments` and answer `capabilities().attachments: true`. There is no plugin API bump; jira-source 0.3.0 does both. See [Plugins](docs/plugins.md).
+
+### A task source can ask for a longer op time limit
+
+- **New optional manifest key `taskSources[].timeoutMs`**, an integer from 5000 to 120000 (milliseconds): the time one operation of that source may run before its process is stopped, instead of 30 s. For a source whose sign-in renewal takes longer, such as a headless-browser SSO run.
+- Requirements import and export and the Ticket updates project list use their 60 s or the source's value, whichever is longer. Chat's task lookups (20 s), the Requirements capability probe (10 s) and attachment downloads (2 min) keep their own limits.
+- A value out of range, or not an integer, is a warning and the default applies; `worca plugin validate --strict` makes it an error.
+- No plugin API change: an older Worca ignores the key with an unknown-field warning.
+- A hosted Worca behind Cloudflare still ends a request at 100 s (`HTTP 524`). See [Plugins](docs/plugins.md#tasks-from-your-tracker).
 
 ### Worca moved to worca-org
 
@@ -18,6 +54,10 @@
 - The old name, `ghcr.io/sinishadjukic/worca`, gets the same releases for a while. A later release says when it stops. Older versions stay there.
 - The built-in plugin marketplace moves with the repo. Plugins installed from it keep their update notices.
 - To check an image signature, accept both repositories: see [Verify](docs/docker.md).
+
+### Agent icon picker
+
+- **The agent form picks an icon from a gallery** instead of asking for an SVG path: search the built-in, general and custom icons, upload a PNG (up to 5 MB, shrunk to icon size) or an SVG (up to 100 KB), paste drawing markup, or pick the default icon. Custom icons are shared across the installation and deleting one from the gallery never changes an agent. See [UI levels](docs/ui-levels.md#workflows).
 
 ### Git automations: labels that need the trigger label
 
@@ -86,20 +126,12 @@
 
 - On Linux, macOS and WSL, a Claude, Codex or Copilot process (and anything it started) no longer keeps running after the Worca server or a CLI run is killed with SIGKILL, for example by the out-of-memory killer under WSL2. Each process records its agent process groups in `<worca home>/agent-groups/`, and the next server start stops the ones whose owner is gone, so they no longer hold memory and make the next kill more likely. A PID that another process has taken since (after a reboot or `wsl --shutdown`, or in a restarted container, whose PIDs start again from 1) is never touched: each group is recorded with its boot id and start time.
 
-### Shaper: shape the requirements first
-
-- Requirements stage and plan coverage (3-card UX, behind a Labs flag): Unchanged since cycle 2: fix cycle 2 edited no file (newest edit 10:43, before the cycle 2 review at 10:46; DEVIATIONS 14).
-- Build by requirements: slices and code reviews carry the R-*: Cycle 4: the cycle-3 blocker (R-qa-6) is fixed.
-- Close the loop: requirement concerns, acceptance and changes after ship: Cycle 4 fixes both web UI review majors.
-- Cleanup: drop dead paths after the requirements stage settles: The slice is verification-only, as the v3 plan says.
-
 ### Independent review gates, engine-first (#990)
 
-- Engine role-review step, model per role, Shaper plan review moved onto it: Both cycle-1 blockers are fixed and tested.
-- No silent fallbacks, picks per role in the Shaper card, diversity default: The cycle 1 major issue is fixed.
+- Engine role-review step, model per role: Both cycle-1 blockers are fixed and tested.
+- No silent fallbacks, picks per role, diversity default: The cycle 1 major issue is fixed.
 - Finding dispositions and structured review counts: The diff implements the plan's contracts and invariants.
-- Code role reviews on Shaper's review node, by configuration: The cycle-2 critical is fixed.
-- plan_concern pauses at the plan approval gate: The cycle-1 major is fixed.
+- Code role reviews on a reviewer node, by configuration: The cycle-2 critical is fixed.
 - Review-quality API from structured counts: The diff implements the plan as specified: a pure counts-only aggregation module, a COALESCE-kept pipelines.review_stats column with no version bump, the reviewQuality reader and the guarded route, the parity row, the docs, and a real mock-run seeded-defect test.
 - Cleanup: drop dead paths, keep old-data readers: The diff implements D1, D3-D8 exactly as planned and keeps every old-data reader (K1-K9).
 

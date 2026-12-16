@@ -7,6 +7,7 @@ import { BACKEND_LABELS, selectOsStore, storeTimeoutMs } from './os-store.mjs';
 import { UNLOCK_LINE, VAULT_MESSAGES } from './refs.mjs';
 import { inspectVault, moveVaultAside, vaultFile } from './vault.mjs';
 import { CONTAINER_TEXT, DOCTOR_CONTAINER_LINE, vaultUnavailableHere } from './place.mjs';
+import { KEPT_IN_FILES_TEXT, SETTINGS_KEYS_IN_FILE_TEXT } from '../../shared/secret-vault-view.mjs';
 
 /** The status in a container: no OS key store is asked, nothing is read. state `container`, reason `container`. */
 export function containerStatus() {
@@ -14,6 +15,11 @@ export function containerStatus() {
     backend: 'none', label: 'Not available in a container', state: 'container', vault: 'none',
     reason: 'container', message: CONTAINER_TEXT, checkedAt: new Date().toISOString(),
   };
+}
+
+/** The status while the vault is not in use natively: no OS key store is asked. state `off`. */
+export function offStatus() {
+  return { backend: 'none', label: null, state: 'off', vault: 'none', reason: null, message: null, checkedAt: new Date().toISOString() };
 }
 
 /** Unreadable codes that reset may move aside. */
@@ -107,21 +113,23 @@ export async function checkOsStore({ home, env } = {}) {
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export { UNLOCK_LINE };
-/** Shown with the flag on while nothing can be vaulted: saves fall back to the config file. */
+/** Shown with the vault on while nothing can be vaulted: saves fall back to the config file. */
 export const VAULT_INACTIVE_LINE = 'The vault is not active: keys are saved in settings.json, protected by its file permissions.';
 
-/** Shown with the flag off while a vault is present (a migration left it in use). */
-export const FLAG_OFF_VAULT_LINE = 'The secretVault flag is off: saved secrets are still read from the vault and new keys are saved in the config file. Run `worca secrets export` to move the vaulted ones back to their config files.';
+/** Shown with the vault off while a vault is present (a migration left it in use). */
+export const VAULT_OFF_LINE = 'The secret vault is off: saved secrets are still read from the vault and new keys are saved in the config file. Run `worca secrets export` to move the vaulted ones back to their config files.';
 
 /**
  * The `worca secrets status` lines. Each fact once: the state in the parentheses, the action on its own line.
- * `flagOn` adds VAULT_INACTIVE_LINE while the store is not ready and no vault exists; `flagOff` adds
- * FLAG_OFF_VAULT_LINE while a vault is present. A readable vault shows its entry count, never a value.
+ * `enabled` (the vault on) adds VAULT_INACTIVE_LINE while the store is not ready and no vault exists, and says where
+ * the keys are while no vault exists yet and `inFiles` (secretCounts) is above 0 (`moves` false: they stay there); not enabled adds VAULT_OFF_LINE
+ * while a vault is present. `settingsKeys` false (this Worca home does not own settings.json) says where provider and
+ * model keys stay. A readable vault shows its entry count, never a value.
  */
-export function statusLines(status, { flagOn = false, flagOff = false } = {}) {
+export function statusLines(status, { enabled = true, inFiles = 0, moves = true, settingsKeys = true } = {}) {
   if (status.state === 'container') return ['Secrets vault: not available in a container', CONTAINER_TEXT];
   const lines = [`Secrets backend: ${status.label} (${status.state})`];
-  const offLine = () => { if (flagOff && status.vault !== 'none') lines.push(FLAG_OFF_VAULT_LINE); };
+  const offLine = () => { if (!enabled && status.vault !== 'none') lines.push(VAULT_OFF_LINE); };
   if (status.state === 'ready') {
     if (status.vault === 'unreadable') {
       lines.push(`Vault: unreadable: ${status.message}`);
@@ -131,13 +139,17 @@ export function statusLines(status, { flagOn = false, flagOff = false } = {}) {
     } else {
       lines.push(`Vault: ${status.vault}`);
     }
+    if (enabled && status.vault === 'none' && inFiles > 0) {
+      lines.push(`Saved keys are in their config files, readable only by your user. ${moves ? 'Worca moves them into the vault at the next start.' : KEPT_IN_FILES_TEXT}`);
+    }
+    if (enabled && !settingsKeys) lines.push(SETTINGS_KEYS_IN_FILE_TEXT);
     offLine();
     return lines;
   }
   lines.push('Vault: not checked');
   if (status.state === 'locked') lines.push(UNLOCK_LINE);
   else if (status.backend !== 'none') lines.push(`${capital(status.message ?? VAULT_MESSAGES['store-unavailable'])}.`);
-  if (flagOn && status.vault === 'none') lines.push(VAULT_INACTIVE_LINE);
+  if (enabled && status.vault === 'none') lines.push(VAULT_INACTIVE_LINE);
   offLine();
   return lines;
 }

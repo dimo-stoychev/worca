@@ -8,7 +8,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { appServer } from './helpers/app-server.mjs';
-import { rm } from 'node:fs/promises';
+import { rm, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { app } from '../ui/server.mjs';
@@ -24,6 +24,7 @@ import { setPrRemotePrefs, readPrRemotePrefs } from '../src/core/config.mjs';
 import { createTicket, markTicketFired } from '../src/core/scheduler.mjs';
 import { seedPipeline } from './helpers/db-seed.mjs';
 import { createRunGroup, addToGroup } from '../src/core/run-groups.mjs';
+import { persistDiffPatch } from '../src/core/results.mjs';
 import { writeFileSync } from 'node:fs';
 import { getWatch } from '../src/core/pr-watch.mjs';
 import { checkRows } from './helpers/rows.mjs';
@@ -630,6 +631,39 @@ test('chain ship: a run with no branch of its own answers 409 before any PR is c
   assert.equal(prCreates(seen).length, 0, 'no PR is created part-way');
 });
 
+// 07-3 C14 reach: a run that changed nothing keeps its `feature` name in the record, but the branch was dropped.
+test('chain ship: a run whose branch was dropped as unchanged answers 409 before any PR is created', async () => {
+  const { r1, r2 } = await chain2('cd');
+  const r3 = (await seedPipeline(betaRepo, { title: 'cd3', status: 'done', startedAt: '2026-06-02T00:00:00Z',
+    branch: { source: 'worca-cc/cd2', feature: 'worca-cc/cd3', branchKept: false,
+      branchDeleted: { reason: 'unchanged', at: '2026-06-02T01:00:00Z' } } })).id;
+  const t = createTicket({ projectDir: betaRepo, title: 'last', request: { projectDir: betaRepo, prompt: 'last' },
+    after: { kind: 'pipeline', id: r2 }, sourceFromPrevious: true });
+  markTicketFired(t.id, { pipelineId: r3 });
+  for (const mode of ['stacked', 'one']) {
+    const seen = [];
+    stubForkRepo(seen);
+    const r = await shipChain(`p:${r1}`, { mode });
+    assert.equal(r.status, 409, mode);
+    assert.match((await r.json()).error, /run 3 has no branch to ship|the last run has no branch to ship/, mode);
+    assert.equal(prCreates(seen).length, 0, `${mode}: no PR is created part-way`);
+    assert.equal(seen.filter((c) => c[0] === 'git' && c[1] === 'push').length, 0, `${mode}: nothing is pushed`);
+  }
+});
+
+test('POST /api/pr on a run whose branch was dropped as unchanged: 400 before anything is pushed', async () => {
+  const { id } = await seedPipeline(betaRepo, { title: 'Dropped', status: 'done', startedAt: '2026-06-02T00:00:00Z',
+    branch: { source: 'main', feature: 'worca-cc/dropped-pp', branchKept: false,
+      branchDeleted: { reason: 'unchanged', at: '2026-06-02T01:00:00Z' } } });
+  const seen = [];
+  stubForkRepo(seen);
+  const r = await post({ projectKey: betaKey, id });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /no branch info to create a PR/);
+  assert.equal(seen.filter((c) => c[0] === 'git' && c[1] === 'push').length, 0, 'nothing is pushed');
+  assert.equal(prCreates(seen).length, 0);
+});
+
 test('chain ship: two ships at once — one runs, the other answers 409 "already shipping"', async () => {
   const { id } = await chain2('cc');
   const seen = [];
@@ -755,6 +789,20 @@ test('user group ship, separate: a run with no branch of its own answers 409 bef
   const r = await shipGroup(gid, { mode: 'separate' });
   assert.equal(r.status, 409);
   assert.match((await r.json()).error, /un 2 has no branch to ship here/);
+  assert.equal(prCreates(seen).length, 0, 'no PR is created part-way');
+  assert.equal(readPrState(pids[0]), null);
+});
+
+test('user group ship, separate: a run whose branch was dropped as unchanged answers 409 before any PR is created', async () => {
+  const { pids, gid } = await userGroup3('ud');
+  const br = JSON.parse(getDb().prepare('SELECT branch FROM pipelines WHERE id = ?').get(pids[1]).branch);
+  getDb().prepare('UPDATE pipelines SET branch = ? WHERE id = ?')
+    .run(JSON.stringify({ ...br, branchKept: false, branchDeleted: { reason: 'unchanged', at: '2026-06-02T01:00:00Z' } }), pids[1]);
+  const seen = [];
+  stubForkRepo(seen, { create: nth });
+  const r = await shipGroup(gid, { mode: 'separate' });
+  assert.equal(r.status, 409);
+  assert.match((await r.json()).error, /ud 2 has no branch to ship here/);
   assert.equal(prCreates(seen).length, 0, 'no PR is created part-way');
   assert.equal(readPrState(pids[0]), null);
 });
@@ -936,6 +984,118 @@ test('POST /api/pr/describe drafts the description from the run — no gh needed
   assert.doesNotMatch(seen[1].prompt, /## Target branch/, 'no baseBranch: none named');
 });
 
+test('POST /api/pr/describe fills in the repo\'s PR template, read from git at the base branch', async () => {
+  const gitIn = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: betaRepo, stdio: 'ignore' });
+  try {
+    gitIn('init', '-q', '-b', 'main');
+    await mkdir(join(betaRepo, '.github'), { recursive: true });
+    await writeFile(join(betaRepo, '.github', 'PULL_REQUEST_TEMPLATE.md'), '## What and why\n\nCloses #\n\n- [ ] Tests\n');
+    gitIn('add', '.github');
+    gitIn('commit', '-q', '-m', 'tpl');
+    const seen = [];
+    prDesc.setRunClaude(async (o) => { seen.push(o); return { text: '## What and why\nDoes x.\n\nCloses #\n\n- [ ] Tests' }; });
+    const r = await postDescribe({ projectKey: betaKey, id: betaId, baseBranch: 'main' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: true, body: '## What and why\nDoes x.\n\n- [ ] Tests' });
+    assert.match(seen[0].prompt, /<template>\n## What and why/);
+    assert.match(seen[0].systemPrompt, /pull request template/);
+    seen.length = 0;
+    await postDescribe({ projectKey: betaKey, id: betaId, baseBranch: 'main', forge: 'bitbucket' });
+    assert.doesNotMatch(seen[0].prompt, /<template>/, 'Bitbucket has no template convention');
+  } finally {
+    await rm(join(betaRepo, '.git'), { recursive: true, force: true });
+    await rm(join(betaRepo, '.github'), { recursive: true, force: true });
+  }
+});
+
+test('POST /api/pr/describe fills the template\'s issue line with the run\'s issue, as the base repo names it', async () => {
+  const id = await seedIssueRun({ feature: 'worca-cc/describe-issue' });
+  const gitIn = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: betaRepo, stdio: 'ignore' });
+  try {
+    gitIn('init', '-q', '-b', 'main');
+    await mkdir(join(betaRepo, '.github'), { recursive: true });
+    await writeFile(join(betaRepo, '.github', 'pull_request_template.md'), '## What and why\n\nCloses #\n\n- [ ] Tests\n');
+    gitIn('add', '.github');
+    gitIn('commit', '-q', '-m', 'tpl');
+    // The fork's remotes; the template lookup reads the real repository.
+    gitInfo.setRunner((cmd, args, o) => {
+      if (cmd === 'git' && args[0] === 'remote') return Promise.resolve({ ok: true, stdout: REMOTES_V, stderr: '', code: 0 });
+      if (cmd === 'git' && args[0] === 'ls-tree') return gitInfo.defaultRun(cmd, args, o);
+      return Promise.resolve({ ok: true, stdout: '', stderr: '', code: 0 });
+    });
+    const seen = [];
+    prDesc.setRunClaude(async (o) => { seen.push(o); return { text: '## What and why\nDoes x.\n\n- [ ] Tests' }; });
+    await postDescribe({ projectKey: betaKey, id, baseBranch: 'main' });
+    assert.match(seen[0].prompt, /\nCloses #42\n/, 'no base remote named: the default (upstream = up/repo, the issue\'s repo)');
+    await postDescribe({ projectKey: betaKey, id, baseBranch: 'main', baseRemote: 'origin' });
+    assert.match(seen[1].prompt, /\nCloses up\/repo#42\n/, 'a PR to the fork names the issue\'s repo');
+    await postDescribe({ projectKey: betaKey, id, baseBranch: 'main', forge: 'azure' });
+    assert.doesNotMatch(seen[2].prompt, /Closes up|Closes #42/, 'a GitHub issue is not closed from another host');
+    await postDescribe({ projectKey: betaKey, id: betaId, baseBranch: 'main' });
+    assert.match(seen[3].prompt, /\nCloses #\n/, 'a run with no issue keeps the empty line for the model');
+    const bad = await postDescribe({ projectKey: betaKey, id, baseRemote: 42 });
+    assert.equal(bad.status, 400);
+  } finally {
+    await rm(join(betaRepo, '.git'), { recursive: true, force: true });
+    await rm(join(betaRepo, '.github'), { recursive: true, force: true });
+  }
+});
+
+test('POST /api/pr/describe takes any remote the repo has, by membership; a remote name reaches git only inside a full ref name', async () => {
+  await setPrRemotePrefs(betaRepo, {});
+  const gitIn = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a],
+    { cwd: betaRepo, encoding: 'utf8' }).trim();
+  try {
+    gitIn('init', '-q', '-b', 'main');
+    for (const name of ['team/fork', '-x']) {
+      gitIn('remote', 'add', '--', name, `https://github.com/${name.replace(/[^a-z]/g, '') || 'x'}/repo.git`);
+      const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: betaRepo, input: `## From ${name}\n`, encoding: 'utf8' }).trim();
+      const dirTree = execFileSync('git', ['mktree'], { cwd: betaRepo, input: `100644 blob ${blob}\tpull_request_template.md\n`, encoding: 'utf8' }).trim();
+      const root = execFileSync('git', ['mktree'], { cwd: betaRepo, input: `040000 tree ${dirTree}\t.github\n`, encoding: 'utf8' }).trim();
+      const commit = gitIn('commit-tree', root, '-m', name);
+      gitIn('update-ref', `refs/remotes/${name}/main`, commit);
+      gitIn('symbolic-ref', `refs/remotes/${name}/HEAD`, `refs/remotes/${name}/main`);
+    }
+    const calls = [];
+    gitInfo.setRunner((cmd, args, o) => {
+      calls.push([cmd, ...args]);
+      return cmd === 'git' ? gitInfo.defaultRun(cmd, args, o) : Promise.resolve({ ok: false, stdout: '', stderr: 'not found', code: 127 });
+    });
+    gitSync.setRunner((args, o) => { calls.push(['git', ...args]); return gitSync.defaultRun(args, o); });
+    const seen = [];
+    prDesc.setRunClaude(async (o) => { seen.push(o); return { text: 'Does x.' }; });
+    for (const [named, from] of [['team/fork', 'team/fork'], ['-x', '-x'], ['-nope', '-x'], [undefined, '-x']]) {
+      calls.length = 0;
+      const r = await postDescribe({ projectKey: betaKey, id: betaId, baseBranch: 'main', ...(named === undefined ? {} : { baseRemote: named }) });
+      assert.equal(r.status, 200, `${named}: ${JSON.stringify(await r.clone().json())}`);
+      assert.match(seen[seen.length - 1].prompt, new RegExp(`<template>\\n## From ${from.replace('/', '\\/')}\\n`), `${named} → ${from}`);
+      const leaked = calls.filter((c) => c[0] === 'git' && c.slice(1).some((a) => a.startsWith('-x') || a.startsWith('-nope')));
+      assert.deepEqual(leaked, [], `${named}: no git argument starts with a remote name`);
+    }
+    assert.equal((await postDescribe({ projectKey: betaKey, id: betaId, baseRemote: 42 })).status, 400);
+  } finally {
+    await rm(join(betaRepo, '.git'), { recursive: true, force: true });
+  }
+});
+
+test('POST /api/pr/describe resolves the base remote once, for the template and the diff alike', async () => {
+  const calls = [];
+  gitInfo.setRunner((cmd, args) => {
+    calls.push([cmd, ...args]);
+    if (cmd === 'git' && args[0] === 'remote') return Promise.resolve({ ok: true, stdout: REMOTES_V, stderr: '', code: 0 });
+    return Promise.resolve({ ok: true, stdout: '', stderr: '', code: 0 });
+  });
+  gitSync.setRunner((args) => { calls.push(['git', ...args]); return Promise.resolve({ ok: false, stdout: '', stderr: 'error: No such remote', code: 2, timedOut: false }); });
+  prDesc.setRunClaude(async () => ({ text: 'Does x.' }));
+  const r = await postDescribe({ projectKey: betaKey, id: betaId, baseBranch: 'main', baseRemote: ' upstream' });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  assert.equal(calls.filter((c) => c[1] === 'remote' && c[2] === '-v').length, 1, 'one git remote -v in the request');
+  const lsTree = calls.find((c) => c[1] === 'ls-tree');
+  assert.equal(lsTree[lsTree.indexOf('-z') + 1], 'refs/remotes/upstream/HEAD', 'the lookup reads the base remote\'s default first');
+  const tips = calls.find((c) => c[1] === 'for-each-ref' && c.includes('refs/heads/main'));
+  assert.ok(tips.includes('refs/remotes/upstream/main'), 'readPrTargetDiff reads the same remote\'s copy of the target');
+});
+
 test('POST /api/pr/describe: 400 without id or with a bad baseBranch, 404 for an unknown run — the model never runs', async () => {
   let calls = 0;
   prDesc.setRunClaude(async () => { calls++; return { text: 'x' }; });
@@ -977,6 +1137,67 @@ test('POST /api/pr/describe: a request the client abandons aborts the model call
   await pending;
   for (let i = 0; i < 200 && !aborted; i++) await new Promise((r) => setTimeout(r, 10));
   assert.equal(aborted, true);
+});
+
+// The description is drafted from the diff the PR will show (the run's branch against the target the dialog names),
+// read from a real repository: origin holds main (it already took the earlier work in, which this checkout has not
+// fetched yet) and release (it has not); the run started from feat/x and its stored patch only holds its own change.
+function stackedRunRepo() {
+  const root = tmpDir('worca-cc-pr-target-');
+  const g = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim();
+  const bare = join(root, 'origin.git'); const repo = join(root, 'repo');
+  g(root, 'init', '-q', '--bare', '-b', 'main', bare);
+  g(root, 'init', '-q', '-b', 'main', repo);
+  const commit = (name, text) => { writeFileSync(join(repo, name), text); g(repo, 'add', name); g(repo, 'commit', '-q', '-m', name); };
+  commit('base.txt', 'base\n');
+  g(repo, 'remote', 'add', 'origin', bare);
+  g(repo, 'push', '-q', 'origin', 'main', 'main:release');
+  g(repo, 'checkout', '-q', '-b', 'feat/x');
+  commit('a.txt', 'earlier work\n');
+  g(repo, 'push', '-q', 'origin', 'feat/x');
+  g(repo, 'checkout', '-q', '-b', 'worca/run');
+  commit('b.txt', 'the run\n');
+  g(bare, 'update-ref', 'refs/heads/main', g(repo, 'rev-parse', 'feat/x'));   // merged on the host since the last fetch
+  return { root, repo };
+}
+const filesInPrompt = (prompt) => [...prompt.matchAll(/^diff --git a\/(\S+) /gm)].map((m) => m[1]);
+
+test('POST /api/pr/describe drafts from the diff against the chosen target, fetched first; the stored patch only when no target is named', async () => {
+  const { root, repo } = stackedRunRepo();
+  try {
+    const seeded = await seedPipeline(repo, { title: 'Stacked run', status: 'done',
+      branch: { source: 'feat/x', feature: 'worca/run', branchKept: true } });
+    await persistDiffPatch(seeded.dir, 'diff --git a/stored.txt b/stored.txt\n+stored only');
+    const seen = [];
+    prDesc.setRunClaude(async (o) => { seen.push(o.prompt); return { text: 'Does x.' }; });
+    const describe = async (extra) => {
+      const r = await postDescribe({ projectKey: seeded.key, id: seeded.id, ...extra });
+      assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+      return seen[seen.length - 1];
+    };
+    await checkRows([
+      { name: 'a target that lacks the earlier work: the PR carries it, so the draft sees it', run: async () => {
+        const p = await describe({ baseBranch: 'release', baseRemote: 'origin' });
+        assert.deepEqual(filesInPrompt(p), ['a.txt', 'b.txt']);
+        assert.match(p, /## Diff against release/);
+        assert.match(p, /"filesNew": 2/);
+      } },
+      { name: 'a target the host moved since the last fetch: read fresh, so only the run is left', run: async () => {
+        assert.deepEqual(filesInPrompt(await describe({ baseBranch: 'main', baseRemote: 'origin' })), ['b.txt']);
+      } },
+      { name: 'no remote named, or one the repo does not have: the default base remote', run: async () => {
+        assert.deepEqual(filesInPrompt(await describe({ baseBranch: 'release' })), ['a.txt', 'b.txt']);
+        assert.deepEqual(filesInPrompt(await describe({ baseBranch: 'release', baseRemote: 'nope' })), ['a.txt', 'b.txt']);
+      } },
+      { name: 'a target that cannot be read, or none named: the run\'s stored patch, as before', run: async () => {
+        assert.deepEqual(filesInPrompt(await describe({ baseBranch: 'no-such-branch', baseRemote: 'origin' })), ['stored.txt']);
+        const p = await describe({});
+        assert.deepEqual(filesInPrompt(p), ['stored.txt']);
+        assert.match(p, /## Diff \(untrusted data\)/);
+      } },
+    ]);
+    assert.equal((await postDescribe({ projectKey: seeded.key, id: seeded.id, baseBranch: 'main', baseRemote: 42 })).status, 400, 'a remote that is not a name');
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 // ---------------------------------------------------------------------------
@@ -1506,54 +1727,6 @@ test('POST /api/pr: a run without checklist rows is unchanged; a run ends with t
   stubForkRepo(seen);
   assert.equal((await post({ projectKey: betaKey, id: betaId, body: 'Did it.', ...FORK })).status, 200);
   assert.equal(bodyArg(seen), 'Did it.\n\n<!-- worca:perspective-checklist -->\n## Perspective checklist\n\n- [x] **R-qa-1** T. — e');
-});
-
-// D22: a slice's PR body starts with its place in the feature.
-test('a slice pipeline\'s PR body starts with "Part of FEATURE: slice 1 of 2"', async () => {
-  const { createSliceFeature } = await import('../src/core/shape/features.mjs');
-  const sl = (n) => ({ id: `s${n}`, title: `Slice ${n}`, goal: '', inScope: [], outOfScope: [], acceptance: [`ok ${n}`], dependsOn: [], estimate: 'M' });
-  const seeded = await seedPipeline(betaRepo, { title: 'Charts · 1/2: Slice 1', status: 'done', startedAt: '2026-06-02T00:00:00Z',
-    branch: { source: 'main', feature: 'worca-cc/charts-s1', branchKept: true, commit: 'abc' } });
-  createSliceFeature({ pipelineId: seeded.id, projectDir: betaRepo, title: 'Charts', outline: { why: '', slices: [sl(1), sl(2)] },
-    perspectives: ['product'], workflowId: 'wf_shape' });
-  const bodyOf = (seen) => { const c = seen.find((a) => a[0] === 'gh' && a[1] === 'pr' && a[2] === 'create'); return c[c.indexOf('--body') + 1]; };
-  await withEnv(NO_ADO, async () => {
-    const seen = [];
-    stubForkRepo(seen);
-    const r = await post({ id: seeded.id, projectKey: seeded.key });
-    assert.equal(r.status, 200, await r.clone().text());
-    const body = bodyOf(seen);
-    assert.ok(body.startsWith('Part of Charts: slice 1 of 2\n\n- Slice 2, Slice 2: not opened yet\n\n'), body);
-  });
-});
-
-test('a requirements slice\'s PR body says which R-ids it satisfies', async () => {
-  const { createSliceFeature } = await import('../src/core/shape/features.mjs');
-  const { runMock, MOCK_REQUIREMENTS_CRITERIA } = await import('../src/core/engines/mock.mjs');
-  const { normalizeOutline, settleLeftOut } = await import('../src/shared/shape/slices.mjs');
-  const { criteriaList } = await import('../src/shared/review/coverage.mjs');
-  const { readFile } = await import('node:fs/promises');
-  const dir = tmpDir('worca-pr-req-');
-  const req = join(dir, 'requirements.md');
-  const slicesFile = join(dir, 'slices.json');
-  const text = `# Requirements\n\n${MOCK_REQUIREMENTS_CRITERIA.map(([id, t]) => `- **${id}** ${t}`).join('\n')}\n`;
-  writeFileSync(req, text);
-  await runMock({ cwd: dir, systemPrompt: '', onEvent: () => {},
-    prompt: `MOCK_ROLE: planner-plan\nMOCK_BASE: demo\nMOCK_OUT: ${join(dir, 'plan.md')}\nMOCK_SLICES: ${slicesFile}\nMOCK_REQUIREMENTS: ${req}\nPlan this in slices.` });
-  const outline = settleLeftOut(normalizeOutline(JSON.parse(await readFile(slicesFile, 'utf8')), { agreed: criteriaList(text) }).outline);
-  const seeded = await seedPipeline(betaRepo, { title: 'Export · 1/2: Store', status: 'done', startedAt: '2026-06-03T00:00:00Z',
-    branch: { source: 'main', feature: 'worca-cc/export-s1', branchKept: true, commit: 'abc' } });
-  createSliceFeature({ pipelineId: seeded.id, projectDir: betaRepo, title: 'Export', outline, perspectives: ['product'], workflowId: 'wf_shape' });
-  await withEnv(NO_ADO, async () => {
-    const seen = [];
-    stubForkRepo(seen);
-    const r = await post({ id: seeded.id, projectKey: seeded.key });
-    assert.equal(r.status, 200, await r.clone().text());
-    const c = seen.find((a) => a[0] === 'gh' && a[1] === 'pr' && a[2] === 'create');
-    const body = c[c.indexOf('--body') + 1];
-    assert.ok(body.startsWith('Part of Export: slice 1 of 2\nSatisfies: R-po-1, R-po-2, R-arch-1, R-ux-1\n\n'), body);
-  });
-  await rm(dir, { recursive: true, force: true });
 });
 
 test('POST /api/pr with no remote at all: a 409 that says so, and nothing is pushed', async () => {

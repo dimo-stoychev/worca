@@ -212,8 +212,8 @@ test('jobSlotPair(\'claude\',\'title\') equals utilityModelFor', () => {
   assert.deepEqual(jobSlotPair('codex', 'memoryDefrag'), utilityModelFor('codex', 'memoryDefrag'));
 });
 
-test('jobSlotPair(\'claude\', k) returns the stored pair for naming, agentGen, commandSummary and guide', () => {
-  const keys = { naming: 'namingModel', agentGen: 'agentGenModel', commandSummary: 'commandSummaryModel', guide: 'guideModel' };
+test('jobSlotPair(\'claude\', k) returns the stored pair for naming, agentGen and commandSummary', () => {
+  const keys = { naming: 'namingModel', agentGen: 'agentGenModel', commandSummary: 'commandSummaryModel' };
   for (const [job, key] of Object.entries(keys)) {
     writeUser({ [key]: { model: 'claude-sonnet-5-5', effort: 'high' } });
     assert.deepEqual(jobSlotPair('claude', job), { model: 'claude-sonnet-5-5', effort: 'high', source: 'user' }, job);

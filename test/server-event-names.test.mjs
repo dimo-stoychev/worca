@@ -68,32 +68,14 @@ test("wireRun forwards 'stepskills' and 'stepgraphify' verbatim (MCP labels + ov
         runs.delete(entry.id);
       }
     } },
-    { name: "Shaper small runs C1 wireRun: 'shape-prototype' is forwarded with its planning run's pipelineId", run: () => {
+    { name: "M5 wireRun: the old Shaper's 'shape-prototype' and 'shape-care-saved' are no longer forwarded (nothing emits them)", run: () => {
       const entry = makeEntry({ id: 'uuid-PR1' });
       runs.set(entry.id, entry);
       try {
         _testing.wireRun(entry);
         entry.orch.emit('shape-prototype', { pipelineId: 'p-pb', state: 'reviewing' });
-        const buffered = entry.events.filter((e) => e.type === 'shape-prototype');
-        assert.equal(buffered.length, 1, 'shape-prototype event is buffered/forwarded');
-        assert.equal(buffered[0].pipelineId, 'p-pb', 'app.js re-reads this planning run\'s card');
-        assert.equal(buffered[0].runId, 'uuid-PR1');
-        assert.equal(entry.status, 'running', 'a shape-prototype event must not change run status');
-      } finally {
-        runs.delete(entry.id);
-      }
-    } },
-    { name: "R-po-6 wireRun: 'shape-care-saved' is forwarded with its planning run's pipelineId", run: () => {
-      const entry = makeEntry({ id: 'uuid-CS1' });
-      runs.set(entry.id, entry);
-      try {
-        _testing.wireRun(entry);
         entry.orch.emit('shape-care-saved', { pipelineId: 'p-care' });
-        const buffered = entry.events.filter((e) => e.type === 'shape-care-saved');
-        assert.equal(buffered.length, 1, 'shape-care-saved event is buffered/forwarded');
-        assert.equal(buffered[0].pipelineId, 'p-care', 'app.js re-reads this planning run\'s card');
-        assert.equal(buffered[0].runId, 'uuid-CS1');
-        assert.equal(entry.status, 'running', 'a shape-care-saved event must not change run status');
+        assert.deepEqual(entry.events.filter((e) => e.type === 'shape-prototype' || e.type === 'shape-care-saved'), []);
       } finally {
         runs.delete(entry.id);
       }

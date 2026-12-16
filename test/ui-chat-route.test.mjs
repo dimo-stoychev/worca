@@ -1,7 +1,7 @@
 // test/ui-chat-route.test.mjs — worca Chat P1 routing inside the real app (app.js boots in jsdom): the Chat row leads the
-// sidebar, Chat is the boot page and the logo's target, #chat[/<thread>[/run/<run>[/<tab>]]] reaches enterChatView and
-// P4's chatPanelRouter, getPageContext on Chat carries only the panel's run, chatDeps.openRunPanel opens P4's run panel,
-// and openChat routes to Chat and stacks text in the composer.
+// sidebar, Chat is the boot page and the logo's target, #chat[/<thread>] reaches enterChatView (an old
+// #chat/<thread>/run/<run> address is replaced, C14), getPageContext on Chat is the page alone, chatDeps.openRun opens
+// the run on the Runs page, and openChat routes to Chat and stacks text in the composer.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -111,55 +111,45 @@ test('leaving Chat drops the body flag; #new still opens New run', async () => {
   assert.equal(doc.body.classList.contains('view-chat'), false);
 });
 
-test('the route reaches enterChatView: run segments go to chatPanelRouter, anything else closes the panel route, a bad chat id is home', async () => {
+test('the route reaches enterChatView: an old run address is replaced (no run read here: the chat), a bad chat id is home', async () => {
   const { window, chat } = await boot();
-  const seen = [];
-  chat.setPanelRouter((segs) => seen.push(segs));
+  assert.equal(chat.setPanelRouter, undefined, 'no run panel route');
   window.location.hash = '#chat/ask_0000000a/run/aaaa1111/logs';
   await settle();
-  assert.deepEqual(seen.at(-1), ['aaaa1111', 'logs']);
+  assert.equal(window.location.hash, '#chat/ask_0000000a', 'the run read names no run: the chat');
   window.location.hash = '#chat/new/run/aaaa1111';
   await settle();
-  assert.deepEqual(seen.at(-1), ['aaaa1111'], '"new" is the thread placeholder P4 uses before a chat exists');
-  window.location.hash = '#chat/ask_0000000a';
-  await settle();
-  assert.deepEqual(seen.at(-1), [], 'no run segment: the panel route closes');
+  assert.equal(window.location.hash, '#chat', '"new" was the thread placeholder before a chat existed: the Chat home');
   window.location.hash = '#chat/not-a-chat';
   await settle();
   assert.equal(window.location.hash, '#chat', 'a first segment that is no chat id lands on home');
   window.location.hash = '#chat/new';                                  // the worca logo
   await settle();
   assert.equal(window.location.hash, '#chat', 'home\'s own address');
-  assert.deepEqual(seen.at(-1), []);
-  chat.setPanelRouter(null);
 });
 
-test('getPageContext on Chat: { view: "chat" } alone (never the dropdown fallback), merged with the run the panel shows', async () => {
+test('getPageContext on Chat: { view: "chat" } alone (never the dropdown fallback): no run is open beside it', async () => {
   const { chat } = await boot();
   assert.deepEqual(chat.getPageContext(), { view: 'chat' });
-  const run = { runId: '0f0f0f0f-0000-4000-8000-000000000001', pipelineId: 'aaaa1111', runPage: 'logs' };
-  chat.setPanelContext(() => run);
-  assert.deepEqual(chat.getPageContext(), { view: 'chat', ...run });
-  chat.setPanelContext(() => { throw new Error('panel gone'); });
-  assert.deepEqual(chat.getPageContext(), { view: 'chat' }, 'a failing panel hook is no context');
-  chat.setPanelContext(null);
+  assert.equal(chat.setPanelContext, undefined, 'no run panel context');
 });
 
-test('chatDeps.openRunPanel is the Chat run panel (P4): a saved run by its pipeline id, a live run by its run id, the tab as asked; openArtifact opens the artifact popup (P5)', async () => {
+test('chatDeps.openRun opens the Runs page (C14): a saved run by its key and pipeline id, a live run by its run id, the tab as asked; openArtifact opens the artifact popup (P5)', async () => {
   const { window, chat, recv } = await boot();
-  chat.deps.openRunPanel({ pipelineId: 'aaaa1111', projectKey: 'proj-0000beef' }, { tab: 'artifacts' });
-  assert.equal(window.location.hash, '#chat/new/run/aaaa1111/artifacts');
-  chat.deps.openRunPanel({ pipelineId: 'aaaa1111', projectKey: 'proj-0000beef' }, { tab: 'qa' });
-  assert.equal(window.location.hash, '#chat/new/run/aaaa1111/qa', 'the address keeps the key; the saved screen maps qa to clarify');
-  chat.deps.openRunPanel({ pipelineId: 'bbbb2222', workspaceId: 'wks-team-0000abcd' }, {});
-  assert.equal(window.location.hash, '#chat/new/run/bbbb2222');
+  assert.equal(chat.deps.openRunPanel, undefined, 'the old name is gone');
+  chat.deps.openRun({ pipelineId: 'aaaa1111', projectKey: 'proj-0000beef' }, { tab: 'artifacts' });
+  assert.equal(window.location.hash, '#history/proj-0000beef/aaaa1111/details/artifacts');
+  chat.deps.openRun({ pipelineId: 'aaaa1111', projectKey: 'proj-0000beef' }, { tab: 'qa' });
+  assert.equal(window.location.hash, '#history/proj-0000beef/aaaa1111/details/clarify', 'the saved page names Q&A clarify');
+  chat.deps.openRun({ pipelineId: 'bbbb2222', workspaceId: 'wks-team-0000abcd' }, {});
+  assert.equal(window.location.hash, '#history/workspaces/wks-team-0000abcd/bbbb2222');
   recv({ type: 'hello', runs: [{ runId: 'r1', title: 'a run', projectDir: '/repos/proj', status: 'running', startedAt: '10:00:00', kind: 'run', pipelineId: 'cccc3333', pendingQuestion: null, pauseReason: null }], ask: [] });
   await settle();
-  chat.deps.openRunPanel({ pipelineId: 'cccc3333', projectKey: 'proj-0000beef' }, { tab: 'clarify' });
-  assert.equal(window.location.hash, '#chat/new/run/r1/clarify', 'a live run opens by its run id; the live screen maps clarify to qa');
+  chat.deps.openRun({ pipelineId: 'cccc3333', projectKey: 'proj-0000beef' }, { tab: 'clarify' });
+  assert.equal(window.location.hash, '#running/r1/details/qa', 'a live run opens by its run id; the live page names Q&A qa');
   // P5 points openArtifact at the popup viewer (its test: ui-run-artifacts "the Chat opens an artifact…").
   chat.deps.openArtifact({ pipelineId: 'cccc3333' }, { relPath: 'plan.md' });
-  assert.equal(window.location.hash, '#chat/new/run/r1/clarify', 'openArtifact opens the popup, it does not navigate');
+  assert.equal(window.location.hash, '#running/r1/details/qa', 'openArtifact opens the popup, it does not navigate');
   assert.ok(window.document.querySelector('.apv'), 'the popup viewer');
 });
 
@@ -173,12 +163,12 @@ test('openChat routes to Chat and stacks text in the composer without sending; a
   await settle();
   assert.equal(doc.querySelector('textarea.ask-input').value, '[diff comment dc_1 — a.js:3 (new)] "why?"\nand this one');
   assert.ok(!calls.some((c) => c.url.endsWith('/messages')), 'nothing is sent');
-  window.location.hash = '#chat/ask_0000000a/run/aaaa1111/logs';
+  window.location.hash = '#chat/ask_0000000a';
   await settle();
-  chat.openChat({ text: 'from the run panel' });
+  chat.openChat({ text: 'from the chat' });
   await settle();
-  assert.equal(window.location.hash, '#chat/ask_0000000a/run/aaaa1111/logs', 'already on Chat: the address (and a run panel) stay');
-  assert.match(doc.querySelector('textarea.ask-input').value, /from the run panel$/);
+  assert.equal(window.location.hash, '#chat/ask_0000000a', 'already on Chat: the address stays');
+  assert.match(doc.querySelector('textarea.ask-input').value, /from the chat$/);
   chat.openChat({ threadId: 'ask_0000000b' });
   await settle();
   assert.equal(window.location.hash, '#chat/ask_0000000b');

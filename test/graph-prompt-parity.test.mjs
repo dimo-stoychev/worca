@@ -72,7 +72,7 @@ const V1_FIX_DIRECTIVE =
   'Follow the plan; deviate only if something does not work at all.';
 const V1_SLICE_DIRECTIVE =
   'Implement the task below using TDD (red-green-refactor). The TASK file is a ' +
-  'self-contained vertical slice and is AUTHORITATIVE — do exactly what it says and ' +
+  'self-contained task and is AUTHORITATIVE — do exactly what it says and ' +
   'nothing outside its scope. The plan is reference/context only; you do NOT need to ' +
   'read the whole plan. When the task\'s goal reaches a file outside its list, do not edit that file, siblings ' +
   'or not: name it, with the reason, in your final note and in a file beside the TASK file named like it with ' +
@@ -198,10 +198,11 @@ const MOCK_ROLES = {
   // producers on the generic writer, the review on the generic verifier (no bespoke roles).
   promoSetup: 'clarify', promoVoice: 'clarify', promoExplorer: 'generic-producer', promoWriter: 'generic-producer',
   promoCapture: 'generic-producer', promoMascot: 'generic-producer', promoScenes: 'generic-producer', promoReview: 'generic-verifier',
-  // Shaper's requirements stage is post-v1: its own three writers.
-  requirementsDrafter: 'requirements-draft', requirementsReviewer: 'requirements-review', requirementsRefiner: 'requirements-refine', featureVerifier: 'feature-verifier',
   // Shaper small runs' Test writer is post-v1: the generic writer.
   testWriter: 'generic-producer',
+  // The three planning agents are post-v1: Split writes the list on the decomposer writer, Plan and Sweep on the
+  // generic writer.
+  planSizer: 'decomposer', planWriter: 'generic-producer', planSweep: 'generic-producer',
 };
 
 test('every builtin pins its v1 MOCK_ROLE and names its allocated outputs absolutely', () => {
@@ -254,7 +255,7 @@ test('planner keeps its instruction, the REVISE arm and the inline answers block
 
 test('refiner, reviewer, planReviewer and workspaceReviewer keep their v1 instructions', () => {
   assert.deepEqual(BUILTIN_KEYS.filter((k) => REGISTRY[k].verdict).sort(),
-    ['manualWebUiTesting', 'planReviewer', 'promoReview', 'refiner', 'requirementsRefiner', 'requirementsReviewer', 'reviewer', 'workspaceReviewer']);
+    ['manualWebUiTesting', 'planReviewer', 'promoReview', 'refiner', 'reviewer', 'workspaceReviewer']);
   assert.ok(promptFor('refiner').includes(V1_REFINER_INSTRUCTION));
   const rev = promptFor('reviewer', { only: ['plan', 'done'] });   // `done` is optional: bind it to reach the worktree arm
   assert.ok(rev.includes(V1_REVIEWER_INSTRUCTION));
@@ -416,17 +417,6 @@ test('role reviews: the refiner renders the findings directive and MOCK_FINDINGS
   assert.match(bound, /^MOCK_FINDINGS: \/abs\/findings\.md$/m);
   const plain = promptFor('refiner');
   assert.doesNotMatch(plain, /## Role reviews|MOCK_FINDINGS/);
-});
-
-test('#990 s5 the implementer gets the plan-concern block and marker only when ctx.planConcern names a file', () => {
-  const file = '/abs/n_impl-plan-concern-c1.json';
-  const on = buildAgentPrompt({ ...ctxFor('implementer'), planConcern: { file } });
-  assert.match(on, /^## Plan concern$/m);
-  assert.match(on, /^MOCK_PLAN_CONCERN: \/abs\/n_impl-plan-concern-c1\.json$/m);
-  assert.equal(buildAgentPrompt({ ...ctxFor('implementer'), planConcern: null }), promptFor('implementer'), 'none offered: byte-identical');
-  const over = buildAgentPrompt({ ...ctxFor('implementer'), planConcernOverride: { title: 'Use the DB' } });
-  assert.match(over, /## Plan concern overridden/);
-  assert.doesNotMatch(over, /MOCK_PLAN_CONCERN/);
 });
 
 test('wiring: a sonnet planner\'s fan-out block offers no opus; an opus planner\'s prompt is unchanged', () => {

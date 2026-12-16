@@ -15,7 +15,7 @@ const feature = (...folders) => folders.flatMap((f) => FEATURE_ROOTS.map((root) 
 const AREAS = [
   { name: 'area:chat', color: '1d76db', description: 'Chat and Ask Worca', paths: feature('chat', 'ask') },
   { name: 'area:runs', color: '0e8a16', description: 'Runs, presets, schedules and history', paths: feature('runs', 'new-run', 'run-presets', 'scheduled-runs', 'history') },
-  { name: 'area:shaper', color: '5319e7', description: 'Shaper and requirements', paths: feature('shape', 'requirements', 'requirements-attach') },
+  { name: 'area:requirements', color: '5319e7', description: 'Requirements', paths: feature('requirements', 'requirements-attach') },
   { name: 'area:workflows', color: 'd93f0b', description: 'Workflows, the graph composer and scripts', paths: feature('workflows', 'graph', 'scripts', 'workflow-tests') },
   { name: 'area:models', color: 'fbca04', description: 'Models and engines', paths: feature('models', 'engines') },
   { name: 'area:settings', color: 'c5def5', description: 'Settings', paths: feature('settings') },

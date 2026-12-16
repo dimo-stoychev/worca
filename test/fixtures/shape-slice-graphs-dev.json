@@ -67,9 +67,7 @@
         "key": "implementer",
         "x": 1160,
         "y": 200,
-        "config": {
-          "fanOut": false
-        }
+        "config": {}
       },
       {
         "id": "n_review",
@@ -414,9 +412,7 @@
         "key": "implementer",
         "x": 1160,
         "y": 200,
-        "config": {
-          "fanOut": false
-        }
+        "config": {}
       },
       {
         "id": "n_review",

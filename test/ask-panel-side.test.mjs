@@ -998,17 +998,23 @@ test('Manage on the Connectors page steps a covering column aside before it rout
   ctx.panel.destroy();
 });
 
-test('a run card\'s Open run steps a covering column aside before it routes', async () => {
+// Chat flow C18: a run is one line; its View run hands the run to chatDeps.openRun (C14), the app's opener, which routes and
+// steps a covering column aside itself (test/ui-ask-side-shell.test.mjs). The panel routes nothing of its own here.
+test('a run line\'s View run hands the run to the app\'s opener (which steps the column aside), and routes nothing itself', async () => {
   const STARTED = { kind: 'card', id: 'card_00000001', state: 'started', runId: 'run-uuid-1', card: { target: 'project', projectKey: 'demo-00000001', projectName: 'Demo', projectDir: '/Users/me/demo', title: 'Fix login', brief: 'b', workflowId: 'wf_default', guardrailsId: 'normal' } };
   const state = { snap: snapOf([userRow('askm_u0000001', 1, 'hi'), { ...userRow('askm_00000002', 2, 'ok', [STARTED]), role: 'assistant', status: 'done' }]) };
-  const { ctx, calls } = sidePanel(state);
+  const opened = [];
+  const { ctx, calls } = sidePanel(state, { chatDeps: { openRun: (ref) => opened.push(ref) } });
   ctx.storage.setItem('worca-cc.ask.thread', TID);
   ctx.panel.open();
   await ticks(ctx, 6);
   ctx.flush();
-  ctx.doc.querySelector('a.ask-rc-open').click();
-  assert.equal(ctx.window.location.hash, '#running/run-uuid-1');
-  assert.deepEqual(calls, [['uncover', '']]);
+  const before = ctx.window.location.hash;
+  ctx.doc.querySelector('.rpc-line[data-line="started"] .rpc-line-act').click();
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].runId, 'run-uuid-1');
+  assert.equal(ctx.window.location.hash, before, 'the opener routes, not the panel');
+  assert.deepEqual(calls, [], 'the opener steps the column aside, not the panel');
   ctx.panel.destroy();
 });
 

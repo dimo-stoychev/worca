@@ -268,6 +268,18 @@ test('membersOfRow: a run merged back into its source has no branch of its own (
   assert.equal(membersOfRow({ ...same(null), branch: JSON.stringify({ feature: 'worca-cc/f', source: 'main' }) })[0].br.feature, 'worca-cc/f');
 });
 
+test('membersOfRow: a run whose branch was dropped as unchanged has no branch of its own', () => {
+  const dropped = { feature: 'worca-cc/n-1', source: 'main', branchKept: false, branchDeleted: { reason: 'unchanged', at: 'x' } };
+  const single = { id: 'dr1', target: 'project', project_key: 'no-such-project-00000000', branch: JSON.stringify(dropped) };
+  const [m] = membersOfRow(single);
+  assert.equal(m.br.feature, null, 'Check out, Try it and the keep policy see no-branch');
+  assert.equal(m.br.source, 'main', 'the rest of the record is kept');
+  const ws = { id: 'dr2', target: 'workspace', workspace_meta: JSON.stringify({
+    projects: [{ projectKey: 'a-1', projectName: 'a', projectDir: '/a' }, { projectKey: 'b-2', projectName: 'b', projectDir: '/b' }],
+    branches: { 'a-1': { feature: 'worca-cc/w', source: 'main', branchKept: true }, 'b-2': { ...dropped, feature: 'worca-cc/w' } } }) };
+  assert.deepEqual(membersOfRow(ws).map((x) => x.br.feature), ['worca-cc/w', null], 'a workspace member dropped as unchanged gives no branch');
+});
+
 test('3.7: the boot sweep keeps a terminal run root whose checkout still holds uncommitted work', async () => {
   const { updateRunManifest } = await import('../src/core/run-manifest.mjs');
   const { writeFileSync } = await import('node:fs');

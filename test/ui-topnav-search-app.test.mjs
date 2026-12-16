@@ -53,7 +53,8 @@ async function boot({ down = {}, flags = '', threads = [], arms = [], holds = {}
     if (path.startsWith('/api/ask/threads')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ threads: url.includes('q=') ? threads : [] }) });
     return Promise.resolve({ ok: true, status: 200, json: async () => ({ config: { steps: {}, customModels: [] }, models: [], efforts: [], pipelines: 0, projects: 0, workspaces: 0 }) });
   };
-  for (const k of ['window', 'document', 'location', 'localStorage', 'WebSocket', 'fetch', 'navigator']) {
+  // DOMParser: a series row routes to #schedules/s:<id>, and the Schedules page parses its icons with the global.
+  for (const k of ['window', 'document', 'location', 'localStorage', 'WebSocket', 'fetch', 'navigator', 'DOMParser']) {
     try { Object.defineProperty(globalThis, k, { value: window[k], configurable: true, writable: true }); } catch { /* read-only */ }
   }
   globalThis.window = window;
@@ -231,14 +232,14 @@ test('each row routes; the Ask in Chat row hands what was typed to the chat', as
       await settle(window);
       assert.equal(window.location.hash, '#projects/proj-0000beef');
     } },
-    { name: 'a series → #schedules/repeating', run: async () => {
+    { name: 'a series → #schedules/s:<id>', run: async () => {
       const { window, doc, key, type, click } = await boot();
       key(doc.body, 'k', { metaKey: true });
       await settle(window, 8);
       type('smoke');
       click('Login smoke');
       await settle(window);
-      assert.equal(window.location.hash, '#schedules/repeating');
+      assert.equal(window.location.hash, '#schedules/s:sch_1');
     } },
     // Ask worca beside the page (L7): on another page the row is "Ask worca · with this page" and opens the side column.
     { name: 'Ask worca with text, from another page: the side column opens with it in the composer, the page stays', run: async () => {

@@ -293,3 +293,18 @@ test('run chains: after a run id (refusals), sourceFromPrevious vs a branch, a m
     } },
   ]);
 });
+
+test('schedule change: a run sequence member\'s ticket is refused with the sequence\'s words, by its hold policy or the injected reader (Δ6)', async () => {
+  const { SEQUENCE_TICKET_REFUSAL } = await import('../src/core/run-sequences.mjs');
+  const held = { ...TICKET, id: 'held', runAt: '9999-12-31T00:00:00.000Z', after: { kind: 'ticket', id: TICKET.id, policy: 'hold' } };
+  const first = { ...TICKET, id: 'first' };
+  const items = new Map([['held', { kind: 'once', item: held }], ['first', { kind: 'once', item: first }]]);
+  const plainValidate = createScheduleChangeValidator({ getItem: (id) => items.get(id) || null, now: () => NOW });
+  for (const action of ['move', 'run_now', 'cancel']) {
+    assert.deepEqual(await plainValidate({ id: 'held', action, when: 'tomorrow 06:00' }, { timeZone: 'UTC' }), { ok: false, errors: [SEQUENCE_TICKET_REFUSAL] }, action);
+  }
+  // Member 1 carries no `after`: only the injected reader knows it.
+  assert.equal((await plainValidate({ id: 'first', action: 'move', when: 'tomorrow 06:00' }, { timeZone: 'UTC' })).ok, true);
+  const seqValidate = createScheduleChangeValidator({ getItem: (id) => items.get(id) || null, sequenceOf: (id) => (id === 'first' ? { id: 'seq_000000000001', position: 1 } : null), now: () => NOW });
+  assert.deepEqual(await seqValidate({ id: 'first', action: 'move', when: 'tomorrow 06:00' }, { timeZone: 'UTC' }), { ok: false, errors: [SEQUENCE_TICKET_REFUSAL] });
+});

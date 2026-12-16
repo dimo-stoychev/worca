@@ -69,8 +69,8 @@ test('a panel built while an answer is in flight comes up busy, not dead', async
   assert.equal(answers(ctx).length, 1, 'still exactly one POST');
 });
 
-// setPanelBusy relabels only the answer button it marks (data-qpanel-submit): the plan
-// panel's approve and the recovery panel's Retry are btn-primary too, and keep their text.
+// setPanelBusy relabels only the answer button it marks (data-qpanel-submit): the recovery panel's Retry is
+// btn-primary too, and keeps its text. (M5: the plain plan approval left with the old Shaper's step card.)
 test('a busy recovery panel keeps its Retry label', async () => {
   const ctx = await boot();
   const panel = await openRunPanel(ctx, { runId: RUN_ID, question: { id: 'rec-1', kind: 'recovery', recovery: { cls: 'transient', message: 'boom' } } });
@@ -82,15 +82,65 @@ test('a busy recovery panel keeps its Retry label', async () => {
   assert.equal(retry.textContent, 'Retry', 'Retry is not relabelled');
 });
 
-test('a busy plan panel keeps its approve label and posts once', async () => {
-  const ctx = await boot();
-  const panel = await openRunPanel(ctx, { runId: RUN_ID, question: { id: 'plan-1', kind: 'plan', nodeId: 'plan', plan: { port: 'plan', file: '/x/plans/p.md', round: 1, nodeId: 'plan' } } });
-  const approve = panel.querySelector('.plan-approve');
-  const label = approve.textContent;
-  click(ctx, approve);
-  await new Promise((r) => setTimeout(r, 0));
-  // The plan card is a Shaper step card: it posts to the run's own answer route.
-  assert.equal(ctx.calls.filter((c) => c.url === `/api/runs/${RUN_ID}/answer`).length, 1, 'exactly one POST');
-  assert.equal(approve.disabled, true, 'busy');
-  assert.equal(approve.textContent, label, 'approve is not relabelled');
+// A refused answer (409) shows the server's reason on the panel itself, as the step cards' "Not sent" line does.
+const NOT_TAKEN = 'the answer was not taken: the question is no longer pending or the answer does not fit it';
+const answerStub = (statuses) => {
+  let n = 0;
+  return (url) => {
+    if (!url.includes('/api/answer')) return null;
+    const status = statuses[Math.min(n, statuses.length - 1)];
+    n += 1;
+    return Promise.resolve(status === 200
+      ? { ok: true, status: 200, json: async () => ({ ok: true }) }
+      : { ok: false, status, json: async () => ({ error: NOT_TAKEN }) });
+  };
+};
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const notTaken = (panel) => [...panel.querySelectorAll('[data-answer-err]')];
+const pickAndSubmit = async (ctx, panel) => {
+  const opt = panel.querySelector('.qopt');
+  if (opt.getAttribute('aria-pressed') !== 'true') click(ctx, opt);
+  click(ctx, panel.querySelector('.btn-primary'));
+  await tick(); await tick();
+};
+
+test("a 409 answer shows the server's reason on the panel and the panel is usable again", async () => {
+  const ctx = await boot({ fetchHandler: answerStub([409]) });
+  const panel = await openRunPanel(ctx, { runId: RUN_ID, question: CLARIFY });
+  await pickAndSubmit(ctx, panel);
+  const lines = notTaken(panel);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].hidden, false);
+  assert.equal(lines[0].textContent, `Not sent: ${NOT_TAKEN}`);
+  assert.equal(lines[0].getAttribute('role'), 'alert');
+  assert.equal(panel.querySelector('.btn-primary').disabled, false);
+  assert.notEqual(panel.querySelector('.btn-primary').textContent, 'Resuming…');
+  assert.equal(panel.querySelector('.qopt').disabled, false);
+  assert.equal(runPanel(ctx), panel, 'the panel was not rebuilt');
+  assert.equal(panel.querySelector('.qopt').getAttribute('aria-pressed'), 'true', 'the picked option stays');
+  await pickAndSubmit(ctx, panel);
+  assert.equal(notTaken(panel).length, 1, 'one line per panel');
+});
+
+test('a 200 answer shows no not-taken line', async () => {
+  const ctx = await boot({ fetchHandler: answerStub([200]) });
+  const panel = await openRunPanel(ctx, { runId: RUN_ID, question: CLARIFY });
+  await pickAndSubmit(ctx, panel);
+  assert.equal(answers(ctx).length, 1);
+  assert.equal(notTaken(panel).length, 0);
+});
+
+test('the not-taken line goes when the next answer is sent and when the question changes', async () => {
+  const ctx = await boot({ fetchHandler: answerStub([409, 200, 409]) });
+  const panel = await openRunPanel(ctx, { runId: RUN_ID, question: CLARIFY });
+  await pickAndSubmit(ctx, panel);
+  assert.equal(notTaken(panel).length, 1);
+  await pickAndSubmit(ctx, panel);
+  assert.equal(notTaken(panel).length, 0, 'a 200 leaves no line');
+  const panel2 = await openRunPanel(ctx, { runId: 'run-qp-2', question: { ...CLARIFY, id: 'clarify-2' } });
+  await pickAndSubmit(ctx, panel2);
+  assert.equal(notTaken(panel2).length, 1);
+  ctx.dispatch({ type: 'question', runId: 'run-qp-2', ...CLARIFY, id: 'clarify-3' });
+  await ctx.settle();
+  assert.equal(notTaken(runPanel(ctx)).length, 0, 'a new question rebuilds the panel without the line');
 });

@@ -7,7 +7,7 @@
 import { randomUUID, randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import { join, basename } from 'node:path';
-import { mkdir, copyFile } from 'node:fs/promises';
+import { mkdir, copyFile, readFile, rm } from 'node:fs/promises';
 import { selectRunEngine } from '../core/engines/index.mjs';
 import { selectExecEnv } from '../core/exec-env/index.mjs';
 import process from 'node:process';
@@ -21,6 +21,11 @@ import {
 } from '../core/scheduler.mjs';
 import { applyTagRules } from '../core/tag-dimensions.mjs';
 import { getDb } from '../core/db.mjs';
+import { SEQUENCE_TICKET_REFUSAL, sequenceOfTicket } from '../core/run-sequences.mjs';
+import { planForTicket } from '../core/run-plan-start.mjs';
+import { projectKey } from '../core/store.mjs';
+import { RUN_PLAN_ERRORS, planTitle } from '../shared/plan-input.mjs';
+import { planFromFlags } from './run-plan-flags.mjs';
 import { listNotifications, markAllRead, unreadCount, addNotification } from '../core/notifications.mjs';
 import { scheduleDefaults } from '../core/settings.mjs';
 import { readUiInstance, probeUi } from '../core/ui-instance.mjs';
@@ -213,8 +218,15 @@ async function stageExtras(stageId, extras) {
   return out;
 }
 
-/** The stored request (POST /api/run body shape + `internal`) for the CLI's flags. */
-async function requestFromFlags(flags, { projectDir, extras, promptText, stageId }) {
+/**
+ * The stored request (POST /api/run body shape + `internal`) for the CLI's flags. A plan (--plan / --plan-run) is read
+ * and copied once, here, with planForTicket: the same form a ticket the server makes has (plan 03 C7, C12). A plan is
+ * built once, so a repeating schedule refuses it; a refusal calls `fail` after removing what was staged.
+ */
+async function requestFromFlags(flags, { projectDir, extras, promptText, stageId, repeat = false, fail, planKey = null }) {
+  const planIn = planFromFlags(flags, { projectDir, cwd: process.cwd() });
+  if (planIn.error) fail(planIn.error);
+  if (planIn.plan && repeat) fail(RUN_PLAN_ERRORS.repeat);
   const request = {
     projectDir,
     workflowId: flags.workflow || 'wf_default',
@@ -244,7 +256,22 @@ async function requestFromFlags(flags, { projectDir, extras, promptText, stageId
     ...(flags.permissionMode ? { permissionMode: flags.permissionMode } : {}),
     ...(flags.auto ? { auto: true } : {}),
   };
-  return request;
+  if (!planIn.plan) return request;
+  request.plan = planIn.plan;
+  const staged = await planForTicket(request, join(scheduleStageDir(stageId), 'plan'),
+    { projectDir, projectKey: planKey ?? projectKey(projectDir) });
+  if (!staged.ok) {
+    await rm(scheduleStageDir(stageId), { recursive: true, force: true }).catch(() => {});
+    fail(staged.error);
+  }
+  return staged.request;
+}
+
+/** The title a run with a plan keeps (D9): the plan's, read from the ticket's own copy. null with no plan. */
+async function planTitleOf(request) {
+  const internal = request && request.internal;
+  if (!internal || typeof internal.planPath !== 'string') return null;
+  return planTitle(await readFile(internal.planPath, 'utf8'), internal.planRef && internal.planRef.name);
 }
 
 function fallbackTitle(flags, promptText) {
@@ -273,12 +300,13 @@ function byCol(x) {
   return who ? `  ·  by ${who}` : '';
 }
 
-export async function createFromFlags(flags, { projectDir, extras, promptText, spec, out, c }) {
-  const title = fallbackTitle(flags, promptText);
+export async function createFromFlags(flags, { projectDir, extras, promptText, spec, out, c, fail, planKey = null }) {
+  let title = fallbackTitle(flags, promptText);
+  const titled = async (request) => { if (!flags.title) title = (await planTitleOf(request)) || title; return request; };
   let ticket, schedule = null;
   if (spec.rule) {
     const id = `sch_${randomBytes(4).toString('hex')}`;
-    const request = await requestFromFlags(flags, { projectDir, extras, promptText, stageId: id });
+    const request = await titled(await requestFromFlags(flags, { projectDir, extras, promptText, stageId: id, repeat: true, fail, planKey }));
     ({ schedule, ticket } = createSchedule({
       id, title, projectDir, request, rule: spec.rule, overlap: spec.overlap, maxFailures: spec.maxFailures,
       ifMissed: spec.ifMissed, graceMin: spec.graceMin, createdBy: CLI_ACTOR,
@@ -287,7 +315,7 @@ export async function createFromFlags(flags, { projectDir, extras, promptText, s
     if (ticket) out(`  Next run: ${formatInstant(Date.parse(ticket.runAt), spec.tz, { withYear: true })} (in ${formatCountdown(Date.parse(ticket.runAt) - Date.now())})`);
   } else {
     const id = randomUUID();
-    const request = await requestFromFlags(flags, { projectDir, extras, promptText, stageId: id });
+    const request = await titled(await requestFromFlags(flags, { projectDir, extras, promptText, stageId: id, fail, planKey }));
     if (spec.after) {
       ticket = createTicket({ id, title, projectDir, request, after: { kind: spec.after.kind, id: spec.after.id }, afterPolicy: spec.afterPolicy, sourceFromPrevious: spec.sourceFromPrevious, ifMissed: spec.ifMissed, graceMin: spec.graceMin, createdBy: CLI_ACTOR });
       out(`${c('green', 'Scheduled')} ${c('bold', ticket.id.slice(0, 8))} after ‘${spec.after.title || spec.after.id.slice(0, 8)}’ (${spec.after.status})`);
@@ -475,7 +503,7 @@ export async function cmdSchedule(argv, { out, c, fail }) {
       if (item.after) out(`  after      ${afterLabel(item)}`);
       else out(`  when       ${when(item.runAt)}`);
       out(`  status     ${item.status}${item.failReason ? `: ${item.failReason}` : ''}`);
-      if (item.after) out(`  on error   ${item.after.policy === 'any' ? 'start anyway' : 'do not start'}`);
+      if (item.after) out(`  on error   ${item.after.policy === 'any' ? 'start anyway' : item.after.policy === 'hold' ? 'wait for its run sequence' : 'do not start'}`);
       if (item.sourceFromPrevious) out(`  source     the run before it`);
       if (item.pipelineId) out(`  pipeline   ${item.pipelineId}`);
     }
@@ -485,6 +513,8 @@ export async function cmdSchedule(argv, { out, c, fail }) {
     return 0;
   }
 
+  // A run sequence's member ticket is changed only from its sequence (plan 04 C5).
+  if (kind === 'once' && ['run-now', 'cancel', 'move'].includes(verb) && sequenceOfTicket(item.id)) fail(SEQUENCE_TICKET_REFUSAL);
   if (verb === 'run-now') {
     if (kind === 'once' && item.after && item.sourceFromPrevious) {
       const p = predecessorState(item.after, { policy: item.after.policy });

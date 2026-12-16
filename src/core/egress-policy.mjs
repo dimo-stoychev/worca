@@ -143,7 +143,7 @@ export function egressSummary(env = process.env) {
 export async function startEgressPolicy({ env = process.env, log = () => {}, unref = false,
   settings = readSettings, proxyOn = () => networkProxyEnabled(settings()),
   login = () => readProxyLogin(), loginPollMs = 1000, watchLogin = (fn) => watchProxyLogin(fn, { intervalMs: loginPollMs }),
-  markRejected = (id, o) => markLoginRejected(id, o), extraAllow = () => copilotTenantAllow(settings()) } = {}) {
+  markRejected = (id, o) => markLoginRejected(id, o), extraAllow = () => copilotTenantAllow(settings()), vaultSettled = false } = {}) {
   const policy = readEgressPolicy(env);
   const none = async () => {};
   // A login in HTTP(S)_PROXY would reach every child, so it starts the proxy unless it was turned off by hand.
@@ -158,7 +158,9 @@ export async function startEgressPolicy({ env = process.env, log = () => {}, unr
   if (!policy.enforced && !corp) return off();
   if (inheritsEgressProxy(env)) return { status: 'inherited', policy, url: env[EGRESS_PROXY_VAR], sourceEnv: upstreamEnv(env), close: none };
   const s = corp ? settings() : null;
-  if (corp) await primeSettingsVaultIfEnabled();        // a vaulted login is read synchronously below (flag on only)
+  // A vaulted login is read synchronously below (only with a vault file). A start that settled the vault already
+  // (`vaultSettled`) waits no second time; otherwise the wait is bounded.
+  if (corp && !vaultSettled) await primeSettingsVaultIfEnabled({ settle: true });
   const saved = corp ? login() : null;                  // never read with the proxy off
   const np0 = s && typeof s === 'object' ? s.networkProxy : undefined;
   const upstream = corp ? resolveUpstream({ env, settings: autoStart ? viaEnvUrl(np0) : np0, login: saved, anyScheme: autoStart }) : null;
@@ -344,8 +346,8 @@ const wantedOf = (s) => {
  * @returns {Promise<{current: () => object, apply: (np: object) => Promise<{changed: boolean, pending: string[], upstreamError?: string}>, close: () => Promise<void>}>}
  */
 export async function startLiveEgress({ settings = readSettings, readStrict = readSettingsStrict,
-  watch = (fn, o) => watchSettingsFile(fn, o), pollMs = 1000, onEnvChange = () => {}, ...startOpts } = {}) {
-  let result = await startEgressPolicy({ ...startOpts, settings });
+  watch = (fn, o) => watchSettingsFile(fn, o), pollMs = 1000, onEnvChange = () => {}, vaultSettled = false, ...startOpts } = {}) {
+  let result = await startEgressPolicy({ ...startOpts, settings, vaultSettled });   // a later live start primes itself
   let appliedKey = liveKeyOf(wantedOf(settings()));
   let boundFixed = result.status === 'on' ? (result.fixedPort || 0) : null;   // null: nothing bound yet
   let tail = Promise.resolve();

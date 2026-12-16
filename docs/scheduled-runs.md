@@ -45,6 +45,7 @@ another system is referenced, and read when the run starts.
 | Inline prompt, title, markdown | stored on the ticket | used as stored |
 | Prompt from a file (`--file`, `source.promptFile`) | the file's **content** is stored | used as stored |
 | Uploaded / `--extras` files | copied to `<worcaHome>/scheduled/<id>/extras` | handed to the pipeline; removed after a one-off run, kept for a series |
+| A plan (`plan`, see [Build from a plan](runs.md#build-from-a-plan)) | read once and copied, with the files that go with it, to `<worcaHome>/scheduled/<id>/plan`; the request keeps the reference | the run builds that copy and never reads the source again, so a source run archived or a file rewritten meanwhile changes nothing; a copy that is gone fails the run with "This scheduled run lost the copy of its plan. Schedule it again." A plan cannot repeat on a schedule |
 | External task (plugin source, e.g. a GitHub issue) | reference only | fetched through `getTask`, as every run does; network / rate-limit / timeout errors retry with backoff inside the grace window, anything else fails at once |
 | Workflow, guardrail set | validated, id stored | validated again, current definition used |
 | Source branch | ref validated | worktree cut from the tip at start |
@@ -116,9 +117,14 @@ one left.
 - **Edit.** *Change…* on the card switches between a time and a predecessor. Canceling a
   predecessor, or archiving its pipeline (**Archive** on Runs or the run's page keeps the row but removes its
   local branch), names the runs that wait for it; they are marked missed on the next tick. A run cannot wait for itself, directly or through a chain.
-- **Entry points.** **Run after** (*Schedule a run after this*) on a run's page;
-  *Schedule next…* on a scheduled run's card; the **After a run** side of the schedule sheet's kind switch.
-  All open New run with the pick made (`#new/after/<id>`).
+- **Entry points.** **Run after** (*Schedule a run after this*) on a run's page and
+  *Schedule next…* on a scheduled run's card open New run with the pick made (`#new/after/<id>`);
+  the New schedule dialog's **After a run** choice picks the run in the dialog itself.
+- **A run of a run sequence.** The runs of a [run sequence](run-sequences.md) wait under a third policy, `hold`,
+  that only a sequence sets: when the run before ends badly they keep waiting instead of being marked missed, and no
+  notice is sent for each. Their *If it fails* row reads *Wait for its run sequence*. Such a run is changed only from
+  its sequence: *Run now*, *Cancel* and *Change…*, `worca schedule run-now|cancel|move` and the chat's schedule
+  changes refuse it.
 
 An older worca on the same home never starts an after-run early: until its gate opens the
 ticket's time is the year 9999, which that build shows as a run "in 7973 years". Run one
@@ -183,6 +189,7 @@ worca --memory-scope global --workflow wf_memory_defrag --every "day 03:30"
 worca --prompt "…" --cron "0 2 * * 1-5"                          # cron subset (*/N, ranges, lists)
 worca --prompt "Add tests" --after 1a2b3c4d --source-from-previous   # when that run ends, on its branch
 worca --prompt "Docs" --after 1a2b3c4d --after-any                    # even if it fails or is stopped
+worca --plan plans/billing.md --workflow auto --at "tomorrow 02:00"   # build a plan as written, once
 
 worca schedule list | show <id> | run-now <id> | move <id> --at "…"
 worca schedule move <id> --after <id>
@@ -202,6 +209,12 @@ the server on Ctrl+C. `--model`, `--permission-mode` and `--yes` survive the wai
 `--engine`, `--allow-unguarded-engine` and `--exec-env` are stored with the run, so a
 run the server fires starts on that engine and in that environment too.
 
+`--plan PATH` and `--plan-run ID:PATH` work with `--at` and `--after`, never with
+`--every` or `--cron` (a plan is built once). The plan is read and copied when the
+ticket is made, as a ticket made in the app is: a run the server fires, and a `--wait`
+run, build that copy, so editing the file afterwards changes nothing. A plan that
+cannot be read is refused then, with nothing written.
+
 `worca schedule show` on an after-run prints `after`, `on error` (start anyway / do not
 start) and `source` instead of `when` and `if missed`. `worca schedule cancel` has no
 confirmation and names no dependents; check `worca schedule list` before canceling a run
@@ -219,9 +232,14 @@ POST /api/schedules/resume  { pipelineId, scheduledFor | after, afterPolicy?, if
                          resume a paused run at a time, or after another run ends (never both; a resume
                          never waits on its own run or on a run that waits on it, and has no sourceFromPrevious)
                                                                           -> 202 { runId, status:"scheduled", scheduledFor|after, resumePipelineId }
-GET    /api/schedules[?projectDir=|workspaceId=][&all=1]  -> { schedules, tickets, counts, defaults }
+GET    /api/schedules[?projectDir=|workspaceId=][&all=1]  -> { schedules, tickets, chains, stoppedChains, counts, defaults }
+                                  each series row: lastRun { at, outcome, durationMs, pipelineId } | null
+GET    /api/schedules/history?limit=&from=&to=          -> { starts }  past starts, newest first, with outcome
 GET    /api/schedules/:id                                 -> { kind, item, history, notifications }
-GET    /api/schedules/after-candidates?projectDir=|workspaceId=  -> { runs, tickets }
+GET    /api/schedules/after-candidates?projectDir=|workspaceId=  -> { runs, tickets, options }
+                                  each option: { kind, id, title, status, startsAt, waitsFor, row, finishedAt, branchGone }
+                                  a line of runs is one option, its last run (row { size, current, currentStatus });
+                                  runs finished done in the last week come last (src/core/after-options.mjs)
 GET    /api/schedules/after/:id                                  -> { kind, id, title, status, projectDir, workspaceId }
 PATCH  /api/schedules/:id         ticket: { scheduledFor?, ifMissed?, graceMin? }
                                   series: { title?, rule?, overlap?, maxFailures?, ifMissed?, graceMin? }
@@ -231,9 +249,13 @@ POST   /api/schedules/:id/run-now | skip-next | pause | resume
 POST   /api/schedules/preview     { rule, count? } -> { rule, sentence, next[] }
 GET    /api/schedules/dependents?workflowId=|projectDir=|workspaceId=
 GET    /api/schedules/dependents?pipelineId=|ticketId=
+POST   /api/schedules/chains/cancel-waiting { chainId }  -> { canceled }   a plain after-run chain
+POST   /api/schedules/chains/start-anyway   { chainId }  -> the run-now answer for its first missed run
 GET    /api/branches              + runs: [{ branch, pipelineId, title, status, endedAt }]
 GET    /api/notifications?scope=schedule[&unread=1][&problems=1]
 POST   /api/notifications/:id/read { read? } · POST /api/notifications/read-all
+POST   /api/notifications/:id/resolve -> { ok, resolved }
+POST   /api/notifications/resolve { ids }  -> { ok, resolved }   1 to 500 ids; an id with no row is no error
 ```
 
 Without `scheduledFor`/`repeat`, `POST /api/run` answers `200 { runId }` exactly as
@@ -244,27 +266,63 @@ the caller's zone) and so is a time in the past.
 
 ## UI
 
-![Schedules view on the Repeating tab: three active repeating schedules (a monthly flaky-test sweep, a weekly broken-link sweep and a nightly dependency audit) for demo projects, each with its rule, project, next start time, pause switch and Run now, Skip next, Edit and Delete buttons](screenshots/schedules.png)
+![The Schedules page: the headline with the next start, Any day and New schedule, and three active repeating schedules (a monthly flaky-test sweep, a weekly broken-link sweep and a nightly dependency audit) for demo projects, each row with its time, title and project](screenshots/schedules.png)
 
-- **New run** and the **Ask run card**: *Start run* is a split button;
-  *Schedule…* opens the schedule sheet at once (before the prompt is typed) and the
-  pick waits on the form while *Start run* reads as **Schedule**. The sheet builds a
-  sentence and shows the next three dates; presets are Once, Every day, Weekdays,
-  Weekly, Monthly, Custom; *Times a day* picks one time, a list of times, or every N
-  minutes/hours, optionally only between two times. An Ask card that becomes a repeating schedule follows the
-  series (Run now, Delete schedule) instead of one run.
-- **Schedules › Schedule a run** picks the time FIRST: it opens New run with the
-  schedule sheet already up (`#new/schedule`); the pick then waits on the form
-  ("Scheduled · Starts Sat Sep 19, 02:00 · Change… · Start now instead") and *Start run*
-  reads as **Schedule**, so describing the task and one click schedules it. The pick is
-  never persisted (a reload is a plain form) and the menu's *Start run now* ignores it.
-- **Schedules** (sidebar), three tabs routed as `#schedules[/once|/repeating]`:
-  **Activity**: the feed; **Once**: one-off runs with Run now, Change time, Cancel;
-  **Repeating**: the series with Run now, Skip next, Edit, a pause switch and Delete.
-  Every card names its target first: *Project · shop* or *Workspace · Storefront*.
+- **The New schedule dialog** asks in three numbered steps. *What should run?* takes the task, the project
+  (and, at Advanced and up, a workspace) and the workflow (Auto reads "Auto, Worca picks"). Memory defragment (at
+  Advanced and up) asks for its memory scope, Global or This project, in place of the task; a global one runs on the
+  picked project. *When?* offers Once (quick picks such as In 1 hour, Tonight at 02:00, Tomorrow at 09:00, or a date and
+  time), After a run, Every day, Weekdays, Weekly and Monthly; *More than once a day* picks a list of times or every N
+  minutes or hours, optionally only between two times. After a run lists the runs of that project or workspace that
+  are going, waiting or timed, a line of runs offered by its last run, and runs finished in the last week. *Check*
+  says the schedule as a sentence and shows its next three starts; *Change* opens its rules (if it misses its time,
+  the time zone and, for a repeat, overlap and failures). The **New schedule** button and the example cards on the
+  Schedules page open it over New run (`#new/schedule`, an example seeding its task and time); **Schedule** lands on
+  the new row, opened, and **Cancel**, Close or Escape land on the Schedules page. A repeating row's **Edit** opens it as *Edit schedule*:
+  the task is read only, Once and After a run are not offered, and **Save** changes the rule and its run rules.
+- **New run**: *Start run* is a split button; *Schedule…* opens the same dialog as *Schedule this run*, with no task
+  step (the form holds the task), and **Set time** puts the pick on the form ("Scheduled · Starts Sat Sep 19, 02:00 ·
+  Change… · Start now instead") while *Start run* reads as **Schedule**; *Change…* opens it again. The pick is never
+  persisted (a reload is a plain form) and the menu's *Start run now* ignores it. A chat run proposal that names a time
+  reads **Schedule · <when>** instead of **Start**; **Advanced** opens New run with the rest of the card, to pick
+  another time or start at once. Once scheduled it is one line whose **Edit** opens the Schedules page.
+- **The schedule sheet** is left for a one-off run only: its *Change time*, *Change…* and *Reschedule*, and a paused
+  run's *Resume at…*.
+- **Schedules** (sidebar) is one page, `#schedules`. Its headline says what comes next ("Next run starts in
+  1 h 40 min", "2 runs wait their turn", "Nothing has a start time", "1 thing needs you") and the countdown moves
+  every minute. **Any day** opens a month calendar that marks the days with runs that will start, finished or had a
+  problem; a picked day lists that day's starts, past ones with their outcome, until **Back to all days**. **New
+  schedule** opens the New schedule dialog (`#new/schedule`). The page's parts:
+  - **Needs you**: what you can still act on, each as a card with its buttons; acting on one resolves it. A one-off
+    run that is still missed and a series that is still paused stay cards until you act; every other problem is a
+    card for 7 days, then only a row in Done. From two cards with a *Dismiss*, the heading offers **Dismiss all**. A
+    line of runs that stopped shows here too ("‘Defragment: store’ ended with an error", "was stopped", "could not
+    start", "was canceled", "2 runs wait behind it"), with *Start the next anyway* (*Start it anyway* when the run that
+    could not start is the stopped one) and *Open run*; when it has neither, *Cancel the N that wait*, the same request
+    as the line's foot. A stopped line never offers *Dismiss*: one with nothing to press shows no card, and its
+    notices are plain cards with a *Dismiss*.
+  - **At a time**: the runs that wait for a clock time, grouped Today, Tomorrow, by weekday, and Paused.
+  - **One after another**: the runs that wait their turn, one line per chain or sequence. The line's head names the
+    run the others wait for: running now with how long ("running now · 12 min") and *Open run*, a start time ("today
+    at 23:00"), or how it ended. Below it, on a rail, the waiting runs read *Next*, *2nd in line*, *3rd in line* and so
+    on. The foot offers *Cancel the N that wait*, and a plain after-run line also *Add a run at the end*. A line with
+    nothing waiting and nothing to add (a run sequence still planning its runs) is not drawn.
+  - **Done**: what already ran, newest first, with its outcome and *Open run*; an unread one carries a dot, and
+    **Mark all read** clears them. It lists 40 rows, and **Load more** adds the next 40. A picked day shows that
+    day's starts instead.
+
+  A click opens a row in place, and closes the one that was open: When, the next three starts, Last run, its
+  rules, a closed *Details* list and the row's actions. With nothing scheduled the page offers **Start from an
+  example**, with Done under it once a run has started. Every row names its project or workspace.
   Problems (missed, failed, paused itself, run error) count towards the amber unread
-  badge and resolve themselves when you act on them; completed, late and skipped
-  items arrive read. Notifications are purged after 90 days, ended tickets after 30.
+  badge and resolve themselves when you act on them; a repeating schedule's misses and start failures also resolve
+  when it starts a run again, and its run errors when a run of it finishes. The unread badge still counts a problem
+  that is no card any more (one older than 7 days) until it is read: it is an unread row in Done, and **Mark all
+  read** clears it. Completed, late and skipped items arrive read. Notifications are purged after 90 days, ended tickets after 30.
+- **Links**: `#schedules/t:<ticketId>` opens one one-off run, chain member or chain head in place, and
+  `#schedules/s:<scheduleId>` one series. The Runs list's scheduled rows, search and a chat
+  card's **Edit** use them, and after a schedule is made the app lands on its row, opened. The old tab links
+  `#schedules/activity`, `#schedules/once` and `#schedules/repeating` land on the page; activity also goes to Done.
 - **Runs** lists upcoming and missed runs beside live and finished ones. A run's page
   header says *Started by schedule* (or *Started by a repeating schedule*), linking to
   Schedules. **Settings › Runs › Scheduled runs** holds the defaults a new
@@ -283,13 +341,13 @@ the small reversible changes it makes directly, and only when you ask.
 
 | Tool | What it does | How |
 | --- | --- | --- |
-| `propose_run` + `when` / `every` | A run card whose main button is **Schedule** (*Start now* is the alternative, *Change…* opens the schedule sheet) | card |
+| `propose_run` + `when` / `every` | A run card whose main button is **Schedule · <when>**; **Advanced** opens New run to change the time or start now instead. Once scheduled the card is one line, **Scheduled** · when, whose **Edit** opens the Schedules page (that schedule's row, opened); *Run now* and *Cancel schedule* are there | card |
 | `preview_schedule` | Your words → the exact time, or the sentence and the next three dates. Nothing is created | read |
-| `list_schedules`, `get_schedule`, `list_schedule_activity` | What is scheduled, one schedule's runs and policies, the activity feed | read |
+| `list_schedules`, `get_schedule`, `list_schedule_activity` | What is scheduled, one schedule's runs and policies, the activity feed (Schedules › Needs you and Done) | read |
 | `propose_schedule_change` | `run_now`, `move` (a one-off run), `edit` (a series: every, until, count, overlap, maxFailures, title), `cancel`, `delete` | card |
-| `propose_run` + `after` (+ `afterPolicy`, `sourceFromPrevious`) | A run card whose main button is **Schedule**: it starts when that run ends, on its branch when asked | card |
+| `propose_run` + `after` (+ `afterPolicy`, `sourceFromPrevious`) | A run card whose main button is **Schedule · After ‘<run>’**: it starts when that run ends, on its branch when asked | card |
 | `propose_schedule_change` `move` + `after` | Point a one-off run at another run instead of a time | card |
-| `pause_schedule`, `resume_schedule`, `skip_next_run`, `mark_schedule_activity_read` | Reversible, never start a run | direct |
+| `pause_schedule`, `resume_schedule`, `skip_next_run`, `mark_schedule_activity_read` | Reversible, never start a run; marking read clears the unread dots under Schedules › Done | direct |
 | `list_task_sources`, `find_tasks`, `get_task` | The installed task sources (GitHub Issues, Jira, …) with their inputs and profile bindings; search one; read one task | read |
 | `propose_run` + `source` | A run whose task is a tracker task: a reference the run fetches when it starts | card |
 
@@ -309,20 +367,30 @@ the issue as it is when it starts, and can write its result back.
   workspace. With human-in-the-loop on (a project's stored switch; a workspace run is on by
   default), an Auto run waits for its proposed workflow to be accepted, which an unattended
   run cannot do by itself; Ask says so.
-- *Open in New run* is hidden on a tracker-task card: the source pane cannot be pre-filled
+- **Advanced** is hidden on a tracker-task card: the source pane cannot be pre-filled
   from a card yet.
 
 - **Your words, your clock.** The model passes what you said in the CLI's forms
   (`tomorrow 02:00`, `+90m`, `weekdays 02:00`, `month last 03:00`, `30m 09:00-18:00 weekdays`) and never computes a
   date: `src/core/ask/schedule-spec.mjs` reads them in the timezone your browser reports
   (sent with every message, shown in the context block as *user's time*), with the same
-  shared module the schedule sheet uses. A series keeps its own zone when edited.
+  shared module the dialog and the sheet use. A series keeps its own zone when edited.
 - **Validated twice.** Like every Ask card, the MCP child validates for the model and the
   server re-validates the tool input against the live rows before a card appears; a
   change the rows no longer allow becomes a notice, never a card. Applying a schedule
   card runs the same code as the matching button on the Schedules page
   (`scheduleVerb` in `ui/server.mjs`), then Chat gets a
   `[worca event] schedule card <id> applied | declined | failed` turn and confirms.
+- **A repeating card follows its series** (#1567). Every occurrence of a series made
+  from a card starts and is linked to the chat through the card, timed or Run now. The
+  card stays **Scheduled** with the series' next time (pause, resume, skip next and each
+  tick move it; a paused series shows none) and is never `started` or `failed` by one
+  occurrence: a failed or skipped occurrence is the thread's notice and the schedule's
+  streak. A run fails only the card it still owns (`cardFailsWithRun` in
+  `src/core/ask/schedule-card.mjs`; a resume moves the card's run id with its link), so
+  once the series is deleted and the card handed back and started again, an occurrence
+  still running cannot fail the new run's card. Start on a scheduled card is refused
+  with the way on: Schedules.
 - **Where a run came from.** `get_run` carries `startedBy { scheduledFor, scheduleId }`
   for a run a schedule started. A scheduled or repeating card is listed in the context
   block, so the model does not propose it again.

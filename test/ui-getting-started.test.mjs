@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import {
   GETTING_STARTED_STEPS, renderGettingStarted, renderGettingStartedPill, bindWelcome, doneCount, allStepsDone,
-  teamStepsVisible, laterSteps, runnerProgress, gsPillText,
+  laterSteps, gsPillText,
 } from '../ui/public/getting-started.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { backdropClick, dragOut } from './helpers/popups.mjs';
@@ -17,6 +17,7 @@ const status = (done = [], extra = {}) => ({
   steps: Object.fromEntries(GETTING_STARTED_STEPS.map((s) => [s.id, done.includes(s.id)])),
   hidden: false, welcomeSeen: false, setupFinished: true, ...extra,
 });
+const textOf = (n) => n.textContent.replace(/\s+/g, ' ').trim();
 const click = (win, node) => node.dispatchEvent(new win.Event('click', { bubbles: true, cancelable: true }));
 
 test('the shelf (nine tiles in order, progress, Hide, done tiles re-summon) and the pill (count, opens, gone when hidden/complete)', async () => {
@@ -58,7 +59,7 @@ test('the shelf (nine tiles in order, progress, Hide, done tiles re-summon) and 
       click(window, card.querySelector('.gs-hide'));
       assert.equal(hid, 1);
     } },
-    { name: 'the pill: count badge, opens on click, gone when hidden or complete', run: () => {
+    { name: 'the pill: Finish setup, opens on click, gone when hidden or complete', run: () => {
       const { window } = dom();
       const pill = window.document.getElementById('pill');
       let opened = 0;
@@ -68,8 +69,10 @@ test('the shelf (nine tiles in order, progress, Hide, done tiles re-summon) and 
       assert.ok(btn);
       assert.equal(btn.getAttribute('type'), 'button');
       assert.equal(btn.hasAttribute('data-nav'), false, 'not a nav route: app.js binds .nav button[data-nav] only');
-      assert.equal(btn.querySelector('.nav-count').textContent, '3/9');
-      assert.match(btn.getAttribute('aria-label'), /3 of 9/);
+      assert.equal(textOf(btn), 'Finish setup');
+      assert.equal(btn.getAttribute('aria-label'), 'Getting started: Finish setup');
+      assert.equal(btn.querySelector('.nav-count'), null);
+      assert.equal(btn.querySelector('.gs-pill-count'), null);
       click(window, btn);
       assert.equal(opened, 1);
       renderGettingStartedPill(pill, status([], { hidden: true }), () => opened++);
@@ -109,80 +112,6 @@ test('the shelf paints nothing when hidden/foreign, replaces never stacks; all n
       renderGettingStarted(host, all);
       assert.equal(host.querySelector('.gs-head h2').textContent, 'All set');
       assert.equal(host.querySelectorAll('.gs-tile.done').length, 9);
-    } },
-  ]);
-});
-
-test('the shelf shows one level line when worcaLevel is passed; it links to the level view and goes with the shelf', async () => {
-  const curious = { top: false, level: { index: 1, name: 'Curious', avatar: '/assets/worca-levels/curious.svg' },
-    nextLevel: { index: 2, key: 'runner', name: 'Runner' },
-    ladder: [{ index: 1, avatar: '/assets/worca-levels/curious.svg' }, { index: 2, avatar: '/assets/worca-levels/runner.svg' }] };
-  const hooked = { top: false, level: { index: 3, name: 'Hooked', avatar: '/assets/worca-levels/hooked.svg' },
-    nextLevel: { index: 4, name: 'Council', avatar: '/assets/worca-levels/council.svg' } };
-  const top = { top: true, level: { index: 5, name: 'Worcaholic', avatar: '/assets/worca-levels/worcaholic.svg' }, nextLevel: null };
-  const text = (n) => n.textContent.replace(/\s+/g, ' ').trim();
-  await checkRows([
-    { name: 'one level line: exactly one, inside the shelf, still nine tiles and the same count', run: () => {
-      const { window } = dom();
-      const host = window.document.getElementById('host');
-      renderGettingStarted(host, status(['claude']), { worcaLevel: curious });
-      const lines = host.querySelectorAll('.gs-level-line');
-      assert.equal(lines.length, 1);
-      assert.equal(lines[0].tagName, 'P');
-      assert.ok(host.querySelector('.gs-card').contains(lines[0]), 'inside the shelf');
-      assert.equal(GETTING_STARTED_STEPS.length, 9);
-      assert.equal(host.querySelectorAll('.gs-tile').length, 9);
-      assert.equal(host.querySelector('.gs-progress').textContent, '1 of 9');
-    } },
-    { name: 'Curious copy points at the next level and shows its art at 16px', run: () => {
-      const { window } = dom();
-      const host = window.document.getElementById('host');
-      renderGettingStarted(host, status(['claude']), { worcaLevel: curious });
-      const line = host.querySelector('.gs-level-line');
-      assert.equal(text(line), 'Finishing these moves you toward Runner, your next level. See levels');
-      const img = line.querySelector('img');
-      assert.equal(img.getAttribute('src'), '/assets/worca-levels/runner.svg');
-      assert.equal(img.getAttribute('width'), '16');
-      assert.equal(img.getAttribute('height'), '16');
-    } },
-    { name: 'Runner-or-higher copy names the current level and shows its own art; the top level reads the same', run: () => {
-      const { window } = dom();
-      const host = window.document.getElementById('host');
-      renderGettingStarted(host, status(['claude']), { worcaLevel: hooked });
-      let line = host.querySelector('.gs-level-line');
-      assert.equal(text(line), 'You are Hooked, level 3 of 5. See levels');
-      assert.equal(line.querySelector('img').getAttribute('src'), hooked.level.avatar);
-      renderGettingStarted(host, status(['claude']), { worcaLevel: top });
-      line = host.querySelector('.gs-level-line');
-      assert.equal(text(line), 'You are Worcaholic, level 5 of 5. See levels');
-    } },
-    { name: 'the link is a.gs-level-link to #profile/level', run: () => {
-      const { window } = dom();
-      const host = window.document.getElementById('host');
-      renderGettingStarted(host, status(['claude']), { worcaLevel: hooked });
-      const a = host.querySelector('.gs-level-line a.gs-level-link');
-      assert.equal(a.getAttribute('href'), '#profile/level');
-      assert.equal(a.textContent, 'See levels');
-    } },
-    { name: 'without a usable view: no line, and re-rendering never stacks it', run: () => {
-      const { window } = dom();
-      const host = window.document.getElementById('host');
-      renderGettingStarted(host, status(['claude']));
-      assert.equal(host.querySelector('.gs-level-line'), null);
-      renderGettingStarted(host, status(['claude']), { worcaLevel: null });
-      assert.equal(host.querySelector('.gs-level-line'), null);
-      renderGettingStarted(host, status(['claude']), { worcaLevel: {} });
-      assert.equal(host.querySelector('.gs-level-line'), null);
-      renderGettingStarted(host, status(['claude']), { worcaLevel: curious });
-      renderGettingStarted(host, status(['claude']), { worcaLevel: curious });
-      assert.equal(host.querySelectorAll('.gs-level-line').length, 1);
-    } },
-    { name: 'a dismissed shelf hides the line too', run: () => {
-      const { window } = dom();
-      const host = window.document.getElementById('host');
-      renderGettingStarted(host, status([], { hidden: true }), { worcaLevel: curious });
-      assert.equal(host.hidden, true);
-      assert.equal(host.querySelector('.gs-level-line'), null);
     } },
   ]);
 });
@@ -233,63 +162,34 @@ test('welcome bindings: a second bind after an unbind leaves each door with one 
 });
 
 /* ------------------------------------------------- step 0, sections, pill, team visibility */
-const view = (index, realRuns = 0) => ({
-  top: false, level: { index, name: ['', 'Curious', 'Runner', 'Hooked', 'Council', 'Worcaholic'][index] },
-  nextLevel: null, runner: { realRuns, of: 3, stepsDone: 0, stepsOf: 6 },
-});
-const textOf = (n) => n.textContent.replace(/\s+/g, ' ').trim();
 
-test('teamStepsVisible matrix: pre-Runner expert-only; Runner+team all modes; Runner+solo none', () => {
-  for (const mode of ['simple', 'advanced', 'expert']) {
-    for (const levelIndex of [1, null, undefined]) {
-      for (const onTeam of [true, false]) {
-        assert.equal(teamStepsVisible({ levelIndex, mode, onTeam }), mode === 'expert', `pre-Runner ${levelIndex} ${mode}`);
-      }
-    }
-    for (const levelIndex of [2, 3, 5]) {
-      assert.equal(teamStepsVisible({ levelIndex, mode, onTeam: true }), true, `Runner+ team ${mode}`);
-      assert.equal(teamStepsVisible({ levelIndex, mode, onTeam: false }), false, `Runner+ solo ${mode}`);
-    }
-  }
+test('laterSteps: always the three later steps, whatever is done', () => {
+  const ids = (st) => laterSteps(st).map((s) => s.id);
+  assert.deepEqual(ids(status()), ['workspace', 'teamMetrics', 'teamPolicy']);
+  assert.deepEqual(ids(status(['workspace', 'teamMetrics', 'teamPolicy'])), ['workspace', 'teamMetrics', 'teamPolicy']);
+  assert.ok(laterSteps(status()).every((s) => s.later === true && s.helps === undefined));
 });
 
-test('laterSteps: the workspace step always; team steps by the matrix, onTeam from either team step', () => {
-  const ids = (st, o) => laterSteps(st, o).map((s) => s.id);
-  assert.deepEqual(ids(status(), { levelIndex: 1, mode: 'simple' }), ['workspace']);
-  assert.deepEqual(ids(status(), { levelIndex: 1, mode: 'expert' }), ['workspace', 'teamMetrics', 'teamPolicy']);
-  assert.deepEqual(ids(status(), { levelIndex: 3, mode: 'expert' }), ['workspace']);
-  assert.deepEqual(ids(status(['teamPolicy']), { levelIndex: 3, mode: 'simple' }), ['workspace', 'teamMetrics', 'teamPolicy']);
-  assert.ok(laterSteps(status(), { levelIndex: 1, mode: 'expert' }).every((s) => s.helps === 'hooked'));
-});
-
-test('GETTING_STARTED_STEPS: entries 7-9 help Hooked, the first label is Connect a model', () => {
+test('GETTING_STARTED_STEPS: entries 7-9 are later, the first label is Connect a model', () => {
   assert.equal(GETTING_STARTED_STEPS[0].label, 'Connect a model');
-  assert.deepEqual(GETTING_STARTED_STEPS.filter((s) => s.helps === 'hooked').map((s) => s.id), ['workspace', 'teamMetrics', 'teamPolicy']);
+  assert.deepEqual(GETTING_STARTED_STEPS.filter((s) => s.later).map((s) => s.id), ['workspace', 'teamMetrics', 'teamPolicy']);
 });
 
-test('runnerProgress and the pill text: Runner · 4 of 7, Finish setup first, nothing at Runner+', () => {
-  const four = status(['claude', 'project', 'run', 'ask']);
-  assert.deepEqual(runnerProgress(four, view(1, 0)), { done: 4, of: 7 });
-  assert.deepEqual(runnerProgress(four, view(1, 3)), { done: 5, of: 7 });
-  assert.deepEqual(runnerProgress(status(['workspace', 'teamPolicy']), view(1, 2)), { done: 0, of: 7 }, 'only steps 1-6 count');
-  assert.equal(gsPillText(four, view(1, 0)), 'Runner · 4 of 7');
-  assert.equal(gsPillText(status([], { setupFinished: false }), view(1)), 'Finish setup');
-  assert.equal(gsPillText(status([], { setupFinished: false }), view(3)), 'Finish setup');
-  assert.equal(gsPillText(four, view(2)), null);
-  assert.equal(gsPillText(four, view(4)), null);
-  assert.equal(gsPillText(four, null), null, 'unknown view: the plain pill');
+test('gsPillText: Finish setup while any step is open, null when all done or with no status', () => {
+  for (const n of [0, 5, 8]) {
+    const done = GETTING_STARTED_STEPS.slice(0, n).map((s) => s.id);
+    for (const setupFinished of [true, false]) assert.equal(gsPillText(status(done, { setupFinished })), 'Finish setup', `${n} done, setupFinished ${setupFinished}`);
+  }
+  assert.equal(gsPillText(status(GETTING_STARTED_STEPS.map((s) => s.id))), null);
+  assert.equal(gsPillText(null), null);
 });
 
-test('the pill paints gsPillText and drops the count badge; without one it stays "Getting started" with its count', () => {
+test('the pill paints gsPillText and never a count badge', () => {
   const { window } = dom();
   const pill = window.document.getElementById('pill');
-  renderGettingStartedPill(pill, status(['claude', 'project', 'run', 'ask']), () => {}, view(1));
-  assert.equal(textOf(pill), 'Runner · 4 of 7');
-  assert.match(pill.querySelector('button').getAttribute('aria-label'), /Runner · 4 of 7/);
-  renderGettingStartedPill(pill, status([], { setupFinished: false }), () => {}, view(1));
+  renderGettingStartedPill(pill, status(['claude', 'project', 'run', 'ask']), () => {});
   assert.equal(textOf(pill), 'Finish setup');
-  renderGettingStartedPill(pill, status(['claude']), () => {}, view(3));
-  assert.equal(textOf(pill), 'Getting started1/9');
+  assert.equal(pill.querySelector('.gs-pill-count'), null);
 });
 
 test('step 0 shows only when setup is not finished, first, and calls onStep("setup")', () => {
@@ -309,48 +209,24 @@ test('step 0 shows only when setup is not finished, first, and calls onStep("set
   assert.equal(host.querySelector('.gs-setup-tile'), null);
 });
 
-test('Toward Runner holds steps 1-6 + counter; Later tags Helps Hooked', () => {
+test('the shelf: First steps holds steps 1-6, Later holds all three later steps, no counter, tag or fold', () => {
   const { window } = dom();
   const host = window.document.getElementById('host');
-  renderGettingStarted(host, status(['claude']), { worcaLevel: view(1, 2) });
+  renderGettingStarted(host, status(['claude']));
   const secs = [...host.querySelectorAll('.gs-section')];
-  assert.deepEqual(secs.map((s) => textOf(s.querySelector('.gs-section-title'))), ['Toward Runner', 'Later']);
-  const toward = secs[0];
-  assert.deepEqual([...toward.querySelectorAll('.gs-tile')].map((t) => t.dataset.step),
-    ['claude', 'project', 'run', 'ask', 'realRun', 'workflows']);
-  assert.equal(textOf(toward.querySelector('.gs-counter')), 'Real runs · 2 of 3');
-  const later = secs[1];
-  assert.deepEqual([...later.querySelectorAll('.gs-tile')].map((t) => t.dataset.step), ['workspace', 'teamMetrics', 'teamPolicy']);
-  for (const t of later.querySelectorAll('.gs-tile')) assert.equal(textOf(t.querySelector('.gs-helps')), 'Helps Hooked');
-  assert.equal(toward.querySelector('.gs-helps'), null);
-  renderGettingStarted(host, status(['claude']), { worcaLevel: null });
-  assert.equal(textOf(host.querySelector('.gs-counter')), '3 real runs');
+  assert.deepEqual(secs.map((s) => textOf(s.querySelector('.gs-section-title'))), ['First steps', 'Later']);
+  assert.deepEqual([...secs[0].querySelectorAll('.gs-tile')].map((t) => t.dataset.step), ['claude', 'project', 'run', 'ask', 'realRun', 'workflows']);
+  assert.deepEqual([...secs[1].querySelectorAll('.gs-tile')].map((t) => t.dataset.step), ['workspace', 'teamMetrics', 'teamPolicy']);
+  for (const sel of ['.gs-counter', '.gs-helps', '.gs-fold', '.gs-later-list', '.gs-level-line']) assert.equal(host.querySelector(sel), null, sel);
 });
 
-test('Later hides team steps before Runner outside Expert mode', () => {
+test('the team steps are listed at every mode, solo or not', () => {
   const { window } = dom();
   const host = window.document.getElementById('host');
-  renderGettingStarted(host, status(), { worcaLevel: view(1), level: 'simple' });
-  assert.deepEqual([...host.querySelectorAll('.gs-tile')].map((t) => t.dataset.step),
-    ['claude', 'project', 'run', 'ask', 'realRun', 'workflows', 'workspace']);
-});
-
-test('at Runner the shelf folds and lists visible undone Later steps', () => {
-  const { window } = dom();
-  const host = window.document.getElementById('host');
-  const stepped = [];
-  renderGettingStarted(host, status(['claude', 'workspace', 'teamMetrics']), { worcaLevel: view(2, 3), level: 'simple', onStep: (id) => stepped.push(id) });
-  assert.equal(host.querySelector('.gs-section'), null, 'no sections');
-  assert.equal(host.querySelector('.gs-counter'), null);
-  assert.equal(textOf(host.querySelector('.gs-fold')), "You're a Runner. Your level card shows what to try next.");
-  const items = [...host.querySelectorAll('.gs-later-item')];
-  assert.deepEqual(items.map((i) => i.dataset.step), ['teamPolicy'], 'team is on, solo steps done: only the undone visible step');
-  click(window, items[0]);
-  assert.deepEqual(stepped, ['teamPolicy']);
-  renderGettingStarted(host, status(), { worcaLevel: view(2, 3), level: 'simple' });
-  assert.deepEqual([...host.querySelectorAll('.gs-later-item')].map((i) => i.dataset.step), ['workspace'], 'solo: team steps hidden in every mode');
-  renderGettingStarted(host, status(), { worcaLevel: view(3, 3), level: 'expert' });
-  assert.deepEqual([...host.querySelectorAll('.gs-later-item')].map((i) => i.dataset.step), ['workspace']);
+  renderGettingStarted(host, status([], { setupFinished: false }), { level: 'simple' });
+  assert.equal(host.querySelectorAll('.gs-tile').length, 10, 'nine steps plus the setup tile');
+  assert.ok(host.querySelector('.gs-tile[data-step="teamMetrics"]'));
+  assert.ok(host.querySelector('.gs-tile[data-step="teamPolicy"]'));
 });
 
 test('VIEW_MIN_LEVEL for team pages unchanged (R-po-37)', () => {
@@ -358,11 +234,9 @@ test('VIEW_MIN_LEVEL for team pages unchanged (R-po-37)', () => {
   assert.match(src, /'team-metrics': 'expert', 'team-policy': 'expert'/);
 });
 
-test('app wiring: the shelf opens setup for step 0, and onboarding-changed refreshes the level', () => {
+test('app wiring: the shelf opens setup for step 0', () => {
   const app = readFileSync(new URL('../ui/public/app.js', import.meta.url), 'utf8');
   assert.match(app, /id === 'setup'\s*\?\s*openSetup\(\{ entry: 'first' \}\)/);
-  const wiring = readFileSync(new URL('../ui/public/worca-level/app-wiring.mjs', import.meta.url), 'utf8');
-  assert.match(wiring, /WORCA_REFRESH_EVENTS = new Set\([\s\S]*'onboarding-changed'/);
 });
 
 test('docs keep "Skip all"', () => {

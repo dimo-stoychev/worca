@@ -78,8 +78,3 @@ test('R-arch-8 only stat-tiles.mjs gives an element the class rd-stats', () => {
   assert.deepEqual(sources().filter((f) => assigns.test(read(f))), ['stat-tiles.mjs']);
 });
 
-test('R-arch-8 the Overview card draws its tiles through statTiles', () => {
-  const card = read('shape/overview-card.mjs');
-  assert.ok(/import\s*\{[^}]*\bstatTiles\b[^}]*\}\s*from\s*'\.\.\/stat-tiles\.mjs'/.test(card), 'imports statTiles from ../stat-tiles.mjs');
-  assert.ok(/\bstatTiles\(/.test(card), 'and calls it');
-});

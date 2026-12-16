@@ -69,7 +69,7 @@ test('briefDefault (D18): a repo-reading engine stays; gemini-like (no repo) fal
   assert.equal(ok.fallbackReason, null);
   const cap = deps('gemini', { engines: () => ['claude', 'codex', 'gemini'] });
   const no = await briefDefault({ projectKey: 'k' }, cap);
-  assert.deepEqual(no, { choice: claude, fallbackReason: "Your default engine is Gemini CLI, which can't read the repo, so this brief is made on Claude." });
+  assert.deepEqual(no, { choice: claude, fallbackReason: "Your default engine is Antigravity (AGY), which can't read the repo, so this brief is made on Claude." });
   assert.equal((await briefDefault({ projectKey: 'k' }, deps('cursor'))).fallbackReason,
     "Your default engine is Cursor, which can't run Requirements, so this starts on Claude.");
   const off = await briefDefault({ projectKey: 'k' }, deps('codex', { readiness: async () => [{ name: 'codex', ready: false, reason: 'not signed in' }] }));

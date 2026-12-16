@@ -1,0 +1,26 @@
+{
+  "key": "planSweep",
+  "metaVersion": 2,
+  "progressStage": "plan",
+  "mockRole": "generic-producer",
+  "inputs": [
+    { "id": "task", "type": "md" },
+    { "id": "split", "type": "json" },
+    { "id": "plans", "type": "md", "required": false }
+  ],
+  "outputs": [{ "id": "index", "type": "json", "filename": "plans.json" }],
+  "domain": "planning",
+  "displayName": "Sweep",
+  "description": "Reads all the plans together, makes them agree by the smallest edit, asks you what they left open, and writes the plan index plans.json.",
+  "color": "green",
+  "icon": "<path d=\"M4 7h10M4 12h10M4 17h6\" stroke-linecap=\"round\"/><path d=\"M15 16l2 2 4-4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+  "agentFile": "worca-cc-plan-sweep.md",
+  "runnerType": "producer",
+  "needsRepo": true,
+  "writesProject": false,
+  "fanOut": true,
+  "asksQuestions": true,
+  "questionsLocked": false,
+  "questionsDefault": true,
+  "order": 85
+}

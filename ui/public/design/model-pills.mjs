@@ -1,5 +1,5 @@
 // ui/public/design/model-pills.mjs
-// The two model pickers of a Design composer (the start composer and the chat dock), drawn and worked as the Chat
+// The two model pickers of a Design composer (a new design's gear and the chat dock), drawn and worked as the Chat
 // composer's model picker (ask-panel.mjs openModelPopover): a quiet `.ask-model-btn` reading `Lead  Opus 5.5  high ⌄`
 // (the main agent) and `Builders  Sonnet 5.5  medium ⌄` (the agents that build one section each), and an
 // `.ask-pop-model` menu: the engine's models (one per family up front, the rest under More models), `Effort  high ›`
@@ -95,6 +95,8 @@ function familyKey(m) {
   }
   const fam = (m.id.match(/^claude-(opus|fable|sonnet|haiku)-/) || [])[1];
   if (fam) return `claude:${fam}`;
+  const codexFam = (m.engine || 'claude') === 'codex' && (m.id.match(/^gpt-[\d.]+-([a-z][a-z0-9-]*)$/) || [])[1];
+  if (codexFam) return `codex:${codexFam}`;
   if (m.custom === 'plugin' && m.plugin) return `plugin:${m.plugin}`;
   return 'other';
 }
@@ -124,9 +126,9 @@ export function splitModels(models, current) {
  *   onChange?: (picks: {lead: object|null, builder: object|null}) => void,
  *   seed?: {engine: string, lead?: object|null, builder?: object|null}|null}} o
  *   `url` names the choices to load (null loads nothing). `save` stores a pick and answers '' or the refusal, which
- *   puts the pick back (the dock); without it a pick is only kept here (the start composer reads `picks()`).
+ *   puts the pick back (the dock); without it a pick is only kept here (a new design's gear reads `picks()`).
  *   `parent` is the popup the pickers sit in (composer-settings.mjs): each menu then opens as its submenu, so opening
- *   one leaves that popup open (use `mode: 'beside'`). `seed` (a start composer only, no `save`) puts earlier picks back at
+ *   one leaves that popup open (use `mode: 'beside'`). `seed` (a new design's gear only, no `save`) puts earlier picks back at
  *   the first load, when the engine the choices came for is the engine they were made on.
  * @returns {{el: HTMLElement, load: () => Promise<void>, picks: () => {lead?: object, builder?: object},
  *   engine: () => string|null, reset: () => void, destroy: () => void}}
@@ -329,7 +331,7 @@ export function createModelPills({ doc, win = doc.defaultView || globalThis, fet
     opts = next;
     if (save) picks = { ...next.picks };
     else if (first && seed && seed.engine === next.engine) picks = { lead: seed.lead || null, builder: seed.builder || null };
-    // A start composer's picks name models of the engine they were made on: another engine drops them.
+    // A new design's picks name models of the engine they were made on: another engine drops them.
     else if (engineChanged) picks = { lead: null, builder: null };
     paint();
     for (const p of pills) if (p.fly.isOpen()) renderPane(p, p.pane);

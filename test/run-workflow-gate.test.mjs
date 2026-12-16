@@ -83,7 +83,7 @@ test('POST /api/run workflow gate: a graph row dispatches (200); unknown id 400,
       const unknown = await api('POST', '/api/run',
         { projectDir: await runDir(), prompt: 'hi', workflowId: 'wf_nope', mock: true });
       assert.equal(unknown.status, 400);
-      assert.equal(unknown.body.error, 'unknown workflowId "wf_nope"');
+      assert.equal(unknown.body.error, 'The workflow "wf_nope" no longer exists. Pick another one.');
       await writeGraphWorkflow({ id: 'wf_arch2', name: 'A', ...MINIMAL });
       getDb();
       prepare('UPDATE workflows SET archived_at = ? WHERE id = ?').run('2026-08-27T00:00:00Z', 'wf_arch2');

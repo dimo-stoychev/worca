@@ -173,7 +173,7 @@ jobs:
           fetch-depth: 2
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: "npm"
@@ -245,7 +245,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: "npm"
@@ -280,10 +280,9 @@ jobs:
     # Two runners: the theme proof alone (~5.5 min, the long pole), and every other proof
     # together (~2.5 min in all on 2026-10-27). Three groups left two runners idle for most of
     # the theme proof's run. Each script mints its own WORCA_HOME, its own git project, an
-    # ephemeral server port and its own CDP port (9333-9344 and 9351; chat-layout takes a free one;
-    # design-preview and design-stage take none: Playwright drives Chrome over a pipe),
-    # distinct within each group. Across groups only theme and feature-page share one (9336), which
-    # is safe while the groups run on separate runners (set CDP_PORT if they ever share a machine).
+    # ephemeral server port and its own CDP port (9333-9344; ticket-updates, chat-layout and tool-panel-head
+    # take a free one; design-preview and design-stage take none: Playwright drives Chrome over a pipe),
+    # distinct across both groups.
     name: headless-Chrome UI proofs (${{ matrix.group }})
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code != 'false') }}
@@ -296,12 +295,12 @@ jobs:
           - group: theme
             proofs: "verify:theme"
           - group: composer + run-monitor + the rest
-            proofs: "verify:composer verify:run-monitor verify:feature-page verify:memory verify:scripts verify:ask-forms verify:workspace-map verify:flags verify:requirements verify:ticket-updates verify:chat-layout verify:design-preview verify:design-stage verify:run-page"
+            proofs: "verify:composer verify:run-monitor verify:memory verify:scripts verify:ask-forms verify:workspace-map verify:flags verify:requirements verify:ticket-updates verify:chat-layout verify:design-preview verify:design-stage verify:run-page verify:tool-panel-head verify:setup-guide"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: "npm"
@@ -369,7 +368,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .nvmrc, cache: npm }
       - run: npm ci
       - run: npm run ext:zip
@@ -391,11 +390,11 @@ jobs:
     timeout-minutes: 25
     container:
       # == devDependencies["@playwright/test"], by tag and digest (pinned by a test; move both together on a bump).
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
       options: --ipc=host
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .nvmrc, cache: npm }
       - run: npm ci
       - run: npm run e2e:extension
@@ -421,7 +420,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: "npm"
@@ -527,7 +526,7 @@ jobs:
 
       - name: Set up Node.js
         if: ${{ always() }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 

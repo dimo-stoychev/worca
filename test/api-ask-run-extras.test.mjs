@@ -125,10 +125,10 @@ test('runCardResults: checks add up across projects; churn counts removals; exac
   assert.equal(six.extras.moreArtifacts, false, 'every artifact is already a chip');
 });
 
-test('runCardResults passes a single-project checklist tally through as numbers, and never a workspace one (spec D7)', () => {
+test('runCardResults carries no checklist tally, for one project or a workspace (plan 08, 08-8a)', () => {
   const summary = { filesNew: 0, filesChanged: 0 };
   const cl = { met: '1', unmet: 1, na: 0, missing: 2, total: 4, cycle: 2 };
-  assert.deepEqual(runCardResults({ summary, checklist: cl }).checklist, { met: 1, unmet: 1, na: 0, missing: 2, total: 4 });
+  assert.equal(Object.hasOwn(runCardResults({ summary, checklist: cl }), 'checklist'), false);
   assert.equal(Object.hasOwn(runCardResults({ summary }), 'checklist'), false);
   assert.equal(Object.hasOwn(runCardResults({ summary, perProject: { 'a-00000001': {} }, checklist: cl }), 'checklist'), false);
 });
@@ -169,4 +169,11 @@ test('GET /api/ask/runs/:id: a finished run whose PR was never read says prUnkno
   await markUnread(prStatusKey(target));
   const extras = await read();
   assert.deepEqual([extras.pr, extras.prUnknown], [null, true]);
+});
+
+test('prTargetsOfRun: a branch dropped as unchanged (07-3 C14) is no PR target (a newer run may reuse its name)', async () => {
+  const projectDir = await makeProjectDir();
+  const { id } = await seedPipeline(projectDir, { title: 'Dropped', status: 'error', steps: [],
+    branch: { source: 'main', feature: 'worca-cc/dropped', branchKept: false, branchDeleted: { reason: 'unchanged', at: 'x' } } });
+  assert.deepEqual(prTargetsOfRun(id), []);
 });

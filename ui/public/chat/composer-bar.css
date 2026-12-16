@@ -30,22 +30,6 @@
 .chat-page[data-host="dock"] .ask-composer-row[data-bar="compact"] > [data-ask-scope-btn].is-pinned > .ask-scope-dot{display:block;}
 .ask-composer-row[data-bar="compact"] > .ask-model-btn{padding:0 8px;margin-left:2px;}
 .ask-composer-row[data-bar="compact"] > .ask-model-btn > .mdl-mark.sm{width:16px;height:16px;}
-/* Refiner (chat/guide-line.mjs): the app's switch right before the model picker; it never folds out of the bar. Its tip
-   sits on an aria-hidden span (generated content on the label would join the switch's name), placed against the bar
-   (the span and the switch row are static; the app's switch makes its label relative) from its left edge and wrapped,
-   so it stays on screen at 360px and in the dock. */
-.ask-composer-row[data-bar="compact"] > .ask-guide-sw{position:static;flex:none;min-height:28px;}
-.ask-composer-row[data-bar="compact"] > .ask-guide-sw .switch-label{font-size:var(--fs-meta);}
-.ask-composer-row[data-bar="compact"] .ask-guide-sw-tip{position:static;}
-.ask-composer-row[data-bar="compact"] .ask-guide-sw-tip::after{left:0;transform:none;white-space:normal;max-width:min(320px, 100%);overflow:visible;text-overflow:clip;}
-.ask-composer-row[data-bar="compact"] > .ask-guide-sw:is(:hover,:focus-within) > .ask-guide-sw-tip::after{display:block;animation:ask-bar-tip .12s .3s both;}
-.ask-composer-row[data-bar="compact"]:has([aria-expanded="true"]) > .ask-guide-sw > .ask-guide-sw-tip::after{display:none;}
-.ask-composer:has(> .ask-pop) .ask-composer-row[data-bar="compact"] > .ask-guide-sw > .ask-guide-sw-tip::after{display:none;}
-.ask-composer-row[data-bar="compact"][data-measure] > .ask-guide-sw > .ask-guide-sw-tip::after{display:none;}
-@media (prefers-reduced-motion:reduce){
-  .ask-composer-row[data-bar="compact"] > .ask-guide-sw:is(:hover,:focus-within) > .ask-guide-sw-tip::after{animation-duration:0s;}
-}
-@media (pointer:coarse){.ask-composer-row[data-bar="compact"] > .ask-guide-sw{min-height:40px;}}
 .ask-composer-row[data-bar="compact"] .ask-meter-cost{display:none;}
 .chat-page[data-host="page"] .ask-composer-row[data-bar="compact"] > .ask-meter{display:none;}
 .chat-page[data-host="dock"] .ask-composer-row[data-bar="compact"] > .ask-meter{display:flex;}
@@ -54,10 +38,10 @@
 .ask-composer-row[data-bar="compact"] > .ask-voice > .ask-voice-caret{width:20px;border-color:var(--line-2);border-width:1px 1px 1px 0;border-radius:0 var(--r-sm) var(--r-sm) 0;background:var(--panel);color:var(--ink-2);}
 .ask-composer-row[data-bar="compact"] > .ask-voice > .ask-voice-caret:hover:not(:disabled){background-color:var(--btn-hover);color:var(--ink);}
 .ask-composer-row[data-bar="compact"] > .ask-voice > .ask-voice-mic.is-on + .ask-voice-caret{border-color:var(--ink);}
-/* The lent Design gear's popup sits inside the row: the narrow-conversation and phone rules (chat-run-panel.css,
-   chat-shell.css) that hide every .chat-page model-button engine and effort would cut its Lead and Builders words. */
+/* A Design gear's popup (a design chat's lent one, the home's format gear) sits inside the row: the narrow-conversation and phone rules (chat-shell.css)
+   that hide every .chat-page model-button engine and effort would cut its Lead and Builders words. */
 .ask-composer-row[data-bar="compact"] .dz-set-pop .dz-model-btn > :is(.ask-model-btn-engine,.ask-model-btn-effort):not([hidden]){display:inline;}
-/* Fit (ask-panel.mjs fitBar): chat-shell.css and chat-run-panel.css hide the arrow, the effort and the engine by width
+/* Fit (ask-panel.mjs fitBar): chat-shell.css hides the arrow, the effort and the engine by width
    alone; the compact row measures itself (tips off) and gives up parts one tier at a time. Only the row's own children
    (">"): the Design gear's popup holds .ask-model-btn pickers. This block stays last. */
 .ask-composer-row[data-bar="compact"][data-measure] [data-tip]::after{display:none;}

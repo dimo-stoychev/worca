@@ -165,9 +165,10 @@ test('#1127: Use as template opens a clean unsaved copy; the badge says Editing 
   c.loadTemplate({ ...fixture(), id: '' });
   assert.equal(c.copyOf(), null, 'every other load clears it');
 
+  // M5 (08-12a): the old Shaper's ids are no longer reserved, so a row that still carries one is an ordinary workflow.
   assert.deepEqual([
     isBuiltinWorkflow({ id: 'wf_default' }), isBuiltinWorkflow({ id: 'wf_shape' }), isBuiltinWorkflow({ id: 'wf_shape_req' }),
     isBuiltinWorkflow({ id: 'wf_x', origin: 'plugin:demo' }), isBuiltinWorkflow({ id: 'wf_x', origin: 'auto' }),
     isBuiltinWorkflow({ id: 'wf_x', origin: null }), isBuiltinWorkflow(null),
-  ], [true, true, true, true, false, false, false]);
+  ], [true, false, false, true, false, false, false]);
 });

@@ -93,7 +93,7 @@ test('resolveRegistry: store + catalog + this host (execPath, the real launcher)
     copies: [], skipped: [], skippedTools: [], sets: [], newer: true });
 });
 
-test('flag on: the server env gets the vaulted value and the $env value; an unresolvable reference is missing:KEY, never text', async () => {
+test('vault on: the server env gets the vaulted value and the $env value; an unresolvable reference is missing:KEY, never text', async () => {
   const { rmSync: rm, readFileSync: read } = await import('node:fs');
   const { writeFakeState, fileFakeOsStore } = await import('./helpers/os-store-fake.mjs');
   const { createVault } = await import('../src/core/secrets/vault.mjs');
@@ -105,7 +105,9 @@ test('flag on: the server env gets the vaulted value and the $env value; an unre
   const state = join(sandbox, 'fake-state.json');
   writeFakeState(state, { state: 'available' });
   const keep = { WORCA_FLAGS: process.env.WORCA_FLAGS, WORCA_TEST_OS_STORE: process.env.WORCA_TEST_OS_STORE, MCP_REG_OTHER: process.env.MCP_REG_OTHER };
-  Object.assign(process.env, { WORCA_FLAGS: 'secretVault', WORCA_TEST_OS_STORE: state, MCP_REG_OTHER: 'from-env-0002' });
+  delete process.env.WORCA_FLAGS;
+  Object.assign(process.env, { WORCA_TEST_OS_STORE: state, MCP_REG_OTHER: 'from-env-0002' });
+  (await import('../src/core/secrets/settings-vault.mjs'))._resetSettingsVaultForTests();
   const warn = console.warn;
   const lines = [];
   console.warn = (l) => lines.push(String(l));

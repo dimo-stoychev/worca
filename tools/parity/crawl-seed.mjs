@@ -1,10 +1,10 @@
 // tools/parity/crawl-seed.mjs — the crawl's seeded template (D2): one per worker, built with target A at that worker's fixed
 // paths, so every A, control and B server starts on a byte-identical copy (same ids, paths and sandbox commits).
-import { cpSync, mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { devNull } from 'node:os';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { startTarget } from './launch.mjs';
 import { seed } from './seed.mjs';
 
@@ -12,7 +12,7 @@ const TOOL_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const GIT_ENV = { GIT_AUTHOR_NAME: 'parity', GIT_AUTHOR_EMAIL: 'parity@example.invalid', GIT_COMMITTER_NAME: 'parity',
   GIT_COMMITTER_EMAIL: 'parity@example.invalid', GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' };
 /** Every route param the catalogue fills; one left unset makes its routes "unfillable" (D6). */
-export const PARAM_KEYS = ['projectKey', 'pipelineId', 'threadId', 'runId', 'groupId', 'featureId', 'workspaceId', 'workflowId',
+export const PARAM_KEYS = ['projectKey', 'pipelineId', 'threadId', 'runId', 'groupId', 'workspaceId', 'workflowId',
   'agentKey', 'scriptKey', 'requirementN', 'memoryName', 'mcpServerId', 'skillSetId', 'modelId', 'marketplaceId', 'pluginName'];
 
 async function api(t, path, body, method = body === undefined ? 'GET' : 'POST') {
@@ -69,26 +69,7 @@ export async function extraSeed(t, ids, log = () => {}) {
 }
 
 /**
- * No public route creates a feature: write one into the stopped server's DB with the target's own createSliceFeature.
- * Slice 1 is the held seed run, which never finishes: on the finished run, slice 2's ticket ("after: done") would fire
- * on every server start and mint a pipeline with a new random id, so no two servers would match.
- */
-export function seedFeature(t, ids, log = () => {}) {
-  const mod = join(t.root, 'src/core/shape/features.mjs');
-  if (!existsSync(mod)) { log('crawl seed: featureId: no src/core/shape/features.mjs in the target'); return null; }
-  const script = `const { createSliceFeature } = await import(${JSON.stringify(pathToFileURL(mod).href)});
-const sl = (n, title) => ({ id: 's' + n, title, goal: 'Goal ' + n, inScope: [], outOfScope: [], acceptance: ['ok ' + n], dependsOn: [], estimate: 'M' });
-const f = createSliceFeature({ pipelineId: ${JSON.stringify(ids.heldPipelineId ?? ids.pipelineId)}, projectDir: ${JSON.stringify(t.projectPath)}, title: 'parity feature',
-  outline: { why: 'parity crawl', slices: [sl(1, 'First slice'), sl(2, 'Second slice')] }, perspectives: ['product'], workflowId: 'wf_shape', now: 1700000000000 });
-console.log(f.id);`;
-  try {
-    const env = { PATH: process.env.PATH, HOME: t.home, USERPROFILE: t.home, WORCA_HOME: t.home, WORCA_MOCK: '1', ...GIT_ENV };
-    return execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', script], { cwd: t.home, env, encoding: 'utf8' }).trim().split('\n').at(-1);
-  } catch (e) { log(`crawl seed: featureId: ${String(e.stderr ?? e.message).split('\n')[0]}`); return null; }
-}
-
-/**
- * Build one template: start `spec` on `fixed` (offline), seed it, stop it (SIGTERM checkpoints the WAL), add the feature,
+ * Build one template: start `spec` on `fixed` (offline), seed it, stop it (SIGTERM checkpoints the WAL),
  * then copy home (without server.log) and sandbox to dir. Writes dir/ids.json and dir/clock.json ({ now }: the epoch ms
  * the browser clock is fixed to, the seed end + 1 h).
  */
@@ -99,8 +80,6 @@ export async function buildTemplate(spec, fixed, dir, log = () => {}, { port } =
     const s = await seed(t);
     ids = { ...s, ...(await extraSeed(t, s, log)) };
   } finally { await t.stop(); }
-  const featureId = seedFeature(t, ids, log);
-  if (featureId) ids.featureId = featureId;
   rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
   cpSync(t.home, join(dir, 'home'), { recursive: true, filter: (src) => src !== join(t.home, 'server.log') });
   cpSync(t.projectPath, join(dir, 'sandbox'), { recursive: true });

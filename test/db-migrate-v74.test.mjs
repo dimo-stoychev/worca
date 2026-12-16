@@ -15,10 +15,9 @@ function assertComplete(db) {
   assert.deepEqual(cols(db, 'req_briefs'), COLS);
   assert.ok(cols(db, 'req_cost_ledger').includes('brief_id'), 'req_cost_ledger.brief_id');
   for (const t of ['req_features', 'req_turns', 'req_contexts', 'req_cost_ledger', 'req_starts',
-    'shape_features', 'shape_feature_slices', 'shape_plans', 'shape_feature_notes', 'run_tags', 'run_tag_events', 'utility_cost_ledger']) {
+    'run_tags', 'run_tag_events', 'utility_cost_ledger']) {
     assert.ok(cols(db, t).length, `${t} exists`);
   }
-  assert.ok(cols(db, 'shape_feature_slices').includes('draft_pr_url'), "Shaper's v58 column");
   for (const i of ['req_starts_pipeline', 'req_starts_feature', 'req_cost_ledger_ts', 'req_features_scope', 'req_turns_feature']) {
     assert.ok(hasIndex(db, i), `index ${i}`);
   }

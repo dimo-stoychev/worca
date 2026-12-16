@@ -504,3 +504,30 @@ test('live: the real copilot binary end to end', { skip: !LIVE && 'set WORCA_COP
     await srv.close();
   }
 });
+
+test('normalizer: reasoning is one thinking event ahead of the answer, never repeated by assistant.reasoning', () => {
+  // The order copilot 1.0.121 prints: the pieces, the message carrying all of it, then assistant.reasoning after it.
+  const n = createCopilotNormalizer();
+  const events = [
+    { type: 'assistant.reasoning_delta', data: { reasoningId: 'r1', deltaContent: 'Add the two ' } },
+    { type: 'assistant.reasoning_delta', data: { reasoningId: 'r1', deltaContent: 'products.' } },
+    { type: 'assistant.message_delta', data: { messageId: 'm1', deltaContent: '42' } },
+    { type: 'assistant.message', data: { messageId: 'm1', apiCallId: 'a1', content: '42', toolRequests: [], reasoningText: 'Add the two products.' } },
+    { type: 'assistant.reasoning', data: { reasoningId: 'r1', apiCallId: 'a1', content: 'Add the two products.' } },
+  ].flatMap((f) => n.push(f));
+  assert.deepEqual(events, [
+    { type: 'thinking', text: 'Add the two products.', parentId: null, messageId: 'm1' },
+    { type: 'text', text: '42', parentId: null, from: 'assistant', blocks: ['42'], messageId: 'm1' },
+  ]);
+  assert.equal(n.finish().text, '42', 'reasoning is never the answer');
+});
+
+test('normalizer: assistant.reasoning is shown when its model call\'s message carried none; a tool-only message still shows its reasoning', () => {
+  const n = createCopilotNormalizer();
+  assert.deepEqual(n.push({ type: 'assistant.message', data: { messageId: 'm1', apiCallId: 'a1', content: '', reasoningText: 'Run ls first.', toolRequests: [{}] } }),
+    [{ type: 'thinking', text: 'Run ls first.', parentId: null, messageId: 'm1' }]);
+  assert.deepEqual(n.push({ type: 'assistant.reasoning', data: { reasoningId: 'r1', apiCallId: 'a1', content: 'Run ls first.' } }), []);
+  assert.deepEqual(n.push({ type: 'assistant.reasoning', data: { reasoningId: 'r2', apiCallId: 'a2', content: 'Now answer.' } }),
+    [{ type: 'thinking', text: 'Now answer.', parentId: null }]);
+  assert.deepEqual(n.push({ type: 'assistant.reasoning', data: { reasoningId: 'r3', apiCallId: 'a3', content: ' ' } }), []);
+});

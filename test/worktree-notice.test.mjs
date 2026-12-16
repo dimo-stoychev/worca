@@ -18,11 +18,23 @@ test('model: retained work wins over a checkout; nothing held is null', () => {
   const m = worktreeNoticeModel({ retained: RETAINED, checkout: CHECKOUT, recoveryPatch: 'retained' });
   assert.equal(m.kind, 'retained');
   assert.deepEqual(m.members, [{ projectKey: 'app-0cea65fb', label: '', branch: 'worca-cc/x', dir: '/tmp/wt',
-    step: 'commit', message: 'pre-commit hook failed', at: '2026-10-14T09:00:00Z' }]);
+    code: null, step: 'commit', message: 'pre-commit hook failed', at: '2026-10-14T09:00:00Z' }]);
   const c = worktreeNoticeModel({ checkout: LINKED, workspace: true, names: { 'app-0cea65fb': 'App' } });
   assert.equal(c.kind, 'checkout');
   assert.equal(c.members[0].external, true);
   assert.equal(c.members[0].label, 'App', 'a workspace member is named');
+});
+
+test('the model\'s members carry their code; a not_written member\'s commands line is its message alone (Δ7)', () => {
+  const NOT = 'This run\'s steps do not change the project. 1 changed file was left uncommitted: src/x.js';
+  const retained = { reason: 'not_written', members: [{ ...RETAINED.members[0], code: 'not_written', step: 'not-written', message: NOT },
+    { ...RETAINED.members[0], projectKey: 'api-11111111', code: 'commit_failed' }] };
+  const m = worktreeNoticeModel({ retained, workspace: true, names: { 'app-0cea65fb': 'App' } });
+  assert.deepEqual(m.members.map((x) => x.code), ['not_written', 'commit_failed']);
+  const lines = retainedCommands(m).split('\n');
+  assert.equal(lines[0], `App · ${NOT}`, 'no "git not-written:" prefix');
+  assert.equal(lines[1], 'api · git commit: pre-commit hook failed', 'a failed commit reads as today');
+  assert.equal(retainedCommands(worktreeNoticeModel({ retained: { members: [retained.members[0]] } })).split('\n')[0], NOT);
 });
 
 test('memberLabel: the History name, else the key without its hash', () => {

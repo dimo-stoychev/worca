@@ -5,11 +5,12 @@
 // Every fixture uses CUSTOM agent keys — no builtin name appears in this file.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { posix } from './helpers/posix-path.mjs';
+import { readPluginsLock, writePluginsLock, pluginCurrentDir } from '../src/core/plugins-lock.mjs';
 import {
   allocateOutputs, allocateVerdict, portIoBlock, changesInstruction, selectMode, taskSourcedPorts,
   expandsOutputPort, normalizeDecomposition, readDecomposition, resolveMockRole, readVerdict,
@@ -535,6 +536,7 @@ test('15 prompt hints substitute {pipelineDir}, {cycle} and {diffInstruction}; t
 
 test('16 a composite slice renders the shared-working-tree block', () => {
   const p = buildAgentPrompt(ctx8({
+    meta: { ...CUSTOM, sideEffect: 'code' },
     slice: { id: 'p1t1', title: 'One', phase: 1, path: '/abs/t1.md', index: 0, siblings: [{ id: 'p1t2', title: 'Two', file: 'tasks/p1-t2.md' }] },
   }));
   assert.ok(p.includes('## Parallel siblings — shared working tree'));
@@ -544,6 +546,20 @@ test('16 a composite slice renders the shared-working-tree block', () => {
   const solo = buildAgentPrompt(ctx8({ slice: { id: 'p2t1', title: 'Three', phase: 2, path: '/abs/t3.md', index: 0, siblings: [] } }));
   assert.ok(!solo.includes('## Parallel siblings'));
   assert.ok(!solo.includes('\n\n\n\n'), 'a solo slice adds no stray blank line');
+});
+
+test('16b buildAgentPrompt: a slice of an agent with no sideEffect gets the writer note; an implementer slice gets the code note', () => {
+  const slice = { id: 'p1t1', title: 'One', phase: 1, path: '/abs/t1.md', index: 0, siblings: [{ id: 'p1t2', title: 'Two', file: 'tasks/p1-t2.md' }] };
+  const writer = buildAgentPrompt(ctx8({ slice }));
+  assert.ok(writer.includes('## Working side by side'), 'no sideEffect: the writer note');
+  assert.ok(writer.includes('- p1t2 "Two" (tasks/p1-t2.md)'));
+  assert.ok(!writer.includes('## Parallel siblings'));
+  assert.ok(writer.indexOf('## Working side by side') < writer.indexOf('## Ports (this run)'));
+  const memory = buildAgentPrompt(ctx8({ meta: { ...CUSTOM, sideEffect: 'memory' }, slice }));
+  assert.ok(memory.includes('## Working side by side') && !memory.includes('## Parallel siblings'), 'only code edits get the code note');
+  const code = buildAgentPrompt(ctx8({ meta: { ...CUSTOM, sideEffect: 'code' }, slice }));
+  assert.ok(code.includes('## Parallel siblings — shared working tree'));
+  assert.ok(!code.includes('## Working side by side'));
 });
 
 test('17 runAgentExecution spawns through runOpts, returns the same prompt it built, and captures the session id', async () => {
@@ -1026,6 +1042,37 @@ test('#1450 init guard: a premium [init] model nobody chose stops the spawn with
   assert.equal(seenEvents.find((e) => e.type === 'session')?.modelNote, 'Claude Code picked claude-fable-5-2 (premium).');
 });
 
+test('#1450 init guard: a plugin model whose env sets ANTHROPIC_MODEL is compared with that wire id', async () => {
+  // A Vertex-routed plugin model: no ANTHROPIC_BASE_URL, and Claude Code is started with the env's ANTHROPIC_MODEL.
+  const cur = pluginCurrentDir('vx-models');
+  mkdirSync(cur, { recursive: true });
+  writeFileSync(join(cur, 'worca-cc-plugin.json'), JSON.stringify({ name: 'vx-models', models: [{ id: 'vx-opus', label: 'VX Opus', env: {
+    CLAUDE_CODE_USE_VERTEX: '1', CLOUD_ML_REGION: '_', ANTHROPIC_VERTEX_PROJECT_ID: '_',
+    ANTHROPIC_VERTEX_BASE_URL: 'https://vertex.invalid/v1', ANTHROPIC_MODEL: 'claude-opus-5-5' } }] }));
+  writePluginsLock({ ...readPluginsLock(),
+    'vx-models': { repo: 'https://example.com/r', subdir: '', pinnedSha: 'x'.repeat(40), version: '1', enabled: true } });
+  const run = async (initModel) => {
+    let sentModel;
+    const c = ctx8({ node: { id: 'n_c', kind: 'agent', key: 'custom', config: {}, agentPrompt: 'x', tools: [] }, signal: new AbortController().signal,
+      claudeOpts: { mock: true, model: 'vx-opus', modelGuard: { requested: 'vx-opus', source: 'project', step: 'Plan', nodeId: 'n_c', stepKey: 'custom',
+        confirmed: [], premium: () => false, routed: () => false } } });
+    _testing.runClaude = async (opts) => new Promise((resolve, reject) => {
+      sentModel = opts.modelEnv?.ANTHROPIC_MODEL;
+      opts.onEvent({ type: 'session', sessionId: 's-1', model: initModel, init: true });
+      if (opts.signal.aborted) { reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); return; }
+      resolve({ text: 'done' });
+    });
+    try { return { err: await runAgentExecution(c).then(() => null, (e) => e), sentModel }; } finally { _testing.runClaude = null; }
+  };
+  const same = await run('claude-opus-5-5');
+  assert.equal(same.sentModel, 'claude-opus-5-5', 'the plugin env reached the spawn');
+  assert.notEqual(same.err?.errorClass, 'model_confirm');
+  const other = await run('claude-sonnet-5-5');
+  assert.equal(other.err?.errorClass, 'model_confirm');
+  assert.deepEqual(other.err.modelConfirm, { nodeId: 'n_c', stepKey: 'custom', model: 'claude-sonnet-5-5', requested: 'vx-opus', at: 'init' });
+  assert.equal(other.err.message, 'Plan asked for vx-opus (sent to Claude Code as claude-opus-5-5) but Claude Code started claude-sonnet-5-5.');
+});
+
 test('E4: a silent agent whose process tree is still working gets another idle window; an idle tree is stopped', async () => {
   const { noteSpawned } = await import('../src/core/agent-tree.mjs');
   // The spawn reports its pid as superviseSpawn does; it stays silent until aborted or until `doneAfter` ms.
@@ -1138,13 +1185,12 @@ test('E9: the node\'s own port files and Bash words that are not paths are not "
   const planIn = join(store, 'plans', 'in.md');
   const verdictFile = join(store, 'verdict.json');
   const asks = join(store, 'asks', 'q.json');
-  const slices = join(store, 'slices', 's.json');
   const scratchRoot = existsSync('/private/tmp') ? '/private/tmp' : '/tmp';
   const scratchFile = `${scratchRoot}/other/scratch/x.mjs`;
   const elsewhere = join(store, 'other-project', 'src', 'a.mjs');
   const run = async (calls) => {
     const c = ctx8({ outputs: { review: { path: planOut, store: 'project' } }, verdict: { path: verdictFile },
-      bindings: { plan: { type: 'md', path: planIn } }, questionsFile: asks, shapeSlicing: { file: slices } });
+      bindings: { plan: { type: 'md', path: planIn } }, questionsFile: asks });
     _testing.runClaude = async (opts) => {
       opts.onEvent({ type: 'tool', parentId: null, calls });
       writeFileSync(verdictFile, JSON.stringify({ issues: [], summary: 'ok' }), 'utf8');
@@ -1156,14 +1202,13 @@ test('E9: the node\'s own port files and Bash words that are not paths are not "
       return r.scope ? r.scope.notable.map((p) => p.path) : [];
     } finally { _testing.runClaude = null; }
   };
-  // (a) its output, input, verdict, questions and slicing files are its own, wherever worca put them
+  // (a) its output, input, verdict and questions files are its own, wherever worca put them
   assert.deepEqual(await run([
     { name: 'Write', input: { file_path: planOut, content: 'x' } },
     { name: 'Read', input: { file_path: planIn } },
     { name: 'Bash', input: { command: `cat ${planIn} > /dev/null` } },
     { name: 'Write', input: { file_path: verdictFile, content: '{}' } },
     { name: 'Write', input: { file_path: asks, content: '{}' } },
-    { name: 'Write', input: { file_path: slices, content: '{}' } },
   ]), []);
   // (b) a route, URL path or grep pattern in a command is not a file
   assert.deepEqual(await run([

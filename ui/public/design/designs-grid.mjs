@@ -1,15 +1,17 @@
-// ui/public/design/designs-grid.mjs — the designs under a new design's start (studio.mjs createDesignStartPage): the
-// newest nine as tiles (a picture or the kind's icon, the name, one meta line), Show all designs under them to list
-// every design in place and Show fewer to fold them again, and a Search designs field beside the heading that looks
-// through every design by its title and its kind. No designs: no heading, no search, no prose. Loading and failure
-// follow docs/design-system.md › Empty, loading, error: nothing for 300 ms, then one line; `Could not load designs` in
-// red with `Nothing changed.` and Try again. Every string reaches the DOM through `textContent`. Nothing runs at load
-// time: the window's timers are reached only through `win`.
+// ui/public/design/designs-grid.mjs — the designs list (the Chat home's Your designs, chat/home-features.mjs): the
+// newest ten as tiles (a picture or the kind's icon, the name, one meta line), More designs under them adding ten more
+// in place, and a Search designs field, placed by the caller, that looks through every design by its title and its
+// kind; it shows only past ten designs. No designs: one line in place of the tiles. Loading and failure follow
+// docs/design-system.md › Empty, loading, error: nothing for 300 ms, then one line; `Could not load designs` in red with
+// `Nothing changed.` and Try again. Every string reaches the DOM through `textContent`. Nothing runs at load time: the
+// window's timers are reached only through `win`.
 
 import { KIND_ICONS, kindWord, tileMeta } from './library.mjs';
 
-/** The designs shown before Show all designs: three full rows of three. */
-export const COLLAPSED = 9;
+/** The designs shown at first, and how many more each More designs adds: two rows of five. */
+export const PAGE = 10;
+/** The line in place of the tiles when a good answer holds no design. */
+const NO_DESIGNS = 'No designs yet. Pick a format above to start one.';
 
 const LOADING_DELAY_MS = 300;
 const REFETCH_MS = 200;
@@ -42,31 +44,31 @@ export function filterDesigns(rows, query) {
 }
 
 /**
- * What the grid draws and what its button says. A non-blank query: every match, no button. No more rows than `limit`:
- * all of them, no button. `all`: every row and Show fewer; else the first `limit` and Show all designs.
+ * What the grid draws and whether More designs shows. A non-blank query: every match, no button. Else the first
+ * `count` rows, and the button while there are more.
  * @param {object[]} rows
- * @param {{query?: string, all?: boolean, limit?: number}} [opts]
- * @returns {{list: object[], more: 'none' | 'all' | 'fewer'}}
+ * @param {{query?: string, count?: number}} [opts]
+ * @returns {{list: object[], more: boolean}}
  */
-export function shownDesigns(rows, { query = '', all = false, limit = COLLAPSED } = {}) {
-  if (String(query ?? '').trim()) return { list: filterDesigns(rows, query), more: 'none' };
-  if (rows.length <= limit) return { list: rows.slice(), more: 'none' };
-  if (all) return { list: rows.slice(), more: 'fewer' };
-  return { list: rows.slice(0, limit), more: 'all' };
+export function shownDesigns(rows, { query = '', count = PAGE } = {}) {
+  if (String(query ?? '').trim()) return { list: filterDesigns(rows, query), more: false };
+  return { list: rows.slice(0, count), more: rows.length > count };
 }
 
 /**
- * The designs block: `div.dz-designs > .dz-lib-body > (.dz-lib-head > h2.dz-lib-h + input.dz-find) + .dz-grid +
- * .dz-lib-foot`, one `a.dz-tile` per shown design, then the loading or failure line after the body. `open()` loads the
- * list (again) and resolves once it is painted. A tile click with no modifier key opens its design through
- * `navigate('#design/<id>')`. `all` starts with every design shown; Show all designs and Show fewer call
- * `onAll(all)`. `pushFrame(f)` takes the C-5 frames: a thumbnail or an open build's status changes its row (and its
- * tile, when it is drawn) in place, and a round's end or a restore loads the list once more.
- * @param {{doc: Document, win: Window, fetch: Function, navigate: (hash: string) => void, now?: () => number,
- *   all?: boolean, onAll?: (all: boolean) => void}} deps
- * @returns {{el: HTMLElement, open: () => Promise<void>, pushFrame: (f: object) => void, destroy: () => void}}
+ * The designs block: `div.dz-designs > .dz-lib-body > .dz-grid + .dz-lib-foot`, one `a.dz-tile` per shown design,
+ * the no-match (or no-designs) line after the grid, then the loading or failure line after the body. `find` is the
+ * Search designs field: the caller places it; the grid hides it while there are no more than PAGE designs (and clears
+ * its query when it hides it). `open()` loads the list (again, keeping how many show) and resolves once it is painted.
+ * `reset()` goes back to the first ten with no query, painted at once. A tile click with no modifier key opens its
+ * design through `navigate('#design/<id>')`. `pushFrame(f)` takes the C-5 frames: a thumbnail or an open build's
+ * status changes its row (and its tile, when it is drawn) in place, and a round's end or a restore loads the list once
+ * more. `destroy()` removes the block and the field.
+ * @param {{doc: Document, win: Window, fetch: Function, navigate: (hash: string) => void, now?: () => number}} deps
+ * @returns {{el: HTMLElement, find: HTMLInputElement, open: () => Promise<void>, reset: () => void,
+ *   pushFrame: (f: object) => void, destroy: () => void}}
  */
-export function createDesignsGrid({ doc, win, fetch: fetchFn, navigate, now = () => Date.now(), all = false, onAll = () => {} }) {
+export function createDesignsGrid({ doc, win, fetch: fetchFn, navigate, now = () => Date.now() }) {
   const make = (tag, cls, text) => {
     const n = doc.createElement(tag);
     if (cls) n.className = cls;
@@ -74,25 +76,24 @@ export function createDesignsGrid({ doc, win, fetch: fetchFn, navigate, now = ()
     return n;
   };
 
-  // The body stays hidden until a list with designs in it comes.
+  // The body stays hidden until the first good answer.
   const el = make('div', 'dz-designs');
   const body = make('div', 'dz-lib-body');
-  const head = make('div', 'dz-lib-head');
   const find = make('input', 'input dz-find');
   find.type = 'search';
   find.placeholder = 'Search designs';
   find.setAttribute('aria-label', 'Search designs');
-  head.append(make('h2', 'dz-lib-h', 'Designs'), find);
+  find.hidden = true;
   const grid = make('div', 'dz-grid');
   grid.id = `dz-grid-${++gridSeq}`;
-  const none = make('p', 'empty-line dz-find-none');   // while a query matches nothing
+  const none = make('p', 'empty-line dz-find-none');   // while a query matches nothing, or there are no designs
   const foot = make('div', 'dz-lib-foot');
-  const button = make('button', 'btn btn-sm');
+  const button = make('button', 'btn btn-sm', 'More designs');
   button.type = 'button';
-  button.setAttribute('data-dz-show-all', '');
+  button.setAttribute('data-dz-more-designs', '');
   button.setAttribute('aria-controls', grid.id);
   foot.append(button);
-  body.append(head, grid, foot);
+  body.append(grid, foot);
   body.hidden = true;
   el.append(body);
 
@@ -104,6 +105,7 @@ export function createDesignsGrid({ doc, win, fetch: fetchFn, navigate, now = ()
   let errLine = null;      // p.dz-lib-err, after a failed load until the next answer
   let rows = [];           // every design, newest first; a frame changes them in place
   let painted = null;      // JSON of `rows`, frames' changes in it: an answer that equals it paints nothing
+  let count = PAGE;        // how many show without a query: More designs adds PAGE, reset() goes back
   const tiles = new Map(); // design id -> { row, thumb, meta }, for the shown rows only
 
   function noPicture(kind) {
@@ -146,22 +148,29 @@ export function createDesignsGrid({ doc, win, fetch: fetchFn, navigate, now = ()
     return tile;
   }
 
-  /** The tiles, the no-match line and the button, for the rows, the query and `all` as they are now. */
-  function paint() {
+  /** The field, the tiles, the line after them and the button, for the rows, the query and the count as they are now.
+   *  A button that goes while it holds the focus hands it to the tile at `focusTo` (the first one a More designs click
+   *  added), else to the last tile: never to <body>. */
+  function paint(focusTo = null) {
+    const answered = painted !== null;   // only paintList sets it: nothing shows before the first good answer
+    const few = rows.length <= PAGE;
+    if (few) find.value = '';           // a hidden field never filters
+    find.hidden = few;
     const query = find.value.trim();
-    const { list, more } = shownDesigns(rows, { query, all });
+    const { list, more } = shownDesigns(rows, { query, count });
+    const hadFocus = doc.activeElement === button;
     tiles.clear();
     grid.replaceChildren(...list.map(tileFor));
-    body.hidden = rows.length === 0;
-    if (query && !list.length) {
-      none.textContent = `No designs match “${query}”.`;
+    body.hidden = !answered;
+    const line = query && !list.length ? `No designs match “${query}”.` : answered && !rows.length ? NO_DESIGNS : '';
+    if (line) {
+      none.textContent = line;
       if (none.previousElementSibling !== grid) grid.after(none);
     } else {
       none.remove();
     }
-    foot.hidden = more === 'none';
-    button.textContent = all ? 'Show fewer' : 'Show all designs';
-    button.setAttribute('aria-expanded', String(all));
+    foot.hidden = !more;
+    if (!more && (hadFocus || focusTo !== null)) ((focusTo !== null && grid.children[focusTo]) || grid.lastElementChild)?.focus();
   }
 
   function paintList(list) {
@@ -239,16 +248,17 @@ export function createDesignsGrid({ doc, win, fetch: fetchFn, navigate, now = ()
     }
   }
 
-  /** One load for any number of round ends and restores within 200 ms. */
+  /** One load for any number of round ends and restores within 200 ms; none once the list is hidden (closed, another
+   *  tab, a page off screen): showing it again loads it anyway. */
   function refetchSoon() {
     if (refetchTimer !== null) return;
     refetchTimer = win.setTimeout(() => {
       refetchTimer = null;
-      void load();
+      if (!el.closest('.hidden, [hidden]')) void load();
     }, REFETCH_MS);
   }
 
-  find.addEventListener('input', paint);
+  find.addEventListener('input', () => paint());
   find.addEventListener('keydown', (e) => {
     // Something before the search took this Escape (a composer popover, an open flyout): one Escape closes one thing.
     // An empty search leaves Escape to the page, and an IME keeps its own (mid-composition, or WebKit's committing
@@ -259,17 +269,24 @@ export function createDesignsGrid({ doc, win, fetch: fetchFn, navigate, now = ()
     e.preventDefault();
   });
   button.addEventListener('click', () => {
-    all = !all;
-    paint();
-    onAll(all);
-    // Show fewer folds the list away from under the button: it stays in view.
-    if (!all) button.scrollIntoView?.({ block: 'nearest' });
+    // The tiles shown before the click: the first one it adds sits at that index.
+    const from = grid.children.length;
+    count += PAGE;
+    paint(from);
   });
   paint();
 
   return {
     el,
+    find,
     open: () => load(),
+    /** The first ten again, with no query, painted at once (an equal answer later paints nothing). */
+    reset() {
+      if (destroyed) return;
+      count = PAGE;
+      find.value = '';
+      paint();
+    },
     pushFrame(f) {
       if (destroyed || !isObject(f)) return;
       if (f.type === 'design-build') {
@@ -289,6 +306,7 @@ export function createDesignsGrid({ doc, win, fetch: fetchFn, navigate, now = ()
       refetchTimer = null;
       tiles.clear();
       el.remove();
+      find.remove();
     },
   };
 }

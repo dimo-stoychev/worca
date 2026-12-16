@@ -116,7 +116,7 @@ export function jobDefaultText(id, { engine, settings, catalog } = {}) {
 const countText = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
 
 /** data = { settings, steps: [{ key, label }], catalog, engines: [{ name, label, ready, reason }] | null,
- *    locks: [{ name, reason }], flags: { requirements, design, smartRunNaming, commandSummaries, shaperSmallRuns } (resolved booleans;
+ *    locks: [{ name, reason }], flags: { requirements, design, smartRunNaming, commandSummaries } (resolved booleans;
  *    a missing flag is off), testable: Set<string> }
  *  view = { engine, showAll: { steps: false, helpers: false }, revealed: Set<string> }
  *  → { engine, engineLabel, defaultEngine, isDefault, canDefault, defaultTitle, reason,

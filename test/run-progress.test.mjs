@@ -10,11 +10,11 @@ import { buildGraphManifest } from '../src/shared/graph/manifest.mjs';
 import { loadAgentRegistry } from '../src/core/agent-registry.mjs';
 import {
   GRAPH_DEFAULT_WORKFLOW, GRAPH_PR_FIX_WORKFLOW, GRAPH_MEMORY_DEFRAG_WORKFLOW, GRAPH_WORKSPACE_SCAN_WORKFLOW,
-  GRAPH_SHAPE_WORKFLOW, GRAPH_SHAPE_UX_WORKFLOW,
 } from '../src/core/graph/builtin-workflows.mjs';
 import { GRAPH_ARCHITECTURE_WORKFLOW } from '../src/core/graph/architecture-workflow.mjs';
 import { GRAPH_PRESENTATION_WORKFLOW } from '../src/core/graph/presentation-workflow.mjs';
 import { GRAPH_PROMO_VIDEO_WORKFLOW } from '../src/core/graph/promo-video-workflow.mjs';
+import { GRAPH_BUILD_PLAN_WORKFLOW } from '../src/core/graph/build-plan-workflow.mjs';
 import { SEED_TEMPLATES } from '../src/core/graph/seed-templates.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
@@ -123,10 +123,9 @@ test('shipped workflows built from the real sidecars: staged ones get stages, th
   await checkRows([
     { name: 'wf_default', run: () => assert.equal(modeOf(GRAPH_DEFAULT_WORKFLOW), 'stages') },
     ...SEED_TEMPLATES.map((tpl) => ({ name: `seed ${tpl.id}`, run: () => assert.equal(modeOf(tpl), 'stages') })),
-    { name: 'wf_shape', run: () => assert.equal(modeOf(GRAPH_SHAPE_WORKFLOW), 'stages') },
-    { name: 'wf_shape_ux', run: () => assert.equal(modeOf(GRAPH_SHAPE_UX_WORKFLOW), 'stages') },
     { name: 'wf_pr_fix', run: () => assert.equal(modeOf(GRAPH_PR_FIX_WORKFLOW), 'stages') },
     { name: 'wf_architecture_c4', run: () => assert.equal(modeOf(GRAPH_ARCHITECTURE_WORKFLOW), 'stages') },
+    { name: 'wf_build_plan', run: () => assert.equal(modeOf(GRAPH_BUILD_PLAN_WORKFLOW), 'stages') },
     { name: 'wf_memory_defrag', run: () => assert.equal(modeOf(GRAPH_MEMORY_DEFRAG_WORKFLOW), 'nodes') },
     { name: 'wf_workspace_scan', run: () => assert.equal(modeOf(GRAPH_WORKSPACE_SCAN_WORKFLOW), 'nodes') },
     { name: 'wf_presentation', run: () => assert.equal(modeOf(GRAPH_PRESENTATION_WORKFLOW), 'nodes') },
@@ -134,9 +133,8 @@ test('shipped workflows built from the real sidecars: staged ones get stages, th
 });
 
 // Known bugs 1 and 2 over every shipped workflow's real step list.
-const SHIPPED = () => [GRAPH_DEFAULT_WORKFLOW, GRAPH_PR_FIX_WORKFLOW, GRAPH_ARCHITECTURE_WORKFLOW, GRAPH_SHAPE_WORKFLOW,
-  GRAPH_SHAPE_UX_WORKFLOW, ...SEED_TEMPLATES, GRAPH_MEMORY_DEFRAG_WORKFLOW, GRAPH_WORKSPACE_SCAN_WORKFLOW,
-  GRAPH_PRESENTATION_WORKFLOW, GRAPH_PROMO_VIDEO_WORKFLOW];
+const SHIPPED = () => [GRAPH_DEFAULT_WORKFLOW, GRAPH_PR_FIX_WORKFLOW, GRAPH_ARCHITECTURE_WORKFLOW, ...SEED_TEMPLATES, GRAPH_MEMORY_DEFRAG_WORKFLOW, GRAPH_WORKSPACE_SCAN_WORKFLOW,
+  GRAPH_PRESENTATION_WORKFLOW, GRAPH_PROMO_VIDEO_WORKFLOW, GRAPH_BUILD_PLAN_WORKFLOW];
 
 test('every shipped workflow: each staged step reports its own stage, and no step repeats its stage (Known bugs 1, 2)', async () => {
   const registry = loadAgentRegistry(undefined, { userAgentsDir: null });
@@ -174,10 +172,9 @@ test('start share: a begun stage with nothing finished fills START_SHARE of its 
   assert.deepEqual(p.fill.map((f) => Number(f.toFixed(4))), [START_SHARE, 0, 0, 0]);
 });
 
-test('groupProgress: (finished + current fill) ÷ members, Planning counted', () => {
+test('groupProgress: (finished + current fill) ÷ members', () => {
   const cur = { state: 'current', progress: { fraction: 0.5 } };
   near(groupProgress([{ state: 'done' }, cur, { state: 'waiting' }]).fraction, 1.5 / 3);
-  near(groupProgress([{ state: 'done' }, cur, { state: 'waiting' }], { planning: { state: 'done' } }).fraction, 2.5 / 4);
   const memo = {};
   groupProgress([cur], { memo });
   near(groupProgress([{ state: 'current', progress: { fraction: 0.2 } }], { memo }).fraction, 0.5, 'never backwards');
@@ -382,10 +379,9 @@ test('tone and text while waiting, parked or ended', async () => {
       assert.equal(runProgress(S({ ...planning, pendingQuestion: { questions: [{}] } })).text, 'Plan · needs you · answer 1 question');
       assert.equal(runProgress(S({ ...planning, pendingQuestion: {} })).text, 'Plan · needs you · answer a question');
     } },
-    { name: 'a plan approval, a slice outline and Clarify name the wait (D33)', run: () => {
+    { name: 'a plan approval and Clarify name the wait (D33)', run: () => {
       const text = (pq) => runProgress(S({ ...planning, pendingQuestion: pq })).text;
       assert.equal(text({ kind: 'plan', plan: { round: 1, nodeId: 'n_plan' } }), 'Plan · needs you · approve the plan');
-      assert.equal(text({ kind: 'plan', plan: { port: 'outline', outline: { why: 'w', slices: [{}, {}] } } }), 'Plan · needs you · approve the slices');
       assert.equal(text({ kind: 'clarify', questions: [{}, {}] }), 'Plan · needs you · answer 2 questions');
       assert.notEqual(text({ kind: 'plan', plan: {} }), 'Plan · needs you · answer a question');
       const p6 = { stepper: manifest([agent('n_a', 'deckA'), end()]) };
@@ -444,8 +440,6 @@ test('small helpers: ordinal, progressWidth, progressTone, askWhat, constants', 
       assert.equal(askWhat(null), '');
       assert.equal(askWhat({ kind: 'workflow' }), 'review the workflow');
       assert.equal(askWhat({ kind: 'plan', plan: { round: 2 } }), 'approve the plan');
-      assert.equal(askWhat({ kind: 'plan', plan: { outline: { slices: [] } } }), 'approve the slices');
-      assert.equal(askWhat({ kind: 'plan', plan: { port: 'outline' } }), 'approve the slices');
       assert.equal(askWhat({ kind: 'plan' }), 'approve the plan');
       assert.equal(askWhat({ kind: 'clarify', questions: [{}] }), 'answer 1 question');
     } },
@@ -497,12 +491,29 @@ test('chainProgress: one equal part per run', async () => {
 
 // ── role reviews (spec §3/§4a): "Plan · role reviews[, round N]", and never "Plan · Plan" ──
 
-test('role reviews: the shape workflows read "Plan · role reviews[, round 2]" while n_roles runs; an active Planner reads "Plan"', async () => {
+/** A person's workflow with role reviews on the plan, laid out as the old wf_shape head was (its constant left in plan
+ *  08, 08-12a): Clarify and Plan, then n_roles (the plan reviewer as a role review), then Refine, then the seed's tail. */
+function planRolesWorkflow() {
+  const t = structuredClone(SEED_TEMPLATES.find((x) => x.id === 'wf_clarify-implement'));
+  t.id = 'wf_plan_roles';
+  t.nodes.push({ id: 'n_roles', kind: 'agent', key: 'planReviewer', x: 740, y: 380, config: { roleReview: {
+    roles: [{ key: 'product', label: 'Product' }, { key: 'ux', label: 'UX' }], source: 'picked', target: 'plan', sink: 'refiner' } } });
+  t.nodes.find((n) => n.id === 'n_refine').config = { awaitAll: true };
+  t.wires = t.wires.filter((w) => w.id !== 'w4' && w.id !== 'w5').concat([
+    { id: 'w4', from: { node: 'n_plan', port: 'plan' }, to: { node: 'n_roles', port: 'plan' } },
+    { id: 'w17', from: { node: 'n_roles', port: 'plan' }, to: { node: 'n_refine', port: 'plan' } },
+    { id: 'w18', from: { node: 'n_roles', port: 'findings' }, to: { node: 'n_refine', port: 'findings' } },
+    { id: 'w5', from: { node: 'n_refine', port: 'revise' }, to: { node: 'n_roles', port: 'revise' }, config: { maxCycles: 2, onExhausted: 'clean' } },
+  ]);
+  return t;
+}
+
+test('role reviews: a plan role review reads "Plan · role reviews[, round 2]" while n_roles runs; an active Planner reads "Plan"', async () => {
   const registry = loadAgentRegistry(undefined, { userAgentsDir: null });
   const sliceRow = (ordinal, role, status) => step({ executionId: `x:n_roles:${ordinal}:role-${role}`, nodeId: 'n_roles', ordinal,
     kind: 'task', taskId: `role-${role}`, phaseOrdinal: 1, status });
   const rows = [];
-  for (const tpl of [GRAPH_SHAPE_WORKFLOW, GRAPH_SHAPE_UX_WORKFLOW]) {
+  for (const tpl of [planRolesWorkflow()]) {
     const stepper = buildGraphManifest(tpl, registry);
     const at = (over) => runProgress(S({ stepper, ...over }));
     rows.push({ name: `${tpl.id} planner`, run: () => {

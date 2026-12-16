@@ -3,19 +3,154 @@
 Notes on merged features that have no release page yet. `/worca-changelog` folds
 them into the next page and empties this file.
 
-## Shaper builds features as small runs by default
+## A new setup guide
 
-**Shaper small runs moved from Labs to Beta and are on by default.**
+**The setup guide is new. Each step asks one thing, and Finish takes you to Chat.**
 
-Pick Shaper and a feature is built as small runs: Start with Effort, Story criteria, Runs, a Verifier and Ship, with nothing to switch on first. To go back to the earlier Shaper path, switch off **Shaper small runs** in Settings › Labs or run `worca flags off shaperSmallRuns`. Ordinary runs are not changed.
+Setup is now a short guide: Welcome, Network, Harness, Models, Roles, Preferences and Review. Welcome shows what Worca
+found on this machine and what needs a look. Each item has a command to copy and **Check again**. Network shows only
+when it needs an answer.
 
-Chips: Shaper · small runs · beta: on by default
+Harness is where you pick your coding tools. One card says where runs start. Tools that are not ready show how to fix
+them. Antigravity is there in place of Gemini CLI.
 
-Read it: [Shaper](../shape-it-first.md#small-runs-shapersmallruns)
+Models lists your providers, one row each. Add GitHub Copilot, an OpenAI-compatible server or an Anthropic-compatible
+gateway. Then tick the models you want, or search for them. Nothing is added until you tick it.
+
+Roles has three choices. Keep Worca's picks. Use one model for everything. Or choose a model and an effort for each job.
+Worca tests your models when you apply. Ready shows which ones answered, with **Try again** and **Pick another**. You can
+set up Pictures there too.
+
+The machine check (`GET /api/setup/detect`) gains a `gh` row, the Claude Code sign-in facts, each engine's `cause`,
+`timedOut` on a check that ran out of time, and the `platform`.
+
+Chips: Setup · Models
 
 Pull requests (add each number when it opens):
 
-- Shaper small runs: Beta, on by default
+- A new setup guide
+
+## Git event automations are out of Labs
+
+**Git event automations are now always on.**
+
+A project's and a workspace's Automations tab and Settings › Automations are there at the Advanced level, and the
+webhooks answer to a signed delivery with no switch to flip. If you had them off, nothing changes by itself: your rules
+and Auto-handle switches stay stored and show as off, nothing polls GitHub or Azure DevOps, and open items are settled
+as skipped. Turn a rule on in the Automations tab when you want it.
+
+Chips: Automations · Labs
+
+Read it: [Git event automations](../git-automations.md)
+
+Pull requests (add each number when it opens):
+
+- Git event automations are out of Labs
+
+## Schedule a memory defragment
+
+**A memory defragment can now run on a schedule, once or on repeat.**
+
+The **▾** beside **Defragment** on Settings › Memory and on a project's Memory tab offers **Schedule…**. It opens
+the New schedule dialog set to Memory defragment and that scope, weekly on Monday at 09:00 to start with. The dialog
+also lists Memory defragment among its workflows at Advanced and up: it then asks for the memory scope, Global or This
+project, in place of the task, and a global one runs on the picked project. A defragment can be scheduled while another
+one on the same scope runs. On the Schedules page such a row says which memory it defragments, and its Details name
+the scope.
+
+Chips: Memory · Schedules
+
+Pull requests (add each number when it opens):
+
+- Schedule a memory defragment
+
+## The tool panel lines up with the page
+
+**The tool panel beside a page now draws its lines on the same rows as the page.**
+
+The panel's tab strip is as tall as the top bar, so its line meets the top bar's line on every page, in the narrow
+full-screen sheet too. The **+**, **Maximize** and **Hide** buttons sit on the tabs' middle. Beside a chat, the first
+bar of each tool (Terminal, Browser, Files, Design) is as tall as the chat's header, so the second line continues
+across as well. A new browser check, `npm run verify:tool-panel-head`, measures both lines and the buttons beside a
+chat at 1440px in light and dark, beside the project page, beside a live run page (where the tools' first bars keep
+their own height) and in the 800px sheet.
+
+Chips: Chat · Tools
+
+Pull requests (add each number when it opens):
+
+- The tool panel lines up with the page
+
+## More actions joins the tab row
+
+**More actions** is now a ⋯ button at the right end of the Chat home's tab row, and the cards no longer jump when you switch tabs. Build gets a **Write a script** card.
+
+## Your designs open on the Chat home
+
+**Your designs now open under the Design tab's cards, and the separate design start page is gone.**
+
+On the Chat home's Design tab, **Your designs** opens your newest ten designs as tiles under the cards. The heading,
+the composer and the tabs stay where they are. **More designs** under the tiles adds ten more, and a second click on
+**Your designs** closes the list. Worca remembers open or closed in this browser.
+
+With more than ten designs, **Search designs** sits at the right end of the tab's foot. With none yet, the list tells
+you to pick a format above. On the Design tab, the **More actions** button is hidden and **Your designs** sits under the cards.
+
+Pick a format card and the gear for the design's Lead and Builders models, Build fast and Pictures sits in the
+composer's bottom row, beside the model button. A plain chat never shows it.
+
+Every way that led to the old page now lands on the Chat home's Design tab: the chats list's **New design**, a
+design chat's **All designs**, and `#design`. All designs and `#design` open the list too.
+
+A tab with fewer than five cards, such as Build or Review, now shows them in the middle of the row.
+
+Chips: Design · Chat
+
+Read it: [Design](../design.md), [Chat home](../chat-home.md#the-feature-tabs)
+
+Pull requests (add each number when it opens):
+
+- Your designs open on the Chat home
+
+## The old Shaper is gone
+
+**The old Shaper is gone. Work it had open was closed at upgrade; a notice lists it.**
+
+Read it: [Shaper](../workflows.md#shaper)
+
+Pull requests (add each number when it opens):
+
+- Shaper Rebuild M5: the old Shaper removed
+
+## Beside a chat, every run has its own group
+
+**A large task's planning run and each run that builds a plan now have their own group beside the chat. A written plan reads Done.**
+
+Before, a task that was planned first showed as one group: when the first build run started, the planning run's card turned into the build run's. Now the planning run keeps its group and its card, and each build run gets a new one above it when it starts. The Plans card sits in the planning run's group and says how far each plan is as a plan: a plan is done once it is written. How far its build is, the build run's own card says. A run that changed no code, as a run that only writes plans, reads Done and no longer offers Create PR.
+
+Chips: Chat · Runs
+
+Read it: [Chat › Widgets beside the chat](../chat.md#widgets-beside-the-chat)
+
+Pull requests (add each number when it opens):
+
+- Chat flow: one group per run beside the chat; a written plan reads Done
+
+## A chat's runs open on the Runs page
+
+**View run now opens the run's own page on the Runs page. A chat's widgets and its replies to runs are on for everyone.**
+
+View run on a chat's run card, a run link in a chat, a widget's run row and a run under a chat in the Runs list all open the run's page, with its tabs. The run panel beside the chat is gone. An old link to a run in a chat (`#chat/…/run/…`) opens the run's page too, or the chat when the run is gone. A side column that covers the page steps aside for it. The tool panel keeps Terminal, Browser and Files (and Design in a design chat); it has no Run tab any more.
+
+Both of the chat's Labs switches are gone. A chat's widgets show beside the conversation, and the chat replies on its own when a run it started asks a question or ends. Turn the replies off with Settings › Chat › Reply when a run asks or ends.
+
+Chips: Chat · Runs · Tool panel · out of Labs
+
+Read it: [Chat › Following a run from the chat](../chat.md#following-a-run-from-the-chat)
+
+Pull requests (add each number when it opens):
+
+- Chat flow: a run opens on the Runs page; widgets and run replies leave Labs
 
 ## Chat runs: source branch gets four options
 
@@ -57,7 +192,7 @@ Pull requests (add each number when it opens):
 
 **A run's page now shows its progress as one line with a stop for each step of its workflow.**
 
-The line sits in the Progress card that now leads the Overview, on a live run and a finished one, and in the Chat run panel too. A bubble sits on the step the run is on. A step that fans out shows its tasks as cells in the bubble, a step that runs again shows its round, and when a review sends work back an arrow draws the way back while the review waits under the line. A finished run fills the line, green once its pull request is open and violet once it is merged. Point at a step to read its name and state; a screen reader reads the steps as a list.
+The line sits in the Progress card that now leads the Overview, on a live run and a finished one. A bubble sits on the step the run is on. A step that fans out shows its tasks as cells in the bubble, a step that runs again shows its round, and when a review sends work back an arrow draws the way back while the review waits under the line. A finished run fills the line, green once its pull request is open and violet once it is merged. Point at a step to read its name and state; a screen reader reads the steps as a list.
 
 The state line under the run's title now names the step where it named the stage: "Paused · Implementation", not "Paused · Build" (on every tab but the Overview). The Runs list, the chat run card and the group page keep the four-stage bar. A run saved before workflows had steps, and an Auto run while it chooses its workflow, keep the old progress bar on their page too.
 
@@ -65,17 +200,17 @@ The Progress card says where the run is in a large headline, with its time and c
 
 A saved run's Agents tab now names the model each step ran, as the live one does.
 
-The Progress card now ends with **the row that needs you**: the one thing the run needs from you, most urgent first, with the button that does it. A waiting question is summed up there (its card stays above the tabs), and so are kept work (Discard, Apply to branch), a cost or team-cap pause (Continue without cap, Continue past team cap), an error pause, the usage limit (Resume at), a failure, a stop, a pull request's conflicts (Fix conflicts), failing checks and a fix run (the Watch switch, at every level), a watch that stopped (Ask for changes, which posts to the run's chat and opens it), the files a sandbox changed, Away mode's answers, the run's warnings and the files outside the checkout. Each of those banners and notices is gone from the run page, its head buttons and the Chat run panel, which now looks like the page.
+The Progress card now ends with **the row that needs you**: the one thing the run needs from you, most urgent first, with the button that does it. A waiting question is summed up there (its card stays above the tabs), and so are kept work (Discard, Apply to branch), a cost or team-cap pause (Continue without cap, Continue past team cap), an error pause, the usage limit (Resume at), a failure, a stop, a pull request's conflicts (Fix conflicts), failing checks and a fix run (the Watch switch, at every level), a watch that stopped (Ask for changes, which posts to the run's chat and opens it), the files a sandbox changed, Away mode's answers, the run's warnings and the files outside the checkout. Each of those banners and notices is gone from the run page and its head buttons.
 
 Under the Progress card, **Now** says what runs: the step, the model it runs on and its time, said once, or one row per task or step running side by side, each with its own time counting up, every second; a paused run says where it waits and a failed or stopped one where it stopped. A row opens the Workflow tab. Once the run has finished its work, **Result** takes its place: the review's verdict ("No blocking issues flagged", or how many things to check), the tasks done, the files changed with their lines added and removed, and the artifacts, each a way into its tab. Beside it, **Where the work is** draws the route in larger stops: every stop shows, the branch says where the agents are, a parked run's branch where they pick up, the pull request is its link with "Open" and GitHub's verdict (or "conflicts with dev"), and before a pull request opens its stop says what the run's pull request policy does ("Not opened by this run · Worca default", "Opens when the changes are done · Project setting", then the outcome), so the Pull request row is gone. The branch's own buttons end the route's current row. The status block above them is gone too: the headline says the state once.
 
-The run's facts are now the **Details** strip: Labels, Cost tags, Group ("None" and Add), Sandbox (where the agents run, which used to be a line under the status), Rerun and, on a finished run at Expert, its Worktree. The findings, the Perspective checklists, the skills and a Shaper run's facts and agents follow the strip, each in a card of its own, and the run's live workflow stays last.
+The run's facts are now the **Details** strip: Labels, Cost tags, Group ("None" and Add), Sandbox (where the agents run, which used to be a line under the status), Rerun and, on a finished run at Expert, its Worktree. The findings, the Perspective checklists and the skills follow the strip, each in a card of its own, and the run's live workflow stays last.
 
-The header row now reads the tools first: **Terminal**, **Browser** and **Files** as one joined group, then Run after, the run's Pause or Resume and Stop, then ⋯. Run after is there on every run, a shaped one too, and never in ⋯. Resume is the one primary button wherever it shows, and Stop is a plain button with a red mark. On a narrow run page (under 760px of the page itself, which beside the Runs list can be a 1280px window) the tools leave the row and ⋯ lists them. ⋯ now reads Save as preset and Rerun first, then Away mode, then Report this run and Archive. A waiting question is answered on its card above the tabs: the bar has no Answer, in the Chat run panel too. The line under the title now names the project and when the run started, with the person who started it and the Folder or No project chip; on the Overview it reads just the state, the project and the time, and the other tabs add the step and the reason. The Details strip has no Project cell any more.
+The header row now reads the tools first: **Terminal**, **Browser** and **Files** as one joined group, then Run after, the run's Pause or Resume and Stop, then ⋯. Run after is there on every run, and never in ⋯. Resume is the one primary button wherever it shows, and Stop is a plain button with a red mark. On a narrow run page (under 760px of the page itself, which beside the Runs list can be a 1280px window) the tools leave the row and ⋯ lists them. ⋯ now reads Save as preset and Rerun first, then Away mode, then Report this run and Archive. A waiting question is answered on its card above the tabs: the bar has no Answer. The line under the title now names the project and when the run started, with the person who started it and the Folder or No project chip; on the Overview it reads just the state, the project and the time, and the other tabs add the step and the reason. The Details strip has no Project cell any more.
 
-A finished run's buttons now sit in the header row too, between Stop and ⋯, on every tab: **Try it** (and its next step, Setting up… then Start and Open), then the pull request button, **Create PR**, **Push** or **View PR ▾** (a workspace's **View PRs ▾**, with its Create PR while one is due), and a failed run's **Report**. Try it stays while the pull request is open, as it does once a run is ready. In the Chat run panel they are a row of their own under the line that says the state. The branch's own buttons (How to merge, Link remote, Publish or Push changes, Update, Re-check, Fix in terminal, Discard or Apply to folder) stay at the end of the route's current row in Where the work is. A failed run with no route, which had Report as that card's only button, no longer shows the card.
+A finished run's buttons now sit in the header row too, between Stop and ⋯, on every tab: **Try it** (and its next step, Setting up… then Start and Open), then the pull request button, **Create PR**, **Push** or **View PR ▾** (a workspace's **View PRs ▾**, with its Create PR while one is due), and a failed run's **Report**. Try it stays while the pull request is open, as it does once a run is ready. The branch's own buttons (How to merge, Link remote, Publish or Push changes, Update, Re-check, Fix in terminal, Discard or Apply to folder) stay at the end of the route's current row in Where the work is. A failed run with no route, which had Report as that card's only button, no longer shows the card.
 
-The fogged picture of the workflow is now the **Live workflow** card at the end of the Overview (**Workflow** once the run ended), on a finished run's page too. It shows the run's whole graph, crisp, with its status beside the title ("Implementation is running · step 3 of 4"). Its switch shows or hides it, and your choice is remembered for every run; until you use it, the card is open while a run works, asks for you or failed, and closed while it is paused or finished. On a run page under 760px wide, while the run goes, it shows only the running step, with the steps before and after it under it. The Chat run panel shows the card at every width. **Open the workflow** and **Whole pipeline** open the Workflow tab. A new browser check, `npm run verify:run-page`, now opens a run on the full page and in the Chat run panel at six widths, in light and dark, while it waits for an answer and once it is done, and checks the header, the tabs, the Overview's cards and this card on each.
+The fogged picture of the workflow is now the **Live workflow** card at the end of the Overview (**Workflow** once the run ended), on a finished run's page too. It shows the run's whole graph, crisp, with its status beside the title ("Implementation is running · step 3 of 4"). Its switch shows or hides it, and your choice is remembered for every run; until you use it, the card is open while a run works, asks for you or failed, and closed while it is paused or finished. On a run page under 760px wide, while the run goes, it shows only the running step, with the steps before and after it under it. **Open the workflow** and **Whole pipeline** open the Workflow tab. A new browser check, `npm run verify:run-page`, now opens a run on the full page at six widths, in light and dark, while it waits for an answer and once it is done, and checks the header, the tabs, the Overview's cards and this card on each.
 
 Chips: Runs
 
@@ -98,7 +233,7 @@ Pull requests (add each number when it opens):
 
 The tab shows as soon as a live run stores its first note, and stays on the finished run. It holds one card, "Memory changes", with a row for each note the run wrote, removed or left waiting for approval (a run in a sandbox), per step, with the agent that wrote it, in two columns on a wide page. A row opens the note in its Memory view (the row of a removed note or of a failed write opens nothing). A write the store refused, or one that failed, is listed too, its "refused" or "failed" in red with the reason on hover, but alone it makes no tab. The tab is at Advanced; the Memory changes block it replaces sat under the saved run's Overview card at Expert.
 
-While a live run's questions wait, the Q&A tab counts them in amber. In a narrow Chat run panel the tab counts now stay: only the tab icons hide.
+While a live run's questions wait, the Q&A tab counts them in amber.
 
 Chips: Runs · Memory
 
@@ -113,6 +248,36 @@ Pull requests (add each number when it opens):
 **A Workspace scan can carry an engine, and its models are checked against that engine.**
 
 The engine is stored in the scan pick, so automatic re-scans reuse it. A non-Claude engine falls back to its own Workspace scan setting, then the Everyday tasks role, then Worca's default, and asks when none exists.
+
+## Ticket attachments reach the run
+
+**A run started from an issue now has the issue's files.**
+
+A run started from a Jira issue gets the issue's attachments in its files before the first agent starts: every type, up to 20 files, 25 MB each and 100 MB in all. A file over a limit, or one that cannot be downloaded, is skipped and named in the run log and in an "Attachments not copied: …" note at the end of the task.
+
+For plugin authors: list `getTask`'s `attachments` and answer `capabilities().attachments: true`; there is no plugin API bump, and jira-source 0.3.0 does both.
+
+Chips: Jira attachments · every type · 20 files · 25 MB each · 100 MB in all · skipped files named
+
+Read it: [Plugins](../plugins.md)
+
+Pull requests (add each number when it opens):
+
+- A task source's attachments reach the run
+
+## A longer time limit for a slow task source
+
+**A task source can ask for up to 2 minutes per operation.**
+
+A source whose sign-in renewal takes longer than 30 s, such as a headless SSO browser run, can set `timeoutMs` in its `worca-cc-plugin.json`. The New run source panel waits that long, and Requirements import and export and the Ticket updates project list use it when it is longer than their 60 s. Chat's task lookups keep 20 s, and a hosted Worca behind Cloudflare still ends a request at 100 s.
+
+Chips: timeoutMs · 5 to 120 s · no plugin API change
+
+Read it: [Plugins](../plugins.md#tasks-from-your-tracker)
+
+Pull requests (add each number when it opens):
+
+- Plugins: a task source can ask for a longer op time limit
 
 ## Sign in saves your GHE.com host first
 
@@ -134,15 +299,18 @@ Pull requests (add each number when it opens):
 
 **The first-run Setup assistant now signs in to GitHub Copilot on a GHE.com tenant, not only on github.com.**
 
-On **Model access**, the Copilot plan has a fourth choice, **GHE.com tenant**, and a **GHE.com host** field for `acme.ghe.com`. **Next** waits for a host that is a bare `<tenant>.ghe.com`. **Sign in with GitHub** first saves the plan and the host, the way Models › Providers does, then asks your tenant for the code, so the wait line and the **Open** link name `acme.ghe.com` instead of github.com. The save stays if you close the dialog. Change the plan or the host while a code is on screen and the code is dropped, so a sign-in never lands on an answer the screen no longer shows. When you are already signed in and the plan or host would move the account to another GitHub host, the dialog asks first: **Switch and sign in** signs you out and starts the sign-in on the new host, and **Cancel** puts the old plan and host back. Individual, Business and Enterprise never ask, because all three use github.com. **Apply** carries the host too, and setup's `access.copilot.enterpriseHost` is checked like Models › Providers. With the credential broker on, the Copilot sign-in stays on the broker's key page and the dialog shows no plan or host; the key page signs in on your tenant only when the broker's Copilot slot points at it (`exchangeUrl` and `deviceBaseUrl`), and otherwise uses github.com.
+On **Model access**, the Copilot plan has a fourth choice, **GHE.com tenant**, and a **GHE.com host** field for `acme.ghe.com`. **Next** waits for a host that is a bare `<tenant>.ghe.com`. **Sign in with GitHub** first saves the plan and the host, the way Models › Providers does, then asks your tenant for the code, so the wait line and the **Open** link name `acme.ghe.com` instead of github.com. The save stays if you close the dialog. Change the plan or the host while a code is on screen and the code is dropped, so a sign-in never lands on an answer the screen no longer shows. When you are already signed in and the plan or host would move the account to another GitHub host, the dialog asks first: **Switch and sign in** signs you out and starts the sign-in on the new host, and **Cancel** puts the old plan and host back. Individual, Business and Enterprise never ask, because all three use github.com. **Apply** never signs you out: setup's `access.copilot.enterpriseHost` is checked like Models › Providers, and a change that would move a stored sign-in to another GitHub host is refused.
+
+The sign-out question, here and under Models › Providers, asks again when another account or host is signed in by the time you answer. Worca itself now refuses to sign out any account but the one named, and an Ask Worca provider card applies only if the sign-in is still the one it warned about. With the credential broker on, the Copilot sign-in stays on the broker's key page and the dialog shows no plan or host; the key page signs in on your tenant only when the broker's Copilot slot points at it (`exchangeUrl` and `deviceBaseUrl`), and otherwise uses github.com.
 
 Chips: Setup assistant · GHE.com tenant plan · host field · saved before the code · asks before a host move
 
-Read it: [Setup assistant](../setup-assistant.md)
+Read it: [Setup assistant](../setup-assistant.md#copilot-on-a-ghecom-tenant)
 
 Pull requests (add each number when it opens):
 
 - Setup assistant: GitHub Copilot sign-in on a GHE.com tenant
+- Setup assistant: GHE.com tenant option for GitHub Copilot
 
 ## Chat moments
 
@@ -248,11 +416,11 @@ Pull requests (add each number when it opens):
 
 **Worca can encrypt the keys it saves. The key that opens them stays in your OS key store.**
 
-This is a Labs flag: Secret vault. It is off by default.
-
-Turn it on, and provider and model keys go into one encrypted file. So do MCP secrets, plugin secrets and the proxy login.
+It is on for native installs. Provider and model keys go into one encrypted file. So do MCP secrets, plugin secrets and the proxy login.
 
 Settings › General has a Secret vault card. It shows the state and the key store. It counts what is in the vault, by kind. It never shows a key.
+
+Keys you saved before move into the vault at the first start. `worca secrets export` is the way back to files.
 
 Turn on checks the key store first. Then it moves the keys saved in files. Check now tests the key store again. Reset starts over when the vault cannot be opened.
 
@@ -264,7 +432,7 @@ The vault protects copies of your files. It is not a sandbox. An agent that runs
 
 In a container the vault does nothing. The egress sidecar keeps the proxy login. The credential broker keeps the model key.
 
-Chips: Security · Settings · Setup assistant · Labs
+Chips: Security · Settings · Setup assistant
 
 Read it: [Secrets and the vault](../secrets.md)
 
@@ -775,45 +943,11 @@ Pull requests (add each number when it opens):
 
 - Requirements: choose the harness and model per feature and per Product brief (#1234)
 
-## Shaper keeps going while you're away
-
-**You answer what to build. Away mode handles how to build it.**
-
-A sliced feature no longer stops at every plan while you are away. Away mode approves a slice outline and a plan whose checks passed, at once with a zero delay, and a later slice with **Ask me before each run** off continues the way it does when you are here. Clarify, the Requirements hold, a failed check, the planner's outline change and notes from the chat still wait for you, with no countdown. A requirement or plan concern is approved with the agreed text kept, and flagged *please check*. Every approval is a rule, costs nothing and reads `by Away mode` in the feature's log. This applies to anyone already using Away mode: *Never on this run* or pausing Away keeps a plan waiting, and a spend cap is worth setting, since a feature can now be built with no plan seen by anyone. `--yes` is unchanged.
-
-Chips: outline and plan approved · concerns flagged · what to build still waits · no decider cost · marks reach later slices
-
-Read it: [Shape it first](../shape-it-first.md)
-
-Pull requests (add each number when it opens):
-
-- Shaper keeps going while you're away
-
-## Ask me before each run asks before each run
-
-**Ask me before each run** on a slice outline now means what it says: with it on, each later run waits, not started, and the feature card shows *Needs you · Run 2 waits for you to start* with **Start now**. A later slice's plan continues by itself when its checks pass, either way. Away mode keeps a held run held.
-
-Read it: [Shape it first](../shape-it-first.md)
-
-## A lighter Requirements card
-
-**The Shaper's Requirements card now says what each persona wants, and why.**
-
-The decisions come first, with their answers stacked under each question, and an answer a perspective asked for carries its reason: `Security: emails are personal data, and exports get forwarded`. The agreed requirements fold into one line, `8 agreed · Product 2 · Engineering 1 · …`, and open grouped by perspective with your own first; ids move to the tooltip and to screen readers. The disc, the question numbers, the `Answered` pill and `Worca's picks marked` are gone. When a requirement fails its check, the fold opens by itself with that row first and **Ask for changes** becomes the primary. While the field is open, **Send changes** is the only primary. It reads the same in the chat run card, on the run page and on the feature page.
-
-Chips: decisions first · persona and reason · agreed fold · grouped by persona · one primary · three hosts
-
-Read it: [Shape it first](../shape-it-first.md)
-
-Pull requests (add each number when it opens):
-
-- A lighter Requirements card
-
 ## Set your roles once
 
 **Pick your models in the setup assistant. Everything else follows.**
 
-Your roles now beat Worca's own defaults. Shaper's role reviews use your role, not the built-in Sonnet 5.5. Every engine has roles now, Copilot CLI and the other beta engines included. The setup assistant shows roles for Claude and each engine it finds ready. The workspace scan runs on your Everyday tasks role. Create workspace saves no model of its own unless you change one, so its re-scans follow your roles. Old workspaces no longer ask for a model on every re-scan. The sub-agent picker says which Claude model each choice runs: sub-agents do not follow your roles yet.
+Your roles now beat Worca's own defaults. Role reviews use your role, not the built-in Sonnet 5.5. Every engine has roles now, Copilot CLI and the other beta engines included. The setup assistant shows roles for Claude and each engine it finds ready. The workspace scan runs on your Everyday tasks role. Create workspace saves no model of its own unless you change one, so its re-scans follow your roles. Old workspaces no longer ask for a model on every re-scan. The sub-agent picker says which Claude model each choice runs: sub-agents do not follow your roles yet.
 
 Chips: roles first · every engine · setup assistant · workspace scan · no re-scan prompt · honest sub-agent labels
 
@@ -825,9 +959,9 @@ Pull requests (add each number when it opens):
 
 ## Built-in workflow models live on the Models page
 
-**Shaper runs on a Copilot-only install that is not signed in to Claude Code.**
+**The built-in workflows run on a Copilot-only install that is not signed in to Claude Code.**
 
-The built-in workflows no longer pin first-party Claude models. Each model they used is now a factory default on the Models page: a new **Second-opinion reviewer** helper job for Shaper's Product reviewer (Opus 5.5 · medium) and Memory defragment (Sonnet 5) show theirs as "(default)", and the Plan Review and Requirements Review step rows name theirs in the hint (Sonnet 5.5 · medium, role reviews only). When Claude Code is signed out, a factory default that needs the sign-in is dropped: the step uses your role, the run's model or Claude's default, and the run log says so once per setting. When the second opinion has no other model, it runs at another effort. A model you set is never replaced: if it needs the sign-in while signed out, the start is refused, naming the setting and the model.
+The built-in workflows no longer pin first-party Claude models. Each model they used is now a factory default on the Models page: a new **Second-opinion reviewer** helper job for a role review's second opinion (Opus 5.5 · medium) and Memory defragment (Sonnet 5) show theirs as "(default)", and the Plan Review step row names its own in the hint (Sonnet 5.5 · medium, role reviews only). When Claude Code is signed out, a factory default that needs the sign-in is dropped: the step uses your role, the run's model or Claude's default, and the run log says so once per setting. When the second opinion has no other model, it runs at another effort. A model you set is never replaced: if it needs the sign-in while signed out, the start is refused, naming the setting and the model.
 
 Chips: Models page · factory defaults · Second-opinion reviewer · signed out · one warning per setting · refused, never replaced
 
@@ -909,41 +1043,23 @@ Pull requests (add each number when it opens):
 - Ticket updates (#1072)
 - Ticket updates: Azure Boards and GitHub Issues (#1133)
 
-## Shaper: requirements first, the three cards
-
-**Agree the requirements before the plan, in cards that read like a conversation.**
-
-A medium or large Shaper task opens with one sentence, `You lead as Product, supported by QA and Security`, and a primary **Shape requirements**. The Requirements card lists what the perspectives agreed, then asks only what they could not settle: Worca's pick is already chosen and marked `recommended`, worded for the role you lead as. **Agree and plan** is the one primary; **Ask for changes** sends your words and your picks back. The plan card gains a **Requirements 7/8** fold that names any requirement no step delivers, and **Fix all** takes the primary until every one is covered. The Chat run card shows the same count while the run plans. A card proposed directly as Shaper now gets the same sentence and **Shape requirements** when medium or large. For a Product or Design lead, a code term with no plain wording now reads in words: `project:read` becomes `read access`, so a decision no longer loses half a sentence.
-
-Chips: Shape requirements · lead role · supporters · Requirements card · recommended picks · Requirements fold · Fix all · experimental: turn it on in Settings › Labs
-
-Read it: [Requirements first](../shape-it-first.md#requirements-first)
-
-Pull requests (add each number when it opens):
-
-- Shaper: shape the requirements first (#1139)
-- Shaper: requirements first, the three cards
-- Shaper: the requirements card on direct proposals, and readable product wording
-
 ## Independent reviewers for any workflow
 
 **Any workflow can review a plan with several independent reviewers, each on its own model.**
 
-A node's config can declare reviewer roles (for example Correctness and Security). The run starts one reviewer per role in parallel, each sees only its own role, and their findings go to the refiner in one file. Each role can run on its own model and effort, set in the workflow, the project's settings or for one run. Shaper's plan review now runs on this same step, unchanged for you.
+A node's config can declare reviewer roles (for example Correctness and Security). The run starts one reviewer per role in parallel, each sees only its own role, and their findings go to the refiner in one file. Each role can run on its own model and effort, set in the workflow, the project's settings or for one run.
 
 **Every finding gets an answer.** The refiner (or an implementer, now also allowed as a reviewer's sink) marks each finding fixed, or disputed with a reason; one it does not answer stays open. Each round records how many findings were raised, fixed, disputed and open, and the plan card shows those counts per role. When two roles ask for opposite changes to one section, the plan card asks you to decide, and your pick goes into the plan's Clarifications.
 
-Why: independent reviewers and a model per reviewer were Shaper-only; they are now part of the engine (#990).
+Why: independent reviewers and a model per reviewer are part of the engine (#990).
 
-**No silent fallbacks.** A model the run's engine cannot run (a Claude model on a Codex run, for a node or a role) is now named in a warning on the run page, once, instead of being dropped quietly. The Chat run card lists one Agents row per reviewer (`Plan Review · Architect` …) with a model and an effort. Shaper's Product reviewer runs on a different model from the others by default, and a new **Devil's advocate** perspective can be picked as an extra reviewer.
+**No silent fallbacks.** A model the run's engine cannot run (a Claude model on a Codex run, for a node or a role) is now named in a warning on the run page, once, instead of being dropped quietly. The Chat run card lists one Agents row per reviewer (`Plan Review · Architect` …) with a model and an effort. A role review can name one role as its second opinion, which runs on a different model by default.
 
-**Code role reviews.** Shaper's Review now reviews the diff as three independent roles, `correctness`, `security` and `fit` (Project fit), on the same engine step with the new `diff` target. Their merged findings go to the implementer's fix, and a clean role is skipped in later fix cycles. Any workflow's reviewer can opt in by node config, with its wires unchanged. Also added: the Chat Shaper card's Agents accordion lists three `Review Implementation · …` rows (a model per code role), and the run status card lists the code roles live while Review runs. The review loop's decision card lists the same role rows. The first review cycle runs 3 reviewer agents instead of 1. Rolling back to an older build in the middle of a run makes Review run as a single reviewer again, and an open plan question may then also count the code rounds.
-
-**The implementer can push back.** When the implementer of a Shaper run finds that the approved plan would work but its design is wrong, it says so instead of building that part. The plan approval comes back with its concern above the buttons: Ask for changes sends the plan back to the planner with the concern, Approve has it build the plan as written. Under `--yes` the concern is overridden and the audit log says so; Away mode waits for you.
+**Code role reviews.** A reviewer can review the diff as independent roles, for example `correctness`, `security` and `fit` (Project fit), on the same engine step with the new `diff` target. Their merged findings go to the implementer's fix, and a clean role is skipped in later fix cycles. Any workflow's reviewer opts in by node config, with its wires unchanged. The review loop's decision card lists the role rows.
 
 **Review quality per role.** `GET /api/stats/review-quality` sums each role's raised, fixed, disputed and open findings over finished runs, for plan and code reviews apart. It reads only the counts each run records, never the findings' text. Runs finished before this change have no data.
 
-Chips: role reviews · a model per role · node config · dropped-pick warning · per-reviewer rows · Devil's advocate · finding dispositions · conflict decisions · code role reviews · diff target · plan concerns · review quality API
+Chips: role reviews · a model per role · node config · dropped-pick warning · per-reviewer rows · Devil's advocate · finding dispositions · conflict decisions · code role reviews · diff target · review quality API
 
 Read it: [Per-role models](../models.md#per-role-models)
 
@@ -952,13 +1068,13 @@ Pull requests (add each number when it opens):
 - Independent reviewers, engine first (#990)
 - Cleanup: drop dead role-review paths (#990)
 
-## Shaper, Run presets and Cost tags leave Labs
+## Run presets and Cost tags leave Labs
 
-**Three Labs features are now simply part of Worca.**
+**Two Labs features are now simply part of Worca.**
 
-Shaper, Run presets and Cost tags are always on, with no switch in Settings › Labs. Keep awake leaves Labs too: it stays on by default, and its switch in the account menu is now an ordinary setting. If you had turned Keep awake off, it stays off.
+Run presets and Cost tags are always on, with no switch in Settings › Labs. Keep awake leaves Labs too: it stays on by default, and its switch in the account menu is now an ordinary setting. If you had turned Keep awake off, it stays off.
 
-Chips: Shaper · Run presets · Cost tags · Keep awake · out of Labs
+Chips: Run presets · Cost tags · Keep awake · out of Labs
 
 Read it: [Keep awake](../keep-awake.md)
 
@@ -1021,26 +1137,9 @@ Pull requests (add each number when it opens):
 
 - Re-scans run on the model you chose
 
-## Shape it first
-
-**Plan it before it builds.**
-
-Worca now shapes a thin or large task first: at most 3 questions, a plan written for the perspectives you pick, your approval, and then the run only builds. A task too big for one change is cut into slices, each with its own run, branch and pull request, stacked one on the next.
-
-Chips: Shaper · the plan card · checklists in review · plan in slices
-
-Read it: [Shape it first](../shape-it-first.md)
-
-Pull requests (add each number when it opens):
-
-- Shape it first: the engine
-- Shape it first: Chat features
-- Shape it first: review checklists
-- Shape it first: plan in slices
-
 ## Pin any workflow to the Chat home
 
-Any workflow can be a quick button on the Chat home: pin it from the Library row's ⋯ menu or the workflow page's **Workflows** menu. One pin sits in the row after the built-in tiles and the rest are listed in **More** under **Pinned**; Shaper is pinned by default. A pinned tile arms New run with that workflow. Read it: [Chat home](../chat-home.md)
+Any workflow can be a quick button on the Chat home: pin it from the Library row's ⋯ menu or the workflow page's **Workflows** menu. One pin sits in the row after the built-in tiles and the rest are listed in **More** under **Pinned**. A pinned tile arms New run with that workflow. Read it: [Chat home](../chat-home.md)
 
 ## Run presets (beta)
 
@@ -1082,12 +1181,12 @@ Pull requests (add each number when it opens):
 
 **One run model, one look, everywhere.**
 
-Runs, Shaper features and Run-after chains are now one thing on every surface: the Runs list, the chat card and the
+Runs and Run-after chains are now one thing on every surface: the Runs list, the chat card and the
 run and group pages draw the same dot, the same status line and the same actions. A **?** marks a run that is waiting
 on your answer (a question, a plan to approve, a gate or a recovery), a plain amber dot one that needs you because of
 its pull request (the chip says why), and a **!** one that failed. The list filters and groups from one View menu, rows can be selected and stopped,
 archived or deleted together, and any run can join a group. A server restart now pauses live runs and resumes them.
-Your existing runs, features, chains, archived runs and schedules carry over, and old links still open.
+Your existing runs, chains, archived runs and schedules carry over, and old links still open.
 
 Chips: one status line · ? asks you · View menu · select and act · groups · restart pauses
 
@@ -1162,6 +1261,26 @@ Pull requests (add each number when it opens):
 
 **The Chat home now has four feature tabs, Build, Review, Design and Automate, with a card for each thing you can start, and the top bar has one Activity panel.**
 
-A card sets up the composer and nothing more: New run, Shape a plan and Schedule arm their chip, Fix an issue, Research and the review cards leave a starter prompt, and a Design card adds a removable format chip so your send starts a design. **More actions** holds Add project, Readiness check, Tidy memory and your pinned workflows. The old quick-action row, the run and chat tabs and the promos are gone from the home, and the home sits a little above the middle of the page.
+A card sets up the composer and nothing more: New run, Build workflow and Schedule arm their chip, Fix an issue, Research and the review cards leave a starter prompt, and a Design card adds a removable format chip so your send starts a design. **More actions** holds Add project, Readiness check, Tidy memory and your pinned workflows. The old quick-action row, the run and chat tabs and the promos are gone from the home, and the home sits a little above the middle of the page.
 
 **Activity** shows Needs you first, then Recent, then **See all activity**, with one badge: the amber Needs you count, else a neutral count of what is new since you last opened it. The Scheduled tab moved out; Schedules stay in the sidebar.
+
+## One list of a run's files
+
+The run page's Agents tab no longer has an **Artifacts (N)** button under each agent card. The Artifacts tab lists the run's files.
+
+## Watch PR merges the base from the pull request's repository
+
+**Watch PR now takes the base it merges from the remote of the pull request's own repository, not from your Sync remote.**
+
+In a fork, where Sync remote is `origin` and the pull request is on `upstream`, a conflict or behind fix run used to merge
+your fork's old copy of the base. It now fetches and merges `upstream`'s. With no remote for the pull request's
+repository, the Sync remote is used as before. If the fetched base lacks the commit the pull request reports, no fix run
+starts: the watch stops and names the missing ref. Once you have fetched it, use **Resolve** for a merge conflict, or
+turn **Watch PR** off and on for a PR that is only behind. Pushing is unchanged.
+
+Chips: Watch PR · Git
+
+Pull requests (add each number when it opens):
+
+- Watch PR merges the base from the pull request's repository

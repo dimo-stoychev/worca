@@ -1,54 +1,53 @@
 // ui/public/schedules-view.mjs
-// The Schedules view, three tabs (the Statistics .seg idiom): Activity — the feed (every
-// miss, failure, skip, late start and self-pause, with read state); Once — one-off runs;
-// Repeating — the series. app.js owns routing and the WebSocket; this module owns the
-// hosts it is given and routes a tab click through `deps.route(tab)` (#schedules/<tab>).
+// The Schedules page: one page drawn from pageModel (scheduled-runs/schedule-model.mjs). A live headline, the "Any
+// day" month calendar, Needs you, At a time, One after another and Done (what already ran, newest first, 40 rows and
+// a Load more for the next 40). Rows open in place; the hash names the open row (#schedules/t:<ticketId>,
+// #schedules/s:<scheduleId>, scheduled-runs/schedule-links.mjs). app.js owns routing and the WebSocket; this module
+// owns the hosts it is given.
 //
-//   const view = createSchedulesView({ tabsHost, feedHost, onceHost, repeatingHost, subEl, msgEl, deps });
+//   const view = createSchedulesView({ host, headlineEl, dayBtn, msgEl, deps });
 //   view.load()          fetch + paint (view entry, `schedules-changed`)
-//   view.showTab(tab)    'activity' (default) | 'once' | 'repeating' — the route's param
-//   view.loadFeed()      feed only (`notification`, `notifications-changed`)
+//   view.loadFeed()      the notices only (`notification`, `notifications-changed`)
+//   view.show(route)     route = parseScheduleParam(param): go to Done, open one row after the next load()
 //   view.upcoming(ms)    tickets due within `ms` — the Running view's Scheduled group
-//   view.chains()        the server's after-ticket chains (last load())
+//   view.chains()        the server's live after-ticket chains (last load())
 //   view.tickets() / noteTicket(t) / forgetTicket(id)   every ticket; upsert one by id; drop one
-//   view.destroy()       stop the countdown tick
+//   view.repaint()       redraw from the loaded data (state.runGroups changed)
+//   view.destroy()       stop the minute timer and the calendar's outside-click listener
 
-import { formatInstant, formatCountdown } from '../../src/shared/schedule/recurrence.mjs';
-import { openScheduleSheet, browserTimeZone } from './schedule-sheet.mjs';
+import { browserTimeZone } from './schedule-sheet.mjs';
 import { splitMessage } from './feedback.mjs';
 import { actionError, httpError } from './action-errors.mjs';
-import { prRowText } from './pr-auto-view.mjs';
 import { setRunButton } from './icons.mjs';
+import { pageModel, calendarRange } from './scheduled-runs/schedule-model.mjs';
+import { inWords, dayTitle, timeOf, headline, runningWords, SCHEDULE_EXAMPLES } from './scheduled-runs/schedule-words.mjs';
+import { scheduleHref } from './scheduled-runs/schedule-links.mjs';
+import { paintCalendar, focusCalendar } from './scheduled-runs/schedule-calendar.mjs';
 
+export { plainFeedMessage } from './scheduled-runs/schedule-words.mjs';
+
+const TICK_MS = 30_000;
+/** Done shows this many rows, and Load more adds as many. */
+const DONE_PAGE = 40;
+/** The newest past starts every load reads: Done's first pages. */
+const HISTORY_LIMIT = 200;
+/** The most starts one GET /api/schedules/history answers (src/core/schedule-history.mjs): a longer list is read in pages. */
+const HISTORY_PAGE = 500;
+/** The most past starts the calendar reads for its month (a busy month's oldest days then have no marks). */
+const RANGE_CAP = 10_000;
+const MORE_KEY = 'more:done';
+const DONE_HEAD = '#sx-done .sx-part h2';
+const PARTS = { needs: 'Needs you', timed: 'At a time', chains: 'One after another', done: 'Done' };
 const ICON = {
-  clock: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg>',
-  repeat: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l3 3-3 3"></path><path d="M4 11V9a3 3 0 0 1 3-3h13"></path><path d="M7 21l-3-3 3-3"></path><path d="M20 13v2a3 3 0 0 1-3 3H4"></path></svg>',
-  bang: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 6.5v7"></path><path d="M12 17.4h.01"></path></svg>',
-  pause: '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.5"></rect><rect x="14" y="5" width="4" height="14" rx="1.5"></rect></svg>',
+  repeat: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3l3 3-3 3"></path><path d="M4 11V9a3 3 0 0 1 3-3h13"></path><path d="M7 21l-3-3 3-3"></path><path d="M20 13v2a3 3 0 0 1-3 3H4"></path></svg>',
+  chev: '<svg class="sx-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>',
+  plus: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>',
+  // A line's head marks: the ring of a run that works (a grey track, an ink arc) and the clock of a start time.
+  live: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle class="sx-live-track" cx="8" cy="8" r="6" stroke-width="2.5"></circle><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="14 37.7" transform="rotate(-90 8 8)"></circle></svg>',
+  clock: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>',
 };
-/** Feed kinds -> badge word + colour family (the app's .badge variants). */
-const KIND = {
-  missed: ['Missed', 'amber'], failed: ['Failed', 'red'], run_error: ['Error', 'red'], paused: ['Paused', 'amber'],
-  run_paused: ['Paused', 'amber'], skipped: ['Skipped', 'grey'], late: ['Late', 'blue'], retrying: ['Retrying', 'grey'],
-  completed: ['Completed', 'green'], ended: ['Ended', 'grey'], started: ['Started', 'blue'],
-  // Git event automations (#711): what a rule did with an issue or PR.
-  automation_started: ['Started', 'blue'], automation_skipped: ['Skipped', 'grey'], automation_queued: ['Queued', 'grey'],
-  'automation_awaiting-approval': ['Approve?', 'amber'], automation_done: ['Done', 'green'], automation_failed: ['Failed', 'red'],
-  pr_auto: ['Pull request', 'amber'],   // "Create a PR when a run finishes": a PR it could not open
-};
-const RESULT_WORD = { completed: 'completed', error: 'ended with an error', failed: 'could not start', missed: 'missed', skipped: 'skipped', paused: 'paused', stopped: 'stopped' };
-const RESULT_FAMILY = { completed: 'green', error: 'red', failed: 'red', missed: 'amber', skipped: 'grey', paused: 'amber', stopped: 'grey' };
-/** How the run an after-ticket waits for stands (its pipeline or ticket status). */
-const AFTER_WORD = { running: 'running', starting: 'starting', created: 'starting', pausing: 'pausing', paused: 'paused', scheduled: 'scheduled', firing: 'starting', fired: 'starting',
-  done: 'finished', error: 'ended with an error', stopped: 'stopped', interrupted: 'interrupted', missed: 'missed', canceled: 'canceled', failed: 'could not start', skipped: 'skipped' };
-// A ticket still waiting on an interrupted run waits for its Resume (scheduler pipelineGate); a missed one keeps the plain word.
-const afterWord = (a, { waiting = false } = {}) => (a && a.status
-  ? (waiting && a.status === 'interrupted' ? 'interrupted, waits for a Resume' : (AFTER_WORD[a.status] || a.status))
-  : 'waiting');
-const afterName = (a) => `‘${(a && a.title) || 'the run before it'}’`;
-/** A problem the user (or a later start) already dealt with: shown neutral, never unread, never under Problems. */
-const isResolved = (n) => !!n.resolvedAt;
-const isUnread = (n) => !!n.unread && !isResolved(n);
+/** A line head's mark: its class and its drawing (none for the dots). */
+const MARKS = { live: ['sx-live-dot', ICON.live], time: ['sx-time-mark', ICON.clock], bad: ['sx-bad-dot', null], done: ['sx-done-dot', null], wait: ['sx-wait-dot', null] };
 
 /** A constant SVG string from ICON as a node, parsed as XML. */
 function svgIcon(markup) {
@@ -78,54 +77,42 @@ async function api(method, url, body) {
   return data;
 }
 
-function relativeAgo(iso) {
-  const ms = Date.now() - Date.parse(iso);
-  if (!Number.isFinite(ms)) return '';
-  if (ms < 60_000) return 'just now';
-  if (ms < 3600_000) return `${Math.floor(ms / 60_000)} min ago`;
-  if (ms < 86400_000) return `${Math.floor(ms / 3600_000)} h ago`;
-  return formatInstant(Date.parse(iso), browserTimeZone());
+/** The link a row key stands for: `s:<id>` (or a day view's `s:<id>@<ms>`) a series, `t:<id>` a ticket. */
+function hrefOfKey(key) {
+  const m = /^([ts]):([^@]+)/.exec(String(key || ''));
+  if (!m) return scheduleHref({});
+  return scheduleHref(m[1] === 's' ? { scheduleId: m[2] } : { ticketId: m[2] });
 }
-
-/** Run 4 (D22): the pause reasons the server names (src/core/failure-policy.mjs REASON, "_" as spaces), in plain words. */
-const PAUSED_WHY = Object.freeze({ drain: 'worca was stopping', 'usage limit': 'usage limit reached',
-  'cost pipeline': 'its cost limit was reached', 'cost total': 'the total budget was reached',
-  'cost pipeline policy': 'the team cost cap was reached', 'cost total policy': 'the team cost cap was reached',
-  'night guardrail': 'an Away mode limit was reached', error: 'it hit an error', recoverable: 'it hit an error' });
-const RESUME_ON = /\s*[;—]?\s*resume on (.+?) to continue now\.$/;
-
-/** A feed message as plain words ("paused · worca was stopping") and its raw detail, for the row's tooltip. The server's
- *  stored text is unchanged (src/core/scheduler.mjs recordOutcome), so rows written before this read the same way. */
-export function plainFeedMessage(message) {
-  const s = String(message || '');
-  const p = /^paused \(([^)]+)\)(?::\s*|\.)?([\s\S]*)$/.exec(s);
-  if (p) {
-    const resume = RESUME_ON.exec(p[2]);
-    const why = PAUSED_WHY[p[1]];
-    return { text: `paused${why ? ` · ${why}` : ''}${resume ? `. Resume on ${resume[1]} to continue now.` : ''}`,
-      detail: p[2].replace(RESUME_ON, '').trim() };
-  }
-  const raw = /^(ended with an error|could not start): ([\s\S]+?)\.?$/.exec(s);
-  if (raw) return { text: raw[1], detail: raw[2] };
-  return { text: s, detail: '' };
-}
-
-export const SCHEDULE_TABS = ['activity', 'once', 'repeating'];
 
 /**
  * @param {object} o
- * @param {HTMLElement} o.tabsHost       the .tabs strip holding button[data-tab]
- * @param {HTMLElement} o.feedHost       the Activity pane (the feed)
- * @param {HTMLElement} o.onceHost       the Once pane (one-off runs)
- * @param {HTMLElement} o.repeatingHost  the Repeating pane (series)
- * @param {HTMLElement} [o.subEl]   the topbar sub line
- * @param {HTMLElement} [o.msgEl]   a .form-msg line for action errors
- * @param {object} o.deps  { confirmModal, targetLabel(item), workflowLabel(id), onCounts(counts), openRun(item), route(tab), notify(o) }
+ * @param {HTMLElement} o.host        the page body (#schedules-page): the calendar aside and the timetable go in here
+ * @param {HTMLElement} [o.headlineEl] the page's headline (#schedules-headline, an h2: the top bar's h1 names the page)
+ * @param {HTMLElement} [o.dayBtn]     the "Any day" button (#schedules-day)
+ * @param {HTMLElement} [o.msgEl]      a .form-msg line for load errors
+ * @param {object} o.deps  { confirmModal, notify, targetLabel, workflowLabel, onCounts, openRun, personLabel, personShown,
+ *   personIni, labelResumeTarget, groupHrefOf, gitOn, projectLabel, runGroups, openExample, editSeries, changeTicket }
  */
-export function createSchedulesView({ tabsHost = null, feedHost, onceHost, repeatingHost, subEl = null, msgEl = null, deps }) {
+export function createSchedulesView({ host, headlineEl = null, dayBtn = null, msgEl = null, deps }) {
   const tz = browserTimeZone();
-  const model = { schedules: [], tickets: [], chains: [], counts: {}, defaults: { graceMin: 360, ifMissed: 'run', maxFailures: 3 }, feed: [], filter: 'all', loaded: false, tab: 'activity' };
+  const data = {
+    schedules: [], tickets: [], chains: [], stoppedChains: [], starts: [], startsEnd: true, monthStarts: null, feed: [], problems: [], counts: {},
+    defaults: { graceMin: 360, ifMissed: 'run', maxFailures: 3 }, loaded: false,
+  };
+  const ui = { openKey: null, doneLimit: DONE_PAGE, toDone: false, day: null, calOpen: false, pendingOpen: null, details: new Set() };
+  const notes = new Map();
+  const busy = new Set();
+  let last = null;   // the last pageModel
+  let focusOwed = null;   // a focus spot whose control was disabled (held) when it was rebuilt
   let timer = null;
+  let destroyed = false;
+
+  const win = () => document.defaultView || globalThis;
+  const replaceHash = (hash) => { try { win().history.replaceState(null, '', hash); } catch { /* no history */ } };
+  const shown = () => {
+    const section = host && host.closest ? host.closest('section.view') : null;
+    return !section || !section.classList.contains('hidden');
+  };
 
   // #555: an action's result is a toast through deps.notify; 'err-inline' (what load()/loadFeed() report) stays on msgEl.
   const say = (text, kind = '') => {
@@ -133,422 +120,782 @@ export function createSchedulesView({ tabsHost = null, feedHost, onceHost, repea
     if (kind === 'err-inline') kind = 'err';
     if (msgEl) { msgEl.textContent = text || ''; msgEl.className = `form-msg${kind ? ` ${kind}` : ''}`; }
   };
-  const when = (iso) => formatInstant(Date.parse(iso), tz);
-  const countdown = (iso) => formatCountdown(Date.parse(iso) - Date.now());
 
-  /** `what` completes "Could not …" (D8): the failure toast then names the action and the next step. */
+  /** `what` completes "Could not …" (D8): the failure toast then names the action and the next step. Resolves true when
+   *  `fn` succeeded. The list reloads either way. */
   async function act(fn, okText = '', what = '') {
     say('');
-    try { await fn(); if (okText) say(okText, 'ok'); }
+    let ok = false;
+    try { await fn(); ok = true; if (okText) say(okText, 'ok'); }
     catch (err) {
       if (what && deps.notify) deps.notify(actionError(what, err));
       else say(err.message, 'err');
     }
     await load();
+    return ok;
   }
 
-  // #1482: one click, one run or one skip. A series whose Run now or Skip next request is in flight keeps
-  // both buttons disabled until the request and the reload after it finish — across repaints too (the
-  // server's schedules-changed event reloads the list mid-request) — and a click meanwhile is ignored.
-  // A local server finishes before a double click's second click lands, so that click (`detail` 2+, the
-  // browser's count of a double click's clicks) is ignored as well.
-  const busy = new Set();
-  async function holdSeries(e, id, run) {
-    if (e.detail > 1 || busy.has(id)) return;
-    busy.add(id);
-    paintList();
-    try { await run(); } finally { busy.delete(id); paintList(); }
+  // #1482: one click, one run or one skip. An action whose request is in flight keeps its item's buttons disabled until
+  // the request and the reload after it finish — across repaints too (the server's schedules-changed event reloads the
+  // list mid-request) — and a click meanwhile is ignored. A local server finishes before a double click's second click
+  // lands, so that click (`detail` 2+, the browser's count of a double click's clicks) is ignored as well.
+  async function holdAct(e, key, run) {
+    if (e.detail > 1 || busy.has(key)) return;
+    busy.add(key);
+    if (e.currentTarget && e.currentTarget.setAttribute) e.currentTarget.setAttribute('aria-busy', 'true');
+    paint();
+    try { await run(); } finally { busy.delete(key); paint(); }
+  }
+  const holdKey = (act, id) => `${act}:${id}`;
+  /** Every in-flight action of one item holds all of that item's buttons. */
+  const itemBusy = (id) => [...busy].some((k) => k.slice(k.indexOf(':') + 1) === id);
+
+  // ── the actions ───────────────────────────────────────────────────────────────────────────────────────────────
+  /** Run-now (or start-anyway) answered 200 for a run that did NOT start: `failed` at its fire, or `skipped` (a fire-time
+   *  rule refused it, or a resume's run is no longer paused). Either is an error, with the server's reason. */
+  const didNotStart = (out) => !!out && (out.status === 'failed' || out.status === 'skipped');
+  async function runTicket(t) {
+    const out = await api('POST', `/api/schedules/${t.id}/run-now`);
+    if (didNotStart(out)) throw new Error(out.failReason || 'The run could not be started.');
+    if (out.status === 'fired' && deps.openRun) deps.openRun(out.resume ? { runId: out.runId, pipelineId: out.pipelineId } : { runId: out.runId });
+  }
+  async function runSeries(id) {
+    const out = await api('POST', `/api/schedules/${id}/run-now`);
+    if (didNotStart(out)) throw new Error(out.failReason || 'The run could not be started.');
   }
 
-  // ── rows ───────────────────────────────────────────────────────────────────
-  // Who made / last changed it (step 2's display rule lives in app.js: deps.personLabel/personShown
-  // return '' unless the deployment has per-person sign-ins; 'you' for the viewer).
-  const label = (v) => (typeof deps.personLabel === 'function' ? deps.personLabel(v) : '');
-  const shown = (v) => (typeof deps.personShown === 'function' ? deps.personShown(v) : '');
-  /** The card's meta segment: "· (AL) by ada@…" / "by you" for the creator; null when nobody is shown. */
-  function bySeg(item) {
-    const who = label(item.createdBy);
-    if (!who) return null;
-    const full = shown(item.createdBy);
-    const ini = typeof deps.personIni === 'function' ? deps.personIni(full, `Created by ${full}`) : null;
-    return h('span', { class: 'rc-seg sched-by', title: `Created by ${full}` }, h('span', { class: 'rc-dot', text: '·' }), ini, h('span', { class: 'sched-by-text', text: `by ${who}` }));
-  }
-
-  function metaLine(item) {
-    const bits = [deps.targetLabel(item), deps.workflowLabel(item.summary.workflowId)];
-    const git = typeof deps.gitOn !== 'function' || deps.gitOn();
-    if (git && item.summary.sourceBranch) bits.push(`from ${item.summary.sourceBranch}`);
-    if (git && item.sourceFromPrevious) bits.push('from the run before it');
-    if (item.summary.mock) bits.push('mock');
-    if (item.presetId) bits.push(item.presetName ? `preset ${item.presetName}` : 'preset deleted');
-    return bits.filter(Boolean).join(' · ');
-  }
-
-  function detailsBlock(item) {
-    const body = h('div', { class: 'sched-details-body', hidden: true });
-    const row = (k, v) => (v ? h('div', { class: 'sched-kv' }, h('span', { class: 'sched-k', text: k }), h('span', { class: 'sched-v', text: v })) : null);
-    const src = item.summary.source && item.summary.source.type === 'plugin' ? item.summary.source : null;
-    const git = typeof deps.gitOn !== 'function' || deps.gitOn();
-    body.append(...[
-      row('Task', src ? `${src.plugin} · ${src.taskId} (fetched when the run starts)` : (item.summary.prompt || '—')),
-      row('Created by', shown(item.createdBy)),
-      shown(item.updatedBy) && shown(item.updatedBy) !== shown(item.createdBy) ? row('Changed by', shown(item.updatedBy)) : null,
-      item.after ? row('After', `${(item.after.title || item.after.id.slice(0, 8))} · ${afterWord(item.after, { waiting: item.status === 'scheduled' })}`) : null,
-      item.after ? row('If it fails', item.after.policy === 'any' ? 'Start anyway' : 'Do not start') : null,
-      git && item.sourceFromPrevious ? row('Source branch', 'the run before it') : null,
-      git ? row('Feature branch', item.summary.sameAsSource ? 'none (commits onto the source branch)'
-        : (item.summary.featureBranch ? (item.kind === 'recurring' ? `${item.summary.featureBranch}-<date>` : item.summary.featureBranch) : '')) : null,
-      row('Guardrails', item.summary.guardrailsId && item.summary.guardrailsId !== 'permissive' ? item.summary.guardrailsId : ''),
-      row('Preset', item.presetId ? (item.presetName ? `${item.presetName} (read when the run starts)`
-        : `${item.presetGoneName || 'A preset'} (deleted: the next run will fail)`) : ''),
-      row('Pull request', prRowText(item.summary.pr)),
-      row('Extra files', item.summary.extras ? String(item.summary.extras) : ''),
-      item.after ? null : row('If Worca is not running', item.ifMissed === 'skip' ? 'Skip it' : `Start it late, at most ${item.graceMin >= 60 && item.graceMin % 60 === 0 ? `${item.graceMin / 60} h` : `${item.graceMin} min`}`),
-      item.kind === 'recurring' ? row('If the previous run is still going', { skip: 'Skip this one', queue: 'Wait, then start', start: 'Start anyway' }[item.overlap]) : null,
-      item.kind === 'recurring' ? row('Pause after failures in a row', item.maxFailures ? String(item.maxFailures) : 'Never') : null,
-      item.kind === 'recurring' ? row('Runs so far', String(item.runsCount)) : null,
-      item.ownerPid != null && item.status === 'scheduled' ? row('Held by', 'a waiting terminal (worca --wait), which starts the run') : null,
-    ].filter(Boolean));
-    return body;
-  }
-
-  /** The card's footer: a Details toggle on the left, the actions on the right. */
-  function footer(item, acts, body) {
-    const more = h('button', { type: 'button', class: 'btn btn-sm btn-quiet sched-more', 'aria-expanded': 'false', text: 'Details' });
-    more.addEventListener('click', () => {
-      body.hidden = !body.hidden;
-      more.setAttribute('aria-expanded', body.hidden ? 'false' : 'true');
-    });
-    return h('div', { class: 'sched-foot' }, more, acts);
-  }
-
-  function ticketRow(t) {
-    const missed = t.status === 'missed';
-    const firing = t.status === 'firing';
-    const chained = !!t.after;
-    const resumeTarget = !t.scheduleId && t.resumePipelineId
-      ? (typeof deps.labelResumeTarget === 'function' ? deps.labelResumeTarget(t.resumePipelineId) : null)
-      : null;
-    const statusWord = missed ? 'Missed' : firing ? 'Starting' : chained ? 'Waiting for a run' : t.queued ? 'Waiting for the previous run' : t.retryAt ? 'Retrying' : 'Scheduled';
-    const family = missed ? 'amber' : firing ? 'peach' : 'grey';
-    // The word after the dot always describes the PREDECESSOR (running / finished / ended with an
-    // error); a missed after-ticket says Missed in the status word and its fail_reason below.
-    const timeText = chained
-      ? `After ${afterName(t.after)} · ${afterWord(t.after, { waiting: !missed })}`
-      : (missed ? `was due ${when(t.runAt)}` : `${when(t.runAt)}${countdown(t.runAt) ? ` · in ${countdown(t.runAt)}` : ''}`);
-    const acts = h('div', { class: 'sched-acts' });
-    if (!firing) {
-      const runNow = h('button', { type: 'button', class: 'btn btn-sm', text: resumeTarget ? 'Resume now' : null });
-      if (!resumeTarget) setRunButton(runNow, 'Run now');   // resuming continues a run: no run icon
-      runNow.addEventListener('click', () => act(async () => {
-        const out = await api('POST', `/api/schedules/${t.id}/run-now`);
-        if (out.status === 'failed') throw new Error(out.failReason || 'The run could not be started.');
-        if (out.status === 'fired' && deps.openRun) deps.openRun(out.resume ? { runId: out.runId, pipelineId: out.pipelineId } : { runId: out.runId });
-      }, 'Run started', 'start the run now'));
-      acts.append(runNow);
-      if (!t.scheduleId) {
-        const move = h('button', { type: 'button', class: 'btn btn-sm', text: chained ? 'Change…' : (missed ? 'Reschedule' : 'Change time') });
-        move.addEventListener('click', async () => {
-          const res = await openScheduleSheet({
-            mode: 'ticket', runTitle: t.title || '', defaults: model.defaults,
-            initial: chained ? { after: t.after, afterPolicy: t.after.policy } : { scheduledFor: t.runAt, ifMissed: t.ifMissed, graceMin: t.graceMin },
-            candidates: () => api('GET', `/api/schedules/after-candidates?${t.workspaceId ? `workspaceId=${encodeURIComponent(t.workspaceId)}` : `projectDir=${encodeURIComponent(t.projectDir || '')}`}`),
-          });
-          if (res) act(() => api('PATCH', `/api/schedules/${t.id}`, res), 'Schedule changed');
-        });
-        const cancel = h('button', { type: 'button', class: 'btn btn-danger btn-sm', text: missed ? 'Dismiss' : 'Cancel' });
-        cancel.addEventListener('click', async () => {
-          if (!missed) {
-            // The same sentence, cap and guard as app.js's afterDependentsNote (the Archive note) — not
-            // named `deps`: that is this view's injected dependencies object. The read is async and no modal
-            // is up yet: hold the button, or a second click sends a second DELETE.
-            cancel.disabled = true;
-            let note = '';
-            try {
-              const d = await api('GET', `/api/schedules/dependents?ticketId=${encodeURIComponent(t.id)}`);
-              const waiting = Array.isArray(d && d.dependents) ? d.dependents : [];
-              if (waiting.length) {
-                const names = waiting.slice(0, 4).map((x) => `“${x.title || 'Scheduled run'}”`).join(', ');
-                note = `\n\n${names}${waiting.length > 4 ? ` and ${waiting.length - 4} more` : ''} ${waiting.length === 1 ? 'waits' : 'wait'} for this run and will be marked missed.`;
-              }
-            } catch { /* the note is optional */ }
-            cancel.disabled = false;
-            if (!(await deps.confirmModal({ title: 'Cancel scheduled run', message: `Cancel “${t.title || 'this run'}”?\nIt will not start. Nothing has run yet, so there is nothing to clean up.${note}`, confirmLabel: 'Cancel run' }))) return;
-          }
-          act(() => api('DELETE', `/api/schedules/${t.id}`), 'Schedule cancelled', missed ? 'dismiss the missed run' : 'cancel the waiting run');
-        });
-        acts.append(move, cancel);
+  /** Today's Cancel flow (the waiting runs it strands, then a confirm). Resolves true when the person confirmed. The same
+   *  sentence and cap as app.js's afterDependentsNote (the Archive note). The read is async and no modal is up yet: the
+   *  caller holds the button through holdAct (its item's buttons repaint disabled), or a second click sends a second DELETE. */
+  async function confirmCancel(t) {
+    let note = '';
+    try {
+      const d = await api('GET', `/api/schedules/dependents?ticketId=${encodeURIComponent(t.id)}`);
+      const waiting = Array.isArray(d && d.dependents) ? d.dependents : [];
+      if (waiting.length) {
+        const names = waiting.slice(0, 4).map((x) => `“${x.title || 'Scheduled run'}”`).join(', ');
+        note = `\n\n${names}${waiting.length > 4 ? ` and ${waiting.length - 4} more` : ''} ${waiting.length === 1 ? 'waits' : 'wait'} for this run and will be marked missed.`;
       }
-    }
-    if (!t.scheduleId && !missed) {
-      const next = h('button', { type: 'button', class: 'btn btn-sm', text: 'Schedule next…', title: 'Schedule a run that starts after this one' });
-      next.addEventListener('click', () => { location.hash = `#new/after/t:${t.id}`; });
-      acts.append(next);
-    }
-    const details = detailsBlock(t);
-    return h('div', { class: `drow drow-stack sched-item${missed ? ' attention' : ''}`, 'data-id': t.id },
-      h('div', { class: 'sched-head' },
-        h('span', { class: `rc-sic st-${missed ? 'amber' : 'grey'}`, icon: missed ? ICON.bang : ICON.clock, role: 'img', 'aria-label': statusWord }),
-        h('div', { class: 'rc-body' },
-          h('div', { class: 'rc-title', text: t.title || 'Scheduled run' }),
-          h('div', { class: 'rc-meta' },
-            h('span', { class: `rc-status-word st-${family}`, text: statusWord }),
-            h('span', { class: 'rc-seg' }, h('span', { class: 'rc-dot', text: '·' }), h('span', { class: 'sched-when', 'data-at': missed || chained ? '' : t.runAt, text: timeText })),
-            bySeg(t)),
-          resumeTarget ? h('div', { class: 'sched-resume-target', text: `Resumes ‘${resumeTarget.title}’ · ${resumeTarget.statusWord}` }) : null,
-          h('div', { class: 'sched-target', text: `${t.scheduleId ? 'Repeating' : 'Once'} · ${metaLine(t)}` }),
-          missed && t.failReason ? h('div', { class: 'sched-reason', text: t.failReason }) : null)),
-      footer(t, acts, details), details);
+    } catch { /* the note is optional */ }
+    return !!(await deps.confirmModal({ title: 'Cancel scheduled run', message: `Cancel “${t.title || 'this run'}”?\nIt will not start. Nothing has run yet, so there is nothing to clean up.${note}`, confirmLabel: 'Cancel run' }));
+  }
+  async function cancelTicket(t) {
+    if (!(await confirmCancel(t))) return false;
+    return act(() => api('DELETE', `/api/schedules/${t.id}`), 'Schedule cancelled', 'cancel the waiting run');
   }
 
-  function seriesRow(s) {
-    const paused = s.status === 'paused';
-    const ended = s.status === 'ended';
-    const streakPause = paused && s.pauseReason === 'failure_streak';
-    const statusWord = ended ? 'Ended' : streakPause ? `Paused after ${s.failureStreak} failure${s.failureStreak === 1 ? '' : 's'}` : paused ? 'Paused' : 'Active';
-    const family = ended ? 'grey' : paused ? 'amber' : 'green';
-    const sw = h('div', { class: `switch${s.status === 'active' ? ' on' : ''}`, role: 'switch', tabindex: ended ? '-1' : '0', 'aria-checked': s.status === 'active' ? 'true' : 'false', 'aria-label': paused ? 'Resume this schedule' : 'Pause this schedule', title: paused ? 'Resume' : 'Pause' });
-    const toggle = () => { if (!ended) act(() => api('POST', `/api/schedules/${s.id}/${paused ? 'resume' : 'pause'}`), paused ? 'Resumed' : 'Paused'); };
-    sw.addEventListener('click', toggle);
-    sw.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); } });
+  /** "Cancel the N that wait": a confirm, then the row's bulk cancel. */
+  async function confirmCancelWaiting(n) {
+    return !!(await deps.confirmModal({
+      title: 'Cancel the runs that wait',
+      message: n === 1 ? 'Cancel the 1 run that waits in this row? It will not start.' : `Cancel the ${n} runs that wait in this row? They will not start.`,
+      confirmLabel: n === 1 ? 'Cancel 1 run' : `Cancel ${n} runs`,
+    }));
+  }
+  // A plain chain's request names the count the confirm named: the server refuses (409) when another count waits now.
+  const cancelWaitingCall = (ref, n) => (ref.sequenceId
+    ? api('POST', `/api/run-sequences/${encodeURIComponent(ref.sequenceId)}/cancel`, {})
+    : api('POST', '/api/schedules/chains/cancel-waiting', { chainId: ref.chainId, ...(n > 0 ? { expect: n } : {}) }));
+  const countIn = (label) => Number((/\d+/.exec(String(label || '')) || ['0'])[0]);
 
-    const acts = h('div', { class: 'sched-acts' });
-    if (!ended) {
-      const held = busy.has(s.id);
-      const runNow = h('button', { type: 'button', class: 'btn btn-sm', title: 'Start one extra run now. The schedule itself does not shift', disabled: held });
-      setRunButton(runNow, 'Run now');
-      runNow.addEventListener('click', (e) => holdSeries(e, s.id, () => act(async () => {
-        const out = await api('POST', `/api/schedules/${s.id}/run-now`);
-        if (out.status === 'failed') throw new Error(out.failReason || 'The run could not be started.');
-        if (out.status === 'fired' && deps.openRun) deps.openRun({ runId: out.runId });
-      }, 'Run started', 'start the run now')));
-      const skip = h('button', { type: 'button', class: 'btn btn-sm', text: 'Skip next', hidden: paused, disabled: held });
-      skip.addEventListener('click', (e) => holdSeries(e, s.id, () => act(() => api('POST', `/api/schedules/${s.id}/skip-next`), 'Next run skipped')));
-      const edit = h('button', { type: 'button', class: 'btn btn-sm', text: 'Edit' });
-      edit.addEventListener('click', async () => {
-        const res = await openScheduleSheet({ mode: 'series', runTitle: s.title || '', defaults: model.defaults, initial: { rule: s.rule, overlap: s.overlap, maxFailures: s.maxFailures, ifMissed: s.ifMissed, graceMin: s.graceMin } });
-        if (res) act(() => api('PATCH', `/api/schedules/${s.id}`, { rule: res.repeat.rule, overlap: res.repeat.overlap, maxFailures: res.repeat.maxFailures, ifMissed: res.ifMissed, graceMin: res.graceMin }), 'Schedule changed');
-      });
-      acts.append(runNow, skip, edit);
+  /** Resolve each notice on its own; one that fails does not stop the rest. `strict` (Dismiss, whose whole act is the
+   *  resolve) throws the first failure after trying them all. */
+  async function resolveNotices(ids, { strict = false } = {}) {
+    let failed = null;
+    for (const id of ids || []) {
+      try { await api('POST', `/api/notifications/${encodeURIComponent(id)}/resolve`, {}); } catch (err) { failed = failed || err; }
     }
-    const del = h('button', { type: 'button', class: 'btn btn-danger btn-sm', text: 'Delete' });
-    del.addEventListener('click', async () => {
-      if (!(await deps.confirmModal({ title: 'Delete schedule', message: `Delete “${s.title || 'this schedule'}”?\nIt stops repeating. Runs it already started stay in Runs.`, confirmLabel: 'Delete schedule' }))) return;
-      act(() => api('DELETE', `/api/schedules/${s.id}`), 'Schedule deleted');
+    if (strict && failed) throw failed;
+  }
+  async function markRead(ids) {
+    for (const id of ids) {
+      try { await api('POST', `/api/notifications/${encodeURIComponent(id)}/read`, {}); } catch (err) { say(err.message, 'err'); }
+    }
+  }
+
+  function setNote(key, text) { notes.set(key, text); }
+
+  /** One open row's action. */
+  async function rowAction(row, a) {
+    const item = row.item;
+    const series = row.kind === 'series';
+    if (a.act === 'run' && series) {
+      if (await act(() => runSeries(item.id), '', 'start the run now')) { setNote(row.key, 'Extra run started.'); paint(); }
+    } else if (a.act === 'run' || a.act === 'resume') {
+      await act(() => runTicket(item), '', 'start the run now');
+    } else if (a.act === 'skip') {
+      if (await act(() => api('POST', `/api/schedules/${item.id}/skip-next`))) {
+        const s = data.schedules.find((x) => x.id === item.id);
+        const next = s && s.nextRunAt ? Date.parse(s.nextRunAt) : NaN;
+        setNote(row.key, Number.isFinite(next) ? `Skipped. Next: ${dayTitle(next, tz)} at ${timeOf(next, tz)}.` : 'Skipped.');
+        paint();
+      }
+    } else if (a.act === 'switch') {
+      const paused = item.status === 'paused';
+      await act(() => api('POST', `/api/schedules/${item.id}/${paused ? 'resume' : 'pause'}`), paused ? 'Resumed' : 'Paused');
+    } else if (a.act === 'edit') {
+      if (deps.editSeries) await deps.editSeries(item);
+    } else if (a.act === 'change') {
+      if (deps.changeTicket) await deps.changeTicket(item);
+    } else if (a.act === 'after') {
+      location.hash = `#new/after/t:${item.id}`;
+    } else if (a.act === 'cancel') {
+      await cancelTicket(item);
+    } else if (a.act === 'delete') {
+      if (!(await deps.confirmModal({ title: 'Delete schedule', message: `Delete “${item.title || 'this schedule'}”?\nIt stops repeating. Runs it already started stay in Runs.`, confirmLabel: 'Delete schedule' }))) return;
+      await act(() => api('DELETE', `/api/schedules/${item.id}`), 'Schedule deleted');
+    }
+  }
+
+  /** One Needs you button. Every successful action resolves the card's notices, then the list reloads. The action
+   *  succeeded once `fn` did: a resolve that fails after it never reads as the action failing (a second Run now would
+   *  start a second run). */
+  async function needAction(card, b) {
+    const ref = card.ref || {};
+    const t = ref.item && ref.kind === 'ticket' ? ref.item : (ref.ticketId ? data.tickets.find((x) => x.id === ref.ticketId) : null);
+    const done = (fn, okText = '', what = '', strict = false) => act(async () => { await fn(); await resolveNotices(card.noticeIds, { strict }); }, okText, what);
+    switch (b.act) {
+      case 'run': case 'resume':
+        return done(() => runTicket(t || { id: ref.ticketId }), '', 'start the run now');
+      case 'run-series':
+        return done(() => runSeries(ref.scheduleId), 'Run started', 'start the run now');
+      case 'resume-series':
+        return done(() => api('POST', `/api/schedules/${ref.scheduleId}/resume`), 'Resumed', 'resume the schedule');
+      case 'cancel':
+        if (!(await confirmCancel(t || { id: ref.ticketId, title: card.title }))) return false;
+        return done(() => api('DELETE', `/api/schedules/${ref.ticketId}`), 'Schedule cancelled', 'cancel the waiting run');
+      case 'reschedule':
+        // The sheet's PATCH re-arms the ticket, and the server resolves its missed notice then (updateTicket).
+        if (deps.changeTicket) await deps.changeTicket(t || ref.item);
+        return true;
+      case 'open-run':
+        return done(() => { if (deps.openRun) deps.openRun({ runId: ref.ticketId, pipelineId: ref.pipelineId, projectDir: ref.projectDir, projectKey: ref.projectKey || null }); });
+      case 'open':
+        return done(() => { if (ref.href) location.hash = ref.href; });
+      case 'start-anyway':
+        return done(async () => {
+          if (ref.sequenceId) { await api('POST', `/api/run-sequences/${encodeURIComponent(ref.sequenceId)}/skip`, {}); return; }
+          const out = await api('POST', '/api/schedules/chains/start-anyway', { chainId: ref.chainId });
+          if (didNotStart(out)) throw new Error(out.failReason || 'The run could not be started.');
+        }, '', 'start the run');
+      case 'cancel-waiting': {
+        // A stopped line with nothing to start or open: the line foot's request, from its card.
+        if (!(await confirmCancelWaiting(ref.waiting))) return false;
+        return done(() => cancelWaitingCall(ref, ref.waiting), '', 'cancel the runs that wait');
+      }
+      case 'dismiss':
+        return done(() => {}, '', 'dismiss it', true);
+      default:
+        return false;
+    }
+  }
+
+  // ── painting ──────────────────────────────────────────────────────────────────────────────────────────────────
+  function buildModel() {
+    const pass = {};
+    for (const k of ['personShown', 'personLabel', 'projectLabel', 'workflowLabel', 'gitOn']) {
+      if (typeof deps[k] === 'function') pass[k] = deps[k];
+    }
+    // The model names a group; app.js's groupHrefOf finds the group of a run or ticket (a notice's ids): ask by a member.
+    if (typeof deps.groupHrefOf === 'function') {
+      pass.groupHrefOf = (g) => {
+        const m = ((g && g.members) || []).find((x) => x && (x.pipelineId || x.ticketId));
+        return m ? deps.groupHrefOf({ pipelineId: m.pipelineId || null, ticketId: m.ticketId || null }) : null;
+      };
+    }
+    const groups = typeof deps.runGroups === 'function' ? deps.runGroups() || [] : [];
+    return pageModel({
+      schedules: data.schedules, tickets: data.tickets, chains: data.chains, stoppedChains: data.stoppedChains, groups,
+      starts: data.starts, monthStarts: data.monthStarts, feed: data.feed, problems: data.problems, defaults: data.defaults, now: Date.now(), tz,
+      day: ui.day, doneLimit: ui.doneLimit, deps: pass,
     });
-    acts.append(del);
-
-    const next = s.nextRunAt ? h('span', { class: 'sched-when', 'data-at': s.nextRunAt, 'data-prefix': 'Next: ', text: `Next: ${when(s.nextRunAt)}${countdown(s.nextRunAt) ? ` · in ${countdown(s.nextRunAt)}` : ''}` }) : null;
-    const last = s.lastResult ? h('span', { class: `badge ${RESULT_FAMILY[s.lastResult] || 'grey'}`, text: `Last: ${RESULT_WORD[s.lastResult] || s.lastResult}` }) : null;
-    const details = detailsBlock(s);
-    return h('div', { class: `drow drow-stack sched-item${streakPause ? ' attention' : ''}`, 'data-id': s.id },
-      h('div', { class: 'sched-head' },
-        h('span', { class: `rc-sic st-${streakPause ? 'amber' : 'grey'}`, icon: paused ? ICON.pause : ICON.repeat, role: 'img', 'aria-label': 'Repeating schedule' }),
-        h('div', { class: 'rc-body' },
-          h('div', { class: 'rc-title', text: s.title || 'Repeating schedule' }),
-          h('div', { class: 'rc-meta' },
-            h('span', { class: `rc-status-word st-${family}`, text: statusWord }),
-            h('span', { class: 'rc-seg' }, h('span', { class: 'rc-dot', text: '·' }), h('span', { class: 'sched-rule', text: s.sentence })),
-            bySeg(s)),
-          h('div', { class: 'sched-target', text: metaLine(s) }),
-          (next || last) ? h('div', { class: 'sched-sub' }, next, last) : null),
-        ended ? null : sw),
-      footer(s, acts, details), details);
   }
 
-  /** Replace a pane's rows, keeping an open Details panel open (a tick or a broadcast must not slam it shut). */
-  function paintPane(host, rows, emptyNode) {
-    if (!host) return;
-    const openIds = new Set([...host.querySelectorAll('.sched-item')].filter((c) => c.querySelector('.sched-more[aria-expanded="true"]')).map((c) => c.dataset.id));
-    host.replaceChildren(...(rows.length ? rows : [emptyNode]));
-    for (const c of host.querySelectorAll('.sched-item')) if (openIds.has(c.dataset.id)) c.querySelector('.sched-more').click();
+  function etaNode(row) {
+    const live = row.etaAt != null && /^in |^now$/.test(row.eta);
+    return h('span', { class: `sx-eta is-${row.etaTone || 'ink'}`, 'data-at': live ? String(row.etaAt) : null, text: row.eta || '' });
   }
-  const emptyOnce = () => h('p', { class: 'empty-line' }, 'No one-off run is waiting. Pick a time with ',
-    h('a', { href: '#new/schedule', text: 'Schedule a run' }), ', then describe the task. Or use Schedule… next to Start run on New run.');
-  const emptyRepeating = () => h('p', { class: 'empty-line' }, 'No repeating schedule. Pick a time with ',
-    h('a', { href: '#new/schedule', text: 'Schedule a run' }), ' and choose Every day, Weekdays, Weekly or Monthly.');
 
-  function paintTabs() {
-    if (!tabsHost) return;
-    const once = model.tickets.filter((t) => !t.scheduleId).length;
-    const series = model.schedules.filter((s) => s.status !== 'ended').length;
-    const unread = model.feed.filter(isUnread).length;
-    const label = { activity: unread ? `Activity · ${unread}` : 'Activity', once: once ? `Once · ${once}` : 'Once', repeating: series ? `Repeating · ${series}` : 'Repeating' };
-    for (const b of tabsHost.querySelectorAll('button[data-tab]')) {
-      b.textContent = label[b.dataset.tab] || b.dataset.tab;
-      b.classList.toggle('on', b.dataset.tab === model.tab);
-      b.setAttribute('aria-pressed', b.dataset.tab === model.tab ? 'true' : 'false');
+  function titleNode(row) {
+    const t = h('div', { class: 'sx-title' });
+    if (row.unread) t.append(h('span', { class: 'sx-unread-dot', 'aria-hidden': 'true' }), h('span', { class: 'sr-only', text: 'Unread' }));
+    t.append(h('span', { class: 'sx-title-text', text: row.title }));
+    return t;
+  }
+
+  function metaNode(row) {
+    const meta = h('div', { class: 'sx-meta' });
+    if (row.series) meta.append(svgIcon(ICON.repeat));
+    if (row.dot) meta.append(h('span', { class: `sx-out-dot is-${row.dot}`, 'aria-hidden': 'true' }));
+    if (row.rule) meta.append(h('span', { class: 'sx-rule', text: row.rule }));
+    if (row.rule && row.project) meta.append(h('span', { 'aria-hidden': 'true', text: '·' }));
+    if (row.project) meta.append(h('span', { class: 'sx-project', text: row.project }));
+    if (row.defrag) {
+      if (row.rule || row.project) meta.append(h('span', { 'aria-hidden': 'true', text: '·' }));
+      meta.append(h('span', { class: 'sx-defrag', text: row.defrag }));
     }
-    for (const [tab, host] of [['activity', feedHost], ['once', onceHost], ['repeating', repeatingHost]]) if (host) host.hidden = tab !== model.tab;
+    return meta;
   }
-  /** Show one tab (the route's param); an unknown or empty name is Activity. */
-  function showTab(tab) {
-    model.tab = SCHEDULE_TABS.includes(tab) ? tab : 'activity';
-    paintTabs();
-  }
-  tabsHost?.addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-tab]');
-    if (!b) return;
-    if (typeof deps.route === 'function') deps.route(b.dataset.tab); else showTab(b.dataset.tab);
-  });
 
-  function paintList() {
-    const series = model.schedules;
-    const once = model.tickets.filter((t) => !t.scheduleId);
-    paintPane(onceHost, once.map(ticketRow), emptyOnce());
-    paintPane(repeatingHost, series.map(seriesRow), emptyRepeating());
-    paintTabs();
-    if (subEl) {
-      const n = once.filter((t) => t.status !== 'missed').length;
-      const active = series.filter((s) => s.status === 'active').length;
-      subEl.textContent = `${n} run${n === 1 ? '' : 's'} waiting · ${active} repeating schedule${active === 1 ? '' : 's'} active`;
+  function rowInner(row, { chevron }) {
+    return [
+      h('div', { class: 'sx-time' }, h('span', { class: `sx-t1${row.t1 === 'Off' ? ' is-muted' : ''}`, text: row.t1 }), h('span', { class: 'sx-t2', text: row.t2 || '' })),
+      h('div', { class: 'sx-mid' }, titleNode(row), metaNode(row)),
+      h('div', { class: 'sx-end' }, etaNode(row), chevron ? svgIcon(ICON.chev) : null),
+    ];
+  }
+
+  function actionButton(row, a) {
+    const id = row.item && row.item.id;
+    const key = holdKey(a.act, id);
+    const held = itemBusy(id);
+    let node;
+    if (a.tone === 'switch') {
+      const s = row.item;
+      const paused = s.status === 'paused';
+      const sw = h('div', { class: `switch${s.status === 'active' ? ' on' : ''}`, role: 'switch', tabindex: '0', 'aria-checked': s.status === 'active' ? 'true' : 'false',
+        'aria-label': paused ? 'Resume this schedule' : 'Pause this schedule', title: paused ? 'Resume' : 'Pause', 'data-act': 'switch', 'aria-disabled': held ? 'true' : null,
+        'aria-busy': busy.has(key) ? 'true' : null });
+      const toggle = (e) => holdAct(e, key, () => rowAction(row, a));
+      sw.addEventListener('click', toggle);
+      sw.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle({ detail: 0, currentTarget: sw }); } });
+      return h('label', { class: 'sx-onoff' }, sw, h('span', { text: paused ? 'Off' : 'On' }));
+    }
+    const cls = a.tone === 'primary' ? 'btn btn-lg btn-primary sx-pill' : a.tone === 'danger' ? 'btn btn-lg btn-quiet sx-danger' : 'btn btn-lg sx-pill';
+    if (a.act === 'run') {
+      const runNow = h('button', { type: 'button', class: cls, 'data-act': 'run', disabled: held, 'aria-busy': busy.has(key) ? 'true' : null,
+        title: row.kind === 'series' ? 'Start one extra run now. The schedule itself does not shift' : null });
+      setRunButton(runNow, 'Run now');
+      node = runNow;
+    } else {
+      node = h('button', { type: 'button', class: cls, 'data-act': a.act, disabled: held, 'aria-busy': busy.has(key) ? 'true' : null, text: a.label });
+    }
+    node.addEventListener('click', (e) => holdAct(e, key, () => rowAction(row, a)));
+    return node;
+  }
+
+  function openBody(row) {
+    const o = row.open;
+    const when = h('div', { class: 'sx-col-when' },
+      h('div', {}, h('div', { class: 'sx-label', text: 'When' }), h('div', { class: 'sx-sentence', text: o.sentence }),
+        o.chips && o.chips.length ? h('div', { class: 'sx-chips' }, o.chips.map((c) => h('span', { class: 'sx-chip', text: c }))) : null));
+    const facts = h('div', { class: 'sx-col-facts' },
+      o.lastLine ? h('div', {}, h('div', { class: 'sx-label', text: 'Last run' }), h('div', { class: 'sx-last-line', text: o.lastLine })) : null,
+      o.rules && o.rules.length ? h('div', {}, h('div', { class: 'sx-label', text: 'Rules' }), h('ul', { class: 'sx-rules' }, o.rules.map((r) => h('li', { text: r })))) : null);
+    const kvOpen = ui.details.has(row.key);
+    const kvs = h('div', { class: 'sx-kvs', hidden: !kvOpen },
+      (o.details || []).map(([k, v]) => h('div', { class: 'sx-kv' }, h('span', { class: 'sx-k', text: k }), h('span', { class: 'sx-v', text: v }))));
+    const more = h('button', { type: 'button', class: 'btn btn-sm btn-quiet sx-details-btn', 'aria-expanded': kvOpen ? 'true' : 'false', 'data-act': 'details', text: 'Details' });
+    more.addEventListener('click', () => {
+      kvs.hidden = !kvs.hidden;
+      more.setAttribute('aria-expanded', kvs.hidden ? 'false' : 'true');
+      if (kvs.hidden) ui.details.delete(row.key); else ui.details.add(row.key);
+    });
+    const acts = h('div', { class: 'sx-acts' });
+    let gap = false;
+    for (const a of o.actions || []) {
+      if (!gap && (a.tone === 'switch' || a.tone === 'danger')) { acts.append(h('span', { class: 'sx-gap' })); gap = true; }
+      acts.append(actionButton(row, a));
+    }
+    const note = notes.get(row.key);
+    return h('div', { class: 'sx-open', id: `sx-open-${row.key}` },
+      h('div', { class: 'sx-cols' }, when, facts),
+      h('div', { class: 'sx-details' }, more, kvs),
+      note ? h('div', { class: 'sx-note', role: 'status', text: note }) : null,
+      o.actions && o.actions.length ? acts : null);
+  }
+
+  function toggleRow(row) {
+    if (ui.openKey === row.key) {
+      ui.openKey = null;
+      replaceHash('#schedules');
+    } else {
+      notes.clear();
+      ui.openKey = row.key;
+      replaceHash(hrefOfKey(row.key));
+    }
+    paint();
+  }
+
+  function pastClick(row) {
+    const tg = row.target;
+    if (!tg) return;
+    const ids = row.kind === 'note'
+      ? (row.unread ? [row.item.id] : [])
+      : data.feed.filter((n) => n.ticketId && n.ticketId === row.item.ticketId && n.unread && !n.resolvedAt).map((n) => n.id);
+    if (tg.href) location.hash = tg.href;
+    else if (deps.openRun) deps.openRun({ runId: tg.runId, pipelineId: tg.pipelineId, projectDir: tg.projectDir });
+    if (ids.length) void markRead(ids).then(() => loadFeed());
+  }
+
+  function rowNode(row) {
+    const rail = row.rail;
+    const cls = ['sx-row', row.kind === 'past' || row.kind === 'note' ? 'is-past' : '', rail ? 'is-rail' : '',
+      rail && rail.first ? 'is-first' : '', rail && rail.last ? 'is-last' : '', rail && rail.next ? 'is-next' : ''].filter(Boolean).join(' ');
+    const node = h('div', { class: cls, 'data-key': row.key });
+    if (rail) node.append(h('span', { class: 'sx-rail-dot', 'aria-hidden': 'true' }));
+    if (row.kind === 'past' || row.kind === 'note') {
+      if (row.target) {
+        const b = h('button', { type: 'button', class: 'sx-row-btn', 'data-act': 'open-past' }, rowInner(row, { chevron: false }));
+        b.addEventListener('click', () => pastClick(row));
+        node.append(b);
+      } else node.append(h('div', { class: 'sx-row-static' }, rowInner(row, { chevron: false })));
+      return node;
+    }
+    if (!row.open) {
+      node.append(h('div', { class: 'sx-row-static' }, rowInner(row, { chevron: false })));
+      return node;
+    }
+    const isOpen = ui.openKey === row.key;
+    const b = h('button', { type: 'button', class: 'sx-row-btn', 'aria-expanded': isOpen ? 'true' : 'false', 'aria-controls': `sx-open-${row.key}`, 'data-act': 'toggle' },
+      rowInner(row, { chevron: row.chevron !== false }));
+    b.addEventListener('click', () => toggleRow(row));
+    node.append(b);
+    if (isOpen) node.append(openBody(row));
+    return node;
+  }
+
+  function needNode(card) {
+    const acts = h('div', { class: 'sx-need-acts' });
+    for (const spec of card.buttons) {
+      const key = holdKey(spec.act, card.key);
+      const cls = `btn btn-lg sx-pill${spec.primary ? ' btn-primary' : ''}`;
+      const b = h('button', { type: 'button', class: cls, 'data-act': spec.act, disabled: itemBusy(card.key), 'aria-busy': busy.has(key) ? 'true' : null,
+        text: spec.act === 'run' || spec.act === 'run-series' ? null : spec.label });
+      if (spec.act === 'run' || spec.act === 'run-series') setRunButton(b, 'Run now');
+      b.addEventListener('click', (e) => holdAct(e, key, () => needAction(card, spec)));
+      acts.append(b);
+    }
+    return h('div', { class: 'sx-need', 'data-key': card.key },
+      h('div', { class: 'sx-need-text' }, h('div', { class: 'sx-need-title', text: card.title }), card.why ? h('div', { class: 'sx-need-why', text: card.why }) : null),
+      acts);
+  }
+
+  /** The Needs you heading, and "Dismiss all" from two cards with a Dismiss: one request for all their notices. */
+  function needsHead(m) {
+    const head = h('div', { class: 'sx-needs-head' }, h('h2', { class: 'sx-needs', text: PARTS.needs }));
+    if (m.dismissAll) {
+      const key = holdKey('dismiss-all', 'needs');
+      const ids = m.dismissAll.noticeIds.map(Number);
+      const b = h('button', { type: 'button', class: 'btn btn-sm btn-quiet sx-dismiss-all', 'data-act': 'dismiss-all', disabled: busy.has(key),
+        'aria-busy': busy.has(key) ? 'true' : null, text: 'Dismiss all' });
+      b.addEventListener('click', (e) => holdAct(e, key, () => act(() => api('POST', '/api/notifications/resolve', { ids }), '', 'dismiss them')));
+      head.append(b);
+    }
+    return head;
+  }
+
+  function emptyNode() {
+    const box = h('div', { class: 'sx-empty' }, h('h2', { text: 'Start from an example' }));
+    for (const ex of SCHEDULE_EXAMPLES) {
+      const a = h('a', { class: 'sx-example', href: '#new/schedule', 'data-example': ex.id },
+        h('span', { class: 'sx-ex-time', text: ex.time }),
+        h('span', { class: 'sx-ex-text' }, h('span', { class: 'sx-ex-title', text: ex.title }), h('span', { class: 'sx-ex-sub', text: ex.sub })));
+      a.addEventListener('click', (e) => {
+        // A middle-click or a modified click keeps the plain link (a new tab, a new window).
+        if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || typeof deps.openExample !== 'function') return;
+        e.preventDefault();
+        deps.openExample(ex);
+      });
+      box.append(a);
+    }
+    return box;
+  }
+
+  /** Done: what already ran, newest first, and Load more while rows wait past the ones shown. */
+  function doneNode(m) {
+    const head = h('div', { class: 'sx-part sx-done-head' }, h('h2', { tabindex: '-1', text: PARTS.done }));
+    if (m.done.unread > 0) {
+      const mark = h('button', { type: 'button', class: 'btn btn-sm btn-quiet sx-mark-read', 'data-act': 'read-all', text: 'Mark all read' });
+      mark.addEventListener('click', async () => {
+        try { await api('POST', '/api/notifications/read-all', {}); } catch (err) { say(err.message, 'err'); }
+        await load();
+      });
+      head.append(mark);
+    }
+    const node = h('div', { id: 'sx-done', class: 'sx-done' }, head, m.done.rows.map(rowNode));
+    const reading = busy.has(MORE_KEY);
+    if (m.done.more || reading) {
+      const more = h('button', { type: 'button', class: 'btn btn-lg sx-pill sx-more', 'data-act': 'more', disabled: reading, 'aria-busy': reading ? 'true' : null, text: 'Load more' });
+      more.addEventListener('click', loadMore);
+      node.append(more);
+    }
+    return node;
+  }
+
+  /** A line's head: the run the others wait for, its mark on the rail, how it stands, and Open run once it ran. */
+  function lineHeadNode(head) {
+    const [cls, svg] = MARKS[head.mark] || MARKS.wait;
+    const node = h('div', { class: `sx-line-head${head.rail ? ' has-rail' : ''}` },
+      h('span', { class: `sx-line-mark ${cls}`, 'aria-hidden': 'true', icon: svg }),
+      h('h3', { class: 'sx-line-title', text: head.title }),
+      h('span', { class: `sx-line-state${head.tone === 'warn' ? ' is-warn' : ''}`, 'data-since': head.since != null ? String(head.since) : null, text: head.text }),
+      h('span', { class: 'sx-gap' }));
+    if (head.open) {
+      const b = h('button', { type: 'button', class: 'sx-line-open', 'data-act': 'open-run', 'aria-label': `Open run ‘${head.title}’`, text: 'Open run' });
+      b.addEventListener('click', () => { if (deps.openRun) deps.openRun(head.open); });
+      node.append(b);
+    }
+    return node;
+  }
+
+  function chainNode(g) {
+    const node = h('div', { class: 'sx-chain', 'data-chain': g.key, 'data-key': g.key }, g.head ? lineHeadNode(g.head) : null, g.rows.map(rowNode));
+    const foot = g.foot;
+    if (foot && (foot.addEndHref || foot.cancelLabel)) {
+      const f = h('div', { class: 'sx-chain-foot' });
+      if (foot.addEndHref) f.append(h('a', { class: 'sx-add-end', href: foot.addEndHref, icon: ICON.plus }, 'Add a run at the end'));
+      f.append(h('span', { class: 'sx-gap' }));
+      if (foot.cancelLabel) {
+        const key = holdKey('cancel-waiting', g.key);
+        const b = h('button', { type: 'button', class: 'btn btn-sm btn-quiet sx-danger sx-cancel-waiting', 'data-act': 'cancel-waiting',
+          disabled: itemBusy(g.key), 'aria-busy': busy.has(key) ? 'true' : null, text: foot.cancelLabel });
+        b.addEventListener('click', (e) => holdAct(e, key, async () => {
+          const ref = g.ref || {};
+          if (ref.ticketId) {
+            const t = data.tickets.find((x) => x.id === ref.ticketId) || { id: ref.ticketId };
+            await cancelTicket(t);
+            return;
+          }
+          const n = countIn(foot.cancelLabel);
+          if (!(await confirmCancelWaiting(n))) return;
+          await act(() => cancelWaitingCall(ref, n), '', 'cancel the runs that wait');
+        }));
+        f.append(b);
+      }
+      node.append(f);
+    }
+    return node;
+  }
+
+  function dayHeadNode(dv) {
+    const back = h('button', { type: 'button', class: 'btn btn-lg sx-pill sx-back-days', 'data-act': 'back-days', text: 'Back to all days' });
+    back.addEventListener('click', () => { ui.day = null; paint(); if (dayBtn) dayBtn.focus(); });
+    return h('div', { class: 'sx-dayhead' }, h('h2', { tabindex: '-1', text: dv.title }), h('span', { class: 'sx-dayhead-sub', text: dv.sub }), back);
+  }
+
+  /** Where the focus sits, as (row or card key, control act), so a rebuilt control can take it back. Done's head too
+   *  (the old Activity link focuses it). */
+  function focusSpot() {
+    const a = document.activeElement;
+    if (a && host.contains(a) && a.matches && a.matches(DONE_HEAD)) return { head: true };
+    if (!a || !host.contains(a) || !a.dataset || !(a.dataset.act || a.dataset.day)) return null;
+    const owner = a.closest('[data-key]');
+    return { key: owner ? owner.dataset.key : null, act: a.dataset.act, day: a.dataset.day || null };
+  }
+  /** Focus the rebuilt control of `spot`; answers that control (null when the focus is elsewhere in the page or it is gone). */
+  function restoreFocus(spot) {
+    if (!spot || host.contains(document.activeElement)) return null;
+    if (spot.head) {
+      const head = host.querySelector(DONE_HEAD);
+      if (head) head.focus();
+      return head || null;
+    }
+    if (spot.day) {
+      const cell = [...host.querySelectorAll('.sx-cal-day')].find((n) => n.dataset.day === spot.day);
+      if (cell && !cell.closest('[hidden]')) { for (const c of host.querySelectorAll('.sx-cal-day')) c.tabIndex = c === cell ? 0 : -1; cell.focus(); }
+      return cell || null;
+    }
+    const hit = [...host.querySelectorAll('[data-act]')].find((n) => n.dataset.act === spot.act && ((n.closest('[data-key]') || {}).dataset || {}).key === (spot.key || undefined));
+    if (hit && typeof hit.focus === 'function') hit.focus();
+    return hit || null;
+  }
+  /** The focus is nowhere (on the body): an owed spot may take it back. */
+  const focusAtRest = () => { const a = document.activeElement; return !a || a === document.body; };
+
+  function paintHeadline(m) {
+    if (headlineEl) headlineEl.textContent = m.headline;
+    if (dayBtn) {
+      const label = dayBtn.querySelector('.sx-day-label');
+      const text = m.dayView ? m.dayView.title : 'Any day';
+      if (label) label.textContent = text; else dayBtn.textContent = text;
+      if (m.dayView) dayBtn.setAttribute('data-picked', ''); else dayBtn.removeAttribute('data-picked');
+      dayBtn.setAttribute('aria-expanded', ui.calOpen ? 'true' : 'false');
     }
   }
 
-  // ── feed ───────────────────────────────────────────────────────────────────
-  /** What happened after a resolved problem: the ticket's `started` entry, else "it started" when its run is known. */
-  function resolvedNote(n) {
-    const next = n.ticketId ? model.feed.find((x) => x.kind === 'started' && x.ticketId === n.ticketId) : null;
-    if (next) return `Resolved · ${humanMessage(next)}`;
-    return n.pipelineId ? 'Resolved · the run started after all.' : 'Resolved.';
+  function calendarAside() {
+    let aside = host.querySelector(':scope > aside#schedules-cal');
+    if (!aside) aside = h('aside', { id: 'schedules-cal', class: 'sx-cal', 'aria-label': 'Pick a day', hidden: true });
+    return aside;
   }
 
-  function feedItem(n) {
-    const resolved = isResolved(n);
-    const unread = isUnread(n);
-    const [word, kindFamily] = KIND[n.kind] || [n.kind, 'grey'];
-    const family = resolved ? 'grey' : kindFamily;
-    const msg = plainFeedMessage(humanMessage(n));
-    const ticket = n.ticketId ? model.tickets.find((t) => t.id === n.ticketId) : null;
-    const series = n.scheduleId ? model.schedules.find((s) => s.id === n.scheduleId) : null;
-    const acts = [];
-    if (!n.resolvedAt && n.kind === 'missed' && ticket && ticket.status === 'missed') {
-      const b = h('button', { type: 'button', class: 'btn btn-sm' });
-      setRunButton(b, 'Run now');
-      b.addEventListener('click', () => act(() => api('POST', `/api/schedules/${ticket.id}/run-now`), 'Run started', 'start the run now'));
-      acts.push(b);
-    }
-    if (!n.resolvedAt && n.kind === 'paused' && series && series.status === 'paused') {
-      const b = h('button', { type: 'button', class: 'btn btn-sm', text: 'Resume schedule' });
-      b.addEventListener('click', () => act(() => api('POST', `/api/schedules/${series.id}/resume`), 'Resumed'));
-      acts.push(b);
-    }
-    if (n.pipelineId && deps.openRun) {
-      const b = h('button', { type: 'button', class: 'btn btn-sm sched-feed-open', text: 'Open run' });
-      b.addEventListener('click', () => deps.openRun({ pipelineId: n.pipelineId, projectDir: n.projectDir }));
-      acts.push(b);
-    }
-    if (unread) {
-      const b = h('button', { type: 'button', class: 'btn btn-sm btn-quiet sched-feed-read', text: 'Mark read', title: 'Mark as read' });
-      b.addEventListener('click', async () => { try { await api('POST', `/api/notifications/${n.id}/read`); } catch (err) { say(err.message, 'err'); } await loadFeed(); });
-      acts.push(b);
-    }
-    // One table row: Kind · What happened · Actions.
-    return h('tr', { class: `sched-feed-item${unread ? ' unread' : ''}${resolved ? ' resolved' : ''}`, 'data-id': n.id },
-      h('td', { class: 'sched-feed-kind', 'data-label': 'Kind' }, h('span', { class: `badge ${family}`, text: word })),
-      h('td', { class: 'sched-feed-body table-main' },
-        h('div', { class: 'sched-feed-text', ...(msg.detail ? { title: msg.detail } : {}) }, h('b', { text: n.title || 'Scheduled run' }), ` ${msg.text}`),
-        resolved ? h('div', { class: 'sched-feed-resolved', text: resolvedNote(n) }) : null,
-        h('div', { class: 'sched-feed-time', text: relativeAgo(n.createdAt), title: new Date(n.createdAt).toLocaleString() })),
-      h('td', { class: 'sched-feed-acts', 'data-label': 'Actions' }, ...acts));
-  }
+  function paint() {
+    if (destroyed || !host || !data.loaded) return;
+    const spot = focusSpot();
+    const m = buildModel();
+    last = m;
+    paintHeadline(m);
 
-  /** Server messages carry ISO instants; show them in local time. */
-  function humanMessage(n) {
-    return String(n.message || '').replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, (isoStr) => when(isoStr));
-  }
+    const aside = calendarAside();
+    paintCalendar(aside, m.calendar, { onPick: pickDay, onClose: () => closeCalendar(true) });
+    aside.hidden = !ui.calOpen;
 
-  function paintFeed() {
-    const unread = model.feed.filter(isUnread).length;
-    const rows = model.feed.filter((n) => (model.filter === 'unread' ? isUnread(n) : model.filter === 'problems' ? n.severity === 'problem' && !isResolved(n) : true));
-    const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Filter activity' });
-    for (const [key, label] of [['all', 'All'], ['unread', unread ? `Unread · ${unread}` : 'Unread'], ['problems', 'Problems']]) {
-      const b = h('button', { type: 'button', class: model.filter === key ? 'on' : '', 'aria-pressed': model.filter === key ? 'true' : 'false', text: label });
-      b.addEventListener('click', () => { model.filter = key; paintFeed(); });
-      seg.append(b);
+    const table = h('section', { class: 'sx-table', 'aria-label': 'Schedules' });
+    if (m.needs.length) table.append(needsHead(m), ...m.needs.map(needNode));
+    if (m.dayView) {
+      table.append(dayHeadNode(m.dayView), ...m.dayView.rows.map(rowNode));
+    } else {
+      if (m.empty) table.append(emptyNode());
+      if (m.timed.length) {
+        table.append(h('div', { class: 'sx-part' }, h('h2', { text: PARTS.timed })));
+        for (const g of m.timed) {
+          table.append(h('div', { class: 'sx-group' }, h('h3', { text: g.title }), g.sub ? h('span', { class: 'sx-group-sub', text: g.sub }) : null), ...g.rows.map(rowNode));
+        }
+      }
+      if (m.rows.length) table.append(h('div', { class: 'sx-part' }, h('h2', { text: PARTS.chains })), ...m.rows.map(chainNode));
+      if (m.done.rows.length) table.append(doneNode(m));
     }
-    const markAll = h('button', { type: 'button', class: 'btn btn-sm', text: 'Mark all read', disabled: unread === 0 });
-    markAll.addEventListener('click', async () => { try { await api('POST', '/api/notifications/read-all', {}); } catch (err) { say(err.message, 'err'); } await loadFeed(); });
-    const list = rows.length
-      ? h('div', { class: 'table-wrap' }, h('table', { class: 'table sched-feed-table' },
-        h('thead', {}, h('tr', {}, h('th', { text: 'Kind' }), h('th', { text: 'What happened' }), h('th', { text: '' }))),
-        h('tbody', {}, ...rows.map(feedItem))))
-      : h('p', { class: 'empty-line', text: model.filter === 'all' ? 'No activity yet. Missed, failed, skipped and completed scheduled runs show up here.' : 'Nothing here.' });
-    feedHost.replaceChildren(
-      h('div', { class: 'card-head sched-feed-head' }, h('h2', { text: 'Activity' }), h('div', { class: 'sched-feed-tools' }, seg, markAll)),
-      list);
-  }
-
-  // ── data ───────────────────────────────────────────────────────────────────
-  async function loadFeed() {
-    try {
-      const data = await api('GET', '/api/notifications?scope=schedule');
-      model.feed = Array.isArray(data.notifications) ? data.notifications : [];
-      model.counts = { ...model.counts, unread: data.unread || 0 };
-      deps.onCounts?.(model.counts);
-      if (feedHost.isConnected) { paintFeed(); paintTabs(); }
-    } catch (err) { say(err.message, 'err-inline'); }
-  }
-
-  async function load() {
+    host.replaceChildren(aside, table);
+    // A press held its own control (rebuilt disabled, it cannot be focused): keep the spot until a paint enables it.
+    // Only while the focus is nowhere: a person who moved it on keeps it where they put it.
+    const want = spot || (focusOwed && focusAtRest() ? focusOwed : null);
+    const hit = restoreFocus(want);
+    focusOwed = want && hit && hit.disabled ? want : null;
     ensureTimer();
-    try {
-      const data = await api('GET', '/api/schedules');
-      model.schedules = Array.isArray(data.schedules) ? data.schedules : [];
-      model.tickets = Array.isArray(data.tickets) ? data.tickets : [];
-      model.chains = Array.isArray(data.chains) ? data.chains : [];
-      model.counts = data.counts || {};
-      if (data.defaults) model.defaults = data.defaults;
-      model.loaded = true;
-      deps.onCounts?.(model.counts);
-      paintList();
-    } catch (err) { say(err.message, 'err-inline'); }
-    await loadFeed();
   }
 
-  /** Repaint the "in 7h 12m" parts in place — no refetch, no rebuild. */
-  function tickCountdowns(root = document) {
-    for (const node of root.querySelectorAll('.sched-when[data-at]')) {
-      const at = node.dataset.at;
-      if (!at) continue;
-      const cd = countdown(at);
-      node.textContent = `${node.dataset.prefix || ''}${when(at)}${cd ? ` · in ${cd}` : ''}`;
+  /** show({ done }): after a load, the old Activity link lands on Done, once (nothing to go to while nothing ran). */
+  function goDone() {
+    // Hidden, another page owns the focus; show(route) sets (or drops) it on the next visit.
+    if (!ui.toDone || !last || !shown()) return;
+    ui.toDone = false;
+    const head = host.querySelector(DONE_HEAD);
+    if (!head) return;
+    if (typeof head.scrollIntoView === 'function') head.scrollIntoView({ block: 'start' });
+    head.focus();
+  }
+
+  // ── the day filter ────────────────────────────────────────────────────────────────────────────────────────────
+  function openCalendar() {
+    ui.calOpen = true;
+    paint();
+    const aside = host.querySelector(':scope > aside#schedules-cal');
+    if (aside) focusCalendar(aside);
+  }
+  function closeCalendar(focusBtn) {
+    if (!ui.calOpen) return;
+    ui.calOpen = false;
+    paint();
+    if (focusBtn && dayBtn) dayBtn.focus();
+  }
+  function pickDay(key) {
+    ui.day = ui.day === key ? null : key;
+    ui.calOpen = false;
+    if (ui.openKey) { ui.openKey = null; replaceHash('#schedules'); }
+    paint();
+    const h2 = host.querySelector('.sx-dayhead h2');
+    if (h2) h2.focus(); else if (dayBtn) dayBtn.focus();
+  }
+  const onDayBtn = () => (ui.calOpen ? closeCalendar(false) : openCalendar());
+  const onDocClick = (e) => {
+    if (!ui.calOpen) return;
+    const aside = host.querySelector(':scope > aside#schedules-cal');
+    if (!aside || aside.contains(e.target) || (dayBtn && dayBtn.contains(e.target))) return;
+    // Only the floating calendar closes on an outside click; at phone width it sits in the page flow.
+    if (win().getComputedStyle(aside).position !== 'absolute') return;
+    closeCalendar(false);
+  };
+  if (dayBtn) dayBtn.addEventListener('click', onDayBtn);
+  document.addEventListener('click', onDocClick, true);
+
+  // ── the minute timer ──────────────────────────────────────────────────────────────────────────────────────────
+  function tick() {
+    if (!shown()) { clearInterval(timer); timer = null; return; }
+    const now = Date.now();
+    if (last && headlineEl) headlineEl.textContent = headline({ needs: last.needs.length, next: last.nextAt, empty: last.empty, ran: last.ran, waiting: last.waiting, now });
+    for (const node of host.querySelectorAll('.sx-eta[data-at]')) {
+      const at = Number(node.dataset.at);
+      if (Number.isFinite(at)) node.textContent = inWords(at - now);
+    }
+    // A line's head that runs: its running time grows with the clock.
+    for (const node of host.querySelectorAll('.sx-line-state[data-since]')) {
+      const since = Number(node.dataset.since);
+      if (Number.isFinite(since)) node.textContent = runningWords(since, now);
     }
   }
-  // Started lazily on the first load (never at import: app.js is also imported under Node by
-  // the jsdom tests, where a live interval would hold the process open) and unref'd there.
+  // Started on a paint (never at import: app.js is also imported under Node by the jsdom tests, where a live interval
+  // would hold the process open) and unref'd there.
   function ensureTimer() {
-    if (timer) return;
-    timer = setInterval(() => tickCountdowns(), 15000);
+    if (timer || destroyed || !shown()) return;
+    timer = setInterval(tick, TICK_MS);
     if (timer && typeof timer.unref === 'function') timer.unref();
   }
 
+  // ── data ──────────────────────────────────────────────────────────────────────────────────────────────────────
+  /** The newest `want` past starts, fewer when no more exist. One end time for every page, so a start that comes due
+   *  between two pages shifts nothing. */
+  async function readStarts(want) {
+    const to = encodeURIComponent(new Date().toISOString());
+    const out = [];
+    while (out.length < want) {
+      const limit = Math.min(HISTORY_PAGE, want - out.length);
+      const r = await api('GET', `/api/schedules/history?limit=${limit}&to=${to}${out.length ? `&offset=${out.length}` : ''}`);
+      const page = Array.isArray(r.starts) ? r.starts : [];
+      out.push(...page);
+      if (page.length < limit) break;
+    }
+    return out;
+  }
+  /** Every past start from `fromMs` to now (the calendar's month): pages of HISTORY_PAGE by `offset`, one `to` (now)
+   *  for every page, until a short page or RANGE_CAP. */
+  async function readRange(fromMs) {
+    const from = encodeURIComponent(new Date(fromMs).toISOString());
+    const to = encodeURIComponent(new Date().toISOString());
+    const out = [];
+    while (out.length < RANGE_CAP) {
+      const r = await api('GET', `/api/schedules/history?limit=${HISTORY_PAGE}&from=${from}&to=${to}${out.length ? `&offset=${out.length}` : ''}`);
+      const page = Array.isArray(r.starts) ? r.starts : [];
+      out.push(...page);
+      if (page.length < HISTORY_PAGE) break;
+    }
+    return out.slice(0, RANGE_CAP);
+  }
+  /** Read the month's past starts into `data.monthStarts`; a read that fails says so and keeps the old list. */
+  const loadMonth = () => readRange(calendarRange(Date.now(), tz).fromMs)
+    .then((list) => { data.monthStarts = list; }, (err) => { say(err.message, 'err-inline'); });
+  /** How many starts the page needs: HISTORY_LIMIT, or one more than Done shows (the one more says rows wait). */
+  const startsWanted = () => Math.max(HISTORY_LIMIT, ui.doneLimit + 1);
+  /** Read the past starts into `data`. Done may grow while a read is out (Load more): a read that asked for fewer than
+   *  the page needs by then, and got them all, reads again instead of cutting the list short. */
+  async function loadStarts() {
+    for (;;) {
+      const want = startsWanted();
+      const got = await readStarts(want);
+      if (got.length >= want && want < startsWanted()) continue;
+      data.starts = got;
+      data.startsEnd = got.length < want;
+      return;
+    }
+  }
+
+  /** Load more: 40 more rows in Done. Rows already read show at once; the rest are read first. A read that fails
+   *  leaves the list as it was. When the last row is in, the focus goes to the first row it added. */
+  async function loadMore(e) {
+    if (e.detail > 1 || busy.has(MORE_KEY)) return;
+    say('');
+    const had = last ? last.done.rows.length : 0;
+    ui.doneLimit += DONE_PAGE;
+    if (data.starts.length < startsWanted() && !data.startsEnd) {
+      busy.add(MORE_KEY);
+      paint();
+      try { await loadStarts(); } catch (err) { ui.doneLimit -= DONE_PAGE; say(err.message, 'err-inline'); }
+      busy.delete(MORE_KEY);
+    }
+    paint();
+    if (host.querySelector('#sx-done [data-act="more"]') || !focusAtRest()) return;
+    const row = host.querySelectorAll('#sx-done .sx-row')[had];
+    const btn = row && row.querySelector('.sx-row-btn');
+    if (btn) btn.focus();
+  }
+
+  /** The notices. Each request settles on its own: what came is stored, the first failure is said inline, what did not
+   *  come keeps its old value. Whatever loaded is painted; this never rejects (app.js chains on load() with no catch). */
+  async function loadFeed() {
+    const [all, open] = await Promise.allSettled([
+      api('GET', '/api/notifications?scope=schedule'),
+      api('GET', '/api/notifications?scope=schedule&problems=1'),
+    ]);
+    if (all.status === 'fulfilled') {
+      data.feed = Array.isArray(all.value.notifications) ? all.value.notifications : [];
+      data.counts = { ...data.counts, unread: all.value.unread || 0 };
+      try { deps.onCounts?.(data.counts); } catch (err) { say(err.message, 'err-inline'); }
+    }
+    if (open.status === 'fulfilled') data.problems = Array.isArray(open.value.notifications) ? open.value.notifications : [];
+    const failed = [all, open].find((r) => r.status === 'rejected');
+    if (failed) say(failed.reason && failed.reason.message ? failed.reason.message : String(failed.reason), 'err-inline');
+    try { paint(); } catch (err) { say(err.message, 'err-inline'); }
+  }
+
+  async function load() {
+    try {
+      const withHistory = shown();
+      const [list] = await Promise.all([
+        api('GET', '/api/schedules'),
+        withHistory ? loadStarts().catch((err) => { say(err.message, 'err-inline'); }) : null,
+        withHistory ? loadMonth() : null,
+      ]);
+      data.schedules = Array.isArray(list.schedules) ? list.schedules : [];
+      data.tickets = Array.isArray(list.tickets) ? list.tickets : [];
+      data.chains = Array.isArray(list.chains) ? list.chains : [];
+      data.stoppedChains = Array.isArray(list.stoppedChains) ? list.stoppedChains : [];
+      data.counts = { ...(list.counts || {}), unread: data.counts.unread || 0 };
+      if (list.defaults) data.defaults = list.defaults;
+      data.loaded = true;
+      deps.onCounts?.(data.counts);
+    } catch (err) { say(err.message, 'err-inline'); }
+    await loadFeed();
+    if (data.loaded) { openPending(); goDone(); }
+  }
+
+  /** show()'s row: after a load, open it, scroll to it and focus its toggle; an unknown one resets the hash. */
+  function openPending() {
+    const want = ui.pendingOpen;
+    // Hidden, another page owns the hash; show(route) sets (or drops) the pending row on the next visit.
+    if (!want || !last || !shown()) return;
+    ui.pendingOpen = null;
+    const key = `${want.kind === 'series' ? 's' : 't'}:${want.id}`;
+    const rows = [...last.timed.flatMap((g) => g.rows), ...last.rows.flatMap((g) => g.rows)];
+    const row = rows.find((r) => r.key === key && r.open);
+    let target = null;
+    if (row) {
+      if (ui.openKey !== key) notes.clear();
+      ui.openKey = key;
+      paint();
+      const node = [...host.querySelectorAll('.sx-row[data-key]')].find((n) => n.dataset.key === key);
+      target = node && node.querySelector('.sx-row-btn');
+    } else if (want.kind === 'ticket') {
+      // A chain head, or a missed run that waits in Needs you.
+      const chain = last.rows.find((g) => g.key === key);
+      const need = last.needs.find((c) => c.ref && c.ref.ticketId === want.id);
+      const node = chain ? [...host.querySelectorAll('.sx-chain')].find((n) => n.dataset.chain === key)
+        : need ? [...host.querySelectorAll('.sx-need')].find((n) => n.dataset.key === need.key) : null;
+      target = node && node.querySelector('button');
+      if (node && !target) target = node;
+    }
+    if (!target) { replaceHash('#schedules'); return; }
+    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'nearest' });
+    target.focus();
+  }
+
   return {
-    load, loadFeed, tickCountdowns, showTab,
-    /** Repaint from the loaded model (the viewer arrived after the first paint). */
-    repaint() { if (model.loaded) paintList(); },
-    get tab() { return model.tab; },
-    get defaults() { return model.defaults; },
-    get counts() { return model.counts; },
+    load, loadFeed,
+    /** route = parseScheduleParam(param) (schedule-links.mjs): after the next load(), `done` goes to Done and `open`
+     *  opens that row. */
+    show(route = {}) {
+      ui.toDone = !!(route && route.done);
+      if (ui.toDone) ui.day = null;
+      if (route && route.open) { ui.pendingOpen = route.open; ui.day = null; } else ui.pendingOpen = null;
+      if (data.loaded) paint();
+    },
+    /** Repaint from the loaded data (state.runGroups or the viewer arrived after the first paint). */
+    repaint() { if (data.loaded) paint(); },
+    get defaults() { return data.defaults; },
+    get counts() { return data.counts; },
     /** One-off tickets and series occurrences due within `ms` (in the list's own order), plus missed — plus
      *  EVERY waiting after-ticket (its runAt is the sentinel): Running › Scheduled shows a chain whole. */
     upcoming(ms) {
       const limit = Date.now() + ms;
-      return model.tickets.filter((t) => t.status === 'missed' || (t.after && (t.status === 'scheduled' || t.status === 'firing')) || Date.parse(t.runAt) <= limit);
+      return data.tickets.filter((t) => t.status === 'missed' || (t.after && (t.status === 'scheduled' || t.status === 'firing')) || Date.parse(t.runAt) <= limit);
     },
     /** Every ticket the server listed (scheduled, firing, missed) — unlike upcoming(), none is dropped for being far out. */
-    tickets() { return model.tickets; },
-    /** The after-ticket chains the server listed with the last load(). */
-    chains() { return model.chains; },
+    tickets() { return data.tickets; },
+    /** The live after-ticket chains the server listed with the last load(). */
+    chains() { return data.chains; },
     /** Upsert a ticket by id (an optimistic add before the next load). */
     noteTicket(t) {
-      const i = model.tickets.findIndex((x) => x.id === t.id);
-      if (i < 0) model.tickets.push(t);
-      else model.tickets[i] = t;
+      const i = data.tickets.findIndex((x) => x.id === t.id);
+      if (i < 0) data.tickets.push(t);
+      else data.tickets[i] = t;
     },
-    forgetTicket(id) { model.tickets = model.tickets.filter((t) => t.id !== id); },
-    ticketRow,
-    isLoaded: () => model.loaded,
-    destroy() { clearInterval(timer); timer = null; },
+    forgetTicket(id) { data.tickets = data.tickets.filter((t) => t.id !== id); },
+    isLoaded: () => data.loaded,
+    destroy() {
+      destroyed = true;
+      clearInterval(timer);
+      timer = null;
+      if (dayBtn) dayBtn.removeEventListener('click', onDayBtn);
+      document.removeEventListener('click', onDocClick, true);
+    },
   };
 }

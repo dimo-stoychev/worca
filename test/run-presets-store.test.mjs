@@ -76,6 +76,20 @@ test('writeState stores rerun_of and extras_names at the INSERT; a later write n
   assert.deepEqual({ ...getDb().prepare('SELECT rerun_of, extras_names FROM pipelines WHERE id = ?').get('rerun002') }, { rerun_of: null, extras_names: null });
 });
 
+test('writeState stores plan_ref at the INSERT like rerun_of; a later write never changes or clears it', async () => {
+  const { writeState } = await import('../src/core/artifacts.mjs');
+  const ref = { from: 'text', name: 'plan.md', bytes: 4, sha256: 'ab12cd34' + '0'.repeat(56) };
+  const st = { id: 'plnref01', projectKey: 'api-12345678', status: 'running', phase: 'plan' };
+  await writeState('/tmp/x-plnref01', st, { planRef: ref });
+  const col = () => getDb().prepare('SELECT plan_ref FROM pipelines WHERE id = ?').get('plnref01').plan_ref;
+  assert.deepEqual(JSON.parse(col()), ref);
+  await writeState('/tmp/x-plnref01', { ...st, status: 'done' });
+  await writeState('/tmp/x-plnref01', { ...st, status: 'done' }, { planRef: { ...ref, name: 'other.md' } });
+  assert.deepEqual(JSON.parse(col()), ref);
+  await writeState('/tmp/x-plnref02', { ...st, id: 'plnref02' });
+  assert.equal(getDb().prepare('SELECT plan_ref FROM pipelines WHERE id = ?').get('plnref02').plan_ref, null);
+});
+
 test('a preset saved from a run equals the preset saved from the same picks in New run', () => {
   const stored = runSetupOfBody({ ...TASK, ...FULL });
   for (const k of Object.keys(TASK)) assert.equal(k in stored, false, `${k} is never stored`);

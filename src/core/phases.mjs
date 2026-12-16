@@ -792,7 +792,7 @@ export const COLD_FOLLOWUP_HEADER =
 export function promptHeaderFor(ctx) {
   const c = ctx || {};
   if (c.sessionMode === 'subagents' && (c.resumeSessionId || c.coldRedispatch)) {
-    const followUp = c.questionsAnswered?.length || c.formAnswers?.length || c.formRepair || c.shapeOutlineNote;
+    const followUp = c.questionsAnswered?.length || c.formAnswers?.length || c.formRepair;
     return followUp ? COLD_FOLLOWUP_HEADER : COLD_REDISPATCH_HEADER;
   }
   if (c.coldRedispatch) return COLD_REDISPATCH_HEADER;
@@ -1023,6 +1023,8 @@ export function runOpts(ctx, { role, prompt, systemPrompt, allowedTools }) {
     ...(ctx.mcpStrict === true ? { strictMcpConfig: true } : {}),
     // Workflow tests 3a (D56): a try's outward guard. Absent on every other spawn, so its argv and env stay byte-identical.
     ...(ctx.tryGuard ? { tryGuard: ctx.tryGuard } : {}),
+    // The run log's Thinking rows: --thinking-display on a pipeline spawn only. Absent elsewhere, so its argv stays byte-identical.
+    ...(ctx.thinkingDisplay ? { thinkingDisplay: ctx.thinkingDisplay } : {}),
     // Workflow tests 3b (D70, D71): a Pretend try loads no user settings, and the runner carries over only the sign-in kept
     // there. Absent on every other spawn, so its argv and env stay byte-identical.
     // Task 5 (M11): `runLoadsUserSettings` tells the carry whether the person's sandbox applies to a normal run of it.
@@ -1331,20 +1333,35 @@ export function buildClarifyPrompt(ctx, opts = {}) {
  * siblings. Parallel implementers share ONE tree with no locking, so the block
  * pins down the only safe behaviors: own files only, scoped tests, no tree-wide
  * git ops. Empty string when there are no siblings (solo task in its phase).
+ * `code: false` is the note for agents that write only their own output files (no
+ * code edits): their outputs only, the siblings' task files readable, nothing in the
+ * project changed. The default keeps the implementer's wording byte for byte.
  * @param {Array<{id:string,title?:string,file?:string}>|undefined} siblings
+ * @param {{ code?: boolean }} [opts]
  */
-export function siblingsBlock(siblings) {
+export function siblingsBlock(siblings, { code = true } = {}) {
   if (!Array.isArray(siblings) || !siblings.length) return '';
   const lines = siblings
     .map((s) => `- ${s.id}${s.title ? ` "${s.title}"` : ''}${s.file ? ` (${s.file})` : ''}`)
     .join('\n');
+  if (!code) {
+    return (
+      `\n## Working side by side\n\n` +
+      `${siblings.length} other agent(s) are writing their own files right now, each from its own task file:\n` +
+      `${lines}\n\n` +
+      `Rules:\n` +
+      `1. Write only the files your outputs name. Never create, edit or delete another agent's file.\n` +
+      `2. You may read their task files to keep names and boundaries the same. Their outputs may not exist yet: do not wait for them.\n` +
+      `3. Change nothing in the project: no edits, no new files, no git command that changes the working tree, the index or a branch.\n`
+    );
+  }
   return (
     `\n## Parallel siblings — shared working tree\n\n` +
     `${siblings.length} other implementer(s) are editing THIS SAME working tree right now, each on its own task:\n` +
     `${lines}\n\n` +
     `Hard rules:\n` +
     `1. Edit ONLY the files your TASK file lists. If you need another file to make your step work, DO NOT touch it — record a deviation and stop that step. When your task's goal reaches another file, do not touch it either: name it, with the reason, in your final note and in the \`.reach.md\` file beside your TASK file, then finish the rest of the step.\n` +
-    `2. Run tests SCOPED to your slice (the TASK file's verify command or your own test files). Do NOT run the full suite — siblings' in-progress red tests make it nondeterministic. Full-suite verification happens after the phase.\n` +
+    `2. Run tests SCOPED to your task (the TASK file's verify command or your own test files). Do NOT run the full suite — siblings' in-progress red tests make it nondeterministic. Full-suite verification happens after the phase.\n` +
     `3. A failure in a file you do not own is a sibling's work in progress. Ignore it. Never edit or "fix" a sibling's file.\n` +
     `4. No tree-wide git operations: no stash, no checkout --, no reset, no clean, no add, no commit.\n`
   );
@@ -1378,7 +1395,7 @@ export function implementerBody({ mode = 'implement', planPath, reviewPath, task
   if (taskPath) {
     return (
       `Implement the task below using TDD (red-green-refactor). The TASK file is a ` +
-      `self-contained vertical slice and is AUTHORITATIVE — do exactly what it says and ` +
+      `self-contained task and is AUTHORITATIVE — do exactly what it says and ` +
       `nothing outside its scope. The plan is reference/context only; you do NOT need to ` +
       `read the whole plan. When the task's goal reaches a file outside its list, do not edit that file, ` +
       `siblings or not: name it, with the reason, in your final note and in a file beside the TASK file ` +
@@ -1520,10 +1537,25 @@ export function renderAttachmentsBlock(extras = []) {
 /**
  * Render the markdown a seeded artifact channel holds: the user's request stands in
  * for the missing upstream artifact, with any attached files listed by path.
+ * With a `plan` (plan 03 C5, the run's copy of the plan it was given) the document is the plan of record:
+ * `## Request` (only when the person added one), `## Plan`, then the other attached files. With `plan` null
+ * the bytes are the request-only document's.
  * @param {string} promptText
  * @param {Array<{name:string,path:string}>} [extras]
+ * @param {{text:string}|null} [plan]
  */
-export function renderPromptArtifact(promptText, extras = []) {
+export function renderPromptArtifact(promptText, extras = [], plan = null) {
+  if (plan) {
+    const request = (promptText || '').trim();
+    return (
+      `# Task (the plan of record)\n\n` +
+      `This is the task and its plan. Build it as written. Do not plan again. If the code makes a step impossible, ` +
+      `do the nearest thing that works and say so in your summary.\n\n` +
+      (request ? `## Request\n\n${request}\n\n` : '') +
+      `## Plan\n\n${String(plan.text || '').trim()}\n` +
+      renderAttachmentsBlock(extras)
+    );
+  }
   const body = (promptText || '').trim() || '(no prompt text)';
   return (
     `# Task (from the user prompt)\n\n` +

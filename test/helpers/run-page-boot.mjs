@@ -65,7 +65,6 @@ export async function bootApp({ fetchHandler, hooks = null, local = null } = {})
   globalThis.window = window;
   globalThis.document = window.document;
   if (hooks) window.__worcaTestHooks = { ...hooks };
-  window.__shapeFeatureBurstMs = 0;   // the shape-feature burst pass fires on the next tick
   for (const [k, v] of Object.entries(local || {})) window.localStorage.setItem(k, v);
 
   await import(pathToFileURL(appPath).href + `?b=${Date.now()}_${Math.random()}`);

@@ -13,18 +13,18 @@ export const TAB_ROUTES = {
   WD_TABS: (t, s) => [`#workspaces/${s.workspaceId}/${t}`],     // workspace detail's object list (key:)
   HD_TABS: (t, s) => [`#history/${s.projectKey}/${s.pipelineId}/details/${t}`],   // hdHash(…, 'details', tab), app.js:23453
   RD_TABS: (t) => [`#running/{held}/details/${t}`],
-  GROUP_TABS: (t, s) => [`#group/${s.groupId}/${t}`, `#feature/${s.featureId}/${t}`],
+  GROUP_TABS: (t, s) => [`#group/${s.groupId}/${t}`],
   TP_TABS: () => [],          // in-page tabs on #team-policy: exercised as elements, not routes
 };
 // PD/WD share the PROJ/WS hash space (parseProjParam app.js:13110, parseWsParam :9402); RD is runDetailParts (:34551).
 // test/parity-crawl.test.mjs fails the moment a new *_TABS list appears in app.js without a mapping.
-// Routes no list names (schedules tabs, workflows/agents/scripts sub-pages, marketplace, connectors, the Models tabs with
-// the Jobs blocks and the Providers rows, chat/new, chat run panel, requirements sub-pages, team-metrics/timeline).
+// Routes no list names (workflows/agents/scripts sub-pages, marketplace, connectors, the Models tabs with
+// the Jobs blocks and the Providers rows, chat/new, requirements sub-pages, team-metrics/timeline).
 // Each is pinned to a string in ui/public by a test.
-/** PAGE_TITLES views that are only ever a detail page: bare `#feature` falls back to Chat ("Unknown address"). */
-export const VIEW_ROUTES = { feature: '#feature/{featureId}' };
-export const STATIC_ROUTES = ['#chat/new', '#chat/{threadId}', '#chat/{threadId}/run/{runId}', '#new', '#new/schedule', '#getting-started', '#runs',
-  '#running/{held}', '#history/{projectKey}/{pipelineId}', '#schedules', '#schedules/once', '#schedules/repeating', '#stats', '#team-metrics',
+/** PAGE_TITLES views that are only ever a detail page, catalogued with their id (none today: #group is a Runs route). */
+export const VIEW_ROUTES = {};
+export const STATIC_ROUTES = ['#chat/new', '#chat/{threadId}', '#new', '#new/schedule', '#getting-started', '#runs',
+  '#running/{held}', '#history/{projectKey}/{pipelineId}', '#schedules', '#stats', '#team-metrics',
   '#team-metrics/timeline', '#team-policy', '#team-policy/project:{projectKey}', '#workflows', '#workflows/{workflowId}', '#workflows/agents',
   '#workflows/agents/new', '#workflows/agents/{agentKey}', '#workflows/agents/{agentKey}/edit', '#workflows/scripts', '#workflows/scripts/new',
   '#workflows/scripts/{scriptKey}', '#requirements', '#requirements/new', '#requirements/feature/{requirementN}', '#workspaces', '#workspace-create',

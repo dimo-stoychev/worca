@@ -44,3 +44,32 @@ test('the sidebar\'s own CSS stays on the type and field scale (docs/design-syst
   assert.doesNotMatch(own, /font-size:(?:12\.5|17)px/);
   assert.doesNotMatch(own, /\.wx-settings-row \.input\{[^}]*padding/);
 });
+
+// The app drops the composer's cost, then its whole meter, when the conversation is narrow: by the window (a phone) and
+// by the conversation's own box (the column beside the widgets, a container query). A side panel is always that narrow
+// and must show cost and context (sidebar.css, D14), so every such rule in the cut CSS is answered there, under the
+// same condition. The e2e (composer.spec.mjs) sees a miss only at its own 400px.
+test('the sidebar keeps the composer\'s meter and cost wherever the app drops them by width', () => {
+  const bare = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const blocks = (css) => [...bare(css).matchAll(/@(media|container)\s*([^{]+)\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)]
+    .map((m) => ({ cond: `@${m[1]} ${m[2].trim()}`, body: m[3].replace(/\s+/g, '') }));
+  const own = readFileSync('extension/src/sidebar/sidebar.css', 'utf8');
+  const answers = blocks(own);
+  const answered = (cond, rule) => answers.some((b) => b.cond === cond && b.body.includes(rule));
+  let meter = 0; let cost = 0;
+  for (const b of blocks(sidebarCss(style, ''))) {
+    if (b.body.includes('.chat-page.ask-composer-row>.ask-meter{display:none;}')) {
+      meter += 1;
+      assert.ok(answered(b.cond, '.wx-app.chat-page.ask-composer-row>.ask-meter{display:flex;}'), `the meter shows under ${b.cond}`);
+    }
+    if (/\.chat-page\.ask-meter-cost[^{}]*\{display:none;\}/.test(b.body)) {
+      cost += 1;
+      assert.ok(answered(b.cond, '.wx-app.chat-page.ask-meter-cost{display:inline;}'), `the cost shows under ${b.cond}`);
+    }
+  }
+  assert.ok(meter >= 1 && cost >= 1, 'the app still has such rules (else this test checks nothing)');
+  // The sidebar's own floor, 340px, drops the cost: it ties the answers above, so it must come after them.
+  const code = bare(own);
+  const floor = code.indexOf('@media (max-width:340px){ .wx-app .chat-page .ask-meter-cost{display:none;} }');
+  assert.ok(floor > code.lastIndexOf('.ask-meter-cost{display:inline;}'), 'the 340px rule is the last word on the cost');
+});

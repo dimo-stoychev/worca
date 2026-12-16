@@ -13,15 +13,14 @@ import { anyPrHost, hasGh, listRemoteBranches, listRemotes, prBaseBranch, prChec
 import { INTERACTIVE_TTL_MS, commitsBetween, fetchRemote, isSafeBranchName, isSafeRemoteName } from '../../../src/core/git-sync.mjs';
 import { actorOf, byActor } from '../../../src/core/identity.mjs';
 import { helperEngineFor } from '../../../src/core/model-env.mjs';
-import { PR_BODY_MAX, generatePrDescription } from '../../../src/core/pr-description.mjs';
+import { PR_BODY_MAX, generatePrDescription, readPrTargetDiff } from '../../../src/core/pr-description.mjs';
 import { getWatch, setWatch } from '../../../src/core/pr-watch.mjs';
 import { limitBlocked, readLimitKeyOfPrUrl } from '../../../src/core/host-rate-limit.mjs';
 import { CLAUDE_SIGNED_OUT_CODE, CLAUDE_SIGNED_OUT_MESSAGE } from '../../../src/core/preflight.mjs';
-import { chainBaseBranchesOf } from '../../../src/core/scheduler.mjs';
-import { prCreateStarted, roundWhileShipping } from '../../../src/core/shape/chain.mjs';
-import { stackedPrBase } from '../../../src/core/shape/features.mjs';
+import { chainBaseBranchesOf, stackedPrBaseOf } from '../../../src/core/scheduler.mjs';
 import { projectKey } from '../../../src/core/store.mjs';
 import { parseReleaseChoice } from '../../../src/shared/release-version.mjs';
+import { baseNotFetchedText } from '../../../src/shared/run-model.mjs';
 import { NO_PR_HOST, PR_TITLE_MAX, askThreadVisible, badRequest, broadcast, createRunPr, crosslinkMemberPrs, defaultPrRemotes, flipCard, isPrStoreKey, kickPrWatch, prTargetFor, prWatchFrame, prWatcher, resolvePrPipeline, resolveProjectDir, runSourceIssue } from '../../server.mjs';
 
 export function register(app) {
@@ -62,15 +61,12 @@ app.get('/api/pr/remotes', async (req, res) => {
   const chain = (await Promise.all((walked.length ? walked : (source ? [source] : []))
     .map((b) => prBaseBranch(repoDir, b, remoteNames)))).filter((b) => b !== feature);
   const pipelineId = resolved.state.id || resolved.id;
-  // A run started from the previous run's branch (any chain, a Shaper slice is one) stacks its PR on that branch
-  // until the previous run's PR merges. The route is async with no try/catch (F29): a failed lookup keeps the
-  // chain-root default instead of rejecting.
+  // A run started from the previous run's branch stacks its PR on that branch until the previous run's PR merges, named
+  // as the remote names it, as Ship's createRunPr does. The route is async with no try/catch (F29): a failed lookup keeps
+  // the chain-root default instead of rejecting.
   let stacked = null;
-  // Shaper small runs D1: a marked feature's run stacks on the run before it along the real branches (slice 4), else in
-  // finish order (stackedPrBase), named as the
-  // remote names it, as Ship's createRunPr does.
   try {
-    stacked = stackedPrBase(pipelineId, chain);
+    stacked = stackedPrBaseOf(pipelineId, chain);
     if (stacked) stacked = await prBaseBranch(repoDir, stacked, remoteNames);
   } catch (err) { stacked = null; console.error(`[worca-ui] stacked PR base: ${err?.message || err}`); }
   const defaultBase = stacked || chain[0] || null;
@@ -111,14 +107,9 @@ app.get('/api/pr/remotes', async (req, res) => {
 app.post('/api/pr', async (req, res) => {
   const body = req.body || {};
   if (!(typeof body.id === 'string' && body.id.trim())) return badRequest(res, 'id is required');
-  // The Ship lock: while a small-runs feature ships, a run's own PR would be overwritten by the one PR and left open.
-  const shipping = roundWhileShipping(body.id.trim());
-  if (shipping) return res.status(409).json(shipping);
-  // Marked in flight until it answers, so a One ship that starts meanwhile refuses instead (oneShipRaced).
-  const done = [prCreateStarted(body.id.trim())];
-  try { await createPrRoute(req, res, body, done); } finally { for (const end of done) end(); }
+  await createPrRoute(req, res, body);
 });
-async function createPrRoute(req, res, body, done) {
+async function createPrRoute(req, res, body) {
   let description = '';
   if (body.body !== undefined && body.body !== null) {
     if (typeof body.body !== 'string') return badRequest(res, 'body must be a string');
@@ -159,7 +150,6 @@ async function createPrRoute(req, res, body, done) {
   const resolved = await resolvePrPipeline(body, res);
   if (!resolved) return;
   const { id, state } = resolved;
-  if (id !== body.id.trim()) done.push(prCreateStarted(id));
   // A run on its source branch that merged back has no PR: its work is ON the base (head == base) and
   // ships with Push. One that did NOT merge back keeps its work on its own branch: that opens a PR
   // like any other run (prTargetFor: hidden branch → source). Still settling (no outcome yet): wait.
@@ -197,7 +187,7 @@ async function createPrRoute(req, res, body, done) {
     // Slice 3 (D10): a run that took other runs' work in opens on the base the dialog offers (its recorded source until
     // that run's PR is MERGED, then the root), walked from the same chain GET /api/pr/remotes reads.
     const walked = chainBaseBranchesOf(state.id || id);
-    const derived = stackedPrBase(state.id || id, walked.length ? walked : [source]);
+    const derived = stackedPrBaseOf(state.id || id, walked.length ? walked : [source]);
     base = derived && isSyntacticRef(derived) && derived !== feature ? derived : source;
   }
 
@@ -322,25 +312,71 @@ app.post('/api/pr/resolve', async (req, res) => {
     if (r.ok) return res.json(watchView(r.watch));
     const [status, error] = resolveRefusals(FORGE_LABEL[forgeOfPrUrl(t.pr.url)] || 'GitHub')[r.code] || [500, 'Could not start the conflict fix.'];
     const why = r.code === 'NEEDS_PERSON' ? r.watch?.reason : null;
-    res.status(status).json({ error: why ? `${error} (${why})` : error, code: r.code, watch: watchView(r.watch) });
+    res.status(status).json({ error: why ? `${error} (${baseNotFetchedText(why) || why})` : error, code: r.code, watch: watchView(r.watch) });
   } catch (err) { res.status(500).json({ error: err?.message || String(err) }); }
 });
 
 // ---------------------------------------------------------------------------
 // POST /api/pr/describe -> the "Ship it?" modal's Generate with AI: one model call
 // drafts a PR description from the run's persisted artifacts (pr-description.mjs).
+// With a `baseBranch` the diff it describes is the one the PR will show: the run's branch against that
+// branch on `baseRemote` (prTargetDiffOf), so work the branch carries from before the run is described too.
+// Without one, or when that diff cannot be read, it is the run's stored patch.
 // Never cached and never submitted — the text only fills the modal's textarea.
 // No gh needed. A request the client abandons (Cancel, the modal closing) aborts
-// the call. `forge` ('azure' | 'bitbucket', else GitHub) picks the host's system prompt.
-// body: { id, projectKey | projectDir, baseBranch?, forge? } -> 200 { ok, body }
+// the call. `forge` ('azure' | 'bitbucket', else GitHub) picks the host's system prompt. `baseRemote`, trimmed, when
+// it is one of the repo's remotes (any name git accepts), else the dialog's default, is resolved once and used for
+// both the PR template (read at that remote's default branch first) and the diff; a remote name reaches git only
+// inside a full ref name (`refs/remotes/<name>/…`). On GitHub, the run's source issue fills the template's empty
+// `Closes #` as Create PR would name it (#N in the issue's repo, else owner/repo#N).
+// body: { id, projectKey | projectDir, baseBranch?, baseRemote?, forge? } -> 200 { ok, body }
 // | 400 | 404 | 500, or 409 code 'claude-signed-out' (mapped like the overview route).
 // ---------------------------------------------------------------------------
+/** The describe route's base remote (the named one, trimmed, when the repo has it, else the dialog's default) and, on
+ *  GitHub, the run's issue as its PR would reference it. A git failure gives neither; a workspace run has no template. */
+async function describeTarget(state, id, namedRemote, forge) {
+  const named = typeof namedRemote === 'string' ? namedRemote.trim() : namedRemote;
+  const target = state.target === 'workspace' ? null : prTargetFor(state);
+  if (!target?.repoDir) return { baseRemote: undefined, issueRef: null };
+  const rl = await listRemotes(target.repoDir).catch(() => null);
+  if (!rl?.ok) return { baseRemote: undefined, issueRef: null };
+  const name = rl.remotes.some((r) => r.name === named) ? named : defaultPrRemotes(rl.remotes, readPrRemotePrefs(target.repoDir)).baseRemote;
+  const remote = rl.remotes.find((r) => r.name === name) || null;
+  const issue = forge === 'github' ? runSourceIssue(state.id || id, { baseRemote: remote }) : null;
+  const inBase = issue && String(remote?.slug || '').toLowerCase() === issue.slug.toLowerCase();
+  return { baseRemote: name || undefined, issueRef: issue ? (inBase ? `#${issue.number}` : `${issue.slug}#${issue.number}`) : null };
+}
+
+// The diff a PR of this run into `baseBranch` shows (readPrTargetDiff), against the base remote's copy of the branch
+// after a fetch within the dialog's TTL (the one GET /api/pr/remotes just did is reused). The remote is
+// `resolvedRemote` when given (describeTarget's), else the dialog's pick when the repo has it, else the default base
+// remote. null, so the stored patch stands, for a workspace run (its dialog drafts nothing), a run with no branch left
+// and any git failure: a draft never fails on this.
+async function prTargetDiffOf(state, baseBranch, namedRemote, resolvedRemote) {
+  try {
+    const target = prTargetFor(state);
+    if (target.error || !target.repoDir || !target.feature) return null;
+    let baseRemote = resolvedRemote;
+    if (!baseRemote) {
+      const rl = await listRemotes(target.repoDir);
+      const remotes = rl.ok ? rl.remotes : [];
+      const named = typeof namedRemote === 'string' ? namedRemote.trim() : '';
+      baseRemote = remotes.some((r) => r.name === named) ? named
+        : defaultPrRemotes(remotes, readPrRemotePrefs(target.repoDir)).baseRemote;
+    }
+    if (isSafeRemoteName(baseRemote)) await fetchRemote(target.repoDir, { remote: baseRemote, maxAgeMs: INTERACTIVE_TTL_MS });
+    return await readPrTargetDiff({ repoDir: target.repoDir, feature: target.feature, baseBranch, baseRemote });
+  } catch { return null; }
+}
 app.post('/api/pr/describe', async (req, res) => {
   const body = req.body || {};
   let baseBranch;
   if (body.baseBranch !== undefined && body.baseBranch !== null) {
     baseBranch = typeof body.baseBranch === 'string' ? body.baseBranch.trim() : '';
     if (!isSyntacticRef(baseBranch)) return badRequest(res, `invalid base branch: ${String(body.baseBranch).slice(0, 80)}`);
+  }
+  if (body.baseRemote !== undefined && body.baseRemote !== null && typeof body.baseRemote !== 'string') {
+    return badRequest(res, 'baseRemote must be a string');
   }
   const resolved = await resolvePrPipeline(body, res);
   if (!resolved) return;
@@ -351,7 +387,9 @@ app.post('/api/pr/describe', async (req, res) => {
   res.on('close', () => { if (!res.writableEnded) life.abort(); });
   try {
     const forge = body.forge === 'azure' || body.forge === 'bitbucket' || body.forge === 'bitbucket-server' ? body.forge : 'github';
-    const text = await generatePrDescription(key, state.id || id, { baseBranch, signal: life.signal, forge });
+    const { baseRemote, issueRef } = await describeTarget(state, id, body.baseRemote, forge).catch(() => ({ issueRef: null }));
+    const diff = baseBranch ? await prTargetDiffOf(state, baseBranch, body.baseRemote, baseRemote) : null;
+    const text = await generatePrDescription(key, state.id || id, { baseBranch, baseRemote, issueRef, signal: life.signal, forge, diff });
     res.json({ ok: true, body: text });
   } catch (err) {
     if (life.signal.aborted) return;                 // the client is gone; nobody to answer

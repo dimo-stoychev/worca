@@ -345,7 +345,7 @@ test('4. a provider that cannot list says why and offers the one next step; noth
       await settle();
       assert.equal(shown(doc), false, 'the dialog closed');
       assert.ok(doc.getElementById('setup-modal'), 'the setup assistant is up');
-      assert.equal(doc.querySelector('#setup-modal h2#setup-title').textContent, 'Where should Worca get its models?', 'on Model access, as the Catalogue\'s fix');
+      assert.equal(doc.querySelector('#setup-modal h2#setup-title').textContent, 'Add models from your providers', 'on Models, as the Catalogue\'s fix');
       assert.equal(window.location.hash, '#models');
     } },
     { name: 'OpenRouter without a key: "Needs key" + "Set key", which opens its Providers row', run: async () => {

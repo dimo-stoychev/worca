@@ -255,16 +255,25 @@ test('receipt helpers: the card shape, its context line, the actor, the same-val
   assert.equal(chatActionSummary(card), 'Run (Fix login): Running → Paused');
   assert.equal(chatActionSummary({ type: 'run-stop', title: 'Fix login' }), 'Stop Fix login');
   assert.equal(chatActionSummary({ type: 'pull-request', title: 'Fix login', result: { url: 'https://x/pull/1' } }), 'Pull request for Fix login: https://x/pull/1');
-  assert.equal(chatActionSummary({ type: 'ship', title: 'Charts' }), 'Ship Charts');
-  assert.equal(chatActionSummary({ type: 'ship', title: 'Charts', result: { mode: 'one' } }), 'Ship Charts: shipped as one PR');
+  // Plan 08 (08-8a): the old Shaper's Ship, Route and requirement-change cards have no summary line any more.
+  for (const c of [{ type: 'ship', title: 'Charts', result: { mode: 'one' } }, { type: 'route', text: 'x', result: { verb: 'save' } }, { type: 'req-change', requirement: 'R-po-2', to: 'two' }]) assert.equal(chatActionSummary(c), '', c.type);
   // Shaper s5: the round number is the one taken at Start (result.round), never landing.target.round
   const round = { type: 'changes', landing: { kind: 'round', title: 'Changes to Run 2 · same branch, same PR', target: { round: 2 } } };
   assert.equal(chatActionSummary(round), 'Changes to Run 2 · same branch, same PR');
   assert.equal(chatActionSummary({ ...round, result: { round: 3, pr: 41 } }), 'Changes to Run 2 · same branch, same PR: Round 3 started');
   assert.equal(chatActionSummary({ type: 'changes', landing: { kind: 'next-plan', title: "Changes to Charts · into Run 3's plan" }, result: { index: 3 } }),
     "Changes to Charts · into Run 3's plan: Added to Run 3's plan");
-  assert.equal(chatActionSummary({ type: 'route', text: 'make the legend smaller' }), 'Where does this go: make the legend smaller');
-  assert.equal(chatActionSummary({ type: 'route', text: 'x', result: { verb: 'save' } }), 'Where does this go: x: Saved for the next checkpoint');
+  // Plan 04 C8: a stopped run sequence's card reads its head while proposed, then the answer and the member's title.
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'failed' }), '“Invites” failed');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'not-started' }), '“Invites” could not start');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'failed', result: { verb: 'retry', at: 'x' } }), 'Retried: Invites');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Billing data', reason: 'stopped', result: { verb: 'cancel' } }), 'Canceled the rest: Billing data');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'failed', result: { verb: 'none' } }), 'No longer stopped: Invites');
+  // Chat flow C15: a growth stop's head, Plan again reads "Planning again", Build anyway "Building anyway".
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Plan: X', reason: 'open-plans', grow: true }), '“Plan: X” has plans with open points');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Plan: X', reason: 'no-plans', grow: true, result: { verb: 'retry' } }), 'Planning again: Plan: X');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Plan: X', reason: 'open-plans', grow: true, result: { verb: 'build' } }), 'Building anyway: Plan: X');
+  assert.equal(chatActionSummary({ type: 'sequence-stop', title: 'Invites', reason: 'failed', result: { verb: 'bogus' } }), '“Invites” failed');
   assert.throws(() => receiptCard({ kind: 'nope' }), /unknown receipt kind/);
   assert.equal(askActorFor('ada@example.com'), 'ada@example.com via worca chat');
   assert.equal(askActorFor('local'), 'worca chat');
@@ -529,6 +538,21 @@ test('team memory (1a): the project defs leave out the memory.team opt-in and la
   assert.equal(cap.ok, true, cap.error);
   // The exclusion matches memory.team and memory.team.* only: the cap beside it is a per-project setting, not "published".
   assert.match((await reg.check({ id: 'memory.teamMaxFiles', scope: 'user', value: 7 })).error, /^unknown setting "memory\.teamMaxFiles".*\(it is set per project: scope "project"\)$/);
+});
+
+test('chat flow C1: chat.runStart is excluded from the chat — not listed, never changed, and the model is told so', async () => {
+  const row = SETTING_EXCLUSIONS.find((e) => e.match.includes('chat.runStart'));
+  assert.deepEqual(row && { match: row.match, what: row.what }, { match: ['chat.runStart'], what: 'Whether the chat starts runs without asking' });
+  assert.equal(typeof row.why, 'string');
+  const { reg } = setup({ settings: { chat: { runStart: 'ask' } } });
+  const out = await reg.list({ scope: 'user' });
+  assert.equal(out.settings.some((r) => r.id.startsWith('chat.runStart')), false, 'not listed');
+  assert.ok(out.excluded.includes('Whether the chat starts runs without asking'), 'the exclusion is told to the model');
+  for (const value of ['auto', 'ask']) {
+    const refused = await reg.check({ id: 'chat.runStart', scope: 'user', value });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.error, `chat.runStart is not changed from the chat: ${row.why}`);
+  }
 });
 
 test('extra: chatLinksInPanel is excluded from the chat', () => {

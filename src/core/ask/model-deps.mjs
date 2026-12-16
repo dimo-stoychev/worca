@@ -105,7 +105,9 @@ export async function applyModelChange(card, io = {}) {
         await (io.patchOpenRouter ?? patchOpenRouter)(c.set || {});
         return { ok: true, detail: 'OpenRouter provider saved' };
       }
-      await (io.patchProvider ?? patchProvider)(c.provider, c.set || {});
+      // A copilot card also carries the sign-in its warning was about (a card made before it did is unguarded).
+      const guard = c.agreedSignOut === undefined ? {} : { agreedSignOut: c.agreedSignOut };
+      await (io.patchProvider ?? patchProvider)(c.provider, { ...(c.set || {}), ...guard });
       return { ok: true, detail: `${c.provider} provider saved` };
     }
     case 'import_endpoint': {

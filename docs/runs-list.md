@@ -26,7 +26,12 @@ A group puts related runs under one row, so you can follow them together. Open a
 another moves it, and the toast has an **Undo**. **Remove from group** in the run's **⋯** takes it out again.
 
 Click a group's row to open its page, with its runs and their combined status. Worca's own groups, such as a
-[Shaper feature](shape-it-first.md) and its runs, show up in the list the same way.
+Run-after chain and its runs, show up in the list the same way.
+
+A [run sequence](run-sequences.md) shows the same way: its runs in order, the waiting ones too. A waiting run reads
+"starts after run N" and opens the sequence's page. Its **⋯** has no **Start now** or **Cancel**, and a run of a
+sequence never joins or leaves a group: the sequence starts, retries and skips its runs itself, and it opens its own
+pull request, so its row has no **Create PR**.
 
 ### Create PR for a group
 
@@ -37,11 +42,10 @@ pull requests, it becomes **View PR** or **View PRs ▾**. The dialog's **Pull r
   and it makes a new branch that joins their branches. **One** is greyed, with the reason, when a run already has a
   PR. In a Run-after chain it is also greyed when a run does not start from the previous run's branch; in your own
   groups, when the group has one run ("A group of one run ships as its own PR"), while Worca checks whether the runs
-  combine, or when that check says they don't. A small-runs feature always ships stacked.
-- **N separate** (or **N stacked** for a feature or a chain): one pull request per run.
+  combine, or when that check says they don't.
+- **N separate** (or **N stacked** for a chain): one pull request per run.
 
-Under **One** you write the title and description (a [Shaper feature](shape-it-first.md) hides the description: the PR
-takes every run's summary). With several PRs, each takes its own run's summary. The button
+Under **One** you write the title and description. With several PRs, each takes its own run's summary. The button
 reads **Create PR**, or **Create 3 PRs** for three.
 
 ## Tags

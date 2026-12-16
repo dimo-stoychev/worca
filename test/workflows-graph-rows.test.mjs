@@ -80,7 +80,7 @@ test('assertRunnableWorkflow: NOT_FOUND, ARCHIVED (verbatim), and the happy path
   assert.equal((await assertRunnableWorkflow(GRAPH_DEFAULT_WORKFLOW.id)).id, GRAPH_DEFAULT_WORKFLOW.id);
   await assert.rejects(() => assertRunnableWorkflow('wf_ghost'), (e) => {
     assert.equal(e.code, 'NOT_FOUND');
-    assert.equal(e.message, 'unknown workflowId "wf_ghost"');
+    assert.equal(e.message, 'The workflow "wf_ghost" no longer exists. Pick another one.');
     return true;
   });
   archive('wf_run');

@@ -201,12 +201,6 @@ test('the Chat row with the unread dot opens the chat whose reply is unread, not
   assert.equal(dot.hidden, true, 'Chat on screen: read');
 });
 
-test('a first send under an open run panel keeps the panel\'s tail: #chat/new/run/<id>/<tab> → #chat/<thread>/run/<id>/<tab>', async () => {
-  const { window, doc } = await boot({ hash: '#chat/new/run/aaaa1111/logs' });
-  await send(doc, 'hello');
-  assert.equal(window.location.hash, `#chat/${TID}/run/aaaa1111/logs`);
-});
-
 test('leaving Chat hides the page (an open popover closes); a reply that lands meanwhile lights the Chat row dot; coming back clears it', async () => {
   const { window, doc, recv } = await boot();
   await send(doc, 'hello');
@@ -294,15 +288,6 @@ test('Workflows Back returns to the chat the address was swapped to, even when a
   }
 });
 
-test('a PUSHED move (New chat) under an open run panel drops the panel tail; only a swap keeps it', async () => {
-  const { window, doc } = await boot({ hash: '#chat/new/run/aaaa1111/logs' });
-  await send(doc, 'hello');
-  assert.equal(window.location.hash, `#chat/${TID}/run/aaaa1111/logs`, 'the swap kept the tail');
-  doc.querySelector('.chat-head [data-ask-new-btn]').click();
-  await settle();
-  assert.equal(window.location.hash, '#chat', 'New chat is home: no run panel route');
-});
-
 test('a first send that lands after Chat was left never rewrites the address of the page now shown', async () => {
   const { window, doc } = await boot();
   const real = globalThis.fetch;
@@ -360,46 +345,57 @@ test('the worca logo on Chat home adds no Back step (it is home already); from a
   assert.equal(doc.querySelector('.chat-page').dataset.view, 'home');
 });
 
-// A run card's model picker in the real app (spec 2026-11-26 "The surfaces"): app.js hands the Chat panel the
-// readiness rows (GET /api/engines) and Add model on a harness.
-const CARD_WF = { id: 'wf_default', name: 'Default', version: 2,
-  nodes: [{ id: 'n_task', kind: 'task', x: 0, y: 0, config: {} }, { id: 'n_plan', kind: 'agent', key: 'planner', x: 300, y: 0, config: {} }, { id: 'n_end', kind: 'end', x: 600, y: 0, config: {} }],
-  wires: [{ id: 'w1', from: { node: 'n_task', port: 'task' }, to: { node: 'n_plan', port: 'task' } }, { id: 'w2', from: { node: 'n_plan', port: 'plan' }, to: { node: 'n_end', port: 'result' } }] };
-const CARD_AGENTS = [{ key: 'planner', displayName: 'Plan', color: 'violet', metaVersion: 2, fanOut: false, asksQuestions: false,
-  inputs: [{ id: 'task', type: 'md', required: true }], outputs: [{ id: 'plan', type: 'md', when: 'always' }] }];
-const RUN_CARD = { target: 'project', projectKey: 'proj-00000001', projectName: 'proj', projectDir: '/repos/proj', workspaceId: null, workspaceName: null, members: null,
-  workflowId: 'wf_default', workflowName: 'Default', guardrailsId: 'normal', brief: 'Fix the login bug', title: 'Fix login', sourceBranch: '',
-  featureBranch: 'worca/fix-login', sourceBranchByKey: null, note: '', attachments: [] };
-const cardApi = (url) => {
-  const ok = (v) => Promise.resolve({ ok: true, status: 200, json: async () => v });
-  const p = url.split('?')[0];
-  if (p === '/api/workflows/wf_default') return ok(CARD_WF);
-  if (p === '/api/agents') return ok({ agents: CARD_AGENTS, mockWriterRoles: [] });
-  if (p === '/api/config') return ok({ config: { steps: {}, customModels: [], workflows: {} }, models: [{ id: 'claude-opus-5-5', label: 'Opus 5.5', efforts: ['medium', 'high', 'xhigh', 'max'] }],
-    steps: [], efforts: ['medium', 'high', 'xhigh', 'max'], subagentModels: ['sonnet', 'opus', 'auto'] });
-  if (p === '/api/run-defaults') return ok({ engine: { value: 'claude', source: 'default' }, chatSourceBranch: { mode: 'current', source: 'default', needs: [] } });
-  if (p === '/api/engines') return ok({ engines: [{ name: 'claude', label: 'Claude Code', ready: false, reason: 'not signed in' }] });
-  if (p === '/api/projects') return ok({ projects: [{ name: 'proj', path: '/repos/proj', exists: true }] });
-  if (p === '/api/workflows') return ok({ workflows: [{ id: 'wf_default', name: 'Default' }] });
-  if (p === '/api/guardrails') return ok({ guardrails: [{ id: 'normal', name: 'Normal' }] });
-  if (p === '/api/workspaces') return ok({ workspaces: [] });
-  if (p.startsWith('/api/branches')) return ok({ branches: ['main'] });
-  return null;
+// The composer's More harnesses in the real app: app.js hands the Chat panel Add model on a harness (openAddModel), which
+// steps the side column aside and opens Add model on #models with that harness picked. (05-7: the old run card's lane
+// picker was its only real-app pin; the form is gone.)
+const HARNESS_CATALOG = {
+  models: [{ id: 'claude-opus-5-5', label: 'Opus 5.5', efforts: ['medium', 'high', 'xhigh', 'max'], custom: false }],
+  efforts: ['medium', 'high', 'xhigh', 'max'],
+  default: { model: 'claude-opus-5-5', effort: 'high' },
+  defaults: { claude: { model: 'claude-opus-5-5', effort: 'high' } },
+  askEngine: 'claude',
 };
-test('in the real app a run card\'s model picker reads /api/engines, and its Add model opens Add model on #models for that harness', async () => {
-  const { window, doc, recv } = await boot({ hash: `#chat/${TID}`, fetchHandler: cardApi });
+const harnessApi = (url) => (url.split('?')[0] === '/api/ask/models' ? Promise.resolve({ ok: true, status: 200, json: async () => HARNESS_CATALOG }) : null);
+test('in the real app the composer\'s More harnesses row opens Add model on #models for that harness', async () => {
+  const { window, doc } = await boot({ hash: `#chat/${TID}`, fetchHandler: harnessApi });
   await settle(8);
-  recv({ type: 'ask-start', threadId: TID, messageId: MID, userMessageId: 'askm_u0000001', model: 'm', effort: 'high', startedAt: 't', seq: 1 });
-  recv({ type: 'ask-card', threadId: TID, messageId: MID, seq: 2, block: { kind: 'card', id: 'card_00000001', state: 'proposed', card: RUN_CARD } });
-  await settle(12);
-  doc.querySelector('.ask-rp-tile[data-node-id="n_plan"] button.ask-rp-model').click();
-  await settle(4);
-  const pop = doc.querySelector('.mdl-cols-pop');
-  assert.deepEqual([...pop.querySelectorAll('.mdl-st')].map((e) => [e.textContent, e.title]), [['Not ready', 'not signed in']]);
-  [...pop.querySelectorAll('[data-col="harness"] [role="option"]')].find((b) => b.dataset.key === 'cursor').click();
-  await settle();
-  pop.querySelector('.mdl-cols-add').click();
+  doc.querySelector('[data-ask-model-btn]').click();
+  await settle(2);
+  doc.querySelector('.ask-pop-model [data-ask-more-harnesses]').click();
+  await settle(2);
+  doc.querySelector('.ask-pop-model [data-ask-harness="qwen"]').click();
   await settle(10);
   assert.deepEqual([window.location.hash, !!doc.querySelector('#model-editor-modal:not(.hidden)'), [...doc.querySelectorAll('.mdl-hx-t[aria-pressed="true"]')].map((e) => e.dataset.engine)],
-    ['#models', true, ['cursor']]);
+    ['#models', true, ['qwen']]);
+});
+
+// Plan 06 (C8, v3 Δ6): the run-question card is registered with the chat run controls, so its Submit reaches
+// POST /api/answer through chatRunControls.answer (the run page's own panel, painted by chatPaintQuestion).
+test('a run-question card in the real app: the run page\'s panel paints, and Submit reaches /api/answer', async () => {
+  const { window, doc, calls, recv } = await boot();
+  const { chatCardBuilder } = await import('../ui/public/chat/extensions.mjs');
+  const PQ = { type: 'question', id: 'q1', kind: 'clarify', nodeId: null, questions: [{ id: 'q', question: 'Write these four plans?', options: ['Yes, all four', 'No'] }] };
+  recv({ type: 'hello', runs: [{ runId: 'run-q1', title: 'Plan team accounts', projectDir: '/repos/proj', status: 'running', startedAt: '10:00:00', kind: 'run',
+    pipelineId: '3f9a1c2e', pendingQuestion: PQ, pauseReason: null }], ask: [] });
+  await settle();
+  const build = chatCardBuilder('run-question');
+  assert.equal(typeof build, 'function', 'registered by app.js');
+  const block = { kind: 'card', id: 'card_0000000e', state: 'proposed', card: { type: 'run-question', run: '3f9a1c2e', runId: 'run-q1', questionId: 'q1',
+    step: '', questionKind: 'clarify', summary: 'A question' } };
+  const { el, dispose } = build(block, { doc, win: window, runStore: window.__np.askRunStore });
+  doc.body.appendChild(el);
+  await settle();
+  const panel = el.querySelector('.qpanel');
+  assert.equal(panel.classList.contains('hidden'), false, 'the run page renderer painted the question');
+  assert.equal(el.querySelector('.chat-run-q-wait').hidden, true);
+  const opt = panel.querySelector('.qopt');
+  assert.ok(opt, 'the clarify options are drawn');
+  opt.click();
+  panel.querySelector('[data-qpanel-submit]').click();
+  await settle();
+  const posts = calls.filter((c) => c.url === '/api/answer' && (c.opts.method || 'GET').toUpperCase() === 'POST');
+  assert.equal(posts.length, 1);
+  const body = JSON.parse(posts[0].opts.body);
+  assert.deepEqual([body.runId, body.id], ['run-q1', 'q1']);
+  dispose();
 });

@@ -40,8 +40,6 @@ const FRESH = (() => { const db = new DatabaseSync(':memory:'); migrate(db); ret
 // dev's rungs 87 (PR-when-done) and 88 (A6.1) that a DB this branch stamped 89 or below never ran. Every set below that
 // drops req_export_links puts this first (it drops a column of it).
 const DEV87_88 = 'ALTER TABLE pipelines DROP COLUMN pr_auto; ALTER TABLE workspaces DROP COLUMN settings_json; '
-  + 'ALTER TABLE shape_features DROP COLUMN pr_open; ALTER TABLE shape_features DROP COLUMN pr_slices; '
-  + 'ALTER TABLE shape_features DROP COLUMN pr_source; ALTER TABLE shape_features DROP COLUMN pr_outcome; '
   + 'ALTER TABLE req_export_links DROP COLUMN origin; ALTER TABLE req_attachments DROP COLUMN fetch_json;';
 // dev's rungs 85 and 86 (the freeform chat tables, with header_new_off, and req_features.early_start_reason) that a DB this
 // branch stamped 87 or below never ran.
@@ -97,7 +95,6 @@ function assertDev85To86(db) {
 function assertDev87To88(db) {
   assert.ok(cols(db, 'pipelines').includes('pr_auto'), 'pipelines.pr_auto (v87)');
   assert.ok(cols(db, 'workspaces').includes('settings_json'), 'workspaces.settings_json (v87)');
-  for (const c of ['pr_open', 'pr_slices', 'pr_source', 'pr_outcome']) assert.ok(cols(db, 'shape_features').includes(c), `shape_features.${c} (v87)`);
   assert.ok(cols(db, 'req_export_links').includes('origin'), 'req_export_links.origin (v88)');
   assert.ok(cols(db, 'req_attachments').includes('fetch_json'), 'req_attachments.fetch_json (v88)');
 }

@@ -131,15 +131,14 @@ test('HTTP: GET shape, PATCH true/false/null, 400/409, the flags frame, hello an
     await checkRows([
       { name: 'hello carries flags', run: async () => {
         await waitFor(() => msgs.some((m) => m.type === 'hello'));
-        assert.deepEqual(msgs.find((m) => m.type === 'hello').flags, { flagsDemo: false, commandSummaries: true, runLabels: false, smartRunNaming: false, requirements: false, workflowTests: false, runTelemetry: false, gitAutomations: false, sessionGroups: false, ticketUpdates: false, design: true, toolPanel: false, shaperSmallRuns: true, secretVault: false });
+        assert.deepEqual(msgs.find((m) => m.type === 'hello').flags, { flagsDemo: false, commandSummaries: true, runLabels: false, smartRunNaming: false, requirements: false, workflowTests: false, runTelemetry: false, sessionGroups: false, ticketUpdates: false, design: true, toolPanel: false });
       } },
       { name: 'GET /api/flags: the documented shape, plus docsUrl', run: async () => {
         const j = await (await fetch(`${base}/api/flags`)).json();
         const row = j.flags.find((f) => f.key === 'flagsDemo');
         assert.deepEqual(Object.keys(row).sort(), ['description', 'docs', 'docsUrl', 'key', 'locked', 'on', 'requires', 'source', 'stage', 'title']);
         assert.deepEqual([row.on, row.source, row.locked], [false, 'default', false]);
-        const small = j.flags.find((f) => f.key === 'shaperSmallRuns');
-        assert.deepEqual([small?.stage, small?.on, small?.source], ['beta', true, 'default']);
+        assert.equal(j.flags.find((f) => f.key === 'shaperSmallRuns'), undefined, 'the old Shaper\'s flag left the list (08-12a)');
       } },
       { name: 'PATCH true stores it, answers the GET shape and broadcasts one flags frame', run: async () => {
         const r = await patch({ flagsDemo: true });
@@ -147,8 +146,8 @@ test('HTTP: GET shape, PATCH true/false/null, 400/409, the flags frame, hello an
         assert.equal((await r.json()).flags.find((f) => f.key === 'flagsDemo').on, true);
         assert.deepEqual(await stored(), { flagsDemo: true });
         await waitFor(() => msgs.some((m) => m.type === 'flags'));
-        assert.deepEqual(msgs.filter((m) => m.type === 'flags').at(-1), { type: 'flags', flags: { flagsDemo: true, commandSummaries: true, runLabels: false, smartRunNaming: false, requirements: false, workflowTests: false, runTelemetry: false, gitAutomations: false, sessionGroups: false, ticketUpdates: false, design: true, toolPanel: false, shaperSmallRuns: true, secretVault: false } });
-        assert.match(await (await fetch(`${base}/`)).text(), /data-flags="flagsDemo commandSummaries design shaperSmallRuns"/);
+        assert.deepEqual(msgs.filter((m) => m.type === 'flags').at(-1), { type: 'flags', flags: { flagsDemo: true, commandSummaries: true, runLabels: false, smartRunNaming: false, requirements: false, workflowTests: false, runTelemetry: false, sessionGroups: false, ticketUpdates: false, design: true, toolPanel: false } });
+        assert.match(await (await fetch(`${base}/`)).text(), /data-flags="flagsDemo commandSummaries design"/);
         assert.equal((await (await fetch(`${base}/api/settings`)).json()).flags.flagsDemo, true);
       } },
       { name: 'a beta flag on by default (commandSummaries): a stored false is respected; null restores it', run: async () => {
@@ -160,17 +159,6 @@ test('HTTP: GET shape, PATCH true/false/null, 400/409, the flags frame, hello an
         await waitFor(() => msgs.some((m) => m.type === 'flags' && m.flags.commandSummaries === false));
         assert.equal((await patch({ commandSummaries: null })).status, 200);
         assert.equal((await stored())?.commandSummaries, undefined);
-        assert.deepEqual(await row().then((f) => [f.on, f.source]), [true, 'default']);
-      } },
-      { name: 'shaperSmallRuns is beta and on by default; a stored false (the Settings › Labs switch) is respected; null restores it', run: async () => {
-        const row = () => fetch(`${base}/api/flags`).then((r) => r.json()).then((j) => j.flags.find((f) => f.key === 'shaperSmallRuns'));
-        assert.deepEqual(await row().then((f) => [f.stage, f.on, f.source]), ['beta', true, 'default']);
-        assert.equal((await patch({ shaperSmallRuns: false })).status, 200);
-        assert.equal((await stored()).shaperSmallRuns, false, 'an explicit off is the one value kept');
-        assert.deepEqual(await row().then((f) => [f.on, f.source]), [false, 'settings']);
-        await waitFor(() => msgs.some((m) => m.type === 'flags' && m.flags.shaperSmallRuns === false));
-        assert.equal((await patch({ shaperSmallRuns: null })).status, 200);
-        assert.equal((await stored())?.shaperSmallRuns, undefined);
         assert.deepEqual(await row().then((f) => [f.on, f.source]), [true, 'default']);
       } },
       { name: 'PATCH false and null both leave nothing stored (default false)', run: async () => {

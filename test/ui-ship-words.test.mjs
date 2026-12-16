@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { CREATE_PR_LABEL, VIEW_PR_LABEL, createPrLabel, viewPrLabel, doneStatusWord } from '../ui/public/ship-words.mjs';
 import { ACTION_LABEL } from '../src/shared/run-model.mjs';
+import { PR_SEQUENCE_WAITING } from '../src/shared/pr-auto.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
 import { readStyleCss } from '../src/core/read-style-css.mjs';
 
@@ -34,10 +35,14 @@ const BANS = [
   [/Could not open Create PR/, 'say "Could not create PR"'],
 ];
 const literals = (src) => src.match(/'[^'\n]*'|"[^"\n]*"|`[^`]*`/g) || [];
+// Sentences a plan of record fixes word for word, each named: plan 04 C11 step 6's run-log line for a run sequence
+// member under "one pull request at the end" (pinned by test/pr-auto-finish.test.mjs). Only the exact literal passes.
+const FIXED_BY_PLAN = new Set([`'${PR_SEQUENCE_WAITING}'`]);
 const walkFrom = (root, dir = '') => readdirSync(new URL(`../${root}/${dir}`, import.meta.url), { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? (e.name === 'vendor' ? [] : walkFrom(root, `${dir}${e.name}/`)) : /\.(mjs|js)$/.test(e.name) ? [`${root}/${dir}${e.name}`] : []);
 const readRepo = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const banHits = (src) => literals(noComments(src).replace(/\/\*[\s\S]*?\*\//g, ''))
+  .filter((lit) => !FIXED_BY_PLAN.has(lit))
   .flatMap((lit) => BANS.filter(([re]) => re.test(lit)).map(([, why]) => `${lit.slice(0, 80)} (${why})`));
 
 test('PR wording guard: it catches the old words (mutation check)', () => {
@@ -45,6 +50,8 @@ test('PR wording guard: it catches the old words (mutation check)', () => {
   assert.equal(banHits("announce(ctx, 'Pull request opened');").length, 1);
   assert.equal(banHits("okBtn.textContent = 'Create pull request';").length, 1);
   assert.equal(banHits("const t = `Could not open PR: ${e.message}`;").length, 1);
+  assert.equal(banHits(`const w = '${PR_SEQUENCE_WAITING}';`).length, 0, 'the sentence plan 04 fixes passes');
+  assert.equal(banHits("const w = 'The run sequence opens one pull request.';").length, 1, 'only that exact sentence');
   assert.equal(banHits("// Open PR #1 in a comment\nconst x = 'View PR #1';").length, 0, 'comments and the new words pass');
   assert.equal(banHits("const a = 'any open PR stay untouched'; const b = 'The open pull request is unchanged.';").length, 0, 'open as an adjective passes');
 });
@@ -85,7 +92,7 @@ test('no "Ship it" or "View pull request" label is left in ui/public (comments a
   const walk = (dir) => readdirSync(new URL(`../ui/public/${dir}`, import.meta.url), { withFileTypes: true }).flatMap((e) =>
     e.isDirectory() ? walk(`${dir}${e.name}/`) : /\.(mjs|js)$/.test(e.name) ? [`${dir}${e.name}`] : []);
   const files = walk('');
-  assert.ok(files.includes('app.js') && files.includes('chat/run-card.mjs'), 'precondition: the walk reaches app.js and chat/');
+  assert.ok(files.includes('app.js') && files.includes('chat/run-line-row.mjs'), 'precondition: the walk reaches app.js and chat/');
   for (const f of files) {
     const src = noComments(read(f)).replace(/\/\*[\s\S]*?\*\//g, '');
     assert.equal(/['"`][^'"`\n]*\bShip it\b/.test(src), false, `${f}: a "Ship it" string literal`);
@@ -95,8 +102,9 @@ test('no "Ship it" or "View pull request" label is left in ui/public (comments a
 
 test('F-9: the four run-time surfaces route through whenLabel, none through formatInstant or toLocaleString', () => {
   const sheet = read('schedule-sheet.mjs');
-  assert.equal((sheet.match(/whenLabel\(/g) || []).length >= 2, true);
+  assert.equal((sheet.match(/whenLabel\(/g) || []).length, 1, 'one call: the one-off sentence (the repeat "Next:" line went with the repeat modes)');
   assert.equal(sheet.includes('formatInstant'), false);
+  assert.equal(read('scheduled-runs/schedule-dialog.mjs').includes('formatInstant'), false, 'the dialog has no formatInstant');
   const app = noComments(read('app.js'));
   assert.match(app, /Starts \$\{whenLabel\(/);
   assert.equal(/started \$\{startedLabel\(/.test(app), false);

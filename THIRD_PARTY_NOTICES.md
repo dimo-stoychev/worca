@@ -86,7 +86,7 @@ ships in the package):
 - MIT: `lie`, `immediate`, `setimmediate`
 ## @napi-rs/keyring
 
-With the `secretVault` flag on, the vault's master key lives in the OS key store (macOS Keychain, Windows
+With the secret vault on, the vault's master key lives in the OS key store (macOS Keychain, Windows
 Credential Manager or the Linux Secret Service), reached through `@napi-rs/keyring 2.1.2` (MIT, Copyright (c) 2020
 N-API for Rust), an optional dependency loaded only by `src/core/secrets/keyring-backend.mjs`. npm installs the one
 prebuilt platform package that matches the machine; none runs an install script. Each is installed from npm under

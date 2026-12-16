@@ -98,7 +98,7 @@ test('optional capabilities are ABSENT when off, never false', async () => {
   { mockWriterRoles: MOCK_ROLES });
   const { meta } = api.agentFormRead(host);
   for (const k of ['verdict', 'sideEffect', 'mockRole', 'wantsRequest', 'workspaceFanOut',
-    'workspaceStrategy', 'workspaceVariantOf', 'placeable', 'scope', 'domain', 'icon',
+    'workspaceStrategy', 'workspaceVariantOf', 'placeable', 'scope', 'domain', 'icon', 'iconImage',
     'promptHints', 'requiresSkills']) {
     assert.equal(k in meta, false, `${k} must be absent, not falsy`);
   }

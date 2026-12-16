@@ -20,6 +20,7 @@ import { formatInstant } from '../shared/schedule/recurrence.mjs';
 import { runCostLabel, engineLabel } from '../shared/engine-switch.mjs';
 import { parseTag, hasTag } from '../shared/run-tags.mjs';
 import { runStatusLine } from '../core/run-status.mjs';
+import { liveFeature } from '../core/workspace-prs.mjs';
 
 export const RUNS_HELP = `worca runs: list and inspect pipeline runs
 
@@ -225,7 +226,8 @@ async function runsShow(argv, { out, c, fail, unknownVerb = false }) {
     : null;
 
   const branch = (() => {
-    try { const b = JSON.parse(row.branch); return b && typeof b === 'object' ? b : null; } catch { return null; }
+    // 07-3 C14: a branch dropped as unchanged is gone (its name may be a newer run's): no feature.
+    try { const b = JSON.parse(row.branch); return b && typeof b === 'object' ? { ...b, feature: liveFeature(b) } : null; } catch { return null; }
   })();
   const link = uiUrl(row);
   const statusLine = runStatusLine(row.id);
@@ -249,7 +251,6 @@ async function runsShow(argv, { out, c, fail, unknownVerb = false }) {
       activeMs: Number(row.total_active_ms) || 0,
       executions,
       loopDeliveries: loops,
-      ...(st.shapeStats ? { shapeStats: st.shapeStats } : {}),
       sourceBranch: (branch && branch.source) || null,
       featureBranch: (branch && branch.feature) || null,
       linesAdded: added,

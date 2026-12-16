@@ -24,6 +24,7 @@ async function boot(runReply) {
   window.fetch = (url, opts) => {
     const u = String(url);
     if (u.includes('/api/projects')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ projects: PROJECTS }) });
+    if (u.endsWith('/api/workflows')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ workflows: [] }) });   // the picker: Auto and Default
     if (u.endsWith('/api/run') && opts && opts.method === 'POST') return runReply();
     return Promise.resolve({ ok: true, status: 200, json: async () => ({ config: { steps: {}, customModels: [] }, models: [], efforts: [] }) });
   };
@@ -152,5 +153,56 @@ test('typing a new task hides Reuse last task, so it can never overwrite it', as
   const p = doc.querySelector('#prompt');
   p.value = 'Something new';
   p.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(reuse(doc).hidden, true);
+});
+
+// Plan 03 C11: the Plan source is part of the task like the prompt; Auto takes a plan, so Start stays on.
+async function fillPlan(window) {
+  const doc = window.document;
+  const psel = doc.querySelector('#projectSelect');
+  psel.value = '/a/svc-iam';
+  psel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await settle();
+  const wsel = doc.querySelector('#workflowSelect');
+  wsel.value = 'wf_auto';
+  wsel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await settle();
+  doc.querySelector('#title').value = 'Billing';
+  doc.querySelector('#source-seg button[data-src="plan"]').click();
+  doc.querySelector('#plan-pane [data-plan-src="text"]').click();
+  doc.querySelector('#plan-pane [data-plan-text]').value = '# Billing page\nBuild it.';
+  doc.querySelector('#plan-pane [data-plan-request]').value = 'Leave out the invoices.';
+  await settle();
+}
+
+test('a plan task: the plan and its request clear; Reuse restores them on the Plan source', async () => {
+  const window = await boot(started);
+  const doc = window.document;
+  await fillPlan(window);
+  submit(window);
+  await settle();
+  assert.equal(doc.querySelector('#plan-pane [data-plan-text]').value, '', 'the plan is cleared');
+  assert.equal(doc.querySelector('#plan-pane [data-plan-request]').value, '', 'and its request');
+  assert.equal(reuse(doc).hidden, false);
+  doc.querySelector('#source-seg button[data-src="prompt"]').click();   // the user moved on
+  doc.querySelector('#reuse-task-btn').click();
+  assert.equal(doc.querySelector('input[name="source"][value="plan"]').checked, true, 'back on Plan');
+  assert.equal(doc.querySelector('#plan-pane').classList.contains('hidden'), false);
+  assert.equal(doc.querySelector('#plan-pane [data-plan-src="text"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(doc.querySelector('#plan-pane [data-plan-text]').value, '# Billing page\nBuild it.');
+  assert.equal(doc.querySelector('#plan-pane [data-plan-request]').value, 'Leave out the invoices.');
+});
+
+test('a plan typed while the run is starting is never wiped', async () => {
+  let release;
+  const window = await boot(() => new Promise((r) => { release = () => r({ ok: true, status: 200, json: async () => ({ runId: 'run-4' }) }); }));
+  const doc = window.document;
+  await fillPlan(window);
+  submit(window);
+  await settle();
+  doc.querySelector('#plan-pane [data-plan-text]').value = '# The next plan';
+  release();
+  await settle();
+  assert.equal(doc.querySelector('#plan-pane [data-plan-text]').value, '# The next plan');
   assert.equal(reuse(doc).hidden, true);
 });

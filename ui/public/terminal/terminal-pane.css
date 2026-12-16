@@ -61,8 +61,8 @@ body.term-open .toasts{right:calc(var(--term-w,460px) + 20px);}
 @media (max-width:879px){ body.term-open .app{margin-right:0;} .term-pane{width:100vw;} body.term-open .toasts{right:12px;} .tool-max,.term-pane .term-resize{display:none;} }
 /* The tool panel (issue 1064): tabs of tools in the terminal pane's column. Project tabs, a thin divider, then the run's or chat's. */
 .term-body{flex:1;min-height:0;display:flex;flex-direction:column;}
-.tool-head{display:flex;align-items:flex-end;gap:4px;min-height:40px;padding:6px 8px 0 12px;border-bottom:1px solid var(--line);}
-.tool-head > .btn{flex:none;margin-bottom:5px;}
+.tool-head{display:flex;align-items:flex-end;gap:4px;height:var(--topnav-h);padding:0 8px 0 12px;border-bottom:1px solid var(--line);}
+.tool-head > .btn{flex:none;margin-bottom:-1px;background-clip:padding-box;}
 .tool-head-spacer{flex:1;}
 .tool-tabs{display:flex;align-items:flex-end;gap:2px;flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;}
 .tool-tab-item{position:relative;display:flex;flex:0 1 auto;min-width:72px;max-width:180px;}
@@ -87,7 +87,7 @@ body.term-open .toasts{right:calc(var(--term-w,460px) + 20px);}
 .tool-note.tool-error{color:var(--red-ink);}
 body.tool-maxed .term-pane{width:100vw;}
 body.tool-maxed .term-resize{display:none;}
-.tool-max[aria-pressed="true"]{color:var(--ink);background:var(--hover);}
+.tool-max[aria-pressed="true"]{color:var(--ink);background-color:var(--hover);}
 /* the + page */
 .tool-newtab{display:flex;flex-direction:column;gap:12px;padding:20px 16px;overflow-y:auto;}
 .tool-newtab-title{margin:0;font-size:var(--fs-section);font-weight:600;}
@@ -105,7 +105,7 @@ body.tool-maxed .term-resize{display:none;}
 /* the header icon strip (chat and run pages) */
 .tool-icons{display:inline-flex;align-items:center;gap:2px;flex:none;}
 .tool-icon[aria-pressed="true"]{color:var(--ink);background:var(--hover);}
-.crp .tool-icons,.chat-page[data-host="dock"] .chat-tool-icons{display:none;}
+.chat-page[data-host="dock"] .chat-tool-icons{display:none;}
 /* An assistant's tab arrived while the panel was closed: a dot on its kind's icon (and the project page's opener) until the person opens the panel. */
 .tool-icon.has-dot,.term-opener.has-dot{position:relative;}
 .tool-icon.has-dot::after,.term-opener.has-dot::after{content:"";position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--blue-ink-strong);pointer-events:none;}
@@ -151,6 +151,10 @@ body.tool-maxed .term-resize{display:none;}
 /* Browser (tool-browser.mjs): a bar of icon buttons and the address, over one frame or a note */
 .tool-browser{display:flex;flex-direction:column;flex:1;min-height:0;}
 .tool-browser-bar{display:flex;align-items:center;gap:2px;padding:6px 8px;border-bottom:1px solid var(--line);}
+/* Beside a chat each kind's first bar is the chat head's height, so its line meets the chat head's. Other pages (run pages,
+   the project page) keep them content-sized: their bars do not line up with the chat head. */
+body.view-chat :is(.term-context,.tool-crumbs){min-height:var(--chat-head-h);align-content:center;}
+body.view-chat :is(.tool-browser-bar,.tool-changes-bar){height:var(--chat-head-h);}
 .tool-browser-url{flex:1;min-width:0;display:flex;margin:0 4px;}
 .tool-browser-url input{flex:1;min-width:0;height:28px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-ctrl);
   background:var(--field);color:var(--ink);font:12px/1.3 var(--mono);}
@@ -232,7 +236,3 @@ code .ask-file-link{font-family:inherit;}
 .tov-note,.tov-empty{margin:4px 6px 0;color:var(--ink-2);font-size:var(--fs-meta);}
 .tov-empty{margin:8px 6px;}
 .tov-body{padding:4px 6px 0;font-size:var(--fs-body);}
-/* The Run tab (tool-run.mjs): the Chat run panel's frame fills the tab, without the card it wears beside a new chat. */
-.tool-body[data-kind="run"] > .chat-panel{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;}
-.tool-body[data-kind="run"] > .chat-panel:focus{outline:none;}
-.tool-body[data-kind="run"] .crp-close{display:none;}   /* the tab's own × closes it; Open full page stays */

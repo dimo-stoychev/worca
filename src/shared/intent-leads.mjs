@@ -26,16 +26,16 @@ const WORKFLOW_LEAD = /^Propose a pipeline run of workflow \S+ \(".*"\) for this
 export const SHAPE_ROLE_PREFIX = 'Asking as: ';
 const ROLE_LINE = /^Asking as: ([a-z]+)\.$/;
 
-/** The role paragraph for lead key `key`; a key the small-runs leads do not admit throws a TypeError. */
+/** The role paragraph for lead key `key`; a key that is no lead throws a TypeError. */
 export function shapeRoleLine(key) {
-  if (!isAnswererLead(key, { smallRuns: true })) throw new TypeError(`shapeRoleLine: not a lead key: ${String(key)}`);
+  if (!isAnswererLead(key)) throw new TypeError(`shapeRoleLine: not a lead key: ${String(key)}`);
   return `${SHAPE_ROLE_PREFIX}${key}.`;
 }
 
 /** The lead key of an exact role paragraph, else null. Reads no flag, so a sent message reads the same later. */
 export function parseShapeRoleLine(s) {
   const m = typeof s === 'string' ? ROLE_LINE.exec(s) : null;
-  return m && isAnswererLead(m[1], { smallRuns: true }) ? m[1] : null;
+  return m && isAnswererLead(m[1]) ? m[1] : null;
 }
 
 /** `rest` (what follows the Shaper lead and its blank line) without its first paragraph when that is a role line:

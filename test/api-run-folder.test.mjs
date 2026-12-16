@@ -17,8 +17,10 @@ import { seedPipeline } from './helpers/db-seed.mjs';
 import { discoverProject } from '../src/core/metrics/sync.mjs';
 import { discoverPolicy } from '../src/core/policy/sync.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
+import { useSandboxHome } from './helpers/source-branch-current.mjs';
 
 useTempHome(after);
+useSandboxHome(after);   // settings.json (the chat's reply to runs) resolves under HOME
 let homeDir, srv, base, prevHome, runs, T;
 before(async () => {
   homeDir = tmpDir('worca-cc-runauto-');
@@ -26,6 +28,7 @@ before(async () => {
   process.env.WORCA_HOME = homeDir;
   process.env.WORCA_MOCK = '1';
   const mod = await import('../ui/server.mjs');
+  await (await import('../src/core/settings.mjs')).setChatPrefs({ replyToRuns: false });   // no flag gates the chat's reply to a card's run: off in this HOME
   runs = mod.runs;
   T = mod._testing;
   srv = appServer(mod.app);

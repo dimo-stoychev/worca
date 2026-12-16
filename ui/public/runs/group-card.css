@@ -1,0 +1,35 @@
+/* The group page's card (group card plan, Task 5; docs/design-system.md › Group card). The headline, time and cost, the
+   line of runs and one action row. Narrow layout by the card's own width, never the viewport's. */
+.gcard{container:gcard / inline-size;box-sizing:border-box;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;min-width:0;}
+.gcard-body{padding:26px 32px 22px;}
+.gcard-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 32px;}
+.gcard-what{flex:1 1 300px;min-width:0;}
+.gcard-hl{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;}
+.gcard-title{margin:0;font:600 var(--fs-display)/var(--lh-title) var(--sans);letter-spacing:-.025em;color:var(--ink);overflow-wrap:anywhere;}
+.gcard-sub{font-size:var(--fs-subpage);color:var(--ink-2);font-variant-numeric:tabular-nums;}
+.gcard-sub[hidden],.gcard-help[hidden],.gcard-stats[hidden],.gcard-stat[hidden],.gcard-act[hidden],.gcard-line[hidden],.gcard-act-help[hidden]{display:none;}
+.gcard-help{margin:6px 0 0;max-width:64ch;font-size:var(--fs-body);line-height:var(--lh-body);color:var(--ink-2);overflow-wrap:anywhere;}
+.gcard-stats{display:flex;gap:28px;}
+.gcard-stat{display:flex;flex-direction:column;align-items:flex-end;}
+.gcard-stat-v{font:600 var(--fs-stat)/var(--lh-title) var(--sans);letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.gcard-stat-k{font-size:var(--fs-meta);line-height:16px;color:var(--ink-2);}
+.gcard-line{margin-top:20px;}
+.gcard-act{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;padding:16px 32px;border-top:1px solid var(--line);background:var(--field);}
+.gcard-act-text{flex:1 1 260px;min-width:0;display:flex;gap:10px;}
+.gcard-act-icon{flex:none;width:16px;height:22px;display:inline-flex;align-items:center;justify-content:center;}
+.gcard-act-info{min-width:0;}
+.gcard-act-title{font-size:var(--fs-body);font-weight:500;line-height:22px;color:var(--ink);overflow-wrap:anywhere;}
+.gcard-act-help{font-size:var(--fs-body);line-height:20px;color:var(--ink-2);overflow-wrap:anywhere;}
+.gcard-act-btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+.gcard-act-model,.gcard-act-head{display:contents;}
+.gcard-act-head[hidden]{display:none;}
+.gcard > .gpage-question{padding:16px 32px;border-top:1px solid var(--line);}
+@container gcard (max-width:560px){
+  .gcard-body{padding:20px 20px 22px;}
+  .gcard-title{font-size:var(--fs-page);}
+  .gcard-sub{font-size:var(--fs-section);}
+  .gcard-stats{gap:22px;flex:1 1 100%;}
+  .gcard-stat{align-items:flex-start;}
+  .gcard-stat-v{font-size:var(--fs-subpage);}
+  .gcard-act,.gcard > .gpage-question{padding:16px 20px;}
+}

@@ -1,5 +1,6 @@
-// test/night-shaper-harness.test.mjs — Away mode on a Shaper run, at the _ask seam: which asks are armed, and how an
-// approval lands. Real settings and a fake clock, as test/night-harness.test.mjs; no agent runs.
+// test/night-shaper-harness.test.mjs — Away mode and plan asks, at the _ask seam: which asks are armed, and how an
+// approval lands. Real settings and a fake clock, as test/night-harness.test.mjs; no agent runs. Since 08-11 no run
+// is a Shaper run: every case runs the one rule a run has (planRule, the classic rule).
 import { test, after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
@@ -38,7 +39,6 @@ function fakeClock(start = Date.parse('2026-09-27T12:00:00Z')) {
   };
 }
 
-const SHAPE = { perspectives: ['product', 'qa'] };
 const PASS = { ok: true, passed: 8, total: 8, items: [] };
 const FAIL = { ok: false, passed: 3, total: 8, items: [] };
 const OK = { ok: true, payload: { decision: 'approve' } };
@@ -52,7 +52,7 @@ async function away(opts = {}, { toggle = 'on', night = { enabled: true, graceMi
   if (toggle) await setNightModeToggle(toggle);
   const clock = fakeClock();
   n += 1;
-  const orch = createOrchestrator({ projectDir: `/tmp/night-shaper-${n}`, nightClock: clock, shape: SHAPE, ...opts });
+  const orch = createOrchestrator({ projectDir: `/tmp/night-shaper-${n}`, nightClock: clock, ...opts });
   return { orch, clock };
 }
 const askWith = (orch, q) => { const p = orch._ask(q); p.catch(() => {}); return p; };
@@ -67,25 +67,7 @@ test('a clean plan is approved at once with a zero delay', async () => {
   assert.equal(orch.state.night.decisions, 1);
 });
 
-test('a clean outline is approved by Away', async () => {
-  const { orch, clock } = await away();
-  const outline = { why: 'because', slices: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }] };
-  const p = askWith(orch, { id: 'plan-outline-n_plan-1', kind: 'plan', plan: { outline, round: 1, check: PASS, approveEach: true } });
-  await clock.tick(0);
-  assert.deepEqual(await p, { decision: 'approve', approveEach: true });
-  assert.deepEqual(orch.nightDecision('plan-outline-n_plan-1').meta, { ask: 'outline' });
-});
-
-test('Clarify on a Shaper run is answered by Away, each question on record', async () => {
-  const { orch, clock } = await away();
-  const p = askWith(orch, { id: 'c1', kind: 'clarify', questions: Q });
-  await clock.tick(0);
-  assert.deepEqual(await p, { answers: [{ id: 'a', choice: 'x' }] });
-  assert.equal(orch.answeredBy('c1'), 'night-mode');
-  assert.deepEqual(orch.nightDecision('c1').questions.map((x) => [x.id, x.choice]), [['a', 'x']]);
-});
-
-test('a clarify form on a Shaper run is answered by Away', async () => {
+test('a clarify form is answered by Away', async () => {
   const { orch, clock } = await away();
   const p = askWith(orch, { id: 'f1', kind: 'form', origin: 'clarify', form: 'clarify', version: 1, answerSchema: { properties: {} }, autoValues: { k: 'v' } });
   await clock.tick(0);
@@ -93,31 +75,33 @@ test('a clarify form on a Shaper run is answered by Away', async () => {
   assert.equal(orch.answeredBy('f1'), 'night-mode');
 });
 
-test('Clarify on a normal run is still answered', async () => {
-  const { orch, clock } = await away({ shape: null });
+test('Clarify is answered by Away, each question on record', async () => {
+  const { orch, clock } = await away();
   const p = askWith(orch, { id: 'c2', kind: 'clarify', questions: Q });
   await clock.tick(0);
   assert.deepEqual(await p, { answers: [{ id: 'a', choice: 'x' }] });
+  assert.equal(orch.answeredBy('c2'), 'night-mode');
+  assert.deepEqual(orch.nightDecision('c2').questions.map((x) => [x.id, x.choice]), [['a', 'x']]);
 });
 
-test('a normal run keeps its rule: a failed-check plan and an attached-requirements agreement wait, unarmed', async () => {
-  const { orch, clock } = await away({ shape: null });
+test('a run keeps its rule: a failed-check plan and an attached-requirements agreement wait, unarmed', async () => {
+  const { orch, clock } = await away();
   askWith(orch, { id: 'p9', kind: 'plan', plan: { file: 'plan.md', check: FAIL, revisable: true } });
   await clock.tick(60 * 60_000);
   assert.equal(orch.pendingQuestion?.id, 'p9');
   assert.equal(clock.pending(), 0);
-  const { orch: o2, clock: c2 } = await away({ shape: null });
+  const { orch: o2, clock: c2 } = await away();
   askWith(o2, { id: 'plan-attached-agreement', kind: 'plan', plan: { attached: { features: [{ seq: 1, id: 'f1' }] }, revisable: false } });
   await c2.tick(60 * 60_000);
   assert.equal(o2.pendingQuestion?.id, 'plan-attached-agreement');
   assert.equal(c2.pending(), 0);
-  const { orch: o3, clock: c3 } = await away({ shape: null });
+  const { orch: o3, clock: c3 } = await away();
   const clean = askWith(o3, cleanPlan('p10'));
   await c3.tick(0);
   assert.deepEqual(await clean, { decision: 'approve' }, 'a clean plan is approved there, as before');
 });
 
-test("agents' questions, gates and failed steps on a Shaper run still go to Away", async () => {
+test("agents' questions, gates and failed steps go to Away", async () => {
   const { orch, clock } = await away();
   const asks = [
     [{ id: 'q1', kind: 'questions', questions: Q }, { answers: [{ id: 'a', choice: 'x' }] }],
@@ -130,34 +114,6 @@ test("agents' questions, gates and failed steps on a Shaper run still go to Away
     assert.deepEqual(await p, want, q.kind);
     assert.equal(orch.answeredBy(q.id), 'night-mode');
   }
-});
-
-test('a Requirements hold is agreed by Away: flagged, each decision on record with its recommended option', async () => {
-  const { orch, clock } = await away();
-  const decisions = [{ id: 'd-1', text: 'Which store?', recommended: 'sqlite', options: [{ value: 'sqlite', label: 'SQLite' }, { value: 'pg', label: 'Postgres' }] }];
-  const p = askWith(orch, { id: 'plan-n_reqrefine-1', kind: 'plan', plan: { criteria: { ok: true, passed: 8, total: 8 }, decisions } });
-  await clock.tick(0);
-  assert.deepEqual(await p, { decision: 'approve' });
-  const rec = orch.nightDecision('plan-n_reqrefine-1');
-  assert.equal(rec.flagged, true);
-  assert.deepEqual(rec.meta, { ask: 'requirements' });
-  assert.deepEqual(rec.questions.map((x) => [x.id, x.question, x.choice]), [['d-1', 'Which store?', 'SQLite']]);
-});
-
-test('a failed-check plan goes back with the check while it can be revised, and is approved, flagged, once it cannot', async () => {
-  const { orch, clock } = await away();
-  const failing = { ...FAIL, items: [{ id: 'tests', label: 'Test list', pass: false, detail: 'no tests named' }] };
-  const p = askWith(orch, { id: 'p3', kind: 'plan', plan: { file: 'plan.md', check: failing, revisable: true } });
-  await clock.tick(0);
-  const got = await p;
-  assert.equal(got.decision, 'revise');
-  assert.equal(got.source, 'check');
-  assert.match(got.feedback, /- Test list: no tests named/);
-  assert.equal(orch.nightDecision('p3').choice, 'revise');
-  const last = askWith(orch, { id: 'p4', kind: 'plan', plan: { file: 'plan.md', check: FAIL, revisable: false } });
-  await clock.tick(0);
-  assert.deepEqual(await last, { decision: 'approve' });
-  assert.equal(orch.nightDecision('p4').flagged, true);
 });
 
 test('a failing Requirements hold that cannot be revised is never armed, and publishes no countdown', async () => {
@@ -265,7 +221,7 @@ test('--yes: a plan ask is not armed, even when Away owns the run', async () => 
   assert.equal(clock.pending(), 0);
 });
 
-test('--yes: Clarify on a Shaper run goes the way it does today', async () => {
+test('--yes: Clarify goes the way it does today', async () => {
   const { orch, clock } = await away({ auto: true });
   const p = askWith(orch, { id: 'c9', kind: 'clarify', questions: Q });
   await clock.tick(0);

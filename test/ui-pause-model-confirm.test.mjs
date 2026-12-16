@@ -136,3 +136,14 @@ test('Simple mode: a model_confirm pause and a model-scoped limit keep the Resum
   const plain = await pausedRun(ctx3, { reason: 'error', detail: 'disk full' });
   assert.equal(plain.querySelector('.rd-resume-more').dataset.levelKeep, undefined);
 });
+
+test('an init model_confirm pause: the Overview quotes the recorded reason; no detail falls back to the premium copy', async () => {
+  const detail = 'Refine Plan asked for plugin-claude-opus-5-5 but Claude Code started claude-opus-5-5.';
+  const init = { reason: 'model_confirm', detail,
+    modelConfirm: { nodeId: 'n_refine', stepKey: 'e1', model: 'claude-opus-5-5', requested: 'plugin-claude-opus-5-5', at: 'init' } };
+  const copyOf = async (done) => (await pausedRun(await boot(), done)).querySelector('.rov-need[data-need="paused"] .rov-need-text')?.textContent || '';
+  assert.match(await copyOf(init),
+    /^Paused: Refine Plan asked for plugin-claude-opus-5-5 but Claude Code started claude-opus-5-5\. Continue on .+, or switch model\.$/);
+  assert.match(await copyOf({ ...init, detail: undefined }),
+    /it would run on Opus 5\.5, a premium model nobody chose\. Continue on it, or switch model\.$/);
+});

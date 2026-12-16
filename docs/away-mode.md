@@ -15,11 +15,6 @@ Then **Away** is yours alone: it covers only your own runs, and a teammate turni
 yours. A run you resume counts as yours from then on. A person who has never set **Away** follows the setting for the
 whole Worca.
 
-On a Shaper run Worca answers every stop too: Clarify, Requirements, the slice outline and each plan. A passing check
-is approved; a failing one goes back once with the check's findings, then is approved as written. Every answer that
-decides what to build is flagged *please check*. Two stops still wait for you: **Ask me before each run**, because you
-set it yourself, and Requirements whose check still fails, because they cannot be approved.
-
 When the agent is sure enough of its own recommendation, Worca trusts it. Otherwise a read-only review, on the
 run's engine, scores each option. It can only read files. It weighs each option against your Worca memory, how
 easily the choice can be undone, scope, the codebase's conventions and cost. If Worca is unsure of an answer, it
@@ -61,7 +56,7 @@ Your own cost caps always hold. Worca goes past the team's soft cap only if you 
 The run page's row that needs you says "Away mode: 5 answers while you were away, 2 to check" when nothing more
 urgent shows. Its **See the answers**
 opens the Q&A tab, where each answered question says who answered it. Its **Answered for you** list holds every other
-answer: review-loop gates, proposed workflows, retries and each Shaper stop, with what Worca did and why, the ones to
+answer: review-loop gates, proposed workflows and retries, with what Worca did and why, the ones to
 check marked. The run's cost breakdown counts what the Away mode reviews cost.
 
 A short notice tells you when away hours start and end, and a violet dot sits on your avatar while you're away.

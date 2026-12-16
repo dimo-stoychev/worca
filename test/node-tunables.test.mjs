@@ -112,11 +112,15 @@ test('buildGraphNodeRows: a pinned row\'s hidden pick is healed against opts.mod
 });
 
 // Small runs B3 (D3): Compliance never gets a reviewer row: the providers' roles() are unchanged, whatever the flag.
-test('buildRoleRows over wf_shape_req lists 0 Compliance rows', async () => {
+// The old wf_shape_req's two role reviews, as data (its constant left in plan 08, 08-12a).
+const REQ_REVIEWS = { nodes: [
+  { id: 'n_reqroles', kind: 'agent', key: 'planReviewer', config: { roleReview: { source: 'picked', target: 'requirements', checklist: 'requirements', sink: 'refiner' } } },
+  { id: 'n_review', kind: 'agent', key: 'reviewer', config: { roleReview: { source: 'declared', target: 'diff', checklist: 'coverage', sink: 'implementer' } } },
+], wires: [] };
+test('buildRoleRows over the requirements reviews lists 0 Compliance rows', async () => {
   const { buildRoleRows } = await import('../ui/public/node-tunables.mjs');
-  const { GRAPH_SHAPE_REQ_WORKFLOW } = await import('../src/core/graph/builtin-workflows.mjs');
-  const nodeRows = GRAPH_SHAPE_REQ_WORKFLOW.nodes.filter((n) => n.kind === 'agent').map((n) => ({ nodeId: n.id, label: n.id }));
-  const rows = buildRoleRows(GRAPH_SHAPE_REQ_WORKFLOW, nodeRows, { nodes: {} });
+  const nodeRows = REQ_REVIEWS.nodes.map((n) => ({ nodeId: n.id, label: n.id }));
+  const rows = buildRoleRows(REQ_REVIEWS, nodeRows, { nodes: {} });
   assert.ok(rows.length > 0);
   assert.equal(rows.filter((r) => r.roleKey === 'compliance').length, 0);
 });

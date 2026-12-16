@@ -166,11 +166,13 @@ test('POST /api/resume: 409 archived; 403 total; 403 needsOverride; ignoreCostCa
   assert.equal(res.status, 403);
   assert.equal((await res.json()).needsOverride, true);
 
-  // ignoreCostCap sets the override column (resume may then fail later on
-  // worktree checks in this sandbox — assert the column, not full resume)
+  // ignoreCostCap passes the cap check, but this sandbox has no registered project, so the
+  // resume is refused later (not onboarded): a refused resume must not arm the override.
   res = await postJson('/api/resume', { pipelineId: cappedId, ignoreCostCap: true });
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /not onboarded/);
   assert.equal(getDb().prepare('SELECT cost_cap_override FROM pipelines WHERE id = ?')
-    .get(cappedId).cost_cap_override, 1);
+    .get(cappedId).cost_cap_override, 0);
 
   // total-blocked beats everything except archived
   await postSettings({ totalCostLimitUsd: 1 });
@@ -179,8 +181,8 @@ test('POST /api/resume: 409 archived; 403 total; 403 needsOverride; ignoreCostCa
   assert.equal(res.status, 403);
   assert.match((await res.json()).error, /total cost limit/);
 
-  // Ordering lock: cappedId's override was ALREADY 1 above, so that refusal
-  // cannot tell us when the override is armed. Repeat against a FRESH pipeline
+  // Ordering lock: cappedId is already refused for the total gate above, which
+  // does not tell us when the override is armed. Repeat against a FRESH pipeline
   // — the total gate must 403 before ignoreCostCap ever touches the column.
   const { id: freshId } = await seedPipeline(seededProjectDir, { status: 'paused', totalCostUsd: 2,
     resumePoint: { version: 2, kind: 'boundary', pauseReason: 'cost_total' } });

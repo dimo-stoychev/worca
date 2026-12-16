@@ -379,7 +379,7 @@ test('no steps, one step, junk', () => {
 
 test('every shipped graph, never run and run once', () => {
   const graphs = shippedGraphs();
-  assert.equal(graphs.length, 23);
+  assert.equal(graphs.length, 18);
   for (const tpl of graphs) {
     const stepper = shipped(tpl.id);
     const order = stepOrder(stepper);

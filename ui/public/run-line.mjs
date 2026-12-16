@@ -171,15 +171,16 @@ function twoFrames(win, fn) {
 }
 
 // ---- what the painter keeps per host, and its write cache: an equal className, attribute, text or `hidden` write
-// still queues a mutation, so every value it owns goes through here.
+// still queues a mutation, so every value it owns goes through here. Each writer answers whether it wrote.
 const STATE = new WeakMap();
 const WRITTEN = new WeakMap();
 function put(el, key, value, write) {
   let m = WRITTEN.get(el);
   if (!m) WRITTEN.set(el, (m = new Map()));
-  if (m.has(key) && m.get(key) === value) return;
+  if (m.has(key) && m.get(key) === value) return false;
   m.set(key, value);
   write();
+  return true;
 }
 const setClass = (el, v) => put(el, 'class', v, () => { el.className = v; });
 const setAttr = (el, name, v) => put(el, `@${name}`, v, () => (v == null ? el.removeAttribute(name) : el.setAttribute(name, v)));
@@ -197,7 +198,7 @@ function release(st) {
 
 /** The zone's width, from one observer on `.rl-track` (it spans the zone and its height is fixed: never the zone or the
  *  host, whose height a re-layout changes inside the callback). A width that did not change does nothing; a host that
- *  left the page lets go. */
+ *  left the page lets go. The repaint is the caller's last paint again, with its options. */
 function watch(host, st, win) {
   if (st.watched === st.sk.track || !win || typeof win.ResizeObserver !== 'function') return;
   release(st);
@@ -207,13 +208,15 @@ function watch(host, st, win) {
     const w = e && e.contentRect ? e.contentRect.width : 0;
     if (w === st.W) return;
     st.W = w;
-    if (st.line) paintRunLine(host, st.line);
+    if (st.line) paintRunLine(host, st.line, st.opts);
   });
   st.ro.observe(st.sk.track);
   st.watched = st.sk.track;
 }
 
-/** Once the fonts have arrived, the names are measured again (the widths read before were the fallback font's). */
+/** Once the fonts have arrived, the names are measured again (the widths read before were the fallback font's). The
+ *  repaint is the caller's last paint again, with its options: a caller that gave a width and `narrow` (the chat's run
+ *  card) is not painted by the run page's rules, and no observer is made for it. */
 function afterFonts(host, st, doc) {
   const fonts = doc.fonts;
   if (!fonts || typeof fonts.ready?.then !== 'function') return;
@@ -221,7 +224,7 @@ function afterFonts(host, st, doc) {
   fonts.ready.then(() => {
     if (st.sk !== sk || !host.isConnected) return;
     st.measured = null;
-    if (st.line) paintRunLine(host, st.line);
+    if (st.line) paintRunLine(host, st.line, st.opts);
   }, () => {});
 }
 
@@ -383,8 +386,9 @@ function measure(sk, line, textWidth) {
  * Paints `line` into `host`: idempotent, safe on every frame.
  * @param {Element|null} host
  * @param {object|null} line runLine's line
- * @param {{width?:number, narrow?:boolean, textWidth?:(label:string, where:'name'|'nm')=>number}} [opts] for tests and
- *   the proof, this paint only
+ * @param {{width?:number, narrow?:boolean, textWidth?:(label:string, where:'name'|'nm')=>number}} [opts] the caller's
+ *   own width, narrowness and reader of text widths (the chat's run card, tests, the proof). They hold until its next
+ *   paint: the painter's own repaints (the fonts, a resize) use them too.
  */
 export function paintRunLine(host, line, opts = {}) {
   if (!host) return;
@@ -392,7 +396,7 @@ export function paintRunLine(host, line, opts = {}) {
   let st = STATE.get(host);
   if (!st) {
     STATE.set(host, (st = { key: null, sk: null, W: 0, narrow: false, measured: null, layout: null, line: null, snap: null,
-      motion: [], pillCls: [], still: false, stillTok: 0, sawWidth: false, ro: null, watched: null, lastW: null }));
+      motion: [], pillCls: [], still: false, stillTok: 0, sawWidth: false, ro: null, watched: null, lastW: null, opts: null }));
   }
   if (!line || !Array.isArray(line.steps) || !line.steps.length) {
     setHidden(host, true);
@@ -424,6 +428,7 @@ export function paintRunLine(host, line, opts = {}) {
   const steps = line.steps;
   const n = steps.length;
   const o = opts && typeof opts === 'object' ? opts : {};
+  st.opts = o;
   if (typeof o.width !== 'number') watch(host, st, doc.defaultView);
   const W = typeof o.width === 'number' ? o.width : st.W;
   // The run screen's narrowness is read when the zone's width changes (a layout read: never on every frame).
@@ -439,11 +444,14 @@ export function paintRunLine(host, line, opts = {}) {
     still = true;
   }
   const narrow = typeof o.narrow === 'boolean' ? o.narrow : st.narrow;
-  // The labels first: they are what is measured.
+  // The labels first: they are what is measured. A name that changed under the same steps (a plan's title arriving
+  // on its stop) is read again: its old width would keep the names on where they no longer fit.
+  let renamed = false;
   steps.forEach((s, i) => {
-    setText(sk.lbs[i], s.label);
+    if (setText(sk.lbs[i], s.label)) renamed = true;
     setText(sk.nms[i], s.label);
   });
+  if (renamed) st.measured = null;
   if (W > 0 && !st.measured) st.measured = measure(sk, line, typeof o.textWidth === 'function' ? o.textWidth : null);
   const cur = line.full ? -1 : line.cur;
   const bubble = cur >= 0 ? steps[cur] : null;

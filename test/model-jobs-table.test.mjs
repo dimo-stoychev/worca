@@ -9,7 +9,7 @@ test('SLOT_ROLES derived from MODEL_JOBS equals today\'s literal', () => {
   assert.deepEqual({ ...SLOT_ROLES }, {
     'nightMode.deciderModel': 'deep', designLead: 'deep',
     askModels: 'everyday', agentGenModel: 'everyday', requirementsInterview: 'everyday', autoWorkflowModel: 'everyday', designBuilder: 'everyday',
-    titleModel: 'quick', namingModel: 'quick', commandSummaryModel: 'quick', guideModel: 'quick', prDescriptionModel: 'quick',
+    titleModel: 'quick', namingModel: 'quick', commandSummaryModel: 'quick', prDescriptionModel: 'quick',
     memoryDefrag: 'quick', workspaceScan: 'everyday',
   });
   assert.ok(Object.isFrozen(SLOT_ROLES));

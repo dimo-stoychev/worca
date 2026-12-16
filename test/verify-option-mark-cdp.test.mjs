@@ -7,16 +7,18 @@ import { readFileSync, existsSync } from 'node:fs';
 const FILE = new URL('../tools/verify-option-mark-cdp.mjs', import.meta.url);
 const src = () => readFileSync(FILE, 'utf8');
 
-test('the script opens one card of each of the five option tile users', () => {
+test('the script opens one card of each of the four option tile users', () => {
   assert.ok(existsSync(FILE));
   const s = src();
-  for (const user of ["'chat-question'", "'runs-clarify'", "'requirements-round'", "'shaper-role-rows'", "'design-sound'"]) {
+  for (const user of ["'chat-question'", "'runs-clarify'", "'requirements-round'", "'design-sound'"]) {
     assert.ok(s.includes(`user: ${user}`), user);
   }
-  assert.match(s, /\.chat-rc \.qpanel \.qopt/, 'the chat question card');
+  assert.match(s, /\.chat-run-q \.qpanel \.qopt/, 'the chat question card (the run question card; the large run card is gone)');
+  assert.match(s, /type: 'run-question', run: trackedPipeline, runId: tracked\.runId, questionId: /, 'seeded for the run\'s open question');
+  assert.doesNotMatch(s, /\.chat-rc \.qpanel/, 'no large run card');
   assert.match(s, /post\('\/api\/run', /, 'a mock run waiting at Clarify');
   assert.match(s, /post\('\/api\/requirements', /);
-  assert.match(s, /\.plan-decision button\.qopt/);
+  assert.doesNotMatch(s, /shape\/|shaperSmallRuns|plan-decision|createSliceFeature/, 'no old Shaper seed');
   assert.match(s, /\/sound\/ask`/);
 });
 

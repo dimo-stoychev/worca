@@ -14,6 +14,7 @@ import {
   listSchedules, listTickets, getSchedule, getTicket, pauseSchedule, resumeSchedule, skipNext, scheduleCounts, afterRefOf,
 } from '../scheduler.mjs';
 import { listNotifications, markRead, markAllRead, unreadCount } from '../notifications.mjs';
+import { sequenceOfTicket } from '../run-sequences.mjs';
 import { scheduleDefaults } from '../settings.mjs';
 import { createScheduleChangeValidator, resolveScheduleSpec, effectiveTimeZone, whenText } from './schedule-spec.mjs';
 import { previewOccurrences } from '../../shared/schedule/recurrence.mjs';
@@ -26,8 +27,9 @@ export function getScheduleItem(id) {
   return t ? { kind: 'once', item: t } : null;
 }
 
-/** The authoritative validator over the real rows (the turn's default; the child's too). */
-export const validateScheduleChange = createScheduleChangeValidator({ getItem: getScheduleItem, afterRef: afterRefOf });
+/** The authoritative validator over the real rows (the turn's default; the child's too). A run sequence's member 1
+ *  carries no `hold` policy, so only the sequence reader knows its ticket belongs to a sequence (plan 04 Δ6). */
+export const validateScheduleChange = createScheduleChangeValidator({ getItem: getScheduleItem, afterRef: afterRefOf, sequenceOf: sequenceOfTicket });
 
 /** The timezone the user's browser reported for this thread, else this machine's. */
 export function threadTimeZone(threadId) {

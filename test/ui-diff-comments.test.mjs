@@ -1019,6 +1019,22 @@ test('a hello after a socket drop replays the poke the open Diff tab missed', as
     'and the missed card is on screen without a re-select');
 });
 
+// Moved from the removed Chat run panel's test (C14): leaving the saved run page drops its poke target
+// (closeHistDetail resets hdCommentState), so a later hello reads no comments for a run nobody shows.
+test('a saved run page left for another page leaves no diff-comment poke target: a later hello fetches no comments for it', async () => {
+  const ctx = await bootComments();
+  const { window } = ctx;
+  const comments = () => ctx.calls.filter((c) => c.url.endsWith('/comments')).length;
+  assert.ok(comments() >= 1, 'the Diff tab loaded its comments');
+  go(window, 'new');                                 // not #runs: side by side it restores the remembered run
+  await settle(window, 6);
+  const before = comments();
+  ctx.wsBox.ws.dispatch('message', { data: JSON.stringify({ type: 'hello', runs: [] }) });
+  await new Promise((r) => setTimeout(r, 400));     // past COMMENT_POKE_MS
+  await settle(window, 6);
+  assert.equal(comments(), before);
+});
+
 test('two comments on one context row, or old/new on the same number, keep list order and their own blocks', async () => {
   // One CMT_PATCH boot, all four comments in server order (path, line, rowid). The
   // "line3" row is old 3 / new 4 — one DOM row carrying BOTH numbers, which is the

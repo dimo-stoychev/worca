@@ -127,7 +127,7 @@
           <a class="side-update" id="side-update" href="#settings" hidden
              aria-label="Update available" title="Update available"><span class="side-update-dot" aria-hidden="true"></span><span class="side-update-label">Update available</span></a>
           <!-- The account corner (account-menu.mjs): who is looking (GET /api/whoami), the usage rings
-               (usage-view.mjs: outer Session, inner Week or Day) and the away dot. It opens #acct-menu: the level,
+               (usage-view.mjs: outer Session, inner Week or Day) and the away dot. It opens #acct-menu: "Signed in as",
                spend and Usage, the Away and Keep awake switches, appearance, interface mode and Settings. -->
           <button type="button" class="acct" id="side-acct" data-min-level="simple" data-usage-s="none" data-usage-l="none" aria-haspopup="menu" aria-expanded="false" aria-controls="acct-menu"
                   aria-label="Profile: spend, away mode, interface mode and settings" title="Profile: spend, away mode, interface mode and settings">
@@ -141,8 +141,8 @@
           </button>
         </div>
         <!-- The account menu (opens upward from the corner) and its Interface mode side menu:
-             position:fixed popups that side-flyout.mjs places and closes. Top to bottom: the level card
-             (app-wiring mounts it first), the identity card, the spend card and Usage, the switches, then
+             position:fixed popups that side-flyout.mjs places and closes. Top to bottom: the identity card,
+             the spend card and Usage, the switches, then
              the preferences. The spend card and the identity card are painted by app.js; the side menu by
              ui-level.mjs. -->
         <div class="menu nav-fly acct-menu" id="acct-menu" role="menu" aria-label="Account" data-min-level="simple" hidden>

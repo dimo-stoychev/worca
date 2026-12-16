@@ -151,6 +151,6 @@ test('isPremiumModel: Fable and Mythos 5.1/5.2 are premium, Opus 5.5 and unknown
 test('CODEX_DEFAULT_MODEL lives in the zero-import list-prices leaf; the codex adapter re-exports it', async () => {
   const lp = await import('../src/core/list-prices.mjs');
   const cx = await import('../src/core/engines/codex.mjs');
-  assert.equal(lp.CODEX_DEFAULT_MODEL, 'gpt-6.1-sol');
+  assert.equal(lp.CODEX_DEFAULT_MODEL, 'gpt-6.2-sol');
   assert.equal(cx.CODEX_DEFAULT_MODEL, lp.CODEX_DEFAULT_MODEL);
 });

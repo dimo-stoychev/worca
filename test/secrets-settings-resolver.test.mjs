@@ -1,7 +1,7 @@
 // test/secrets-settings-resolver.test.mjs — the sync resolver for vault references in settings.json: locked before a
 // key, one getKey for many reads, a re-read only on a file change, another process's write seen on the next read,
 // owner binding, a tampered file never cached, the three-argument guard and the import closure.
-// In process over the file-backed OS-store fake (secretVault on), plus settings-child.mjs for the other process.
+// In process over the file-backed OS-store fake (the vault on), plus settings-child.mjs for the other process.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -20,8 +20,8 @@ const prev = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 const STATE = join(ROOT, 'fake', 'state.json');
 writeFakeState(STATE, { state: 'available' });
 Object.assign(process.env, {
-  HOME: join(ROOT, 'home'), USERPROFILE: join(ROOT, 'home'), WORCA_HOME: join(ROOT, 'worca'),
-  WORCA_TEST_ALLOW_HOME_FALLBACK: '1', WORCA_FLAGS: 'secretVault', WORCA_TEST_OS_STORE: STATE,
+  HOME: join(ROOT, 'home'), USERPROFILE: join(ROOT, 'home'), WORCA_HOME: join(ROOT, 'home'),   // the home that owns settings.json
+  WORCA_TEST_ALLOW_HOME_FALLBACK: '1', WORCA_TEST_OS_STORE: STATE,
 });
 mkdirSync(process.env.HOME, { recursive: true });
 after(() => {
@@ -167,7 +167,7 @@ test('100 reads make one getKey, and another process\'s write is read on the nex
 
 test('a process primed with no key reads a vault another process created', async () => {
   const base = join(ROOT, 'second');
-  const home = join(ROOT, 'second-home');
+  const home = base;   // the home that owns its settings.json
   mkdirSync(home, { recursive: true });
   const worcaDir = join(base, '.worca-cc');
   assert.deepEqual(await primeSettingsVault({ home: worcaDir }), { state: 'no-key' });

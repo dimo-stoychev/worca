@@ -4,7 +4,7 @@ import { loadAgentRegistry } from '../../../src/core/agent-registry.mjs';
 import { listModels } from '../../../src/core/config.mjs';
 import { flagEnabled } from '../../../src/core/flags.mjs';
 import { gitAvailable } from '../../../src/core/git-available.mjs';
-import { GRAPH_SHAPE_WORKFLOW, PR_FIX_WORKFLOW_ID, SHAPE_UX_WORKFLOW_ID, SHAPE_WORKFLOW_ID, SHAPE_REQ_WORKFLOW_IDS, SHAPE_SLICE_REQ_WORKFLOW_IDS } from '../../../src/core/graph/builtin-workflows.mjs';
+import { PR_FIX_WORKFLOW_ID } from '../../../src/core/graph/builtin-workflows.mjs';
 import { exportWorkflowToMarketplace } from '../../../src/core/marketplace-publish.mjs';
 import { defragWorkflowView, resolveDefragModel } from '../../../src/core/memory-defrag-model.mjs';
 import { HELPER_ENGINES } from '../../../src/core/model-env.mjs';
@@ -64,13 +64,13 @@ app.get('/api/workflows', async (req, res) => {
       const all = await listWorkflows({ includeArchived: true });
       return res.json({ workflows: all.filter((w) => w.archivedAt) });
     }
-    // CONTRACT: [ GRAPH_DEFAULT_WORKFLOW, GRAPH_LEAN_WORKFLOW, GRAPH_MEMORY_DEFRAG_WORKFLOW, then the Shape it first built-in,
-    // then the saved rows ]. The built-ins are never persisted rows (listWorkflows
-    // filters their ids), so none appears twice.
+    // CONTRACT: [ GRAPH_DEFAULT_WORKFLOW, GRAPH_LEAN_WORKFLOW, GRAPH_MEMORY_DEFRAG_WORKFLOW, then the saved rows ]. The
+    // built-ins are never persisted rows (listWorkflows filters their ids), so none appears twice. The seeded rows
+    // (Shaper among them) come from listWorkflows like any saved row: no workflow id is named here.
     // P3 (U13): each row says whether one of its agents expects a code repository (the No-project note).
     const registry = loadAgentRegistry(AGENTS_DIR);
     res.json({ workflows: [GRAPH_DEFAULT_WORKFLOW, GRAPH_LEAN_WORKFLOW, GRAPH_MEMORY_DEFRAG_WORKFLOW,
-      GRAPH_SHAPE_WORKFLOW, ...(await listWorkflows())]
+      ...(await listWorkflows())]
       .map((wf) => ({ ...wf, needsRepo: graphNeedsRepo(wf, registry) })) });
   } catch (err) {
     res.status(500).json({ error: err && err.message ? err.message : String(err) });
@@ -220,7 +220,6 @@ app.delete('/api/workflows/:id', async (req, res) => {
   if (id === LEAN_WORKFLOW_ID) return badRequest(res, 'the Lean workflow cannot be deleted');
   if (id === MEMORY_DEFRAG_WORKFLOW_ID) return badRequest(res, 'the Memory defragment workflow cannot be deleted');
   if (id === PR_FIX_WORKFLOW_ID) return badRequest(res, 'the PR fix workflow cannot be deleted');
-  if (id === SHAPE_WORKFLOW_ID || id === SHAPE_UX_WORKFLOW_ID || SHAPE_REQ_WORKFLOW_IDS.includes(id) || SHAPE_SLICE_REQ_WORKFLOW_IDS.includes(id)) return badRequest(res, 'the Shaper workflow cannot be deleted');
   try {
     const removed = await deleteWorkflow(id); // CONV-1: await
     if (!removed) return res.status(404).json({ error: 'workflow not found' });

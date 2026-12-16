@@ -4,7 +4,7 @@
 
 /* C3: the tool panel's strip as one joined group of three icons (Terminal, Browser, Files; Design when it shows). The
    icons draw the edge themselves: a 32px bordered box is 30px inside, so neighbours overlap by 1px and one divider
-   shows. No `display` on the group here: the panel's own hide (.crp .tool-icons) must keep winning (I17). */
+   shows. No `display` on the group here: .tool-icons sets it (terminal-pane.css). */
 :is(.rd,.hd) .rd-bar-end > .tool-icons{gap:0;}
 :is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon-overview{display:none;}
 :is(.rd,.hd) .rd-bar-end > .tool-icons > .tool-icon[data-tool-kind]{background:var(--panel);border-color:var(--line-2);color:var(--ink);
@@ -31,13 +31,6 @@
 .rd-bar-result .rd-pr-split{max-width:100%;}
 .rd-bar-result > .rd-head-btn > span:not(.ic),.rd-bar-result .rd-pr-split > [data-rd-cta] > span:not(.ic){min-width:0;overflow:hidden;text-overflow:ellipsis;}
 .rd-bar-result .rd-pr-more{flex:none;}
-/* The chat panel (presentRunScreenInPanel): out of .rd-bar-end, its own row right under the state line, wrapping. The View
-   PR ▾ menu (260px at least, right-aligned by default) opens under the whole group at its left edge, inside the panel's
-   overflow-x:hidden: neither edge of the split fits at 360px with a Try it step before it. Only while it is open: the slot
-   stays positioned for its morph. */
-.crp .rd-bar-result{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;position:relative;}
-.crp .rd-bar-result :is(.rd-pr-slot,.rd-pr-split):has(.rd-pr-menu:not([hidden])){position:static;}
-.crp .rd-bar-result .rd-pr-menu.btn-split-menu{right:auto;left:0;max-width:100%;}
 
 /* C4: the state line under the title. After the mark, the word and the step: the facts (" · project · started …") and
    the chips (the person, the run's kind). One line cut with "…": the facts give way first, then the step, then the word
@@ -83,8 +76,6 @@
 .rwf .rov-link{display:inline-flex;align-items:center;gap:2px;white-space:nowrap;font-size:var(--fs-body);font-weight:600;color:var(--blue-ink-strong);text-decoration:underline;text-underline-offset:2px;cursor:pointer;}
 .rwf .rov-link:hover{color:var(--ink);}
 .rwf .rov-link:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:var(--r-sm);}
-/* While a shaped run waits on the person the question card is the page (shape-it.css's .rd-sheet rule, kept apart). */
-.rd-glance[data-shaper-wait] > .rwf{display:none;}
 /* The well: the product's graph well (run-flow-decor.css), its margin reset. The whole graph fills 300px, the static
    host's height (graph/run-hosts.mjs STATIC_HOST_H): fill, border and dots as they are, and a graph wider than the well
    at 0.3× scrolls sideways (the host widens itself). */

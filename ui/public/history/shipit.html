@@ -39,7 +39,7 @@
             <!-- Base conflicts (#620): the stored local check while no PR exists. Painted by paintShipItBaseCheck. -->
             <small class="hint shipit-basecheck" hidden></small>
           </section>
-          <!-- One ship flow (slice 2): a feature's or a chain's PRs, One or N stacked, with the suggestion under it.
+          <!-- One ship flow (slice 2): a chain's or a user group's PRs, One or N stacked, with the suggestion under it.
                Painted by ship-group-dialog.mjs; hidden for a single run and a workspace run. -->
           <section class="shipit-zone shipit-prs" aria-labelledby="shipit-prs-label" hidden>
             <span class="shipit-zone-label" id="shipit-prs-label">Pull requests</span>
@@ -49,8 +49,6 @@
             </div>
             <small class="hint shipit-prs-one-why" id="shipit-prs-one-why" hidden></small>
             <small class="hint shipit-prs-hint" id="shipit-prs-hint" hidden></small>
-            <div class="shipit-prs-carried" hidden></div>
-            <small class="hint shipit-prs-kept" hidden></small>
           </section>
           <!-- Workspace runs: one row per affected member repo (tick box, branch → base,
                push/base remotes, per-repo status). Built by openShipItWsModal. -->
@@ -87,7 +85,7 @@
           <!-- The per-run note stands in for the hidden Title and description zone (ship-group-dialog.mjs). -->
           <p class="shipit-slice-note" hidden></p>
           <!-- Zone 4, After it opens: Watch PR (starts from the project's Watch new pull requests setting, s4), and
-               the Shaper s4 release row (shape/release-row.mjs), collapsed on every open; the workspace dialog hides
+               the Shaper s4 release row (history/release-row.mjs), collapsed on every open; the workspace dialog hides
                it. No data-min-level: the controls show wherever the modal does (docs/ui-levels.md, History). -->
           <section class="shipit-zone shipit-after" aria-labelledby="shipit-after-label">
             <span class="shipit-zone-label" id="shipit-after-label">After it opens</span>

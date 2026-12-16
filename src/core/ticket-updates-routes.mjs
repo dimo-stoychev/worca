@@ -3,7 +3,7 @@
 // through callSource with the saved profile, never from the browser (POST /api/sources/call's allowlist is unchanged).
 import { requireFlag } from './flags.mjs';
 import { redactAskText } from './ask/redact.mjs';
-import { callSource as shimCallSource } from './plugin-shim.mjs';
+import { callSource as shimCallSource, raisedTimeoutMs } from './plugin-shim.mjs';
 import { listProfiles, isValidProfileId, redactedConfig, readTicketUpdates, writeTicketUpdates, DEFAULT_PROFILE } from './plugin-config.mjs';
 import { actorOf } from './identity.mjs';
 import { reachSentence } from './source-reach.mjs';
@@ -11,7 +11,7 @@ import { validateTicketUpdates, isProjectKey, TU_CATEGORIES, TU_LIMITS } from '.
 
 export { isProjectKey };
 
-/** listProjects pages up to 2,000 Jira Cloud projects (§3, A6-D14). */
+/** listProjects pages up to 2,000 Jira Cloud projects (§3, A6-D14); a source's longer `timeoutMs` raises it. */
 export const LIST_PROJECTS_TIMEOUT_MS = 60_000;
 export const CANNOT_UPDATE = 'This plugin cannot update tickets.';
 
@@ -155,7 +155,7 @@ export function registerTicketUpdatesRoutes(app, { requirePlugin, readManifest, 
     const ctx = start(req, res);
     if (!ctx) return;
     try {
-      const r = await run(ctx, 'listProjects', {}, { timeoutMs: LIST_PROJECTS_TIMEOUT_MS });
+      const r = await run(ctx, 'listProjects', {}, { timeoutMs: raisedTimeoutMs(LIST_PROJECTS_TIMEOUT_MS, ctx.source.timeoutMs) });
       res.json({ projects: list(r).filter((o) => isBag(o) && o.value != null).map((o) => ({ value: String(o.value), label: String(o.label ?? o.value),
         ...(typeof o.name === 'string' && o.name.trim() ? { name: o.name.trim() } : {}) })) });
     } catch (err) { failed(res, ctx, 'listProjects', err); }

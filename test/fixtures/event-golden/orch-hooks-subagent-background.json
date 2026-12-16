@@ -48,7 +48,7 @@
    "payload": {
     "source": "planner",
     "level": "debug",
-    "text": "← result ok toolu_00",
+    "text": "← Agent Test agent ping ok",
     "ts": "<T>",
     "nodeId": "n1",
     "executionId": "x:n1:1",
@@ -106,34 +106,8 @@
    "name": "log",
    "payload": {
     "source": "planner",
-    "level": "info",
-    "text": "The agent is running in the background. Once it completes, I'll get a notification and can tell you what it returned.",
-    "ts": "<T>",
-    "nodeId": "n1",
-    "executionId": "x:n1:1",
-    "stepIndex": 0,
-    "cycle": 1
-   }
-  },
-  {
-   "name": "log",
-   "payload": {
-    "source": "planner",
     "level": "debug",
     "text": "[init] model=claude-haiku-4-5-20251001",
-    "ts": "<T>",
-    "nodeId": "n1",
-    "executionId": "x:n1:1",
-    "stepIndex": 0,
-    "cycle": 1
-   }
-  },
-  {
-   "name": "log",
-   "payload": {
-    "source": "planner",
-    "level": "info",
-    "text": "pong",
     "ts": "<T>",
     "nodeId": "n1",
     "executionId": "x:n1:1",

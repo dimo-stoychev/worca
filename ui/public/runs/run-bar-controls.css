@@ -1,0 +1,20 @@
+/* ---------- Running detail: the run bar's controls (plan 08, slice 08-2: moved out of shape/shape-it.css) ---------- */
+.rd-bar-more{flex:none;}   /* ⋯ is .btn .btn-quiet .btn-icon in markup */
+/* Run 3 (D13): the bar is the primary action, Run after, Stop and ⋯ on every run page; ⋯ drives the controls hidden here.
+   Run after stays a quick button beside the Resume split and Stop on every run (run page restyle 09). */
+.rd .rd-bar-end > :is(.rd-night-wrap,.term-opener){display:none;}
+.hd .rd-bar-end > :is(.hd-save-preset,.term-opener){display:none;}
+/* At 290px the bar shrinks by rule: the primary label ellipsizes, Stop and the icon buttons keep their size. */
+.rd-bar-end{min-width:0;flex:0 1 auto;}
+.rd-actions .btn-primary{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rd-bar-end :is(.btn-danger,.btn-icon,.rd-stop,.hd-stop){flex:none;}
+/* One control size on both bars: the model's made .btn-sm actions (syncActions; the chat run card keeps them small)
+   the Resume split, the tool panel's icons and the finished run's buttons (.rd-bar-result) come up to .btn's 32px and body size; the primary keeps its 600 weight, as everywhere (the
+   button audit's rule). Child selectors only: a square icon button nested deeper keeps its square. */
+:is(.rd,.hd) .rd-bar-end > .btn,
+:is(.rd,.hd) .rd-bar-end > :is(.rd-actions,.btn-split,.tool-icons,.rd-bar-result) > .btn{height:32px;padding:0 12px;gap:6px;font-size:var(--fs-body);}
+:is(.rd,.hd) .rd-bar-end > .btn.btn-icon,
+:is(.rd,.hd) .rd-bar-end > :is(.rd-actions,.btn-split,.tool-icons,.rd-bar-result) > .btn.btn-icon{width:32px;padding:0;}
+/* ⋯ is .btn-quiet in markup; on the bar it wears its neighbours' border and fill. */
+:is(.rd,.hd) .rd-bar-end > :is(.rd-bar-more,.hd-bar-more){background:var(--panel);border-color:var(--line-2);color:var(--ink);}
+:is(.rd,.hd) .rd-bar-end > :is(.rd-bar-more,.hd-bar-more):hover:not(:disabled){background-color:var(--btn-hover);}

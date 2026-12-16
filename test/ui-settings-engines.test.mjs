@@ -80,7 +80,7 @@ test('renderEngineSection: the Cursor card has step rows, no helper rows, its ow
   assert.deepEqual(enginePatchToSettingsBody({ 'models.cursor.steps.planner': { model: 'my-cursor-m' } }), { stepModels: { cursor: { planner: { model: 'my-cursor-m' } } } });
 });
 
-for (const [engine, label] of [['gemini', 'Gemini CLI'], ['qwen', 'Qwen Code']]) {
+for (const [engine, label] of [['gemini', 'Antigravity (AGY)'], ['qwen', 'Qwen Code']]) {
   test(`renderEngineSection: the ${label} card is Cursor's shape: steps only, its default label, the Claude-helpers note`, () => {
     const doc = new JSDOM('<!doctype html><div id="h"></div>').window.document;
     const host = doc.getElementById('h');
@@ -90,7 +90,7 @@ for (const [engine, label] of [['gemini', 'Gemini CLI'], ['qwen', 'Qwen Code']])
     assert.equal(card.querySelector('h3 .beta-badge')?.textContent, 'Beta');
     const plan = card.querySelector(`[data-setting="models.${engine}.steps.planner"] .inherit-model`);
     assert.deepEqual([...plan.options].map((o) => o.value), ['', 'm1']);
-    assert.match(plan.options[0].textContent, new RegExp(`${label}'s default model`));
+    assert.match(plan.options[0].textContent, new RegExp(`${label.replace(/[()]/g, '\\$&')}'s default model`));
     assert.equal(card.querySelector('.engine-helpers .engine-slot'), null, 'no helper rows');
     assert.equal(card.querySelector('.engine-helpers .engine-slot-rest').textContent,
       `${label} runs its helper jobs (Titles, Run overview, PR description, Auto workflow classifier, PR comment triage, Away mode's decider) on Claude. Pick them under Claude Code.`);
@@ -102,7 +102,7 @@ test('renderAskEngineSection offers no Cursor engine', () => {
   const doc = new JSDOM('<!doctype html><div id="h"></div>').window.document;
   const host = doc.getElementById('h');
   renderAskEngineSection(host, { catalog: CATALOG });
-  assert.deepEqual([...host.querySelectorAll('[data-setting="askEngine"] option')].map((o) => o.value).filter(Boolean), ['codex', 'copilot', 'gemini', 'goose', 'opencode', 'qwen'], 'Claude is the default option, listed once');
+  assert.deepEqual([...host.querySelectorAll('[data-setting="askEngine"] option')].map((o) => o.value).filter(Boolean), ['codex', 'copilot', 'goose', 'opencode', 'qwen'], 'Claude is the default option, listed once');
   assert.match(host.textContent, /Chat on [^.]*Qwen Code needs a model of their own: add one for each on the Models page\./, "engines that ship no model say how to get one");
 });
 
@@ -123,11 +123,8 @@ test('enginePatchToSettingsBody: Command summaries saves onto commandSummaryMode
   assert.deepEqual(enginePatchToSettingsBody({ 'models.codex.utility.commandSummary': { model: 'gpt-5.5' } }), {});
 });
 
-test('enginePatchToSettingsBody: Guide saves onto guideModel (Claude only)', () => {
-  assert.deepEqual(enginePatchToSettingsBody({ 'models.claude.utility.guide': { model: 'claude-opus-5-5', effort: 'high' } }),
-    { guideModel: { model: 'claude-opus-5-5', effort: 'high' } });
-  assert.deepEqual(enginePatchToSettingsBody({ 'models.claude.utility.guide': null }), { guideModel: null });
-  assert.deepEqual(enginePatchToSettingsBody({ 'models.codex.utility.guide': { model: 'gpt-5.5' } }), {});
+test('enginePatchToSettingsBody: the old guide job saves nothing (plan 08, 08-12a)', () => {
+  assert.deepEqual(enginePatchToSettingsBody({ 'models.claude.utility.guide': { model: 'claude-opus-5-5', effort: 'high' } }), {});
 });
 
 // Scale: one engine card at a time (the default engine's first), and each card lists only the slots set at this

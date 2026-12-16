@@ -1,5 +1,5 @@
 // src/core/run-bulk.mjs — POST /api/runs/bulk (runs redesign §3.2). Pure over injected deps (ui/server.mjs wires them),
-// so the expansion and ordering are unit-tested without a server. Feature / user groups are expanded here by id; a
+// so the expansion and ordering are unit-tested without a server. Groups with a server id are expanded here by id; a
 // plain Run-after chain has no server id, so it arrives with its member refs inline ({kind:'chain', members}).
 import { planBulk } from '../shared/run-bulk.mjs';
 
@@ -21,7 +21,5 @@ export async function runBulk({ action, targets = [], groups = [] }, deps) {
   for (const t of plan.apply) {
     try { await deps[action](t); out.done.push({ id: t.id, title: t.title }); } catch (e) { fail(t, e); }
   }
-  // The runs are already stopped and cancelled: a failure here must not turn the answer into a 500.
-  if (action === 'stop') for (const g of grouped) if (g.kind === 'feature') { try { deps.afterGroupStop?.(g); } catch { /* the feature row catches up on its next read */ } }
   return out;
 }

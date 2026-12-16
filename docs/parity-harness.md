@@ -133,15 +133,15 @@ One row per selector in `tools/parity/visual-masks.json` (`test/parity-visual.te
 | Page | Selector | Why |
 |---|---|---|
 | `runs` | `.runs-row-sub` | a run row's status or step line, which follows the held run's live progress |
-| `runs` | `.runs-row-prog` | a run row's progress bar, whose fill tracks the held run's live progress |
+| `runs` | `.status-ring` | a run row's status ring, whose fill tracks the held run's live progress |
 | `live-run` | `.runs-row-sub` | the side list's run rows: the held run's live status or step line |
-| `live-run` | `.runs-row-prog` | the side list's progress bars, filling with the held run's live progress |
+| `live-run` | `.status-ring` | the side list's status rings, filling with the held run's live progress |
 | `live-run` | `.run-state-facts` | the run's start day and clock in the header's state line (real server time) |
 | `live-run` | `.rov-nums` | the Progress card's numerals: the live run's ticking time and cost |
 | `live-run` | `.nrun .dur` | a running graph node's elapsed duration |
 | `live-run` | `.nrun .cost` | a running graph node's accumulating cost |
 | `history` | `.runs-row-sub` | the side list's run rows: the held run's live status or step line |
-| `history` | `.runs-row-prog` | the side list's progress bars, filling with the held run's live progress |
+| `history` | `.status-ring` | the side list's status rings, filling with the held run's live progress |
 | `history` | `.hd-day` | the run's start date (real server time of the seeded run) |
 | `history` | `.hd-clock` | the run's start clock time (real server time of the seeded run) |
 | `history` | `.hd-dur` | the run's total active duration, measured in real time |
@@ -259,7 +259,7 @@ flags (`CRAWL_CHROME_ARGS`), never the masks; review any record the report lists
 page holds still: a fixed clock, a seeded `Math.random`, repeating timers of 1 s or more frozen, reduced motion, every
 font face loaded, one fixed port per worker, and the deterministic raster. Settle waits for network and WebSocket quiet
 from the action, no chat turn in flight, DOM quiet, and two equal screenshots. Held-run ids, client random ids and
-entrance-animation markers are normalised, and the seeded feature never fires its next slice.
+entrance-animation markers are normalised, and the seeded feature never fires its next run.
 
 ## Against the split tree
 

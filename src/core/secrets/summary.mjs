@@ -16,6 +16,11 @@ export const SECRET_KINDS = Object.freeze(['settings', 'mcp', 'plugin', 'proxy']
 const zero = () => ({ settings: 0, mcp: 0, plugin: 0, proxy: 0 });
 const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
 
+/** Whether provider and model keys saved in Worca home `home` can go into its vault: it owns settings.json. */
+export function settingsKeysHere({ home } = {}) {
+  return safe(() => ownsSettingsHome(home ?? worcaHome()), false);
+}
+
 /**
  * `{ vault: {settings, mcp, plugin, proxy}, files: {…} }`: references (in the vault) and literals (still in a config
  * file) per kind. A store that cannot be read counts 0. settings.json counts only for the default Worca home.

@@ -1,7 +1,9 @@
 // ui/routes/runs/rerun.mjs — feature "runs" (docs/runs.md): Rerun. Two read-only routes give the New run form one
 // consistent snapshot of an ended run (its task, target, settings, attached files and what no longer works), and
 // rerunOfGuard re-validates the source when the form is started. Nothing here writes a row.
-import { findPipelineRowById, listArtifacts, resolveIndexedArtifactFileForRow } from '../../../src/core/artifacts.mjs';
+import { findPipelineRowById, listArtifacts, openArtifactUnder, resolveIndexedArtifactFileForRow, resolveRerunOf } from '../../../src/core/artifacts.mjs';
+import { readRunPlan } from '../../../src/core/run-plan.mjs';
+import { RUN_PLAN_MAX_CHARS, parsePlanRef, planCopyName } from '../../../src/shared/plan-input.mjs';
 import { presetRefusals } from '../../../src/core/run-presets-check.mjs';
 import { readRunSetup } from '../../../src/core/run-presets-store.mjs';
 import { assertRunnableWorkflow } from '../../../src/core/workflows.mjs';
@@ -34,7 +36,8 @@ function endedRowOf(req, res) {
   return row;
 }
 
-/** The attached files: the names kept at the start (they survive Archive), else the `extra` artifact rows. */
+/** The attached files: the names kept at the start (they survive Archive), else the `extra` artifact rows. The run's
+ *  copy of its plan is one of its attached files, but it goes back as the plan (C11), never as a file to attach. */
 async function extrasOf(row) {
   let names = null;
   if (typeof row.extras_names === 'string') {
@@ -43,6 +46,8 @@ async function extrasOf(row) {
   if (!names) {
     names = (await listArtifacts(row.id)).filter((a) => a.kind === 'extra' && a.relPath.startsWith('extras/')).map((a) => a.relPath.slice('extras/'.length));
   }
+  const ref = parsePlanRef(row.plan_ref);
+  if (ref) names = names.filter((n) => n !== planCopyName(ref.sha256));
   const extras = await Promise.all(names.map(async (name) => ({ name, available: !!(await resolveIndexedArtifactFileForRow(row, `extras/${name}`)) })));
   return { extras, extrasLost: !names.length && row.extras_names == null && !!row.archived_at };
 }
@@ -75,6 +80,45 @@ export async function recoveredSetupOf(row) {
   return { recovered, lost };
 }
 
+const PLAN_CHANGED = 'The plan\'s source has changed or is gone: this run gets the copy the earlier run was given.';
+const PLAN_GONE = 'The earlier run\'s plan is gone. Choose a plan before you start.';
+
+/** The run's own copy of its plan (`extras/worca-plan-<sha8>.md`), read only through the indexed, link-free reader;
+ *  null when it is gone or unreadable. The run folder is agent-writable, so the copy is never trusted to be small. */
+async function planCopyText(row, ref) {
+  const hit = await resolveIndexedArtifactFileForRow(row, `extras/${planCopyName(ref.sha256)}`);
+  const fh = hit ? await openArtifactUnder(hit.base, hit.rel).catch(() => null) : null;
+  if (!fh) return null;
+  try {
+    const st = await fh.stat();
+    if (!st.isFile() || st.size > 4 * RUN_PLAN_MAX_CHARS) return null;
+    const text = (await fh.readFile()).toString('utf8');
+    return text.trim() ? text : null;
+  } catch { return null; } finally { await fh.close().catch(() => {}); }
+}
+
+/**
+ * Rerun carries the plan (C11, D12): `send` is the original reference (never its files) when reading it on the rerun's
+ * target still gives the same sha256; else the copy as text, with a note; with neither, null and a note. A pasted plan
+ * is its own copy. null when the run was given no plan.
+ * @returns {Promise<{ send: object|null, show: { name: string, runTitle?: string, note?: string } }|null>}
+ */
+async function rerunPlanOf(row, target) {
+  const ref = parsePlanRef(row.plan_ref);
+  if (!ref) return null;
+  const source = ref.from === 'run' ? resolveRerunOf(ref.run) : null;
+  const show = { name: ref.name, ...(source && source.exists && source.title ? { runTitle: source.title } : {}) };
+  const original = ref.from === 'run' ? { artifact: { run: ref.run, path: ref.path } } : ref.from === 'file' ? { file: ref.path } : null;
+  if (original) {
+    const read = await readRunPlan(original, target).catch(() => null);
+    if (read && read.sha256 === ref.sha256) return { send: original, show };
+  }
+  const copy = await planCopyText(row, ref);
+  if (copy === null) return { send: null, show: { ...show, note: PLAN_GONE } };
+  return { send: { text: copy }, show: original ? { ...show, note: PLAN_CHANGED } : show };
+}
+const withPlan = (plan) => (plan ? { plan } : {});
+
 export function register(app) {
 
 app.get('/api/pipelines/:id/rerun', async (req, res) => {
@@ -86,14 +130,15 @@ app.get('/api/pipelines/:id/rerun', async (req, res) => {
     if (isNoProjectKey(t.ref)) {
       // A run started on "No project": its target is none, judged without any project or workspace.
       const broken = await brokenFor(setup, { kind: 'global', ref: null }, { projectDir: '' });
-      return res.json({ prompt: row.prompt ?? '', title: row.title ?? null, target: { kind: 'none', ref: null, projectDir: null, workspaceId: null }, setup, ...fallback, broken, ...(await extrasOf(row)) });
+      return res.json({ prompt: row.prompt ?? '', title: row.title ?? null, target: { kind: 'none', ref: null, projectDir: null, workspaceId: null }, setup, ...fallback, broken, ...(await extrasOf(row)), ...withPlan(await rerunPlanOf(row, {})) });
     }
     const workspaceId = t.kind === 'workspace' ? (bareWorkspaceKey(row) || t.ref) : null;
     const dir = t.kind === 'project' ? await projectDirForKey(t.ref) : null;
     const target = t.kind === 'workspace' ? { kind: 'workspace', ref: t.ref, projectDir: null, workspaceId }
       : { kind: 'project', ref: t.ref, projectDir: dir, workspaceId: null };
     const broken = await brokenFor(setup, { kind: t.kind, ref: workspaceId || t.ref }, workspaceId ? { workspaceId } : { projectDir: dir || '' });
-    res.json({ prompt: row.prompt ?? '', title: row.title ?? null, target, setup, ...fallback, broken, ...(await extrasOf(row)) });
+    const planTarget = workspaceId ? { workspaceId } : { projectDir: dir, projectKey: t.ref };
+    res.json({ prompt: row.prompt ?? '', title: row.title ?? null, target, setup, ...fallback, broken, ...(await extrasOf(row)), ...withPlan(await rerunPlanOf(row, planTarget)) });
   } catch (err) {
     console.error('[rerun] read', err);
     res.status(500).json({ error: 'could not check the earlier run' });

@@ -445,15 +445,20 @@ test('11: Project settings and the setup assistant still draw their own rows', a
   const sa = (sel) => doc.querySelector(`#setup-modal ${sel}`);
   press(window, doc.getElementById('setupRunAgain'));
   await settle();
-  for (const title of ['How does this machine reach the internet?', 'Where should Worca get its models?', 'Which models should do the work?']) {
-    assert.equal(sa('.sa-next').disabled, false);
-    press(window, sa('.sa-next'));
-    await settle();
-    assert.equal(sa('#setup-title').textContent, title);
-  }
-  assert.deepEqual([...doc.querySelectorAll('#setup-modal .sa-roles .inherit-field .drow-label > label')].map((l) => l.textContent),
-    ['Deep thinking', 'Everyday tasks', 'Quick jobs']);
-  assert.equal(sa('.sa-roles .inherit-field[data-setting="models.claude.roles.everyday"] .drow-label > label').textContent, ROLE_LABELS.everyday);
+  // A re-run: Welcome's Start goes to Network (never skipped on a re-run); the nav then opens Roles, the step after
+  // Models (whose gate depends on what this fixture's machine check found).
+  assert.equal(sa('.sg-primary').disabled, false);
+  press(window, sa('.sg-primary'));
+  await settle();
+  assert.equal(sa('#setup-title').textContent, 'Connect this machine to the internet');
+  press(window, sa('.sg-nav-step[data-step="roles"]'));
+  await settle();
+  assert.equal(sa('#setup-title').textContent, 'Choose preferred models for each job');
+  const each = sa('.sg-opt-radio[value="each"]');
+  each.checked = true; each.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await settle();
+  assert.deepEqual([...doc.querySelectorAll('#setup-modal .sg-job-name')].map((l) => l.textContent), ['Deep thinking', 'Everyday tasks', 'Quick jobs']);
+  assert.equal(sa('.sg-job[data-job="everyday"] .sg-job-name').textContent, ROLE_LABELS.everyday);
 });
 
 test('12: bare stub bodies paint; a failed read draws nothing and throws nothing', async () => {
@@ -516,37 +521,6 @@ test('14: Command summaries sits under Helper jobs while its flag is on, with it
   assert.equal(jobRow(doc, id).querySelector('.mdl-job-name').textContent, 'Command summaries');
   assert.equal(rowText(doc, id), 'The default model', 'it follows Quick jobs: no per-job built-in');
   assert.equal(rowEffort(doc, id), '', 'it inherits the model only');
-});
-
-test('14b: Guide sits under Helper jobs only while shaperSmallRuns is on, with its default model, and saves guideModel', async () => {
-  const settings = { ...SETTINGS, guideModel: { model: null, effort: null },
-    guideModelEffective: { model: 'claude-opus-5-5', effort: 'medium', source: 'auto', stale: null } };
-  const { window, doc, posts } = await boot({ settings });
-  const id = 'models.claude.utility.guide';
-  applyFlags({ shaperSmallRuns: false }, doc);
-  await settle();
-  press(window, doc.querySelector('#jobs-helpers .mdl-show-all'));
-  await settle(2);
-  assert.equal(jobRow(doc, id), null, 'flag off: no row');
-  applyFlags({ shaperSmallRuns: true }, doc);
-  await settle();
-  try {
-    assert.ok(jobRow(doc, id), 'flag on: the tab repaints with the row');
-    assert.equal(jobRow(doc, id).querySelector('.mdl-job-name').textContent, 'Refiner');
-    assert.equal(rowText(doc, id), 'The default model', 'it follows Quick jobs: no per-job built-in');
-    assert.equal(rowEffort(doc, id), '', 'it inherits the model only');
-    press(window, jobRow(doc, id).querySelector('.mdl-pick'));
-    await settle(2);
-    await pick(window, doc, 'Haiku 4.5');
-    press(window, bar(doc).querySelector('.mdl-save'));
-    await settle();
-    const body = settingsPosts(posts).at(-1)?.body;
-    assert.deepEqual(Object.keys(body || {}), ['guideModel'], 'saved under guideModel alone');
-    assert.equal(body.guideModel.model, 'claude-haiku-4-5');
-  } finally {
-    applyFlags({ shaperSmallRuns: false }, doc);
-    await settle();
-  }
 });
 
 test('15: a Codex default opens the tab on OpenAI Codex, its rows reading the Codex roles', async () => {
