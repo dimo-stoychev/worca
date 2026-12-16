@@ -58,5 +58,7 @@
   { "file": "ui/server.mjs", "from": 10882, "to": 10887, "commit": "61250a823",
     "why": "Worca levels v2 (b0fd40227, first raised 10573 to 10578) on top of dev: the run-finished frame carries the real flag (isRealRun import and the done-frame field) and the setup marker is ensured once at boot (ensureSetupMarker import and call), all central wiring outside the route regions; measured with wc -l on this branch merged with dev ed608e85c" },
   { "file": "ui/server.mjs", "from": 10887, "to": 10895, "commit": "1442adc27",
-    "why": "hands-free voice (PR #1468, from 1442adc27): the voice merge in startAskTurn (supersedeRefusal / appendSupersedingMessage imports, the askSupersedePrecheck pre-check, the ask-superseded broadcast) and its _testing.setSupersedePrecheck added lines to the residual ui/server.mjs, outside the route regions; measured with wc -l on dev c5bacb295 with the PR applied" }
+    "why": "hands-free voice (PR #1468, from 1442adc27): the voice merge in startAskTurn (supersedeRefusal / appendSupersedingMessage imports, the askSupersedePrecheck pre-check, the ask-superseded broadcast) and its _testing.setSupersedePrecheck added lines to the residual ui/server.mjs, outside the route regions; measured with wc -l on dev c5bacb295 with the PR applied" },
+  { "file": "ui/server.mjs", "from": 10895, "to": 10901, "commit": "d88ed9229",
+    "why": "idle chat checkouts (#1179, d88ed9229): the askCheckoutRemoving claim and its refusal, askWorktreeBusyFor and the boot cleanup call, all central wiring outside the route regions; the logic lives in src/core/ask/worktree-idle.mjs; 15 lines added, 10886 to 10901, 9 of them within the old cap; measured with wc -l" }
 ]
