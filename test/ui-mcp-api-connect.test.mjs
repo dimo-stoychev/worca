@@ -278,6 +278,35 @@ test('Edit tools: each tool on or off; Save puts the definition with off tools m
   assert.equal(modal.opened, null);
 });
 
+test('Client credentials: a Bearer draft switches to a token URL, scopes, client ID and secret; a refused client reads so', async () => {
+  const x = harness({ over: { 'POST /api/mcp/sets/general/members/manual%3Atestlab/call': () => ok(
+    { ok: false, tool: 'find_bookings', ms: 5, text: 'sign-in failed: the token endpoint answered HTTP 401', rejected: true }) } });
+  await toPick(x);
+  x.action('Next: sign in and test')();
+  await settle();
+  const modes = x.$$('.mcp-api-mode-btn');
+  assert.deepEqual(modes.map((b) => [b.textContent, b.getAttribute('aria-pressed')]), [['Access token', 'true'], ['Client credentials', 'false']]);
+  type(x.$('input[data-field="token"]'), 'typed-before-switch');
+  modes[1].click();
+  assert.equal(x.$('input[data-field="token"]'), null);
+  type(x.$('input[data-field="client_id"]'), 'app-1');
+  type(x.$('input[data-field="client_secret"]'), 'cs-secret-1');
+  x.action('Test')();
+  await settle();
+  assert.match(x.$('.form-msg').textContent, /Fill in the token URL/);
+  type(x.$('input[data-oauth="tokenUrl"]'), 'https://auth.example/oauth/token');
+  type(x.$('input[data-oauth="scopes"]'), 'read:items, bench.read');
+  x.action('Test')();
+  await settle();
+  const add = x.calls.find(([m, p]) => m === 'POST' && p === '/api/mcp/servers')[2];
+  assert.equal(add.headers, undefined);
+  assert.deepEqual(add.oauth, { tokenUrl: 'https://auth.example/oauth/token', scopes: ['read:items', 'bench.read'], clientId: { field: 'client_id' }, clientSecret: { field: 'client_secret' } });
+  const put = x.calls.find(([m, p]) => m === 'PUT' && p.includes('/members/'))[2];
+  assert.deepEqual(put, { enabled: true, values: { host: 'lab.example', client_id: 'app-1' }, secrets: { client_secret: 'cs-secret-1' } });
+  assert.match(x.$('.mcp-api-checks').textContent, /The token endpoint refused the client ID or secret \(HTTP 401\)/);
+  assert.match(x.$('.form-msg').textContent, /Correct the sign-in/);
+});
+
 test('closed while the import is in flight: nothing paints', async () => {
   let release;
   const x = harness({ over: { 'POST /api/mcp/api/import': () => new Promise((r) => { release = r; }) } });

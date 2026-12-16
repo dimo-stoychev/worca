@@ -221,26 +221,47 @@ function baseUrlOf(doc, version, warn) {
 
 /** The sign-in: { fields, headers?, query?: [[param, fieldKey]], basic? }, or null when there is none. Every scheme of
  *  the first security requirement the API lists is kept, so a key plus an app ID both reach the API. */
-function authOf(doc, version, warn) {
+function authOf(doc, version, warn, baseUrl = null) {
   const schemes = version === '3' ? doc.components?.securitySchemes : doc.securityDefinitions;
   if (!isObj(schemes)) return null;
   const reqs = (Array.isArray(doc.security) ? doc.security : []).filter(isObj).map((r) => Object.keys(r).filter((n) => isObj(schemes[n])));
   const names = reqs.find((r) => r.length) ?? [Object.keys(schemes).find((n) => isObj(schemes[n]))].filter(Boolean);
   if (!names.length) return null;
-  const auth = { fields: [], headers: {}, query: [], basic: null };
+  const auth = { fields: [], headers: {}, query: [], basic: null, oauth: null };
   const keyFor = (base) => {
     let k = base;
     for (let i = 2; auth.fields.some((f) => f.key === k); i += 1) k = `${base}${i}`;
     return k;
   };
-  const hasAuthorization = () => !!auth.basic || Object.keys(auth.headers).some((h) => h.toLowerCase() === 'authorization');
+  const hasAuthorization = () => !!auth.basic || !!auth.oauth || Object.keys(auth.headers).some((h) => h.toLowerCase() === 'authorization');
+  const requirement = (Array.isArray(doc.security) ? doc.security : []).find((r) => isObj(r) && names.every((n) => Object.hasOwn(r, n)));
+  // A client-credentials flow (OpenAPI 3 flows.clientCredentials, Swagger 2.0 flow "application"): its token URL,
+  // resolved against a literal base URL, and the scopes the requirement asks for.
+  const clientCredentials = (s) => {
+    const flow = version === '3' ? (isObj(s.flows) ? s.flows.clientCredentials : null) : (str(s.flow) === 'application' ? s : null);
+    if (!isObj(flow) || !str(flow.tokenUrl)) return null;
+    let url = null;
+    try { url = new URL(str(flow.tokenUrl), baseUrl ?? undefined); } catch { /* below */ }
+    if (!url) { warn('the OAuth token URL is relative to a server URL worca cannot know yet; paste an access token instead'); return null; }
+    const want = Array.isArray(requirement?.[names.find((n) => schemes[n] === s)]) ? requirement[names.find((n) => schemes[n] === s)] : [];
+    const scopes = want.filter((x) => typeof x === 'string' && /^[\x21\x23-\x5B\x5D-\x7E]{1,128}$/.test(x)).slice(0, 20);
+    return { tokenUrl: url.href, scopes };
+  };
   for (const name of names.slice(0, 4)) {
     const s = schemes[name];
     const type = str(s.type).toLowerCase();
     const scheme = str(s.scheme).toLowerCase();
     if ((type === 'http' && scheme === 'bearer') || type === 'oauth2' || type === 'openidconnect') {
       if (hasAuthorization()) { warn(`the sign-in "${cleanText(name, 40)}" also uses Authorization; only the first is kept`); continue; }
-      if (type !== 'http') warn('the API signs in with OAuth; worca runs no OAuth flow, so paste an access token on each set');
+      const cc = type === 'oauth2' ? clientCredentials(s) : null;
+      if (cc) {
+        const id = keyFor('client_id');
+        const secret = keyFor('client_secret');
+        auth.fields.push({ key: id, label: 'Client ID', required: true }, { key: secret, label: 'Client secret', secret: true, required: true });
+        auth.oauth = { tokenUrl: cc.tokenUrl, ...(cc.scopes.length ? { scopes: cc.scopes } : {}), clientId: { field: id }, clientSecret: { field: secret } };
+        continue;
+      }
+      if (type !== 'http') warn('the API signs in with OAuth that is not client credentials; worca runs no browser sign-in, so paste an access token on each set');
       const key = keyFor('token');
       auth.fields.push({ key, label: 'Bearer token', secret: true, required: true });
       auth.headers.Authorization = { field: key, prefix: 'Bearer ' };
@@ -279,7 +300,7 @@ export function operationsOf(doc, version) {
   const warn = (m) => { if (!warnings.includes(m) && warnings.length < 50) warnings.push(m); };
   const deref = refResolver(doc, warn);
   const base = baseUrlOf(doc, version, warn);
-  const auth = authOf(doc, version, warn);
+  const auth = authOf(doc, version, warn, typeof base.url === 'string' ? base.url : null);
   const ops = [];
   let total = 0;
   for (const [path, rawItem] of Object.entries(doc.paths)) {
@@ -409,7 +430,7 @@ export function draftDefinition({ name, description, base, auth, operations }, p
     }
   }
   const shell = { type: 'api', description: cleanText(description, 200), url, ...(headers ? { headers } : {}),
-    ...(auth?.basic ? { basic: auth.basic } : {}), fields };
+    ...(auth?.basic ? { basic: auth.basic } : {}), ...(auth?.oauth ? { oauth: auth.oauth } : {}), fields };
   const problems = [];
   const tools = [];
   for (const o of operations) {
@@ -417,7 +438,7 @@ export function draftDefinition({ name, description, base, auth, operations }, p
     const t = toolOf(o);
     // A header input the sign-in already sets (an API key the description also lists per operation) is the sign-in's.
     const signed = new Set(Object.keys(headers ?? {}).map((k) => k.toLowerCase()));
-    if (auth?.basic) signed.add('authorization');
+    if (auth?.basic || auth?.oauth) signed.add('authorization');
     if (t.input) for (const [n, p] of Object.entries(t.input)) if ((p.in === 'header' && signed.has(n.toLowerCase())) || (p.in === 'query' && queryKeys.has(n))) delete t.input[n];
     const { errors } = validateMcpDefinition({ ...shell, tools: [t] }, { name, source: 'manual' });
     const own = errors.filter((e) => e.startsWith(`tool ${t.name}`) || e.startsWith('tools['));

@@ -146,7 +146,11 @@ export function materializeCopy({ entry, values = {}, secrets = {}, copy, name }
     // An api server's Basic sign-in: `user:password` as one value; the bridge encodes it (never a value typed in base64).
     const basic = def.basic ? [build(def.basic.user), build(def.basic.password)] : null;
     const basicParts = basic && basic.every(Boolean) ? [...basic[0], ':', ...basic[1]] : null;
-    if ([url, ...headers.map(([, p]) => p), ...(basicParts ? [basicParts] : [])].some(unsafe)) return { reason: 'unsafe-text' };
+    // OAuth client credentials: the client ID and secret reach the bridge as env (the secret a ref); the token URL and
+    // scopes are in the definition file.
+    const oauth = def.oauth ? [build(def.oauth.clientId), build(def.oauth.clientSecret)] : null;
+    const oauthEnv = oauth && oauth.every(Boolean) ? [['WORCA_API_OAUTH_ID', oauth[0]], ['WORCA_API_OAUTH_SECRET', oauth[1]]] : [];
+    if ([url, ...headers.map(([, p]) => p), ...(basicParts ? [basicParts] : []), ...oauthEnv.map(([, p]) => p)].some(unsafe)) return { reason: 'unsafe-text' };
     // §4.3 again on each finished string: a header in full, the url for a token shape (its password and query rules
     // are the URL re-check's below: passwordPlain, queryPlain).
     if (tokenIn(url) || headers.some(([, p]) => plainSecret(p))) return { reason: 'unsafe-text' };
@@ -172,7 +176,7 @@ export function materializeCopy({ entry, values = {}, secrets = {}, copy, name }
       const file = apiDefPath(apiDefs, digest);
       if ([[file], [name]].some(unsafe)) return { reason: 'unsafe-text' };
       const bridgeEnv = [['WORCA_API_URL', url], ...headers.map(([k, p], i) => [`WORCA_API_H${i}`, [`${k}: `, ...p]]),
-        ...(basicParts ? [['WORCA_API_BASIC', basicParts]] : [])];
+        ...(basicParts ? [['WORCA_API_BASIC', basicParts]] : []), ...oauthEnv];
       server = {
         type: 'stdio', command: execPath,
         args: [join(worcaRoot, 'src', 'core', 'mcp', 'launch.mjs'), '--copy', name, '--env', bridgeEnv.map(([k]) => k).join(','),

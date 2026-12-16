@@ -13,7 +13,7 @@ Proposal and mockups: [API servers](https://claude.ai/artifact/JG9rzUzutrCessVyz
 | --- | --- |
 | Where | Upstream `dev`, behind a feature flag once there is UI |
 | Bridge | Worca's own (`src/core/mcp/api-bridge.mjs`), no new dependency |
-| Sign-in in Phase 1 | Bearer, API key (header or query), basic; client credentials only if a first user needs it |
+| Sign-in in Phase 1 | Bearer, API key (header or query), basic; OAuth client credentials added after review (the bridge fetches and renews the token) |
 | Tools that change data | Allowed, unticked by default in the wizard, `destructiveHint` set |
 | A tool that failed its test | Saved with `off: true` in the definition |
 | Tool limit | 40 hard (validator), a warning from 15 (wizard) |

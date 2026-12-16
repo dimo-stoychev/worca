@@ -279,8 +279,10 @@ export async function callMembershipTool(setId, serverId, tool, args = {}, { pro
       call: { name: tool, arguments: args } });
     const text = callText(r.result, redactor.text);
     const ok = r.result?.isError !== true;
-    // A 401 or 403 from the API: the sign-in was refused, which the wizard offers to fix and test again.
-    return { ok, tool, ms: r.ms, text, ...(!ok && /^HTTP 40[13]\b/.test(text) ? { rejected: true } : {}) };
+    // A 401 or 403 from the API, or a refused OAuth client ID or secret: the sign-in was refused, which the wizard
+    // offers to fix and test again.
+    const refused = /^HTTP 40[13]\b|^sign-in failed: the token endpoint answered HTTP 40[013]\b/.test(text);
+    return { ok, tool, ms: r.ms, text, ...(!ok && refused ? { rejected: true } : {}) };
   } catch (err) {
     return { ok: false, tool, error: err.rejected ? 'token rejected' : redactor.text(err.message) };
   }

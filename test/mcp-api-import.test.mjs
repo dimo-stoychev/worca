@@ -150,3 +150,22 @@ test('sign-in: Basic is a user and a password field; every scheme of the first r
   assert.deepEqual(q.draft.errors, []);
   assert.deepEqual(q.draft.def.url, ['https://api.example/v1?api_key=', { field: 'key' }, '&app_id=', { field: 'key2' }]);
 });
+
+test('sign-in: an OAuth client-credentials flow becomes oauth (token URL resolved, the requirement\'s scopes); other OAuth flows a token', () => {
+  const spec = (flows, security = [{ o: ['items:read'] }]) => JSON.stringify({ openapi: '3.0.3', info: { title: 'x', version: '1' },
+    servers: [{ url: 'https://api.example/v1' }], security, components: { securitySchemes: { o: { type: 'oauth2', flows } } },
+    paths: { '/items': { get: { operationId: 'listItems', responses: { 200: { description: 'ok' } } } } } });
+  const cc = importSpec(spec({ clientCredentials: { tokenUrl: '/oauth/token', scopes: { 'items:read': 'r', 'items:write': 'w' } } }), { name: 'x' });
+  assert.deepEqual(cc.draft.errors, []);
+  assert.deepEqual(cc.draft.def.oauth, { tokenUrl: 'https://api.example/oauth/token', scopes: ['items:read'], clientId: { field: 'client_id' }, clientSecret: { field: 'client_secret' } });
+  assert.deepEqual(cc.draft.def.fields.map((f) => [f.key, !!f.secret]), [['client_id', false], ['client_secret', true]]);
+  assert.equal(cc.draft.def.headers, undefined);
+  const code = importSpec(spec({ authorizationCode: { authorizationUrl: 'https://a.example/auth', tokenUrl: 'https://a.example/token', scopes: {} } }), { name: 'x' });
+  assert.deepEqual(code.draft.def.headers, { Authorization: { field: 'token', prefix: 'Bearer ' } });
+  assert.ok(code.warnings.some((w) => /not client credentials/.test(w)));
+  const v2 = importSpec(JSON.stringify({ swagger: '2.0', info: { title: 'x', version: '1' }, host: 'api.example', basePath: '/v1', schemes: ['https'],
+    securityDefinitions: { o: { type: 'oauth2', flow: 'application', tokenUrl: 'https://auth.example/token', scopes: {} } }, security: [{ o: [] }],
+    paths: { '/items': { get: { operationId: 'listItems', responses: { 200: { description: 'ok' } } } } } }), { name: 'x' });
+  assert.deepEqual(v2.draft.errors, []);
+  assert.equal(v2.draft.def.oauth.tokenUrl, 'https://auth.example/token');
+});

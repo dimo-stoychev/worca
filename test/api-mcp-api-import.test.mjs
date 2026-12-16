@@ -163,3 +163,49 @@ test('on: a Basic API server signs in with user and password through the bridge;
     await new Promise((r) => apiSrv.close(r));
   }
 });
+
+test('on: an OAuth client-credentials API server: the bridge fetches the token itself; a wrong client secret comes back as rejected', async () => {
+  process.env.WORCA_FLAGS = 'apiServers';
+  const tokenAsks = [];
+  const srv = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/oauth/token') {
+        tokenAsks.push([req.headers.authorization, body]);
+        if (req.headers.authorization !== `Basic ${Buffer.from('app-1:right-cs-1').toString('base64')}`) { res.statusCode = 401; res.end('{"error":"invalid_client"}'); return; }
+        res.end('{"access_token":"at-live-123456","token_type":"Bearer","expires_in":3600}');
+        return;
+      }
+      if (req.headers.authorization !== 'Bearer at-live-123456') { res.statusCode = 401; res.end('{}'); return; }
+      res.end('[{"id":"bk_1","note":"at-live-123456"}]');
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const origin = `http://127.0.0.1:${srv.address().port}`;
+    const def = { name: 'laboauth', type: 'api', description: 'Lab', url: `${origin}/api`,
+      oauth: { tokenUrl: `${origin}/oauth/token`, scopes: ['read'], clientId: { field: 'client_id' }, clientSecret: { field: 'client_secret' } },
+      fields: [{ key: 'client_id', label: 'Client ID', required: true }, { key: 'client_secret', label: 'Client secret', secret: true, required: true }],
+      tools: [{ name: 'find_bookings', description: 'List bookings', method: 'GET', path: '/bookings' }] };
+    const send = (m, p, b) => fetch(`${base}${p}`, { method: m, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+    const add = await send('POST', '/api/mcp/servers', def);
+    assert.equal(add.status, 200, await add.clone().text());
+    const member = '/api/mcp/sets/general/members/manual%3Alaboauth';
+    assert.equal((await send('PUT', member, { enabled: true, values: { client_id: 'app-1' }, secrets: { client_secret: 'wrong-cs-0' } })).status, 200);
+    const bad = await (await send('POST', `${member}/call`, { tool: 'find_bookings' })).json();
+    assert.equal(bad.ok, false, JSON.stringify(bad));
+    assert.equal(bad.rejected, true);
+    assert.match(bad.text, /^sign-in failed: the token endpoint answered HTTP 401/);
+    assert.equal((await send('PUT', member, { enabled: true, values: { client_id: 'app-1' }, secrets: { client_secret: 'right-cs-1' } })).status, 200);
+    const good = await (await send('POST', `${member}/call`, { tool: 'find_bookings' })).json();
+    assert.equal(good.ok, true, JSON.stringify(good));
+    assert.match(good.text, /bk_1/);
+    assert.equal(good.text.includes('at-live-123456'), false, 'the access token is masked in the answer');
+    assert.equal(new URLSearchParams(tokenAsks.at(-1)[1]).get('scope'), 'read');
+  } finally {
+    srv.closeAllConnections?.();
+    await new Promise((r) => srv.close(r));
+  }
+});

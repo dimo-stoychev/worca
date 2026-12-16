@@ -134,7 +134,9 @@ On Connectors › Servers, **Connect an API** opens three steps. Nothing is kept
 3. **Sign in and test.** Fill in the server's fields: a host the spec leaves open, and the sign-in, which is a secret
    of the set. A Bearer token or API key is one field. Basic sign-in is a **User** and a **Password** field; worca
    encodes them, so nobody types base64. Every key the spec asks for together (a key plus an app ID) is a field of
-   its own. **Add a header** adds another secret header the spec or the curl calls left out. Then pick the set to
+   its own. Where the API takes a Bearer token, **Access token** or **Client credentials** chooses how: client
+   credentials take a token URL, optional scopes, a client ID and a client secret, and need no token pasted. A spec
+   with an OAuth client-credentials flow starts there, with its token URL and scopes filled in. **Add a header** adds another secret header the spec or the curl calls left out. Then pick the set to
    turn it on in. **Test** does four things:
    - saves the server
    - turns it on in that set with what you typed
@@ -153,7 +155,12 @@ definition), with the same meter. To add operations it does not have yet, connec
 
 - One HTTP request per tool call. Path, query, header and body inputs are placed where the definition says.
 - The sign-in uses the same rules as an http server: `Authorization: Bearer …`, API keys in headers or the query
-  (more than one), or Basic, which the bridge encodes from the user and password. It stays a secret of the set and
+  (more than one), or Basic, which the bridge encodes from the user and password.
+- OAuth client credentials: the bridge asks the token URL for an access token (the client ID and secret by HTTP
+  Basic, or in the form body when the server wants that), keeps it in memory only, and renews it when it is within
+  a minute (at most a tenth of its life) of expiring, and once after a 401 from the API. It never follows a redirect
+  from the token URL, and the token is masked like any secret. Each run starts its own bridge, so a scheduled run
+  always signs in fresh; no renewal schedule is needed. It stays a secret of the set and
   reaches the bridge in its environment, never in its arguments or in the definition file.
 - Redirects are followed only on the API's own host, at most 3, so the sign-in never leaves it.
 - 30 s per call. An answer is read up to 2 MB, trimmed to the fields the tool keeps (`keep`), and cut to 32 KB for
@@ -166,7 +173,9 @@ definition), with the same meter. To add operations it does not have yet, connec
 ### The definition
 
 An `api` definition is an http-style definition (`url`, `headers`, `fields`) plus `tools`, and optionally
-`basic: { "user": <text or field>, "password": { "field": <a secret field> } }` instead of an Authorization header.
+`basic: { "user": <text or field>, "password": { "field": <a secret field> } }` or
+`oauth: { "tokenUrl": "https://…", "scopes"?: […], "clientId": <text or field>, "clientSecret": { "field": <a secret field> } }`
+instead of an Authorization header.
 Each tool has:
 
 - `name` (`a-z`, digits and `_`, up to 48 characters), `description`, `method` and `path`

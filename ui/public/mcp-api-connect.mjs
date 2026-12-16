@@ -48,6 +48,16 @@ export function tryableTool(def) {
     && Object.values(t.input || {}).every((p) => !p.required || p.default !== undefined)) || null;
 }
 
+/** The Authorization: Bearer <field> header of a definition, as [name, ref], or null. */
+function bearerHeader(def) {
+  return Object.entries(def.headers || {}).find(([k, v]) => k.toLowerCase() === 'authorization' && v && typeof v === 'object' && v.field && /^Bearer $/i.test(v.prefix || '')) || null;
+}
+/** How a draft signs in, where the wizard can switch it: 'token' (a Bearer header), 'oauth' (client credentials) or null. */
+function signShape(def) {
+  if (def.oauth) return 'oauth';
+  return bearerHeader(def) ? 'token' : null;
+}
+
 /** One operation's method label (neutral), name, path, description and badges, as the pick list and Edit tools show it. */
 function opParts(doc, op) {
   const method = h(doc, 'span', 'mcp-api-method', op.method);
@@ -131,7 +141,7 @@ export function openApiTools({ api, modal, doc = globalThis.document, server, on
 export function openApiConnect({ api, modal, doc = globalThis.document, sets = [], initialSet = 'general', onDone = () => {}, onChanged = () => {} }) {
   const st = { kind: 'file', text: '', fileName: '', url: '', curl: '', name: '', imp: null, picks: new Set(), filter: '', tag: '',
     draft: null, values: {}, secrets: {}, set: sets.some((x) => x.id === initialSet) ? initialSet : (sets[0]?.id ?? null), saved: false,
-    extra: [], sent: new Set(), tested: false, passed: false, result: null, kept: false };
+    extra: [], sent: new Set(), tested: false, passed: false, result: null, kept: false, mode: null, oauthIn: { tokenUrl: '', scopes: '' } };
   let busy = false;
   let closed = false;
   let shownMsg = null;
@@ -360,14 +370,46 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
     const problems = (d.problems || []).map((p) => `${p.id}: ${p.errors.join('; ')}`);
     if ((d.errors || []).length) return tell(msg, d.errors.join('; '));
     st.draft = d;
+    st.mode = signShape(d.def);
+    st.oauthIn = { tokenUrl: d.def.oauth?.tokenUrl || '', scopes: (d.def.oauth?.scopes || []).join(' ') };
     for (const f of d.def.fields || []) if (!f.secret && f.default !== undefined && st.values[f.key] === undefined) st.values[f.key] = String(f.default);
     signStep(problems.length ? `Left out: ${problems.join(' · ')}` : '');
   }
 
   // ── 3 · Sign in and test ──
   /** The draft plus the headers added here, each a secret field of its own. */
-  function defToSave() {
+  /** The draft signed in the chosen way: an access token (Authorization: Bearer) or OAuth client credentials. */
+  function shaped() {
     const def = structuredClone(st.draft.def);
+    const orig = signShape(def);
+    const free = (base) => { let k = base; for (let i = 2; (def.fields || []).some((f) => f.key === k); i += 1) k = `${base}${i}`; return k; };
+    if (orig === 'token' && st.mode === 'oauth') {
+      const [hk, hv] = bearerHeader(def);
+      delete def.headers[hk];
+      if (!Object.keys(def.headers).length) delete def.headers;
+      def.fields = def.fields.filter((f) => f.key !== hv.field);
+      const id = free('client_id');
+      def.fields.push({ key: id, label: 'Client ID', required: true });
+      const secret = free('client_secret');
+      def.fields.push({ key: secret, label: 'Client secret', secret: true, required: true });
+      def.oauth = { tokenUrl: '', clientId: { field: id }, clientSecret: { field: secret } };
+    } else if (orig === 'oauth' && st.mode === 'token') {
+      const gone = new Set([def.oauth.clientId?.field, def.oauth.clientSecret?.field]);
+      delete def.oauth;
+      def.fields = def.fields.filter((f) => !gone.has(f.key));
+      const key = free('token');
+      def.fields.push({ key, label: 'Bearer token', secret: true, required: true });
+      def.headers = { ...(def.headers || {}), Authorization: { field: key, prefix: 'Bearer ' } };
+    }
+    if (def.oauth) {
+      def.oauth.tokenUrl = st.oauthIn.tokenUrl.trim();
+      const scopes = st.oauthIn.scopes.split(/[\s,]+/).filter(Boolean);
+      if (scopes.length) def.oauth.scopes = scopes; else delete def.oauth.scopes;
+    }
+    return def;
+  }
+  function defToSave() {
+    const def = shaped();
     for (const x of st.extra) {
       def.fields = [...(def.fields || []), { key: x.key, label: x.name, secret: true, required: true }];
       def.headers = { ...(def.headers || {}), [x.name]: { field: x.key } };
@@ -375,13 +417,13 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
     return def;
   }
   function nextHeaderKey() {
-    const taken = new Set([...(st.draft.def.fields || []).map((f) => f.key), ...st.extra.map((x) => x.key)]);
+    const taken = new Set([...(shaped().fields || []).map((f) => f.key), ...st.extra.map((x) => x.key)]);
     let i = 1;
     while (taken.has(`header${i}`)) i += 1;
     return `header${i}`;
   }
   function signStep(note = '', tone = '') {
-    const def = st.draft.def;
+    const def = shaped();
     const body = h(doc, 'div', 'mcp-api');
     body.append(steps(2));
     const grid = h(doc, 'div', 'mcp-api-sign');
@@ -396,6 +438,31 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
       input.addEventListener('input', () => { st.secrets[key] = input.value; });
       return input;
     };
+    if (st.mode) {
+      const seg = h(doc, 'div', 'seg mcp-api-mode');
+      seg.setAttribute('role', 'group');
+      seg.setAttribute('aria-label', 'Sign in with');
+      for (const [mode, label] of [['token', 'Access token'], ['oauth', 'Client credentials']]) {
+        const b = h(doc, 'button', 'mcp-api-mode-btn', label);
+        b.type = 'button';
+        b.dataset.mode = mode;
+        b.setAttribute('aria-pressed', String(st.mode === mode));
+        b.addEventListener('click', () => { if (busy || st.mode === mode) return; st.mode = mode; signStep(); });
+        seg.appendChild(b);
+      }
+      left.appendChild(seg);
+    }
+    if (def.oauth) {
+      for (const [key, label, ph] of [['tokenUrl', 'Token URL', 'https://auth.example.com/oauth/token'], ['scopes', 'Scopes (optional)', 'read:items']]) {
+        const field = h(doc, 'label', 'mcp-api-field');
+        const input = h(doc, 'input', 'input mono');
+        Object.assign(input, { type: key === 'tokenUrl' ? 'url' : 'text', value: st.oauthIn[key], placeholder: ph, autocomplete: 'off', spellcheck: false });
+        input.dataset.oauth = key;
+        input.addEventListener('input', () => { st.oauthIn[key] = input.value; });
+        field.append(h(doc, 'span', '', label), input);
+        left.appendChild(field);
+      }
+    }
     for (const f of def.fields || []) {
       const field = h(doc, 'label', 'mcp-api-field');
       let input;
@@ -484,6 +551,7 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
     if (new Set(names).size !== names.length || names.some((n) => Object.keys(st.draft.def.headers || {}).some((k) => k.toLowerCase() === n))) {
       return tell(msg, 'Each header can be set once');
     }
+    if (def.oauth && !/^https?:\/\/\S+$/.test(def.oauth.tokenUrl)) return tell(msg, 'Fill in the token URL');
     if (missing.length) return tell(msg, `Fill in ${missing.map((f) => f.label || f.key).join(', ')}`);
     busy = true;
     tell(msg, 'Testing…', '');
@@ -499,8 +567,9 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
       if (onScreen(msg)) signStep();
       return;
     }
-    const values = Object.fromEntries(Object.entries(st.values).filter(([, v]) => String(v).trim() !== ''));
-    const secrets = Object.fromEntries(Object.entries(st.secrets).filter(([, v]) => String(v).trim() !== ''));
+    const keys = new Set((def.fields || []).map((f) => f.key));
+    const values = Object.fromEntries(Object.entries(st.values).filter(([k, v]) => keys.has(k) && String(v).trim() !== ''));
+    const secrets = Object.fromEntries(Object.entries(st.secrets).filter(([k, v]) => keys.has(k) && String(v).trim() !== ''));
     const member = `/api/mcp/sets/${encodeURIComponent(st.set)}/members/${encodeURIComponent(serverId())}`;
     const put = await api('PUT', member, { enabled: true, values, secrets });
     if (!put.ok) return fail(`It could not be turned on in the set: ${errorOf(put)}`);
@@ -523,7 +592,13 @@ export function openApiConnect({ api, modal, doc = globalThis.document, sets = [
       } else {
         const c = await api('POST', `${member}/call`, { tool: tool.name, arguments: {} });
         if (!c.ok) lines.push(['err', `${tool.name}: ${errorOf(c)}`]);
-        else if (c.data.rejected) { refused = true; lines.push(['err', `The API refused the sign-in (${(c.data.text || '').split(':')[0]})`]); sample = c.data.text || ''; }
+        else if (c.data.rejected) {
+          refused = true;
+          const text = c.data.text || '';
+          const status = (text.match(/HTTP \d{3}[^:]*/) || [''])[0];
+          lines.push(['err', `${/^sign-in failed/.test(text) ? 'The token endpoint refused the client ID or secret' : 'The API refused the sign-in'}${status ? ` (${status})` : ''}`]);
+          sample = text;
+        }
         else if (!c.data.ok) { lines.push(['err', `${tool.name} failed${c.data.ms != null ? ` in ${c.data.ms} ms` : ''}`]); sample = c.data.text || c.data.error || ''; }
         else { passed = true; lines.push(['ok', `Sign-in accepted: ${tool.name} answered in ${c.data.ms} ms`]); sample = c.data.text || ''; }
       }

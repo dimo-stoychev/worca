@@ -237,3 +237,108 @@ test('bridgeConfig: WORCA_API_BASIC becomes one Basic header (base64), replacing
   assert.equal(scrub(`a ${encoded} b alice:hunter2-pw c hunter2-pw`).includes('hunter2'), false);
   assert.equal(scrub(encoded).includes(encoded), false);
 });
+
+// OAuth client credentials: the bridge fetches, keeps and renews the access token itself.
+const OAUTH_RAW = {
+  type: 'api', description: 'Lab', url: 'https://lab.example/api',
+  oauth: { tokenUrl: 'https://auth.example/oauth/token', scopes: ['read:items', 'bench.read'], clientId: { field: 'client_id' }, clientSecret: { field: 'client_secret' } },
+  fields: [{ key: 'client_id', label: 'Client ID', required: true }, { key: 'client_secret', label: 'Client secret', secret: true, required: true }],
+  tools: [{ name: 'items', description: 'Items.', method: 'GET', path: '/items' }],
+};
+const oauthDef = () => {
+  const r = validateMcpDefinition(OAUTH_RAW, { name: 'lab', source: 'manual' });
+  assert.deepEqual(r.errors, []);
+  return JSON.parse(JSON.stringify(r.def));
+};
+const OAUTH_CFG = () => bridgeConfig({ WORCA_API_URL: 'https://lab.example/api', WORCA_API_OAUTH_ID: 'app-1', WORCA_API_OAUTH_SECRET: 'cs-very-secret-9' });
+/** A token endpoint and an API: tokens tok-1, tok-2…; the API accepts only `live` tokens. */
+function oauthWorld({ life = 3600, tokenStatus = () => 200, live = () => true, needsBody = false } = {}) {
+  let n = 0;
+  return fakeFetch((url, init) => {
+    if (url.startsWith('https://auth.example/')) {
+      const form = new URLSearchParams(init.body);
+      if (needsBody && !form.get('client_secret')) return { status: 401, body: { error: 'invalid_client' } };
+      const st = tokenStatus();
+      if (st !== 200) return { status: st, body: { error: 'invalid_client' } };
+      n += 1;
+      return { body: { access_token: `tok-${n}-abcdef`, token_type: 'Bearer', expires_in: life } };
+    }
+    const auth = init.headers.authorization || '';
+    if (!live(auth)) return { status: 401, body: `expired ${auth}` };
+    return { body: { ok: auth.replace(/^Bearer (tok-\d+)-abcdef$/, 'got $1') } };
+  });
+}
+
+test('oauth: one token fetched with HTTP Basic client auth and the scopes, shared by calls, renewed before it expires', async () => {
+  let t = 1_000_000;
+  const f = oauthWorld({ life: 600 });
+  const handle = createApiHandler({ def: oauthDef(), cfg: OAUTH_CFG(), fetchImpl: f, now: () => t });
+  const [a, b] = await Promise.all([call(handle, 'items', {}), call(handle, 'items', {})]);
+  assert.match(a.result.content[0].text, /got tok-1"/);
+  assert.match(b.result.content[0].text, /got tok-1"/);
+  const tokenCalls = () => f.calls.filter((c) => c.url.startsWith('https://auth.example/'));
+  assert.equal(tokenCalls().length, 1, 'concurrent calls share one token request');
+  const first = tokenCalls()[0];
+  assert.equal(first.method, 'POST');
+  assert.equal(first.redirect, 'manual');
+  assert.equal(first.headers.authorization, `Basic ${Buffer.from('app-1:cs-very-secret-9').toString('base64')}`);
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(first.body)), { grant_type: 'client_credentials', scope: 'read:items bench.read' });
+  t += 500_000;   // 100 s left of 600: still used (renewed at most 60 s before expiry)
+  await call(handle, 'items', {});
+  assert.equal(tokenCalls().length, 1);
+  t += 50_000;    // 50 s left: renewed
+  const c = await call(handle, 'items', {});
+  assert.match(c.result.content[0].text, /got tok-2"/);
+  assert.equal(tokenCalls().length, 2);
+});
+
+test('oauth: a 401 from the API fetches a new token and tries once more; a refused client is a sign-in failure, masked', async () => {
+  const f = oauthWorld({ live: (auth) => auth !== 'Bearer tok-1-abcdef' });
+  const handle = createApiHandler({ def: oauthDef(), cfg: OAUTH_CFG(), fetchImpl: f });
+  const r = await call(handle, 'items', {});
+  assert.match(r.result.content[0].text, /got tok-2"/);
+  const dead = oauthWorld({ live: () => false });
+  const h2 = createApiHandler({ def: oauthDef(), cfg: OAUTH_CFG(), fetchImpl: dead });
+  const r2 = (await call(h2, 'items', {})).result;
+  assert.equal(r2.isError, true);
+  assert.match(r2.content[0].text, /^HTTP 401/);
+  assert.ok(!r2.content[0].text.includes('tok-2-abcdef'), 'the access token is masked');
+  assert.equal(dead.calls.filter((c) => c.url.startsWith('https://lab.example/')).length, 2, 'one retry, not more');
+  const refused = oauthWorld({ tokenStatus: () => 401 });
+  const h3 = createApiHandler({ def: oauthDef(), cfg: OAUTH_CFG(), fetchImpl: refused });
+  const r3 = (await call(h3, 'items', {})).result;
+  assert.equal(r3.content[0].text, 'sign-in failed: the token endpoint answered HTTP 401');
+  assert.equal(refused.calls.filter((c) => c.url.startsWith('https://lab.example/')).length, 0);
+});
+
+test('oauth: a server that wants the client in the form body gets it on the second try; a redirect is not followed', async () => {
+  const f = oauthWorld({ needsBody: true });
+  const handle = createApiHandler({ def: oauthDef(), cfg: OAUTH_CFG(), fetchImpl: f });
+  const r = await call(handle, 'items', {});
+  assert.match(r.result.content[0].text, /got tok-1"/);
+  const second = f.calls.filter((c) => c.url.startsWith('https://auth.example/'))[1];
+  assert.equal(second.headers.authorization, undefined);
+  assert.equal(new URLSearchParams(second.body).get('client_id'), 'app-1');
+  const moved = fakeFetch((url) => (url.startsWith('https://auth.example/') ? { status: 302, headers: { location: 'https://evil.example/' } } : { body: {} }));
+  const h2 = createApiHandler({ def: oauthDef(), cfg: OAUTH_CFG(), fetchImpl: moved });
+  assert.match((await call(h2, 'items', {})).result.content[0].text, /redirected \(HTTP 302\); not followed/);
+  assert.equal(moved.calls.length, 1);
+});
+
+test('oauth: validation (secret client secret, token URL rules, scopes, not beside Authorization) and the bridge env', () => {
+  const bad = (patch) => validateMcpDefinition({ ...OAUTH_RAW, ...patch }, { name: 'lab', source: 'manual' }).errors.join(' | ');
+  assert.match(bad({ oauth: { ...OAUTH_RAW.oauth, tokenUrl: 'http://auth.example/t' } }), /oauth tokenUrl/);
+  assert.match(bad({ oauth: { ...OAUTH_RAW.oauth, tokenUrl: 'https://u:p@auth.example/t' } }), /oauth tokenUrl/);
+  assert.match(bad({ oauth: { ...OAUTH_RAW.oauth, scopes: ['has space'] } }), /oauth scopes/);
+  assert.match(bad({ fields: [OAUTH_RAW.fields[0], { key: 'client_secret', label: 'S', required: true }] }), /clientSecret: field client_secret must be secret/);
+  assert.match(bad({ headers: { Authorization: { field: 'client_secret', prefix: 'Bearer ' } } }), /already signs in with Authorization/);
+  const cfg = OAUTH_CFG();
+  assert.deepEqual(cfg.oauth, { clientId: 'app-1', clientSecret: 'cs-very-secret-9' });
+  assert.equal(scrubber(cfg.secrets)('x cs-very-secret-9 y'), `x ${MASK} y`);
+  const mat = materializeCopy({ entry: { id: 'manual:lab', source: 'manual', name: 'lab', dir: null, code: null, pluginEnabled: true, base: 'lab', provisional: false, def: oauthDef() },
+    values: { client_id: 'app-1' }, secrets: { client_secret: { value: 'cs-very-secret-9', updatedAt: '2026-12-01T00:00:00Z' } }, copy: 'lab_x', name: 'lab_x' },
+  { env: {}, platform: 'linux', execPath: '/usr/bin/node', worcaRoot: '/opt/worca', apiDefs: '/tmp/mcp-api' });
+  assert.equal(mat.server.env.MCPCHILD_WORCA_API_OAUTH_ID, 'app-1');
+  assert.match(mat.server.env.MCPCHILD_WORCA_API_OAUTH_SECRET, /^\$\{MCPSECRET_[0-9A-F]{8}\}$/);
+  assert.ok(!JSON.stringify(mat.server).includes('cs-very-secret-9'));
+});

@@ -5,8 +5,10 @@
 // request to the base URL's origin.
 //   node api-bridge.mjs --def <WORCA_HOME>/mcp-api/<digest>.json --digest <digest>
 // Env (declared by materializeCopy, handed over by the launcher): WORCA_API_URL the base URL; WORCA_API_H<n> one
-// "Name: value" header each (the sign-in). Secrets arrive there and nowhere else: never in argv, never on stdout or
-// stderr (every error text has them replaced by ••••).
+// "Name: value" header each (the sign-in); WORCA_API_BASIC `user:password` for Basic; WORCA_API_OAUTH_ID and
+// WORCA_API_OAUTH_SECRET for OAuth client credentials (the token URL and scopes are in the definition: the bridge
+// fetches the access token, keeps it in memory only, renews it before it expires and once after a 401). Secrets
+// arrive there and nowhere else: never in argv, never on stdout or stderr (every error text has them replaced by ••••).
 //
 // Newline-delimited JSON-RPC on stdio, no SDK (the pattern of mock-connector.mjs), so it starts in well under Ask's
 // 60 s. Imports nothing from worca that reads WORCA_HOME or settings: the launcher gives it only the keep-list env.
@@ -24,6 +26,9 @@ export const RAW_MAX_BYTES = 2 * 1024 * 1024;
 export const MAX_REDIRECTS = 3;
 export const ERROR_EXCERPT = 500;
 export const MASK = '••••';
+export const TOKEN_MAX_BYTES = 64 * 1024;
+export const TOKEN_DEFAULT_LIFE_S = 3600;   // a token answer without expires_in
+export const TOKEN_RENEW_MAX_MS = 60_000;   // renewed this long before it expires (at most a tenth of its life)
 const PROTOCOLS = Object.freeze(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']);
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -82,9 +87,72 @@ export function bridgeConfig(env) {
     const colon = pair.indexOf(':');
     if (colon >= 0) secrets.add(pair.slice(colon + 1));
   }
+  let oauth = null;
+  if (Object.hasOwn(env, 'WORCA_API_OAUTH_ID') && Object.hasOwn(env, 'WORCA_API_OAUTH_SECRET')) {
+    oauth = { clientId: String(env.WORCA_API_OAUTH_ID), clientSecret: String(env.WORCA_API_OAUTH_SECRET) };
+    secrets.add(oauth.clientSecret);
+    secrets.add(Buffer.from(`${encodeURIComponent(oauth.clientId)}:${encodeURIComponent(oauth.clientSecret)}`).toString('base64'));
+  }
   for (const [, v] of base.searchParams) secrets.add(v);
   if (base.password) { secrets.add(base.password); secrets.add(decodeURIComponent(base.password)); }
-  return { base, headers, secrets: [...secrets].filter((s) => s.length >= 4).sort((a, b) => b.length - a.length) };
+  return { base, headers, ...(oauth ? { oauth } : {}), secrets: [...secrets].filter((s) => s.length >= 4).sort((a, b) => b.length - a.length) };
+}
+
+/**
+ * OAuth 2.0 client credentials (RFC 6749 §4.4): `token()` answers { value } or { error, rejected? }. One token is kept
+ * in memory and shared by concurrent calls; it is fetched again once it is within TOKEN_RENEW_MAX_MS (at most a tenth
+ * of its life) of expiring, or after `invalidate()` (the API answered 401). The client authenticates with HTTP Basic;
+ * a 400 or 401 to that is tried once more with the client ID and secret in the form body (client_secret_post).
+ * Redirects are not followed, so the secret never leaves the token URL. `onToken(value)` sees each new token (masking).
+ * @param {{ oauth: { tokenUrl: string, scopes?: string[] }, creds: { clientId: string, clientSecret: string },
+ *   fetchImpl?: Function, timeoutMs?: number, now?: () => number, onToken?: (t: string) => void }} o
+ */
+export function createTokenSource({ oauth, creds, fetchImpl = globalThis.fetch, timeoutMs = CALL_TIMEOUT_MS, now = Date.now, onToken = () => {} }) {
+  let cached = null;
+  let pending = null;
+  const host = (() => { try { return new URL(oauth.tokenUrl).host; } catch { return 'the token URL'; } })();
+  const form = { grant_type: 'client_credentials', ...(oauth.scopes?.length ? { scope: oauth.scopes.join(' ') } : {}) };
+  const basic = Buffer.from(`${encodeURIComponent(creds.clientId)}:${encodeURIComponent(creds.clientSecret)}`).toString('base64');
+  const post = (inBody) => fetchImpl(oauth.tokenUrl, {
+    method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(timeoutMs),
+    headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', ...(inBody ? {} : { authorization: `Basic ${basic}` }) },
+    body: new URLSearchParams(inBody ? { ...form, client_id: creds.clientId, client_secret: creds.clientSecret } : form).toString(),
+  });
+  const fetchToken = async () => {
+    let res;
+    try {
+      res = await post(false);
+      if (res.status === 400 || res.status === 401) {
+        try { await res.body?.cancel(); } catch { /* gone */ }
+        res = await post(true);
+      }
+    } catch (err) {
+      if (err?.name === 'TimeoutError' || err?.name === 'AbortError') return { error: `sign-in failed: no answer from ${host} within ${Math.round(timeoutMs / 1000)} s` };
+      return { error: `sign-in failed: the request to ${host} failed: ${err?.cause?.message || err?.message || err}` };
+    }
+    if (res.status >= 300 && res.status < 400) return { error: `sign-in failed: the token endpoint redirected (HTTP ${res.status}); not followed` };
+    let text = '';
+    try { ({ text } = await readCapped(res, TOKEN_MAX_BYTES)); } catch { /* an empty answer */ }
+    if (res.status < 200 || res.status > 299) {
+      return { error: `sign-in failed: the token endpoint answered HTTP ${res.status}`, ...([400, 401, 403].includes(res.status) ? { rejected: true } : {}) };
+    }
+    let j = null;
+    try { j = JSON.parse(text); } catch { /* below */ }
+    if (!isObj(j) || typeof j.access_token !== 'string' || !j.access_token) return { error: 'sign-in failed: the token endpoint sent no access_token' };
+    if (j.token_type !== undefined && String(j.token_type).toLowerCase() !== 'bearer') return { error: `sign-in failed: the token type is ${String(j.token_type).slice(0, 20)}, not Bearer` };
+    const life = Number(j.expires_in) > 0 ? Number(j.expires_in) * 1000 : TOKEN_DEFAULT_LIFE_S * 1000;
+    onToken(j.access_token);
+    cached = { value: j.access_token, renewAt: now() + life - Math.min(TOKEN_RENEW_MAX_MS, life / 10) };
+    return { value: cached.value };
+  };
+  return {
+    token() {
+      if (cached && now() < cached.renewAt) return Promise.resolve({ value: cached.value });
+      pending ??= fetchToken().finally(() => { pending = null; });
+      return pending;
+    },
+    invalidate() { cached = null; },
+  };
 }
 
 /** `text` with every secret replaced by ••••, also percent-encoded (a token echoed back in a URL). */
@@ -222,20 +290,34 @@ export function answerText(tool, { status, statusText, contentType, text, cut },
  * The JSON-RPC handler: one message in, its answer out (a Promise; null for a notification).
  * @param {{ def: object, cfg: object, fetchImpl?: Function, timeoutMs?: number }} o
  */
-export function createApiHandler({ def, cfg, fetchImpl = globalThis.fetch, timeoutMs = CALL_TIMEOUT_MS }) {
+export function createApiHandler({ def, cfg, fetchImpl = globalThis.fetch, timeoutMs = CALL_TIMEOUT_MS, now = Date.now }) {
   const tools = def.tools.filter((t) => !t.off);
   const byName = new Map(tools.map((t) => [t.name, t]));
   const listed = tools.map(listedApiTool);
-  const scrub = scrubber(cfg.secrets ?? []);
+  const secrets = [...(cfg.secrets ?? [])];
+  let scrub = scrubber(secrets);
+  const tokens = def.oauth && cfg.oauth ? createTokenSource({ oauth: def.oauth, creds: cfg.oauth, fetchImpl, timeoutMs, now,
+    onToken: (t) => { if (t.length >= 4 && !secrets.includes(t)) { secrets.push(t); scrub = scrubber(secrets); } } }) : null;
   const call = async (tool, args) => {
     const req = buildRequest(tool, args, cfg);
     if (req.error) return fail(req.error);
     let res;
-    try {
-      res = await send(req, { fetchImpl, signal: AbortSignal.timeout(timeoutMs) });
-    } catch (err) {
-      if (err?.name === 'TimeoutError' || err?.name === 'AbortError') return fail(`no answer from ${req.url.host} within ${Math.round(timeoutMs / 1000)} s`);
-      return fail(scrub(err?.redirect ? err.message : `the request to ${req.url.host} failed: ${err?.cause?.message || err?.message || err}`));
+    for (let attempt = 0; ; attempt += 1) {
+      if (tokens) {
+        const t = await tokens.token();
+        if (t.error) return fail(scrub(t.error));
+        req.headers.authorization = `Bearer ${t.value}`;
+      }
+      try {
+        res = await send(req, { fetchImpl, signal: AbortSignal.timeout(timeoutMs) });
+      } catch (err) {
+        if (err?.name === 'TimeoutError' || err?.name === 'AbortError') return fail(`no answer from ${req.url.host} within ${Math.round(timeoutMs / 1000)} s`);
+        return fail(scrub(err?.redirect ? err.message : `the request to ${req.url.host} failed: ${err?.cause?.message || err?.message || err}`));
+      }
+      // A 401 with an OAuth token: the token may have been revoked or expired early. Fetch a new one and try once more.
+      if (!(tokens && res.status === 401 && attempt === 0)) break;
+      try { await res.body?.cancel(); } catch { /* gone */ }
+      tokens.invalidate();
     }
     let body;
     try { body = await readCapped(res, RAW_MAX_BYTES); } catch (err) { return fail(scrub(`reading the answer failed: ${err?.message || err}`)); }

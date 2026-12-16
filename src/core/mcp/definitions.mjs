@@ -39,6 +39,8 @@ const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const HEADER_NAME_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/; // RFC 7230 token
 const REFUSED_HEADERS = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'upgrade']);
 const RESERVED_ENV_RE = /^(MCPSECRET_|MCPCHILD_)/i;
+const OAUTH_SCOPES_MAX = 20;
+const OAUTH_SCOPE_RE = /^[\x21\x23-\x5B\x5D-\x7E]{1,128}$/;   // RFC 6749 scope-token
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 const TYPES = new Set(['stdio', 'http', 'sse']);
 // `api` (plans/api-servers-plan.md): a REST API the API bridge serves as MCP tools. Manual servers only, until the
@@ -195,6 +197,36 @@ export function validateMcpDefinition(raw, { name, source }) {
         if (user !== undefined && password !== undefined) def.basic = { user, password };
       }
     }
+    // OAuth 2.0 client credentials (an api server only): the API bridge fetches an access token from `tokenUrl` with
+    // the client ID and secret, keeps it in memory, renews it before it expires and once after a 401.
+    if (raw.oauth !== undefined) {
+      if (!api) err('oauth: only an api server signs in with OAuth client credentials');
+      else if (!isObj(raw.oauth) || typeof raw.oauth.tokenUrl !== 'string' || !isRef(raw.oauth.clientSecret)) {
+        err('oauth must be { "tokenUrl": "https://…", "scopes"?: [...], "clientId": …, "clientSecret": { "field": <a secret field> } }');
+      } else {
+        const o = raw.oauth;
+        let tu = null;
+        try { tu = new URL(o.tokenUrl); } catch { /* reported below */ }
+        if (!tu || !(tu.protocol === 'https:' || (tu.protocol === 'http:' && LOOPBACK.has(tu.hostname))) || tu.username || tu.password || tu.hash
+          || o.tokenUrl.length > 512 || textProblem(o.tokenUrl)) {
+          err('oauth tokenUrl: an https:// URL (http:// only for localhost), no user, password or #');
+        }
+        let scopes = [];
+        if (o.scopes !== undefined) {
+          if (!Array.isArray(o.scopes) || o.scopes.length > OAUTH_SCOPES_MAX || !o.scopes.every((x) => typeof x === 'string' && OAUTH_SCOPE_RE.test(x))) {
+            err(`oauth scopes: at most ${OAUTH_SCOPES_MAX} scope names, no spaces or quotes`);
+          } else scopes = [...new Set(o.scopes)];
+        }
+        const clientId = slot(o.clientId, 'oauth clientId');
+        const clientSecret = slot(o.clientSecret, 'oauth clientSecret');
+        mustBeSecret(clientSecret, 'oauth clientSecret');
+        for (const [k, v] of [['clientId', clientId], ['clientSecret', clientSecret]]) {
+          if (isRef(v) && Object.hasOwn(byKey, v.field) && !byKey[v.field].required) err(`oauth ${k}: field ${v.field} must be required`);
+        }
+        if (Object.keys(def.headers ?? {}).some((k) => k.toLowerCase() === 'authorization') || def.basic) err('oauth: the definition already signs in with Authorization');
+        if (clientId !== undefined && clientSecret !== undefined) def.oauth = { tokenUrl: o.tokenUrl, ...(scopes.length ? { scopes } : {}), clientId, clientSecret };
+      }
+    }
   }
 
   if (api) def.tools = validateApiTools(raw.tools, { headers: def.headers, err });
@@ -302,6 +334,7 @@ export function mcpLiteralFindings(def) {
   for (const [k, v] of Object.entries(def.env ?? {})) slotText(`env ${k}`, v);
   for (const [k, v] of Object.entries(def.headers ?? {})) slotText(`header ${k}`, v);
   if (def.basic) { slotText('basic user', def.basic.user); slotText('basic password', def.basic.password); }
+  if (def.oauth) { check('oauth tokenUrl', def.oauth.tokenUrl); slotText('oauth clientId', def.oauth.clientId); slotText('oauth clientSecret', def.oauth.clientSecret); }
   for (const p of Array.isArray(def.url) ? def.url : [def.url]) slotText('url', p);
   for (const f of def.fields ?? []) check(`field ${f.key} default`, f.default);
   check('description', def.description);
