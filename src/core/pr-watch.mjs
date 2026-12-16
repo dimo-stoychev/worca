@@ -4,6 +4,8 @@ import { latestChecks, tailBytes } from './git-info.mjs';
 import { inheritFromRun, stagedFilesOf } from './run-inherit.mjs';
 import { PR_FIX_WORKFLOW_ID } from './graph/builtin-workflows.mjs';
 import { limitBlocked, noteLimited, readLimitKeyOfPrUrl, _testing as hostLimitsTesting } from './host-rate-limit.mjs';
+import { linkTargetOf } from './forge.mjs';
+import { baseNotFetchedText } from '../shared/run-model.mjs';
 
 export const MAX_FIX_RUNS = 3;
 /** Every fix run is an unattended Implement ⇄ Review: the origin's own workflow may start with
@@ -417,6 +419,10 @@ const LIVE = new Set(['starting', 'running', 'paused']);
  *                                     git.checkMerge({ projectDir, baseSha, from, to }) → { ok, merged, markers }
  *                                     git.mergeBase({ projectDir, branch, base, remote, headSha }) → { ok, merged, to?, baseSha? }:
  *                                     a merge commit with no agent when the base merges cleanly (merged false otherwise)
+ *                                     git.baseRemote({ projectDir, prUrl, prefer }) → name | null (optional): the remote
+ *                                     whose repository is the PR's; the base is fetched and merged from it
+ *                                     git.baseContains({ projectDir, remote, base, sha }) → { ok, holds } (optional):
+ *                                     does the fetched <remote>/<base> hold the base commit the host reported
  *   liveOnBranch({ projectDir, branch }) → true while a live, paused or finishing run uses that exact branch
  *                                     (or a person resolves its conflicts in a terminal)
  *   freeCheckout({ projectDir, branch })   → releases a verified idle Worca checkout, throws coded errors
@@ -469,7 +475,7 @@ export function createPrWatcher(deps = {}) {
       const who = c.author?.login || c.authorLogin || 'a reviewer';
       try { deps.audit?.(origin.pipelineId, `Watch PR skipped a PR comment from \`${who}\`: it does not ask for code changes.`); } catch { /* best effort */ }
     }
-    if (skip.length) w = transition(w, { handled: [...w.handled, ...skip] });
+    if (skip.length) w = transition(w, { handled: handledPlus(w.prUrl, skip) });
     const drop = new Set([...skip, ...later]);
     if (!drop.size) return { w, triggers };
     const handledKeys = triggers.handledKeys.filter((k) => !drop.has(k));
@@ -478,7 +484,7 @@ export function createPrWatcher(deps = {}) {
   /** Failed checks no commit can fix (collectTriggers' `notCode`): marked handled so they never start a run, with
    *  one audit line and one notification per check and head, since the PR still needs a person for them. */
   function leaveToPerson(w, origin, notCode) {
-    w = transition(w, { handled: [...w.handled, ...notCode.map((c) => c.key)] });
+    w = transition(w, { handled: handledPlus(w.prUrl, notCode.map((c) => c.key)) });
     const names = notCode.map((c) => `\`${c.name}\``).join(', ');
     const what = `${names} ${notCode.length > 1 ? 'fail' : 'fails'} in the base branch's workflow, which reads the pull request's description and labels: no commit changes ${notCode.length > 1 ? 'them' : 'it'}, so Watch PR leaves ${notCode.length > 1 ? 'them' : 'it'} to you.`;
     try { deps.audit?.(origin.pipelineId, what); } catch { /* best effort */ }
@@ -492,12 +498,13 @@ export function createPrWatcher(deps = {}) {
     try { deps.onFixRun?.(event); } catch { /* the chat is told best effort; never ownership */ }
   };
   const transition = (w, patch) => {
+    const before = getWatch(w.prUrl);   // not `w`: another flow may have let go of the run it shows, and said so
     const next = updateWatch(w.prUrl, patch);
     try { deps.onChange?.(next); } catch { /* broadcasts never break ownership */ }
     // Every exit of a fix run (pushed, failed, refused, the PR ended, cap) clears activeRunId here.
-    if (w.activeRunId && next && !next.activeRunId) {
-      fixRun({ phase: 'ended', watch: next, runId: w.activeRunId,
-        pipelineId: w.activePipelineId || watchRun(w.activeRunId)?.pipelineId || null, outcome: fixOutcome(w, next) });
+    if (before?.activeRunId && next && !next.activeRunId) {
+      fixRun({ phase: 'ended', watch: next, runId: before.activeRunId,
+        pipelineId: before.activePipelineId || watchRun(before.activeRunId)?.pipelineId || null, outcome: fixOutcome(before, next) });
     }
     return next;
   };
@@ -505,16 +512,32 @@ export function createPrWatcher(deps = {}) {
     try { deps.notify?.({ kind, title: w.prUrl, message }); } catch { /* notifications are best effort */ }
   };
   // Only the FIRST transition to needs-person notifies.
-  const needsPerson = (w, reason, patch = {}) => {
+  const needsPerson = (w, reason, patch = {}, message = reason) => {
     if (w.status === 'needs-person') return w;
     const next = transition(w, { ...patch, status: 'needs-person', reason });
-    notify('needs-person', next, reason);
+    notify('needs-person', next, message);
     return next;
   };
+  // A tick and a Resolve, or two Resolves, can overlap on one watch, and each decides after many awaits on the row it
+  // read first (`seen`). `updateWatch` writes blindly, so whatever ends or stops a watch compares first; read and write
+  // are both synchronous, so nothing comes between them.
+  /** The row as it is now while it is still the one `seen` described (status, fix run, switch, fix count), else null. */
+  const unchanged = (seen) => {
+    const cur = getWatch(seen.prUrl);
+    return cur && ['status', 'activeRunId', 'enabled', 'fixRuns'].every((k) => cur[k] === seen[k]) ? cur : null;
+  };
+  /** needsPerson, unless the watch moved on since `seen`: then nothing is written and the current row is returned. */
+  const stop = (seen, reason, patch = {}, message = reason) => {
+    const cur = unchanged(seen);
+    return cur ? needsPerson(cur, reason, patch, message) : getWatch(seen.prUrl);
+  };
+  /** The handled keys on the row now plus `keys`: never the list an older read held, which may lack a reservation's. */
+  const handledPlus = (prUrl, keys) => [...new Set([...getWatch(prUrl).handled, ...keys])];
   /** A fix that is due but cannot start yet keeps the watch `watching` with a `waiting-*` reason, so the PR card and the run
    *  page say what holds it instead of showing a watch that looks idle. Said once (one audit line), cleared (`null`) once
    *  nothing waits; a stopped or busy watch keeps its own reason. */
-  const waitOn = (w, origin, reason) => {
+  const waitOn = (seen, origin, reason) => {
+    const w = getWatch(seen.prUrl);   // a waiting reason belongs on a watching row only, never on one a fix run took
     if (w.status !== 'watching' || (w.reason || null) === reason) return w;
     if (reason === null && !String(w.reason || '').startsWith('waiting-')) return w;
     const next = transition(w, { reason });
@@ -532,20 +555,24 @@ export function createPrWatcher(deps = {}) {
   };
   /** The shared window of the PR's host: a read there makes no request, so the watch waits for it. */
   const held = (w) => !!limitBlocked(readLimitKeyOfPrUrl(w.prUrl) || {}, { now: now() });
+  /** retry_state as the row holds it now. It also carries `commentsSince`, which `setWatch` moves when Watch is turned
+   *  on again, so a write changes one key of this and never puts back the copy an older read held. */
+  const stateOf = (w) => ({ ...getWatch(w.prUrl)?.retryState });
   const retry = (w, phase, failure = {}) => {
     if (failure.class === 'rate-limit') {
       hostPauseUntil = Math.max(hostPauseUntil, now() + 60_000);
       const key = readLimitKeyOfPrUrl(w.prUrl);   // every process waits, not only this watcher
       if (key) noteLimited(key, { fallbackMs: 60_000, now: now() });
     }
-    const state = { ...(w.retryState || {}) };
+    const state = stateOf(w);
     const count = (state[phase]?.count || 0) + 1;
     state[phase] = { count, class: failure.class || 'failed', retryAt: new Date(now() + Math.min(15 * 60_000, 1000 * 2 ** count)).toISOString() };
     return transition(w, { retryState: state });
   };
   const resetRetry = (w, phase) => {
-    if (!w.retryState?.[phase]) return w;
-    const state = { ...w.retryState }; delete state[phase];
+    const state = stateOf(w);
+    if (!state[phase]) return w;
+    delete state[phase];
     return transition(w, { retryState: state });
   };
   const paused = () => now() < hostPauseUntil;
@@ -573,11 +600,44 @@ export function createPrWatcher(deps = {}) {
     return { ok: true, startSha: s.headSha, expectedRemoteSha: s.remoteSha };
   }
 
-  async function prepareAndStart(w, origin, pr, triggers, { once = false } = {}) {
-    if (pr.branch !== origin.branch) return needsPerson(w, 'branch-mismatch');
+  /** The remote the base of `w`'s PR comes from: the one whose repository is the PR's (`matched`), else the project's
+   *  sync remote, else the push remote. */
+  async function baseRemoteOf(w, origin) {
+    let matched = null;
+    try { matched = await deps.git.baseRemote?.({ projectDir: origin.projectDir, prUrl: w.prUrl, prefer: origin.baseRemote || null }) || null; }
+    catch { /* no match */ }
+    return { matched, remote: matched || origin.baseRemote || remoteOf(w) };
+  }
+
+  /** The fetched base lacks the PR's base commit, so a fix run would merge an old base: stop and name the fetch. */
+  function stopBaseNotFetched(seen, origin, conflict, matched) {
+    const w = unchanged(seen);
+    if (!w) return getWatch(seen.prUrl);
+    const { remote, base, baseSha } = conflict;
+    const reason = `base-not-fetched:${conflictRef(conflict)}`;
+    const target = linkTargetOf(w.prUrl);
+    const repo = target?.kind === 'repo' ? `\`${target.owner}/${target.repo}\`` : null;
+    const fetch = `\`git fetch ${remote} +refs/heads/${base}:refs/remotes/${remote}/${base}\``;
+    // Resolve handles conflicts only: a behind PR runs again once the watch is turned on again.
+    const then = conflict.why === 'behind' ? 'turn Watch PR off and on' : 'Resolve';
+    let hint = `Run ${fetch}, then ${then}.`;
+    if (!matched) {
+      // A URL that is not parsed (Bitbucket Server) never matches a remote, added or not: only the Sync remote helps.
+      hint = target?.kind === 'repo' ? `No git remote here fetches from ${repo}: add one, then ${then}.`
+        : `Set the project's Sync remote to the remote of the pull request's repository (if it already is, run ${fetch}), then ${then}.`;
+    }
+    try {
+      deps.audit?.(origin.pipelineId, `Watch PR did not start a fix run: \`${conflictRef(conflict)}\` does not have the pull request's base commit ${String(baseSha).slice(0, 7)}. ${hint}`);
+    } catch { /* the audit line is best effort */ }
+    // Resolve on a stopped watch must not keep showing the old reason; it was already notified once.
+    return w.status === 'needs-person' ? transition(w, { reason }) : needsPerson(w, reason, {}, baseNotFetchedText(reason));
+  }
+
+  async function prepareAndStart(w, origin, pr, triggers, { once = false, seen = w } = {}) {
+    if (pr.branch !== origin.branch) return stop(seen, 'branch-mismatch');
     if (await deps.liveOnBranch({ projectDir: origin.projectDir, branch: origin.branch })) return waitOn(w, origin, 'waiting-run');
     try { await deps.freeCheckout({ projectDir: origin.projectDir, branch: origin.branch }); }
-    catch (err) { return err?.code === 'BUSY' ? waitOn(w, origin, 'waiting-checkout') : needsPerson(w, err?.code ? `checkout-${String(err.code).toLowerCase()}` : 'checkout-failed'); }
+    catch (err) { return err?.code === 'BUSY' ? waitOn(w, origin, 'waiting-checkout') : stop(seen, err?.code ? `checkout-${String(err.code).toLowerCase()}` : 'checkout-failed'); }
     w = waitOn(w, origin, null);   // free now: a merge Worca pushes itself (pushMerged) reserves no batch to clear it
     let pre = await preflight(w, origin, pr);
     if (pre.moved) {
@@ -585,20 +645,21 @@ export function createPrWatcher(deps = {}) {
       const snap = await deps.host.snapshot({ projectDir: origin.projectDir, prUrl: w.prUrl });
       if (!snap?.ok) return retry(w, 'read', snap);
       w = resetRetry(w, 'read');
-      if (snap.pr.state !== 'OPEN') return endWatch(w, snap.pr.state);
+      if (snap.pr.state !== 'OPEN') return unchanged(seen) ? endWatch(w, snap.pr.state) : getWatch(w.prUrl);
       pr = snap.pr; triggers = collectTriggers(pr, w.handled, triggerOpts(w, origin, { conflictOnly: once, baseWaitOver: baseWaitOver(w) }));
       ({ w, triggers } = await triageComments(w, origin, triggers));
       if (!triggers.fire) return waitOn(w, origin, null);
       pre = await preflight(w, origin, pr);
     }
     if (pre.retry || pre.moved) return retry(w, 'preflight', pre.retry || { class: 'failed' });
-    if (pre.stop) return needsPerson(w, pre.stop);
+    if (pre.stop) return stop(seen, pre.stop);
     w = resetRetry(w, 'preflight');
     if (triggers.conflict) {
-      // The fix run may not fetch: the base is fetched here, from the remote the project syncs with.
-      const remote = origin.baseRemote || remoteOf(w);
+      // The fix run may not fetch: the base is fetched here, from the remote of the PR's own repository.
+      const { matched, remote } = await baseRemoteOf(w, origin);
+      const fetchBase = () => deps.git.fetch({ projectDir: origin.projectDir, branch: triggers.conflict.base, remote });
       if (remote !== remoteOf(w)) {
-        const f = await deps.git.fetch({ projectDir: origin.projectDir, branch: triggers.conflict.base, remote });
+        const f = await fetchBase();
         if (!f?.ok) return retry(w, 'preflight', f || {});
       }
       triggers = { ...triggers, conflict: { ...triggers.conflict, remote } };
@@ -608,15 +669,27 @@ export function createPrWatcher(deps = {}) {
       if (pre.startSha !== pre.expectedRemoteSha) {
         const c = await deps.git.checkMerge({ projectDir: origin.projectDir, baseSha: triggers.conflict.baseSha,
           from: pre.expectedRemoteSha, to: pre.startSha });
-        if (c?.ok && c.merged && !c.markers.length) return pushMerged(w, origin, triggers, pre.startSha, { once });
+        if (c?.ok && c.merged && !c.markers.length) return pushMerged(w, origin, triggers, pre.startSha, { once, seen });
+      }
+      if (triggers.conflict.baseSha && deps.git.baseContains) {
+        const asked = { projectDir: origin.projectDir, remote, base: triggers.conflict.base, sha: triggers.conflict.baseSha };
+        let has = await deps.git.baseContains(asked);
+        // The fetch above may have joined one that began before the base moved: fetch once more before stopping.
+        if (has?.ok && !has.holds) {
+          const f = await fetchBase();
+          if (!f?.ok) return retry(w, 'preflight', f || {});
+          has = await deps.git.baseContains(asked);
+        }
+        if (!has?.ok) return retry(w, 'preflight', { class: 'failed' });
+        if (!has.holds) return stopBaseNotFetched(seen, origin, triggers.conflict, matched);
       }
       if (triggers.conflict.why === 'behind' && deps.git.mergeBase) {
         const m = await deps.git.mergeBase({ projectDir: origin.projectDir, branch: origin.branch, base: triggers.conflict.base,
           remote, headSha: pre.startSha });
         if (m?.ok && m.merged) {
           const c = await deps.git.checkMerge({ projectDir: origin.projectDir, baseSha: m.baseSha, from: pre.startSha, to: m.to });
-          if (!c?.ok || !c.merged || c.markers.length) return needsPerson(w, c?.ok && c.merged ? 'conflict-markers' : 'base-not-merged');
-          return pushMerged(w, origin, triggers, m.to, { made: true });
+          if (!c?.ok || !c.merged || c.markers.length) return stop(seen, c?.ok && c.merged ? 'conflict-markers' : 'base-not-merged');
+          return pushMerged(w, origin, triggers, m.to, { made: true, seen });
         }
         // Conflicts, or git could not merge here: the agent's merge-first run below.
       }
@@ -689,13 +762,15 @@ export function createPrWatcher(deps = {}) {
    *  the clean merge-first commit Worca just `made`, or a resolution already on the local branch. A
    *  refused push needs a person. Resolve (`once`) then settles the watch as a finished fix run would,
    *  and the returned watch carries `pushed` so Resolve reports it. */
-  async function pushMerged(w, origin, triggers, to, { made = false, once = false } = {}) {
+  async function pushMerged(w, origin, triggers, to, { made = false, once = false, seen = w } = {}) {
     const where = { projectDir: origin.projectDir, branch: origin.branch, remote: remoteOf(w) };
     const { base } = triggers.conflict;
     const pushed = await deps.git.push(where);
-    if (!pushed?.ok) return needsPerson(w, 'push-refused');
-    const settle = !once ? {} : w.enabled ? { status: 'watching', reason: null } : { status: 'ended', reason: 'resolved' };
-    w = transition(w, { handled: [...w.handled, ...triggers.handledKeys], ...settle });
+    if (!pushed?.ok) return stop(seen, 'push-refused');
+    // The push happened, so it is recorded either way; the status is settled only on a row nobody else claimed meanwhile.
+    const settle = !once || !unchanged(seen) ? {}
+      : w.enabled ? { status: 'watching', reason: null } : { status: 'ended', reason: 'resolved' };
+    w = transition(getWatch(w.prUrl), { handled: handledPlus(w.prUrl, triggers.handledKeys), ...settle });
     const short = String(to).slice(0, 7);
     const what = made ? `merged \`${base}\` into \`${origin.branch}\` (${short}, no fix run) and pushed it`
       : `pushed \`${origin.branch}\` (${short}), which already merges \`${base}\`, with no fix run,`;
@@ -716,10 +791,10 @@ export function createPrWatcher(deps = {}) {
     const live = await deps.liveRun?.({ runId: w.activeRunId, pipelineId: null });
     if (live) {
       if (LIVE.has(live.status) || live.finishing) return w;
-      return needsPerson(w, 'launch-failed', { activeRunId: null, pending: null });
+      return stop(w, 'launch-failed', { activeRunId: null, pending: null });
     }
     const since = Date.parse(prov?.createdAt || w.updatedAt);
-    if (!prov || !(now() - since < START_TIMEOUT_MS)) return needsPerson(w, 'start-lost', { activeRunId: null, pending: null });
+    if (!prov || !(now() - since < START_TIMEOUT_MS)) return stop(w, 'start-lost', { activeRunId: null, pending: null });
     return w;
   }
 
@@ -815,15 +890,17 @@ export function createPrWatcher(deps = {}) {
   };
   /** Start the bounded wait for the base's results when failures first wait on them; end it once none do. */
   function trackBaseWait(w, waiting) {
-    const since = w.retryState?.baseWait?.since;
-    if (waiting && !since) return transition(w, { retryState: { ...w.retryState, baseWait: { since: new Date(now()).toISOString() } } });
+    const state = stateOf(w);
+    const since = state.baseWait?.since;
+    if (waiting && !since) return transition(w, { retryState: { ...state, baseWait: { since: new Date(now()).toISOString() } } });
     if (!waiting && since) return resetRetry(w, 'baseWait');
     return w;
   }
 
   async function tickOne(w) {
+    const seen = w;
     const origin = await deps.originOf?.(w);
-    if (!origin) return needsPerson(w, 'origin-gone');
+    if (!origin) return stop(seen, 'origin-gone');
     if (w.status === 'starting') return recoverStarting(w);
     if (w.status === 'fixing') return observeFix(w, origin);
     if (w.status === 'publishing') return publishFix(w, origin);
@@ -832,10 +909,14 @@ export function createPrWatcher(deps = {}) {
     const snap = await deps.host.snapshot({ projectDir: origin.projectDir, prUrl: w.prUrl });
     if (!snap?.ok) return retry(w, 'read', snap || {});
     w = resetRetry(w, 'read');
-    if (snap.pr.state !== 'OPEN') return endWatch(w, snap.pr.state);
+    if (snap.pr.state !== 'OPEN') return unchanged(seen) ? endWatch(w, snap.pr.state) : getWatch(w.prUrl);
     // setWatch marks when a watch began taking PR-level comments; a watch from before that (an upgrade) is
     // marked at its first read instead. Comments already on the PR are history, never triggers.
-    if (!w.retryState?.commentsSince) w = transition(w, { retryState: { ...w.retryState, commentsSince: new Date(now()).toISOString() } });
+    if (!w.retryState?.commentsSince) {
+      const state = stateOf(w);
+      w = state.commentsSince ? { ...w, retryState: state }
+        : transition(w, { retryState: { ...state, commentsSince: new Date(now()).toISOString() } });
+    }
     const opts = triggerOpts(w, origin);
     const first = collectTriggers(snap.pr, w.handled, opts);
     w = trackBaseWait(w, first.waitingOnBase.length > 0);
@@ -843,8 +924,8 @@ export function createPrWatcher(deps = {}) {
     ({ w, triggers } = await triageComments(w, origin, triggers));
     if (triggers.notCode.length) w = leaveToPerson(w, origin, triggers.notCode);
     if (!triggers.fire) return waitOn(w, origin, null);
-    if (w.fixRuns >= MAX_FIX_RUNS) return needsPerson(w, 'cap');
-    return prepareAndStart(w, origin, snap.pr, triggers);
+    if (w.fixRuns >= MAX_FIX_RUNS) return stop(seen, 'cap');
+    return prepareAndStart(w, origin, snap.pr, triggers, { seen });
   }
 
   /** Resolve on a PR card: one conflict fix run, outside the loop, whether Watch is on or off. It

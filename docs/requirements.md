@@ -219,8 +219,8 @@ code look, about $0.12 a round") and offers **Use <model>** when you picked anot
 off while the credential broker is on…", "Copilot isn't installed…"). Only the form does this. A feature that is running never
 moves to Claude by itself. Cursor is not in the harness list, and the API refuses it.
 
-**The list of harnesses.** Claude and every harness Worca can run with its read-only chat lockdown: Codex, Copilot, Gemini CLI and
-the others you have set up. One that is not installed, not signed in, or off while the credential broker is on is greyed with its
+**The list of harnesses.** Claude and every harness Worca can run with its read-only chat lockdown: Codex, Copilot, Goose and
+the others you have set up. Antigravity has no such lockdown, so it is not in the list. One that is not installed, not signed in, or off while the credential broker is on is greyed with its
 reason. Model lists the models that run on the chosen harness, including plugin and bridged ones.
 
 **What a harness can't do.** Worca skips it with a note on the step, and never sends it to Claude instead.
@@ -229,19 +229,19 @@ reason. Model lists the models that run on the chosen harness, including plugin 
 |---|---|---|
 | Claude | yes | images, PDFs and text |
 | Codex, Copilot | yes, read-only | text up to 24 KB |
-| Gemini CLI and others | no: code looks are skipped | text up to 24 KB |
+| Qwen Code and others | no: code looks are skipped | text up to 24 KB |
 
-The notes read "Repo not read: Gemini CLI can't read the repo.", "screen.png skipped: Codex gets files as text only." and
+The notes read "Repo not read: Qwen Code can't read the repo.", "screen.png skipped: Codex gets files as text only." and
 "big.txt skipped: it is too large for Codex." They are grey hint lines under the step, never alerts. The Product brief needs the
 repo, so a harness that cannot read it is greyed under **Who makes it**.
 
 **The copy kept in a harness's history.** On Claude nothing is kept. Codex steps run under a Worca-managed home and Worca removes
-the call's session files when it ends. Copilot, Gemini CLI, Goose and Qwen Code have no way to turn saving off, so the step runs
-and says "Gemini CLI keeps its own copy of this step in its history on this computer." Your text is still sent as data, and
+the call's session files when it ends. Copilot, Goose and Qwen Code have no way to turn saving off, so the step runs
+and says "Qwen Code keeps its own copy of this step in its history on this computer." Your text is still sent as data, and
 Worca stores no more of it than before.
 
 **Cost words.** "$0.03" is billed, "≈$0.04" is estimated from list prices because that harness reports none ("Cost estimated:
-Gemini CLI reports none."), and "cost unknown" means no price is known: never "$0.00". The feature's cost button shows ≈ as soon as any
+Qwen Code reports none."), and "cost unknown" means no price is known: never "$0.00". The feature's cost button shows ≈ as soon as any
 part is estimated, and "Cost unknown so far" when every step's cost is unknown; the dialog's total then reads "cost unknown".
 Estimated costs count toward the Requirements budget; steps with cost unknown cannot. The dialog's budget line says so ("The
 Requirements budget counts nothing of $50.00 this month; the step with cost unknown is not counted."), and the list's line says
@@ -250,7 +250,7 @@ Requirements budget counts nothing of $50.00 this month; the step with cost unkn
 **Changing a running feature.** The button after the cost button names the model and harness; it opens **Model for this feature**
 with the same three selects. A change applies from the next step: a step already running keeps its model, and steps already done
 keep their answers and their cost. When the new choice loses something, or sends your text to another company, Worca asks first
-("Switch this feature to Gemini CLI?", with what changes) and saves nothing if you cancel. A harness that is not signed in stops
+("Switch this feature to Qwen Code?", with what changes) and saves nothing if you cancel. A harness that is not signed in stops
 the step with **Change the model** and **Try again**. A model removed from the catalog falls back to the default model, and the
 step says so.
 

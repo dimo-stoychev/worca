@@ -544,9 +544,9 @@ export async function branchExists(projectDir, branch) {
   return r.ok && !!r.stdout.trim();
 }
 
-/** True iff the GitHub CLI is on PATH. Memoized (reset via _testing.reset()). */
-export async function hasGh() {
-  if (_ghCache !== null) return _ghCache;
+/** True iff the GitHub CLI is on PATH. Memoized (reset via _testing.reset()); `fresh` asks gh again and updates the memo. */
+export async function hasGh({ fresh = false } = {}) {
+  if (_ghCache !== null && !fresh) return _ghCache;
   const r = await _run('gh', ['--version']);
   _ghCache = r.ok;
   return _ghCache;
@@ -1171,6 +1171,11 @@ const SSH_ALIAS_TIMEOUT_MS = 3_000;
 // A plain host name. Anything else (a leading `-` would be an ssh option) is never passed to ssh, nor accepted from it.
 const HOST_NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 
+/** One remote URL's identity as listRemotes reads it (an ssh Host alias resolved), or null when it names no hosted repository. */
+export async function resolveRemoteUrl(url) {
+  return resolveSshAlias(url, parseRemoteUrl(url));
+}
+
 /**
  * `parsed` as the real host names it when `url` is an ssh URL whose host is no known forge: `ssh -G` prints the
  * configuration ssh would use (reading ~/.ssh/config, no connection), and its `hostname` line is the real host. The
@@ -1356,7 +1361,7 @@ async function restBaseRemote(projectDir) {
 }
 
 /** Does gh hold a login for `host`? Local only (gh's config and keyring; no request). The token it prints is unused. */
-const ghHasLogin = async (host) => (await _run('gh', ['auth', 'token', '--hostname', host], { env: credentialEnv('read') })).ok;
+export const ghHasLogin = async (host) => (await _run('gh', ['auth', 'token', '--hostname', host], { env: credentialEnv('read') })).ok;
 
 /**
  * Can a PR host on this machine read this project's pull requests? Local only: no request. false for another forge
@@ -1857,6 +1862,26 @@ export async function checkConflictMerge(projectDir, { baseSha, from, to } = {})
   const m = await leftoverMarkers(projectDir, { from, to });
   if (!m.ok) return m;
   return { ok: true, merged: anc.ok, markers: m.markers };
+}
+
+/**
+ * Does the full ref `ref` hold commit `sha`? A ref or a commit that is not there is `holds: false`, not an error (a
+ * never-fetched commit makes `merge-base --is-ancestor` exit 128). → { ok:true, holds } | { ok:false, error }.
+ */
+export async function refHoldsCommit(projectDir, { ref, sha } = {}) {
+  if (!projectDir || !ref || !sha) return { ok: false, error: 'projectDir, ref and sha are required' };
+  const failed = (r) => ({ ok: false, error: (r.stderr || '').trim() || `git exited ${r.code}` });
+  // Both reach git as arguments, so their shape is checked: neither can read as an option. No `--end-of-options`,
+  // whose exit 1 on a git that does not know it would read as "not contained".
+  if (!ref.startsWith('refs/') || !/^[0-9a-f]{4,64}$/i.test(sha)) return { ok: false, error: 'not a full ref name and a commit sha' };
+  for (const name of [ref, sha]) {
+    const r = await _run('git', ['rev-parse', '--verify', '-q', `${name}^{commit}`], { cwd: projectDir });
+    if (r.code === 1) return { ok: true, holds: false };
+    if (!r.ok) return failed(r);
+  }
+  const anc = await _run('git', ['merge-base', '--is-ancestor', sha, ref], { cwd: projectDir });
+  if (!anc.ok && anc.code !== 1) return failed(anc);
+  return { ok: true, holds: anc.ok };
 }
 
 // Test seam: swap the command runner + clear the gh memo. Mirrors server.mjs#_testing.

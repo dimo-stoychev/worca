@@ -955,6 +955,16 @@ test('an archived live interrupted run leaves Running: in the acting tab, and in
   assert.equal(rowEl(b.doc, '[data-run-id="r-park"]'), null, 'the other tab drops it too');
 });
 
+test('a withdrawn resume (pipelines-changed withdrawnRunIds) drops its starting card in every tab', async () => {
+  const b = await boot();
+  b.recv({ type: 'hello', runs: [live('r-lost', { pipelineId: 'eeee0005', title: 'Lost thing', status: 'starting' })] });
+  go(b.window, 'runs'); await settle(b.window);
+  assert.ok(rowEl(b.doc, '[data-run-id="r-lost"]'), 'the starting card is listed');
+  b.recv({ type: 'pipelines-changed', action: 'updated', withdrawnRunIds: ['r-lost'] });
+  await settle(b.window, 8);
+  assert.equal(rowEl(b.doc, '[data-run-id="r-lost"]'), null, 'the withdrawn card is gone');
+});
+
 test('Delete (Advanced): one confirm naming what goes and what stays', async () => {
   const { window, doc, posts, confirmWith } = await boot();
   go(window, 'runs'); await settle(window);

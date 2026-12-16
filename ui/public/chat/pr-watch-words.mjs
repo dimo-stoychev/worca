@@ -2,6 +2,7 @@
 // (GET /api/pr/watch, ui/server.mjs watchView), a stopped watch on the run card (Shaper s5) and a legacy PR fix-run
 // card's outcome (src/core/pr-watch.mjs fixOutcome).
 // Pure: no DOM, no fetch.
+import { baseNotFetchedText } from '../../../src/shared/run-model.mjs';
 
 /** src/core/pr-watch.mjs MAX_FIX_RUNS — that module reads the database, so the browser keeps its own copy; a test pins
  *  the two equal. */
@@ -37,7 +38,7 @@ export function prWatchWaiting(view) {
 
 /** A watch reason code as words; one this table does not know (`checkout-<code>`) reads with its dashes as spaces. */
 export function prWatchReasonText(reason) {
-  return REASONS[reason] || String(reason || 'unknown').replace(/-/g, ' ');
+  return baseNotFetchedText(reason) || REASONS[reason] || String(reason || 'unknown').replace(/-/g, ' ');
 }
 
 /** Shaper s5 (D23): the PR link's tooltip — the watch as a detail, never a line under the card. */

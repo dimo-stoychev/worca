@@ -12,6 +12,8 @@ import { engineRefusalFor } from '../../../src/shared/engine-switch.mjs';
 import { rerunOfGuard } from './rerun.mjs';
 import { ResumeError, SETTLED_RUN, answerRun, badRequest, liveRunEntry, pauseRun, postDirection, resumeRun, runs, startRunHandler, stopPausedPipeline, stopRun } from '../../server.mjs';
 
+const ANSWER_NOT_TAKEN = 'the answer was not taken: the question is no longer pending or the answer does not fit it';
+
 export function register(app) {
 app.post('/api/run', rerunOfGuard, startRunHandler);
 
@@ -24,7 +26,7 @@ app.post('/api/answer', async (req, res) => {
   if (!runId || !runs.has(runId)) return badRequest(res, 'unknown runId');
   if (!id) return badRequest(res, 'question id is required');
   try {
-    answerRun(runId, id, payload, actorOf(req));
+    if (!answerRun(runId, id, payload, actorOf(req))) return res.status(409).json({ error: ANSWER_NOT_TAKEN });
     res.json({ ok: true });
   } catch (err) {
     // Gate 3 (ask forms, spec §5): the answer was validated and refused, so the
@@ -50,7 +52,7 @@ app.post('/api/runs/:id/answer', async (req, res) => {
     return res.status(409).json({ error: 'no plan approval with that id is waiting on this run' });
   }
   try {
-    answerRun(runId, id, { decision, ...(feedback !== undefined ? { feedback } : {}),
+    const taken = answerRun(runId, id, { decision, ...(feedback !== undefined ? { feedback } : {}),
       ...(perspectives !== undefined ? { perspectives } : {}),
       ...(edits !== undefined ? { edits } : {}),
       ...(approveEach !== undefined ? { approveEach } : {}),
@@ -59,6 +61,7 @@ app.post('/api/runs/:id/answer', async (req, res) => {
       ...(decisions !== undefined ? { decisions } : {}),
       ...(conflicts !== undefined ? { conflicts } : {}),
       ...(source !== undefined ? { source } : {}) }, actorOf(req));
+    if (!taken) return res.status(409).json({ error: ANSWER_NOT_TAKEN });
     res.json({ ok: true });
   } catch (err) {
     if (err && err.code === 'INVALID_ANSWER') {

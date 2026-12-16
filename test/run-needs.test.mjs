@@ -604,3 +604,9 @@ test('the function is pure (I15): the same input twice gives deep-equal, fresh o
   assert.equal(find(a, 'scope').details.scope, frozen.scope);
   assert.ok(find(a, 'conflicts').actions[0].menu.length && find(a, 'warnings').details.items.length, 'the input reaches the menu and the list');
 });
+
+test('a watch stopped on an unfetched base says which ref is missing', async () => {
+  const { runNeeds } = await load();
+  const [n] = runNeeds({ status: 'done', pr: OPEN, watch: WATCH({ status: 'needs-person', reason: 'base-not-fetched:upstream/dev', fixRuns: 0 }) });
+  assert.match(JSON.stringify(n), /Watch stopped\. The pull request's base commit is not in upstream\/dev: fetch dev from its repository\./);
+});

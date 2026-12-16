@@ -8,7 +8,7 @@ import { icon } from '../icons.mjs';
 /** Engine → icon slug of the pack. */
 export const HARNESS_MARKS = Object.freeze({
   claude: 'claudecode-color', codex: 'codex-color', copilot: 'githubcopilot', cursor: 'cursor',
-  gemini: 'geminicli-color', goose: 'goose', opencode: 'opencode', qwen: 'qwen-color',
+  gemini: 'antigravity-color', goose: 'goose', opencode: 'opencode', qwen: 'qwen-color',
 });
 
 /** Provider → icon slug of the pack. */

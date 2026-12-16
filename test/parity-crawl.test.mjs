@@ -117,7 +117,7 @@ test('mutated: a non-GET /api call dirties the state; GETs and static files do n
 test('tab lists are read by name from app.js; object lists by key: only (never labels, levels or flag names)', () => {
   const src = "const SETTINGS_TABS = ['general', 'tags'];\n"
     + "const HD_TABS = [\n  { key: 'overview', label: 'Overview', level: 'simple' },\n  // a comment: 'nope'\n"
-    + "  { key: 'diff', label: 'Diff', show: () => flagOn('gitAutomations') },\n];\n";
+    + "  { key: 'diff', label: 'Diff', show: () => flagOn('design') },\n];\n";
   assert.deepEqual(tabListsOf(src), { SETTINGS_TABS: ['general', 'tags'], HD_TABS: ['overview', 'diff'] });
 });
 test('an unmapped *_TABS list throws instead of being skipped; every list in the real app.js is mapped', () => {

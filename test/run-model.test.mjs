@@ -1,7 +1,7 @@
 // test/run-model.test.mjs — the one run model over every row of spec §2.1 (single and group), PR state and count.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runModel, groupModel, prState, RUN_STATES, ACTION_LABEL, MENU_ACTIONS, HEAD_ACTIONS, finishedNeedsYou, memberPrState } from '../src/shared/run-model.mjs';
+import { runModel, groupModel, prState, RUN_STATES, ACTION_LABEL, MENU_ACTIONS, HEAD_ACTIONS, finishedNeedsYou, memberPrState, baseNotFetchedText, watchWhy } from '../src/shared/run-model.mjs';
 import { ICONS } from '../ui/public/icons.mjs';
 import { checkRows } from './helpers/rows.mjs';
 
@@ -646,4 +646,16 @@ test('finishing: a done run with no open or merged PR reads Finishing and offers
   const plain = runModel(FIN(), OPTS);
   assert.deepEqual({ word: plain.word, line: plain.line, actions: plain.actions }, { word: 'Ready', line: 'Ready to ship', actions: ['ship'] }, 'no finishing: unchanged');
   assert.equal(runModel(FIN({ finishing: 'yes' }), OPTS).word, 'Ready', 'only true is finishing');
+});
+
+test('base-not-fetched reads as words: a ref, a base holding a slash, no ref; other reasons are untouched', () => {
+  const words = (ref, base) => `the pull request's base commit is not in ${ref}: fetch ${base} from its repository`;
+  assert.equal(baseNotFetchedText('base-not-fetched:upstream/dev'), words('upstream/dev', 'dev'));
+  assert.equal(watchWhy('base-not-fetched:upstream/release/1.x'), words('upstream/release/1.x', 'release/1.x'));
+  assert.equal(watchWhy('base-not-fetched'), "the pull request's base commit was not fetched");
+  assert.equal(baseNotFetchedText('cap'), null);
+  assert.equal(watchWhy('cap'), 'checks still failing');
+  assert.equal(watchWhy('toString'), null);
+  const line = runModel({ status: 'done', pr: ghPr(), watch: { status: 'needs-person', reason: 'base-not-fetched:upstream/dev', fixRuns: 0 } }).line;
+  assert.match(line, /base commit is not in upstream\/dev/);
 });

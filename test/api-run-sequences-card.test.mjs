@@ -283,7 +283,9 @@ test('a plain run scheduled from a nudge card before the upgrade still fires: Ru
   // A fresh press while scheduled is still refused for its state, not as an old card.
   const press = await post('/api/run', { prompt: 'x', projectDir: dir, sourceBranch: branch, mock: true, askThreadId: thread.id, askCardId: cardId });
   assert.equal(press.status, 409);
-  assert.deepEqual(await press.json(), { error: 'card is scheduled' });
+  const refusal = (await press.json()).error;
+  assert.match(refusal, /^card is scheduled: .*Schedules/, 'refused for its state, with the way on (#1567)');
+  assert.doesNotMatch(refusal, /earlier version of Worca/);
   const now = await (await post(`/api/schedules/${ticketId}/run-now`)).json();
   assert.notEqual(now.status, 'failed', JSON.stringify(now));
   const blk = await until(() => { const b = store.findCard(thread.id, cardId).block; return b.state !== 'scheduled' && b; });

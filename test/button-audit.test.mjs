@@ -288,6 +288,31 @@ test('the New schedule dialog\'s pills, day chips and text buttons are controls 
   assert.deepEqual([...new Set(run('<button id="p" class="btn btn-lg" data-h="40">x</button>', { p: pill }).map((v) => v.rule))], ['corner']);
 });
 
+test('the setup guide\'s nav, tiles, list rows and role triggers are controls; its four long labels are decided (setup guide)', () => {
+  // docs/design-system.md: the guide's own controls (ui/public/setup-assistant/*.mjs). npm run verify:setup-guide
+  // (check C7) audits the card with BUTTON_SPEC as is.
+  for (const hook of ['button.sg-nav-step', 'button.sg-tile', 'button.sg-missing', 'button.sg-role-pick', 'button.sg-src', 'button.sg-add-tile']) {
+    assert.ok(BUTTON_SPEC.controls.includes(hook) && STRAY_SPEC.allow.includes(hook), hook);
+  }
+  const html = `<div id="setup-modal" class="viewer-modal confirm-modal setup-modal"><div class="card setup-card sg-card">
+    <div class="card-head sg-head"><nav class="sg-nav"><button class="sg-nav-step" data-step="welcome" aria-current="step"><span class="sg-nav-bar"></span><span class="sg-nav-label">Welcome</span></button>
+    <button class="sg-nav-step" data-step="network"><span class="sg-nav-bar"></span><span class="sg-nav-label">Network</span></button></nav></div>
+    <div class="sg-body"><button class="sg-tile sg-harness" aria-pressed="true" data-h="120">Claude Code</button>
+    <button class="sg-list-head sg-missing" aria-expanded="false" data-h="56">Not on this machine</button>
+    <button class="sg-role-pick" aria-haspopup="menu" data-h="48">Haiku 5.5</button>
+    <button class="sg-list-head sg-src" aria-expanded="false" data-h="56">GitHub Copilot 2 of 12 added</button>
+    <button class="sg-tile sg-add-tile" data-h="70">OpenAI-compatible</button>
+    <button class="btn btn-sm" data-h="28">Sign in with GitHub</button><button class="btn btn-sm" data-h="28">Switch and sign in</button>
+    <button class="btn btn-sm" data-h="28">Sign out and sign in again</button></div>
+    <div class="confirm-actions sg-foot"><button class="btn btn-quiet sg-second sg-share">Share as team setup</button>
+    <button class="btn btn-primary sg-primary sg-finish">Finish</button></div></div></div>`;
+  assert.deepEqual(run(html), []);
+  const doc = new JSDOM(`<!doctype html><body>${html}</body>`).window.document;
+  assert.deepEqual(auditStray(doc.body, STRAY_SPEC, { rect: () => ({ width: 10, height: 10 }) }), []);
+  // A five-word label that is not on the list still fails.
+  assert.deepEqual(run('<button class="btn btn-sm" data-h="28">Sign in with GitHub now</button>').map((v) => v.rule), ['long-label']);
+});
+
 test('the Marketplace tile and facet rows are controls, not §1.2 buttons (marketplace L10)', () => {
   const doc = new JSDOM('<div id="v"><button class="mk-tile" data-key="off/a">a</button><button class="mk-facet" aria-pressed="true">All plugins</button></div>').window.document;
   const controls = BUTTON_SPEC.controls.join(',');

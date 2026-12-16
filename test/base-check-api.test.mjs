@@ -399,3 +399,31 @@ test('Watch PR merge-first without an agent: a clean base becomes a merge commit
   assert.equal(g(wc.a, 'rev-parse', 'feat'), before);
 });
 
+
+test('Watch PR wiring: the base remote is the PR\'s repository, and only its fetched base holds the base commit', async () => {
+  const w = makeWorld(root);                                     // origin: the stale fork
+  g(w.dir, 'clone', '-q', '--bare', 'origin.git', 'upstream.git');
+  g(w.a, 'remote', 'add', 'upstream', join(w.dir, 'upstream.git'));
+  g(w.a, 'remote', 'set-url', '--push', 'origin', 'https://github.com/me/repo.git');
+  g(w.a, 'remote', 'set-url', '--push', 'upstream', 'https://github.com/org/repo.git');
+  g(w.b, 'remote', 'set-url', 'origin', join(w.dir, 'upstream.git'));
+  teammatePush(w, 'f.txt', 'moved\n');
+  const sha = g(w.b, 'rev-parse', 'HEAD');
+  const { git } = mod._testing.prWatcherDeps;
+  assert.equal(await git.baseRemote({ projectDir: w.a, prUrl: 'https://github.com/org/repo/pull/1', prefer: 'origin' }), 'upstream');
+  for (const remote of ['origin', 'upstream']) assert.equal((await git.fetch({ projectDir: w.a, remote })).ok, true);
+  const holds = (remote) => git.baseContains({ projectDir: w.a, remote, base: 'dev', sha });
+  assert.deepEqual(await holds('upstream'), { ok: true, holds: true });
+  assert.deepEqual(await holds('origin'), { ok: true, holds: false });
+});
+
+test('Watch PR merge-first never merges a local base branch when the remote lacks it', async () => {
+  const w = makeWorld(root); commitOnFeat(w, 'f.txt', 'feature\n');
+  await writeFile(join(w.a, 'g.txt'), 'local only\n'); g(w.a, 'commit', '-qam', 'local dev moves');
+  g(w.dir, 'init', '-q', '--bare', 'empty.git');
+  g(w.a, 'remote', 'add', 'empty', join(w.dir, 'empty.git'));
+  const head = g(w.a, 'rev-parse', 'feat');
+  const r = await mod._testing.prWatchMergeBase({ projectDir: w.a, branch: 'feat', base: 'dev', remote: 'empty', headSha: head });
+  assert.equal(r.merged, false);
+  assert.equal(g(w.a, 'rev-parse', 'feat'), head);
+});

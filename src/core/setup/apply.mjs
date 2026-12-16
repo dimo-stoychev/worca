@@ -13,7 +13,8 @@ import { settingsErrorReply, userLine, INTERNAL_KEY } from '../settings-errors.m
 import { assertProxyLoginInput, savedLoginRefusal, saveProxyLogin, ProxyLoginError } from '../proxy-credentials.mjs';
 import { brokerRefusal, testProviderConnection, importCopilotModels, importEndpointModels, endpointModelsForImport, pendingImportIds } from '../bridge/provider-ops.mjs';
 import { testModel } from '../model-test.mjs';
-import { ROLE_LABELS } from '../../shared/model-roles.mjs';
+import { ROLE_LABELS, MODEL_ROLES } from '../../shared/model-roles.mjs';
+import { roleDefaultFor } from '../role-defaults.mjs';
 import { ENGINES } from '../../shared/engine-switch.mjs';
 import { SAVED_TEXT, SAVED_OFF_TEXT, PORT_PENDING_TEXT } from '../../shared/network-proxy-text.mjs';
 
@@ -99,7 +100,7 @@ function providerFieldError(name, err) {
 function assertSignInStays(before, after) {
   const from = copilotBlockHost(before);
   if (!before?.githubToken || from === copilotBlockHost(after)) return;
-  throw new SetupFieldError('access.copilot', `GitHub Copilot is signed in on ${from || 'your GHE.com tenant'}, and Apply never signs you out. To use another GitHub host, press Sign in with GitHub on Model access.`, 'COPILOT_HOST_MOVE');
+  throw new SetupFieldError('access.copilot', `GitHub Copilot is signed in on ${from || 'your GHE.com tenant'}, and Apply never signs you out. To use another GitHub host, press Sign in with GitHub on Models.`, 'COPILOT_HOST_MOVE');
 }
 function importIds(name, v) {
   if (!Array.isArray(v) || !v.length || v.length > MAX_IMPORT_IDS || !v.every((x) => typeof x === 'string' && x.trim() && x.length <= 200)) {
@@ -303,10 +304,16 @@ export async function planSetupApply(body, deps = {}) {
   if (imports.openai) steps.push({ id: 'openai-import', label: 'Import OpenAI-compatible models', ids: imports.openai,
     baseUrl: (providers?.openai?.baseUrl) || undefined });
   if (models.testRoles === true) {
-    const roles = rolePatch || (isObj(current.modelRoles) ? current.modelRoles : {});
+    // Every job's model as runs will use it, not only the jobs this Apply changes: the saved pick with this Apply's
+    // changes over it, else Worca's pick for that harness. A job left to the harness (cliDecides) has no model to test.
+    const saved = isObj(current.modelRoles) ? current.modelRoles : {};
+    const patch = isObj(rolePatch) ? rolePatch : {};
     const importedBy = new Map(pending.map((p) => [p.id.toLowerCase(), p.from]));
-    for (const [engine, byRole] of Object.entries(roles)) for (const [role, pair] of Object.entries(byRole || {})) {
-      if (!pair || !pair.model) continue;
+    const runOn = typeof current.runEngine === 'string' && current.runEngine ? current.runEngine : 'claude';
+    for (const engine of new Set([runOn, ...Object.keys(saved), ...Object.keys(patch)])) for (const role of MODEL_ROLES) {
+      const set = isObj(patch[engine]) && Object.hasOwn(patch[engine], role) ? patch[engine][role] : saved[engine]?.[role];
+      const pair = set?.model || set?.cliDecides ? set : roleDefaultFor(engine, role, { claudeAuth: current.claudeAuth });
+      if (!pair || !pair.model || pair.cliDecides) continue;
       const from = importedBy.get(pair.model.toLowerCase());
       steps.push({ id: `role-test.${engine}.${role}`, label: `${ROLE_LABELS[role] || role} · ${ENGINES[engine]?.label || engine}`,
         model: pair.model, ...(from ? { importedBy: from } : {}) });

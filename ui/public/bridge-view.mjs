@@ -903,8 +903,9 @@ function copyCodeButton(doc, code, status) {
 }
 
 // In the order it is used: the code (its own copy button), then Open (the primary step); below, the wait (a spinner
-// while it lasts) with Cancel on the same line.
-export function renderCopilotSignIn(flow, { doc = globalThis.document } = {}) {
+// while it lasts) with Cancel on the same line. `bordered`: Cancel keeps the plain button's border (the setup guide,
+// where every button has one), not the quiet style.
+export function renderCopilotSignIn(flow, { doc = globalThis.document, bordered = false } = {}) {
   const box = h(doc, 'div', 'mv-cp-signin-box');
   const tenant = flow.host && flow.host !== 'github.com' ? flow.host : null;   // a GHE.com sign-in names its own host
   box.appendChild(h(doc, 'small', 'hint', `Copy this code, then enter it on ${tenant || 'GitHub'} to connect your Copilot account.`));
@@ -922,7 +923,7 @@ export function renderCopilotSignIn(flow, { doc = globalThis.document } = {}) {
   const wait = h(doc, 'div', 'mv-cp-wait');
   if (!flow.error) { const spin = h(doc, 'span', 'mk-phase-spin'); spin.setAttribute('aria-hidden', 'true'); wait.appendChild(spin); }
   wait.appendChild(status);
-  const cancel = h(doc, 'button', 'btn btn-quiet mv-cp-cancel', flow.error ? 'Dismiss' : 'Cancel');
+  const cancel = h(doc, 'button', bordered ? 'btn btn-sm mv-cp-cancel' : 'btn btn-quiet mv-cp-cancel', flow.error ? 'Dismiss' : 'Cancel');
   cancel.type = 'button';
   foot.append(wait, cancel);
   box.appendChild(foot);

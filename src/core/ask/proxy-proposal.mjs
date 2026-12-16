@@ -9,8 +9,8 @@ const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 export const PROXY_CHANGE_FIELDS = Object.freeze(['upstream', 'auth', 'noProxy', 'timeouts', 'fixedPort']);
 const SECRET_KEYS = ['password', 'user', 'domain', 'login', 'credentials', 'ntHash', 'hash'];
 export const PROXY_LIVE_NOTE = 'New connections use it now.';
-export const PROXY_OFF_TEXT = 'The corporate proxy is off. Offer propose_corporate_proxy_on, a card the user applies, or point to Settings › Runs › Network proxy.';
-const LOGIN_TEXT = 'A proxy login never goes through the chat: the user logs in on Settings › Runs › Network proxy (Log in) or with `worca proxy login`.';
+export const PROXY_OFF_TEXT = 'The corporate proxy is off. Offer propose_corporate_proxy_on, a card the user applies, or point to Settings › General › Network proxy.';
+const LOGIN_TEXT = 'A proxy login never goes through the chat: the user logs in on Settings › General › Network proxy (Log in) or with `worca proxy login`.';
 
 const LABELS = { enabled: 'Network proxy', upstream: 'Proxy', auth: 'Login', noProxy: 'Hosts that go direct', fixedPort: 'Local proxy port',
   'timeouts.connectMs': 'Connect timeout', 'timeouts.authMs': 'Login timeout', 'timeouts.idleMs': 'Idle timeout' };

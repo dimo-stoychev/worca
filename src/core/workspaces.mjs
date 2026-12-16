@@ -1091,8 +1091,8 @@ export async function saveWorkspaceScanResult(id, { description = '', map = null
     prepare('UPDATE workspaces SET description = ?, map_json = ?, description_origin = ?, updated_at = ? WHERE id = ?')
       .run(text, mapDoc ? JSON.stringify(mapDoc) : null, 'generated', now, id);
     if (overrides !== cur.overrides) prepare('UPDATE workspaces SET map_overrides_json = ? WHERE id = ?').run(JSON.stringify(overrides), id);
-    // Lazily establish the pick of an EXISTING workspace that has none — finalize feeds this ONLY
-    // an explicitly-chosen pick (scan source 'explicit': the create wizard or the pick-a-model
+    // Lazily establish the pick of an EXISTING workspace that has none — finalize feeds this an explicitly-chosen or consented pick
+    // (scan source 'explicit': the create wizard or the pick-a-model
     // window), never a settings/default resolved snapshot, so a legacy (pre-v57) workspace never
     // silently locks the deployment default in. A stored pick is never overwritten; the CREATE path
     // keeps its own write (createWorkspace) — this param is simply not passed there. cur is re-read

@@ -937,7 +937,7 @@ export function createAskTools(deps) {
         description: 'Test the saved corporate proxy values now (no arguments: never other values), as the Test button does for saved values: connects through it to github.com and api.anthropic.com. Returns {ok, upstream, results:[{host, ok, via "upstream" | "direct", ms, status?, needsLogin?, error?}]} or {ok:false, code, error} with code NOT_CONFIGURED, UPSTREAM_INVALID, TEST_RUNNING or PROXY_AGENT_BLOCKED. A rejected login (407 after the login) is marked "needs login" — the user logs in again themselves. The proxy is contacted.',
         inputSchema: SCHEMA.obj({}) },
       { name: 'propose_network_proxy_change',
-        description: 'Propose a change to the stored corporate proxy settings (Settings › Runs › Network proxy). Fields, each optional, null unsets: upstream ("host:port", http only, never a user name or password), auth (auto | ntlm — NTLMv2, also inside Negotiate — | digest | basic | none), noProxy (comma-separated hosts that go direct), timeouts {connectMs, authMs, idleMs} (500 to 3600000, null for the default), fixedPort (1024 to 65535; pins the local proxy port). Validated exactly as Settings saves it. It never changes anything itself: the user sees a card with each value before → after and applies or declines it; on Apply, Worca tests a new proxy first, and new connections use it at once; a new fixedPort is listened on at once (the old port keeps answering until Worca restarts). Returns {ok:true, card} or {ok:false, errors} to fix and retry. Never claim it was applied — the card says so. There is no login field: never ask for a password.',
+        description: 'Propose a change to the stored corporate proxy settings (Settings › General › Network proxy). Fields, each optional, null unsets: upstream ("host:port", http only, never a user name or password), auth (auto | ntlm — NTLMv2, also inside Negotiate — | digest | basic | none), noProxy (comma-separated hosts that go direct), timeouts {connectMs, authMs, idleMs} (500 to 3600000, null for the default), fixedPort (1024 to 65535; pins the local proxy port). Validated exactly as Settings saves it. It never changes anything itself: the user sees a card with each value before → after and applies or declines it; on Apply, Worca tests a new proxy first, and new connections use it at once; a new fixedPort is listened on at once (the old port keeps answering until Worca restarts). Returns {ok:true, card} or {ok:false, errors} to fix and retry. Never claim it was applied — the card says so. There is no login field: never ask for a password.',
         inputSchema: SCHEMA.obj({
           upstream: { type: ['string', 'null'], description: 'proxy host:port (null: none)' },
           auth: { type: ['string', 'null'], description: 'auto | ntlm | digest | basic | none (null: default)' },
@@ -2960,7 +2960,7 @@ export function createAskTools(deps) {
     async get_network_proxy() {
       const p = proxyOf('get_network_proxy');
       if (typeof p.status !== 'function') {
-        return { available: false, text: 'The proxy status cannot be read from this chat turn. Ask again in a new message, or open Settings › Runs › Network proxy.' };
+        return { available: false, text: 'The proxy status cannot be read from this chat turn. Ask again in a new message, or open Settings › General › Network proxy.' };
       }
       const s = await p.status();
       // Operator-managed (docs/network-proxy.md "A login the operator manages"): nobody logs in from Worca or the chat.
@@ -2970,7 +2970,7 @@ export function createAskTools(deps) {
       const p = proxyOf('test_network_proxy');
       if (typeof p.test !== 'function') {
         return { ok: false, code: p.testOff ? 'PROXY_AGENT_BLOCKED' : 'UNAVAILABLE',
-          error: p.testOff || 'The proxy cannot be tested from this chat turn. Ask again in a new message, or use Test on Settings › Runs › Network proxy.' };
+          error: p.testOff || 'The proxy cannot be tested from this chat turn. Ask again in a new message, or use Test on Settings › General › Network proxy.' };
       }
       return p.test();
     },

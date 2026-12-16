@@ -403,6 +403,9 @@ container shell to check that `github.com` and `api.anthropic.com` get through. 
   its key page, agents never hold a key, and costs are charged to whoever caused them.
 - An outbound network policy set by a hosting platform (`WORCA_EGRESS_MODE`) holds only programs
   that honour `HTTPS_PROXY`; see [Outbound network policy](#outbound-network-policy-hosting-platform).
+- A request through Cloudflare ends after 100 s with `HTTP 524`, and worca still finishes the work behind it. A task
+  source allowed more than 100 s (`timeoutMs`, see [Plugins](plugins.md#tasks-from-your-tracker)) can therefore show
+  `HTTP 524` in the New run source panel, Requirements import/export or Ticket updates; try again.
 - Desktop features act on the server: the folder picker becomes a text field
   (`WORCA_NO_NATIVE_DIALOG=1`).
 - The in-app folder browser, adding a project by path and installing agents into a folder stay inside

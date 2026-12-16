@@ -89,9 +89,9 @@ test('humanInLoop falls back to the project switch, and a question can be answer
   const r2 = await api('POST', '/api/run', { projectDir: on, prompt: 'demo task', workflowId: 'wf_auto', mock: true });
   assert.equal(r2.status, 200);
   // The proposal question parks the run and its id is deterministic (auto-1).
-  // POST /api/answer answers 200 even before the question is open (orch.answer()
-  // only logs a warning then — up to a few hundred "answer() ignored" lines land in
-  // the run log while we poll; harmless), so keep cancelling until the row reads stopped.
+  // POST /api/answer answers 409 until the question is open (the answer is not taken;
+  // up to a few hundred "answer() ignored" lines land in the run log while we poll;
+  // harmless), then 200, so keep cancelling until the row reads stopped.
   // 1800 iterations (~3 min), not 600: under the FULL suite this file competes with
   // ~14 sibling processes for git/worktree work, and a 60 s budget for the SECOND
   // pipeline of this test measured flaky (1 failure in 3 full-suite runs).
@@ -99,7 +99,7 @@ test('humanInLoop falls back to the project switch, and a question can be answer
   let seen = null;
   for (let i = 0; i < 1800 && !row; i += 1) {
     const a = await api('POST', '/api/answer', { runId: r2.body.runId, id: 'auto-1', payload: { decision: 'cancel' } });
-    assert.equal(a.status, 200);
+    assert.ok(a.status === 200 || a.status === 409, `answer status ${a.status}`);
     const latest = newestRow();
     seen = latest;
     if (latest && latest.id !== prevOn && latest.status === 'stopped') row = latest; else await new Promise((r) => setTimeout(r, 100));

@@ -44,3 +44,10 @@ test('a watch waiting on a busy checkout or branch says what holds it; a plain o
   assert.equal(watchWaitingText(null), null);
   assert.equal(prWatchTooltip(7, V({ reason: 'waiting-checkout' })), 'PR #7 · watch waiting');
 });
+
+test('a base that was not fetched reads as words, with the ref when the reason names one', () => {
+  assert.equal(prWatchReasonText('base-not-fetched:upstream/dev'), "the pull request's base commit is not in upstream/dev: fetch dev from its repository");
+  assert.equal(watchStoppedText({ status: 'needs-person', reason: 'base-not-fetched:upstream/release/1.x' }),
+    "Watch stopped · the pull request's base commit is not in upstream/release/1.x: fetch release/1.x from its repository");
+  assert.equal(prWatchReasonText('base-not-fetched'), "the pull request's base commit was not fetched");
+});

@@ -166,6 +166,27 @@ test('chat question parity: the card host renders the run page body, a 422 marks
   ]);
 });
 
+test("a 409 answer from the chat card resolves to the server's reason and adds no second line in its panel", async () => {
+  const REASON = 'the answer was not taken: the question is no longer pending or the answer does not fit it';
+  const ctx = await bootApp({ fetchHandler: (url) => (url === '/api/answer'
+    ? Promise.resolve({ ok: false, status: 409, json: async () => ({ error: REASON }) }) : null) });
+  helloRun(ctx, { runId: RUN_ID, pipelineId: PID, title: 'Fix login' });
+  ctx.dispatch(STATE());
+  ctx.dispatch(ASK);
+  await ctx.settle();
+  const doc = ctx.window.document;
+  const host = doc.createElement('div');
+  host.innerHTML = '<div class="qpanel hidden"></div>';
+  doc.body.appendChild(host);
+  const controls = ctx.window.__np.chatRunControls;
+  const ref = { runId: RUN_ID, pipelineId: PID };
+  controls.paintQuestion(ref, host);
+  const panel = host.querySelector('.qpanel');
+  assert.equal(await controls.answer(ref, ASK.id, { values: { verdict: 'approve' } }), REASON);
+  assert.equal(panel.querySelector('.btn-primary').disabled, false);
+  assert.equal(panel.querySelectorAll('[data-answer-err]').length, 0);
+});
+
 test('chat question parity across a resume: the same question re-asked by the new lineage re-registers the card panel under the new runId', async () => {
   const ctx = await bootApp({ fetchHandler: (url) => (url === '/api/answer' ? Promise.resolve({ ok: false, status: 422,
     json: async () => ({ error: 'invalid answer', errors: [{ path: 'verdict', code: 'required', message: 'Pick one.' }] }) }) : null) });

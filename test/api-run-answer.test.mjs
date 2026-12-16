@@ -9,7 +9,7 @@ import { useSandboxHome } from './helpers/source-branch-current.mjs';
 useTempHome(after);
 useSandboxHome(after);
 
-let srv, base, runs;
+let srv, base, runs, answerRun;
 const JSONH = { 'Content-Type': 'application/json' };
 const post = (p, b) => fetch(`${base}${p}`, { method: 'POST', headers: JSONH, body: JSON.stringify(b) });
 const savedMock = process.env.WORCA_MOCK;
@@ -17,7 +17,7 @@ const savedMock = process.env.WORCA_MOCK;
 before(async () => {
   process.env.WORCA_MOCK = '1';
   const mod = await import('../ui/server.mjs');
-  ({ runs } = mod);
+  ({ runs, answerRun } = mod);
   srv = mod.server;
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${srv.address().port}`;
@@ -92,4 +92,53 @@ test('a held plan is also answered through POST /api/answer (never stranded)', a
     assert.equal(r.status, 200, await r.text());
     assert.equal(calls.length, 1);
   } finally { runs.delete('answer-stranded-run'); }
+});
+
+/** A run holding a gate that takes only 'continue' / 'another' for 'gate-1', like run-harness.mjs's validator. */
+function fakeGateRun(id) {
+  const pq = { id: 'gate-1', kind: 'gate' };
+  const orch = { answer: (qid, payload) => qid === 'gate-1' && ['continue', 'another'].includes(payload?.decision) };
+  const entry = { id, kind: 'run', status: 'running', events: [], orch, pendingQuestion: pq };
+  runs.set(id, entry);
+  return { entry, pq };
+}
+
+test('answerRun returns false and keeps the question when the run refuses the answer; true when it takes it', () => {
+  const { entry, pq } = fakeGateRun('answer-fn-run');
+  try {
+    assert.equal(answerRun('answer-fn-run', 'gate-1', { decision: 'bogus' }), false);
+    assert.equal(entry.pendingQuestion, pq);
+    assert.equal(answerRun('answer-fn-run', 'gate-404', { decision: 'continue' }), false);
+    assert.equal(entry.pendingQuestion, pq);
+    assert.equal(answerRun('answer-fn-run', 'gate-1', { decision: 'continue' }), true);
+    assert.equal(entry.pendingQuestion, null);
+  } finally { runs.delete('answer-fn-run'); }
+});
+
+test('POST /api/answer answers 409 for a gate decision the gate does not allow and for an unknown question id; the question stays; a valid answer still resolves it', async () => {
+  const { entry, pq } = fakeGateRun('answer-409-run');
+  try {
+    let r = await post('/api/answer', { runId: 'answer-409-run', id: 'gate-1', payload: { decision: 'bogus' } });
+    assert.equal(r.status, 409);
+    assert.match((await r.json()).error, /answer was not taken/);
+    assert.equal(entry.pendingQuestion, pq);
+    r = await post('/api/answer', { runId: 'answer-409-run', id: 'gate-404', payload: { decision: 'continue' } });
+    assert.equal(r.status, 409);
+    await r.body?.cancel();
+    assert.equal(entry.pendingQuestion, pq);
+    r = await post('/api/answer', { runId: 'answer-409-run', id: 'gate-1', payload: { decision: 'continue' } });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: true });
+    assert.equal(entry.pendingQuestion, null);
+  } finally { runs.delete('answer-409-run'); }
+});
+
+test('POST /api/runs/:id/answer answers 409 when the run refuses the plan decision and keeps the plan stop', async () => {
+  fakePlanRun('answer-refused-run', () => false);
+  try {
+    const r = await post('/api/runs/answer-refused-run/answer', { id: 'plan-n_refine-1', decision: 'approve' });
+    assert.equal(r.status, 409);
+    assert.match((await r.json()).error, /answer was not taken/);
+    assert.equal(runs.get('answer-refused-run').pendingQuestion.id, 'plan-n_refine-1');
+  } finally { runs.delete('answer-refused-run'); }
 });

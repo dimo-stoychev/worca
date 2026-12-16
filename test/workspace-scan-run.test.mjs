@@ -70,6 +70,24 @@ test('finalize creates the workspace from the scanner output (outcome created)',
   assert.equal((await readWorkspace(id)).description, DESC.trim());
 });
 
+test('finalize: a created workspace keeps a consented fallback pick with its consent', async () => {
+  const a = await freshRepo();
+  const b = await freshRepo();
+  const id = workspaceKey({ name: 'Consent', projectPaths: [a, b] });
+  const models = { engine: 'copilot', scanModel: 'copilot/gpt-5.5', scanEffort: null, agentModel: null, agentEffort: null, source: 'settings', warning: null, allowUnguardedEngine: true };
+  await finalizeWorkspaceScan({ workspaceId: id, name: 'Consent', projectPaths: [a, b], pipelineDir: await pipelineDirWith(DESC), models });
+  assert.deepEqual((await readWorkspace(id)).scanModels, { engine: 'copilot', scanModel: 'copilot/gpt-5.5', scanEffort: null, agentModel: null, agentEffort: null, allowUnguardedEngine: true });
+});
+
+test('finalize: a fallback pick without consent is still not stored', async () => {
+  const a = await freshRepo();
+  const b = await freshRepo();
+  const id = workspaceKey({ name: 'NoConsent', projectPaths: [a, b] });
+  const models = { engine: 'copilot', scanModel: 'copilot/gpt-5.5', scanEffort: null, agentModel: null, agentEffort: null, source: 'settings', warning: null };
+  await finalizeWorkspaceScan({ workspaceId: id, name: 'NoConsent', projectPaths: [a, b], pipelineDir: await pipelineDirWith(DESC), models });
+  assert.equal((await readWorkspace(id)).scanModels, null);
+});
+
 test('finalize never throws: empty output and a taken name come back as failed', async () => {
   const a = await freshRepo();
   const b = await freshRepo();

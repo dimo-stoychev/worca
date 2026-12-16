@@ -57,7 +57,7 @@ test('every area shows one How it works button, on its own page and never in the
 });
 
 test('Settings shows one How it works button on each section, at its line\'s end; in Simple mode too (R-po-1)', async () => {
-  const { doc, show } = await boot({ flags: ['design', 'requirements', 'gitAutomations'] });   // Automations is behind its flag
+  const { doc, show } = await boot({ flags: ['design', 'requirements'] });
   const pane = () => doc.querySelector('[data-view="settings"] .settings-pane:not(.hidden)');
   const reached = [];
   for (const tab of ['general', 'tags', 'presets', 'automations', 'runs', 'experimental', 'ask', 'guardrails', 'memory']) {

@@ -20,6 +20,11 @@ import { validateMcpDefinition } from './mcp/definitions.mjs';
 
 /** Plugin names are kebab-case, machine-unique, dir-name safe (spec §4.1). */
 export const PLUGIN_NAME_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+/** `taskSources[].timeoutMs`: the op time limit a source may ask for, in milliseconds. */
+export const SOURCE_TIMEOUT_MIN_MS = 5_000;
+export const SOURCE_TIMEOUT_MAX_MS = 120_000;
+/** The limit of a source op when neither the caller nor the source sets one. */
+export const DEFAULT_OP_TIMEOUT_MS = 30_000;
 /** Private copy of agent-registry.mjs:175 AGENT_KEY_RE (module-private there;
  *  agent-store.mjs:15 duplicates it the same way). */
 const KEY_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -77,7 +82,7 @@ export function builtinScriptMetas(dir = BUILTIN_SCRIPTS_DIR) {
   return out;
 }
 
-const KNOWN_SOURCE = new Set(['id', 'displayName', 'module', 'configSchema', 'inputs', 'multiProfile']);
+const KNOWN_SOURCE = new Set(['id', 'displayName', 'module', 'configSchema', 'inputs', 'multiProfile', 'timeoutMs']);
 const KNOWN_CHANNEL = new Set(['id', 'displayName', 'platform', 'module', 'ingress', 'capabilities', 'configSchema', 'attachmentHosts']);
 /** chatChannels[].attachmentHosts: the CDN host names the HOST may download a chat message's files from (exact match,
  *  https only). DNS names with a letter TLD: no IP, port, scheme or wildcard. */
@@ -401,6 +406,13 @@ export function normalizeManifest(raw, { dir = '' } = {}) {
       if (browsers !== 1) {
         errors.push(`${at} ("${id}"): must declare exactly ONE input of type "task-browser" (found ${browsers}); it is what produces the task (spec §7.4)`);
       }
+      // timeoutMs: the source's own op time limit. A bad value is dropped with a
+      // warning (strict makes it an error), so it never reaches callSource.
+      const timeoutOk = Number.isInteger(s.timeoutMs)
+        && s.timeoutMs >= SOURCE_TIMEOUT_MIN_MS && s.timeoutMs <= SOURCE_TIMEOUT_MAX_MS;
+      if (s.timeoutMs !== undefined && !timeoutOk) {
+        warnings.push(`${at} ("${id}"): "timeoutMs" must be an integer from ${SOURCE_TIMEOUT_MIN_MS} to ${SOURCE_TIMEOUT_MAX_MS} (milliseconds), got ${JSON.stringify(s.timeoutMs).slice(0, 40)} — ignored, the default limit applies`);
+      }
       // multiProfile: the source can hold several independent configurations
       // (two Jira servers, two GitHub orgs), each bound to a project/workspace.
       // Opt-in, because it changes the settings UI from one form to a roster —
@@ -408,6 +420,7 @@ export function normalizeManifest(raw, { dir = '' } = {}) {
       taskSources.push({
         id, displayName: str(s.displayName) || id, module, configSchema, inputs,
         multiProfile: s.multiProfile === true,
+        ...(timeoutOk ? { timeoutMs: s.timeoutMs } : {}),
       });
     });
   }

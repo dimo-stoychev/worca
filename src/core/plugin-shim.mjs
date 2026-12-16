@@ -24,12 +24,14 @@ import { fileURLToPath } from 'node:url';
 import { envFlag } from './model-env.mjs';
 import { PROXY_URL_NAMES, proxyUrlHasLogin } from './env-proxy.mjs';
 import { WORCA_PLUGIN_API } from './plugin-api.mjs';
-import { normalizeManifest, negotiatedApi } from './plugin-manifest.mjs';
+import { normalizeManifest, negotiatedApi, DEFAULT_OP_TIMEOUT_MS } from './plugin-manifest.mjs';
 import { readPluginsLock, pluginCurrentDir } from './plugins-lock.mjs';
 import { readPluginConfig, readPluginState, writePluginState, listProfileIds, DEFAULT_PROFILE } from './plugin-config.mjs';
 import { agentSpawn, killAgentGroup, pluginIdentity } from './agent-user.mjs';
 
 const CHILD_PATH = fileURLToPath(new URL('./plugin-shim-child.mjs', import.meta.url));
+
+export { DEFAULT_OP_TIMEOUT_MS };
 
 /** Error kinds an op can surface (spec §11) plus the host-synthesized
  *  'unimplemented' (the connector lacks the op — distinct from an implemented
@@ -107,6 +109,32 @@ function loadSource(plugin, sourceId) {
   // receiving apiVersion 1 after a host API bump (design §4.3).
   const apiVersion = negotiatedApi(manifest.engines?.worcaApi) ?? WORCA_PLUGIN_API;
   return { dir, source, apiVersion };
+}
+
+// ── the op time limit ──────────────────────────────────────────────────────────
+
+/** One op's kill limit: the caller's value (any finite number above 0), else the
+ *  source's `timeoutMs` (normalizeManifest is the range gate), else the default. */
+export function opTimeoutMs(source, callerMs) {
+  if (Number.isFinite(callerMs) && callerMs > 0) return callerMs;
+  return Number.isInteger(source?.timeoutMs) ? source.timeoutMs : DEFAULT_OP_TIMEOUT_MS;
+}
+
+/** A host feature's fixed limit, raised to a source's longer value and never lowered.
+ *  Not Math.max: that is NaN for an undeclared value, and a NaN timer fires at once. */
+export function raisedTimeoutMs(floorMs, declaredMs) {
+  return Number.isInteger(declaredMs) && declaredMs > floorMs ? declaredMs : floorMs;
+}
+
+/** The installed source's declared `timeoutMs`, or null: none declared, or the source
+ *  cannot be loaded (the callSource that follows reports why). Never throws. */
+export function sourceTimeoutMs(plugin, sourceId) {
+  try {
+    const { timeoutMs } = loadSource(plugin, sourceId).source;
+    return Number.isInteger(timeoutMs) ? timeoutMs : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Child env: PATH + HOME (spec §7.2), the proxy variables and the CA bundle
@@ -248,9 +276,11 @@ function completeFrame(stdout) {
  * legacy write-back path name DEFAULT_PROFILE on a multiProfile source, and lets the
  * Ticket updates GET probe `capabilities` for a source whose roster is still empty
  * (plans/ticket-updates-plan.md Deviation 2) — see assertProfileInvariant.
+ * The child is killed after `timeoutMs`: the caller's value, else the source's
+ * manifest `timeoutMs`, else 30 s (opTimeoutMs).
  * @returns {Promise<any>}
  */
-export async function callSource({ plugin, sourceId, op, args = {}, profile, timeoutMs = 30000, logger, allowLegacyDefault = false } = {}) {
+export async function callSource({ plugin, sourceId, op, args = {}, profile, timeoutMs, logger, allowLegacyDefault = false } = {}) {
   const log = typeof logger === 'function'
     ? logger
     : (level, msg) => console.error(`[plugin:${plugin}] ${level}: ${msg}`);
@@ -277,6 +307,7 @@ export async function callSource({ plugin, sourceId, op, args = {}, profile, tim
   }
 
   const { dir, source, apiVersion } = loadSource(plugin, sourceId);
+  const limit = opTimeoutMs(source, timeoutMs);
   assertProfileInvariant({ plugin, sourceId, source, profile, allowLegacyDefault });
   const payload = JSON.stringify({
     apiVersion,
@@ -302,7 +333,7 @@ export async function callSource({ plugin, sourceId, op, args = {}, profile, tim
     let stderr = '';
     let timedOut = false;
     let settled = false;
-    const killTimer = setTimeout(() => { timedOut = true; killPluginChild(child, run.user); }, timeoutMs);
+    const killTimer = setTimeout(() => { timedOut = true; killPluginChild(child, run.user); }, limit);
     const settle = (fn, v) => { if (!settled) { settled = true; clearTimeout(killTimer); fn(v); } };
     child.stdout.setEncoding('utf8').on('data', (c) => { stdout += c; });
     child.stderr.setEncoding('utf8').on('data', (c) => { stderr += c; });
@@ -315,10 +346,10 @@ export async function callSource({ plugin, sourceId, op, args = {}, profile, tim
         // that never answers has no frame and still ends as a timeout.
         if (answered) {
           log('warn', `plugin "${plugin}" op "${op}": the child was killed after answering `
-            + `(timeout ${timeoutMs}ms); its answer is kept`);
+            + `(timeout ${limit}ms); its answer is kept`);
           return settle(resolveFrame, answered);
         }
-        return settle(rejectFrame, new PluginOpError('timeout', `plugin "${plugin}" op "${op}" exceeded ${timeoutMs}ms (child killed)`));
+        return settle(rejectFrame, new PluginOpError('timeout', `plugin "${plugin}" op "${op}" exceeded ${limit}ms (child killed)`));
       }
       if (code !== 0) {
         // The child can die AFTER its frame is fully written: Node 24 on Windows

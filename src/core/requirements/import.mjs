@@ -9,14 +9,14 @@ import { tx } from '../db.mjs';
 import { redactAskText } from '../ask/redact.mjs';
 import { RequirementsError, LIMITS, clip } from './spec.mjs';
 import { getExportSetup, linkByTicket, createFeature, saveExportLink, appendTurn, listAttachments } from './store.mjs';
-import { trackersWith, keptList, defaultConnection, connectionLabel, sameConn, reachSentence, firstLine } from './trackers.mjs';
+import { trackersWith, keptList, defaultConnection, connectionLabel, sameConn, reachSentence, firstLine, trackerTimeoutMs } from './trackers.mjs';
 import { exportDate } from './ticket.mjs';
 import { IMPORT_LIMITS, processTicket, pickDefaults, commentsFileName, commentsMarkdown } from './ticket-import.mjs';
 import { REQ_ATTACH_LIMITS, checkNewFiles, displayName } from './attachments.mjs';
 import { addAttachments, queueDownloads } from './attachment-job.mjs';
 import { insertDownloadRow } from './attachment-fetch.mjs';
 
-/** D17: importOptions, searchTickets and importTicket (which may page through comments). */
+/** D17: importOptions, searchTickets and importTicket (which may page through comments), or the source's longer `timeoutMs`. */
 export const IMPORT_TIMEOUT_MS = 60_000;
 
 const callOf = (d) => (d && typeof d.callSource === 'function' ? d.callSource : shimCallSource);
@@ -30,11 +30,11 @@ const KEY_RE = /^[A-Z][A-Z0-9_]*-\d+$/i;
 /** D2: the sources that can import (A6's probe, its `import` answer). */
 export const importSources = (d = {}) => trackersWith('import', d);
 
-/** One import op through the connection, in IMPORT_TIMEOUT_MS. Any failure is A6's sentence (D16, U1: reachSentence turns a
+/** One import op through the connection, in IMPORT_TIMEOUT_MS (trackerTimeoutMs). Any failure is A6's sentence (D16, U1: reachSentence turns a
  *  message that is not product copy into a fixed phrase); the log keeps the first line only (M3: never a plugin's stderr). */
 async function trackerCall(d, name, conn, op, args) {
   try {
-    return await callOf(d)({ plugin: conn.plugin, sourceId: conn.sourceId, profile: conn.profile || undefined, op, args, timeoutMs: IMPORT_TIMEOUT_MS });
+    return await callOf(d)({ plugin: conn.plugin, sourceId: conn.sourceId, profile: conn.profile || undefined, op, args, timeoutMs: trackerTimeoutMs(d, conn, IMPORT_TIMEOUT_MS) });
   } catch (err) {
     const kind = (err && err.kind) || 'plugin';
     console.error(`requirements: import op ${op} via ${conn.plugin}/${conn.sourceId} failed (${kind}):`, firstLine(err));

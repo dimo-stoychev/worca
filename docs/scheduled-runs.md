@@ -381,6 +381,16 @@ the issue as it is when it starts, and can write its result back.
   card runs the same code as the matching button on the Schedules page
   (`scheduleVerb` in `ui/server.mjs`), then Chat gets a
   `[worca event] schedule card <id> applied | declined | failed` turn and confirms.
+- **A repeating card follows its series** (#1567). Every occurrence of a series made
+  from a card starts and is linked to the chat through the card, timed or Run now. The
+  card stays **Scheduled** with the series' next time (pause, resume, skip next and each
+  tick move it; a paused series shows none) and is never `started` or `failed` by one
+  occurrence: a failed or skipped occurrence is the thread's notice and the schedule's
+  streak. A run fails only the card it still owns (`cardFailsWithRun` in
+  `src/core/ask/schedule-card.mjs`; a resume moves the card's run id with its link), so
+  once the series is deleted and the card handed back and started again, an occurrence
+  still running cannot fail the new run's card. Start on a scheduled card is refused
+  with the way on: Schedules.
 - **Where a run came from.** `get_run` carries `startedBy { scheduledFor, scheduleId }`
   for a run a schedule started. A scheduled or repeating card is listed in the context
   block, so the model does not propose it again.

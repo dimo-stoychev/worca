@@ -250,3 +250,10 @@ test('/answer: the clarify and gate paths are unchanged; /help and /status name 
   const form = fixture(formQuestion());
   assert.match(text(await form.send('/status *2951')), /waiting on the `review-mockups` form/);
 });
+
+test('/answer on a form: a refused answer replies that it was not taken', async () => {
+  const { send } = fixture(formQuestion(), { answer: () => false });
+  const out = (await send('/answer *2951 verdict=approve')).body.map((s) => s.value).join('\n');
+  assert.match(out, /answer was not taken/);
+  assert.doesNotMatch(out, /Answered the/);
+});

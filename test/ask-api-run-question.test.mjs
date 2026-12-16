@@ -259,7 +259,7 @@ test('answered by the chat\'s owner: the card is answered by you and one line fo
   s.ask(PQ());
   const [block] = qCards(s.thread.id);
   const out = mod.answerRun(s.runId, 'q1', ANSWER, 'local');
-  assert.equal(out, undefined);
+  assert.equal(out, true);
   assert.deepEqual(s.answered, [{ id: 'q1', payload: ANSWER, by: 'local' }]);
   const now = findCard(s.thread.id, block.id).block;
   assert.equal(now.state, 'answered');

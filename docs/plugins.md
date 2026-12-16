@@ -61,9 +61,16 @@ files count.
 An installed task source adds its button to New run › **Task source** (Advanced). Search issues or work items,
 or paste a GitHub issue URL or `owner/repo#123`, and the ticket becomes the run's task. Each source can close its
 issue or work item when the run succeeds. Ask Worca can also find a ticket and propose a run for it.
+A source that shares attachments (Jira does) copies the ticket's files into the run: up to 20, 25 MB each, 100 MB in
+all. Any it could not copy are named in the run log and at the end of the task.
 
 See [GitHub Issues](../plugins/github-source/README.md), [Azure Boards](azure-devops.md) and
 [Jira](../plugins/jira-source/README.md).
+
+Each source operation runs in its own process and is stopped after 30 s. A source that needs longer, for example to
+renew a sign-in in a headless browser, can ask for up to 2 minutes with `timeoutMs` in its `worca-cc-plugin.json`; an
+older Worca ignores the key with a warning. A hosted Worca behind Cloudflare ends a request at 100 s whatever the
+source asks for: see [Remote access](remote-access.md#limits).
 
 ## Drive runs from chat
 

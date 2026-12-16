@@ -223,6 +223,21 @@ export const WATCH_WHY = Object.freeze({
   'push-refused': 'the push was refused', 'remote-moved': 'the branch moved',
 });
 
+/** A watch stopped because the fetched base lacked the PR's base commit (`base-not-fetched:<remote>/<base>`), in words;
+ *  null for any other reason. Remote names hold no `/`, branch names may. */
+export function baseNotFetchedText(reason) {
+  const [code, ...rest] = String(reason || '').split(':');
+  if (code !== 'base-not-fetched') return null;
+  const ref = rest.join(':');
+  const at = ref.indexOf('/');
+  if (at < 1) return "the pull request's base commit was not fetched";
+  return `the pull request's base commit is not in ${ref}: fetch ${ref.slice(at + 1)} from its repository`;
+}
+/** A watch reason in words, or null when neither table knows it. */
+export function watchWhy(reason) {
+  return baseNotFetchedText(reason) ?? (Object.hasOwn(WATCH_WHY, reason) ? WATCH_WHY[reason] : null);
+}
+
 /** D22: the round of the same run, from `run.round` or the raw marker `run.branch.roundOf`. null for round 1 (the
  *  run itself) and without one. */
 function roundOf(run) {
@@ -238,7 +253,7 @@ function watchOf(w) {
   if (WATCH_LIVE.has(s)) return { live: true, stopped: false, line: '' };
   if (s !== 'needs-person') return null;
   const n = Number(w.fixRuns) || 0;
-  return { live: false, stopped: true, line: join('Needs you', 'Watch stopped', `${plural(n, 'fix run')}, ${WATCH_WHY[w.reason] || 'needs a person'}`) };
+  return { live: false, stopped: true, line: join('Needs you', 'Watch stopped', `${plural(n, 'fix run')}, ${watchWhy(w.reason) || 'needs a person'}`) };
 }
 /** D8: a run with no PR of its own whose work is already in its base (History `inBase`, local refs): the merged chip,
  *  with no url, so nothing offers to open a PR. */

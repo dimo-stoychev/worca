@@ -4,7 +4,7 @@ import * as m_models_providers from './providers.mjs';
 import * as m_models_models from './models.mjs';
 import * as m_models_export_plugin from './export-plugin.mjs';
 export const SEGMENTS = Object.freeze([
-  Object.freeze([]),   // before app.use('/api/automations', requireFlag('gitAutomations'));
+  Object.freeze([]),   // before the Git event automations routes
   Object.freeze([m_models_providers, m_models_models, m_models_export_plugin]),   // before app.use('/api/mcp', (req, res, next) => {
   Object.freeze([]),   // before app.use((req, res, next) => {
   Object.freeze([]),   // before app.use('/api/skills', (req, res, next) => {

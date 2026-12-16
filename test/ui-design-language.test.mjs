@@ -239,7 +239,7 @@ test('no coloured left-border accent cards (D16)', () => {
   assert.deepEqual(bad, []);
 });
 
-const KIND_CHIPS = ['.badge', '.flag-chip', '.issue-sev', '.artifact-kind', '.tp-kind', '.sk-kind', '.team-chip .kind',
+const KIND_CHIPS = ['.badge', '.flag-chip', '.issue-sev', '.tp-kind', '.sk-kind', '.team-chip .kind',
   '.hd-ov-file-kind', '.ask-mcard-kind', '.wf-log-live', '.kind-chip', '.tag-chip', '.ps-pill', '.ask-cmd-pill', '.tp-tab-badge'];
 test('kind and state chips are one 11px sans chip with 4px corners (D13)', () => {
   const group = ALL.find((r) => r.sel.startsWith(':is(.badge,'));

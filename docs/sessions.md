@@ -47,7 +47,7 @@ Troubleshooting). Worca promises nothing about the harness beyond this: the step
 | Codex | Separate sessions until its spikes (S10) pass | No live stream of a sub-agent's work |
 | Copilot CLI | Separate sessions until S10 passes | Reports no cost: tokens only, cost blank |
 | OpenCode | Separate sessions until S10 passes | A sub-agent's steps only after the turn |
-| Cursor, Gemini CLI, Goose, Qwen Code | Separate sessions | No sub-agents |
+| Cursor, Antigravity, Goose, Qwen Code | Separate sessions | No sub-agents |
 
 With the Labs flag on, a session set to One conversation runs as one conversation on every engine in this table.
 

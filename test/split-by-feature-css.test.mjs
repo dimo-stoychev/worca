@@ -46,7 +46,7 @@ test('naming.cssBlocks: rules move to their own feature by selector prefix, at-r
 test('real style.css: the setup, smart-naming, proxy and screensaver rules of marketplace P7 live in their own features', () => {
   const { parts } = splitCss(readStyleCss(), loadMap(ROOT));
   const owner = (sel) => parts.find((p) => p.text.split('\n').some((l) => l.startsWith(sel)))?.file;
-  assert.equal(owner('.setup-card .sa-step{'), 'setup-assistant/setup-wizard.css');
+  assert.equal(owner('.setup-card .sg-body{'), 'setup-assistant/setup-wizard.css');
   assert.equal(owner('.sn-adorn{'), 'runs/smart-naming.css');
   assert.equal(owner('#network-proxy-settings-card .hint{'), 'network-proxy/proxy-settings.css');
   assert.equal(owner('.ss-net{'), 'settings/away-screensaver.css');

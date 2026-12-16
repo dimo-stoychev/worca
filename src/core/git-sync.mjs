@@ -22,8 +22,8 @@ import { bitbucketEnv, stripBitbucketCredentials } from './bitbucket-credentials
 import { bitbucketServerEnv, stripBitbucketServerCredentials } from './bitbucket-server-credentials.mjs';
 import { stripHostCredentials } from './host-credentials.mjs';
 import { worcaHome } from './projects.mjs';
-import { parseRemoteUrl, prBaseBranch } from './git-info.mjs';
-import { forgeOf } from './forge.mjs';
+import { parseRemoteUrl, prBaseBranch, listRemotes, resolveRemoteUrl } from './git-info.mjs';
+import { forgeOf, linkTargetOf, sameRepo } from './forge.mjs';
 import { mapWithCap } from './fanout.mjs';
 import { gitAvailable, gitMissingResult } from './git-available.mjs';
 import { guardedGitEnv } from './git-guard.mjs';
@@ -125,6 +125,23 @@ const lastGood = new Map();   // same key -> ms of the last good fetch this proc
 /** A configured remote NAME (never a URL, never an option). */
 export function isSafeRemoteName(s) {
   return typeof s === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(s);
+}
+/**
+ * The remote whose repository is the pull request's, so its base can be fetched from there. The FETCH URL decides (the
+ * base is fetched); one that names no hosted repository (a local mirror) falls back to listRemotes' identity (the push
+ * URL). `prefer` wins among several matches, else git's order. null: no match, an unrecognised URL, or git failed.
+ */
+export async function prBaseRemote(projectDir, prUrl, { prefer = null } = {}) {
+  try {
+    const target = linkTargetOf(prUrl);
+    if (target?.kind !== 'repo') return null;
+    const list = await listRemotes(projectDir);
+    const names = [];
+    for (const r of list.remotes) {
+      if (isSafeRemoteName(r.name) && sameRepo(await resolveRemoteUrl(r.fetchUrl) || r, target)) names.push(r.name);
+    }
+    return names.includes(prefer) ? prefer : names[0] ?? null;
+  } catch { return null; }
 }
 /** A branch name we are willing to sync (git ref rules, conservative alphabet, not a bare SHA). */
 export function isSafeBranchName(s) {

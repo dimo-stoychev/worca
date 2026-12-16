@@ -3,7 +3,7 @@
 // setup backend's own validator and one settings write, then asks only for the questions the file leaves out. Network
 // and model access are never asked here: they stay in the setup assistant and `worca proxy` (D12). The one exception is
 // the secret vault (docs/secrets.md): on a native install with a usable key store and keys still
-// in their files, it asks once whether to move them into the vault, as the assistant's Model access step does.
+// in their files, it asks once whether to move them into the vault, as the assistant's Models step does.
 import { createInterface } from 'node:readline';
 import { readTeamSetupFile, teamValues } from '../core/setup/team-file.mjs';
 import { planSetupApply, commitSetupPlan, runSetupSteps, sameValue } from '../core/setup/apply.mjs';

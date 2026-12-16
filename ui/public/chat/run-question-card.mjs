@@ -1,6 +1,7 @@
 // ui/public/chat/run-question-card.mjs — a run's question as its own card in the chat that started the run (plan 06,
 // C8; README S21). While open, the card holds the run page's own renderer for that question (controls.paintQuestion,
-// read from the live run in this tab) and answers through the chat's own delegate (controls.answer, POST /api/answer).
+// read from the live run in this tab) and answers through the chat's own delegate (controls.answer, POST /api/answer; it resolves to true, the server's reason
+// as a string, or false).
 // Nothing in the panel is restyled or reworded (O14). Answered by you, the card draws nothing (the line "You answered"
 // is the one line); answered elsewhere or closed, it is one receipt line.
 import { registerChatCard } from './extensions.mjs';
@@ -89,8 +90,12 @@ export function buildRunQuestionCard(block, ctx = {}, controls = {}) {
       err.hidden = true;
       Promise.resolve()
         .then(() => call(controls.answer, ref, qid, payload))
-        .then((ok) => { if (!dead && !ok) err.hidden = false; })
-        .catch(() => { if (!dead) err.hidden = false; });
+        .then((ok) => {
+          if (dead || ok === true) return;
+          err.textContent = typeof ok === 'string' && ok ? `Not sent: ${ok}` : NOT_SENT;
+          err.hidden = false;
+        })
+        .catch(() => { if (!dead) { err.textContent = NOT_SENT; err.hidden = false; } });
     },
   });
   const mine = (runId) => runId === ref.runId || (!!ref.pipelineId && call(store?.get, runId)?.pipelineId === ref.pipelineId);

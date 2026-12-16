@@ -281,9 +281,10 @@ export async function finalizeWorkspaceScan({ workspaceId, name, projectPaths, p
     // opens for a pick-less/stale workspace). A scan that fell through to Settings › Runs › Workspaces
     // or the default must NOT bake that snapshot into the workspace: the pick-a-model flow is the
     // only thing that establishes a legacy (pre-v57) workspace's pick, and a never-chosen default
-    // must not silently stick. The persisting is lazy in saveWorkspaceScanResult (nothing stored on
+    // must not silently stick. A consented scan (allowUnguardedEngine) is a deliberate choice too: its pick is
+    // kept with the consent, or every re-scan would ask again. The persisting is lazy in saveWorkspaceScanResult (nothing stored on
     // a pick the workspace already has; nothing storable on a resume, models null).
-    const persist = Boolean(models) && (models.source === 'explicit' || models.replacesPick === true);
+    const persist = Boolean(models) && (models.source === 'explicit' || models.replacesPick === true || models.allowUnguardedEngine === true);
     const resolvedPick = existing && persist ? scanModelsPick(models) : null;
     if (!existing) {
       // The run is filed under the id the launch froze (scan D3): a workspace created under any
@@ -292,7 +293,7 @@ export async function finalizeWorkspaceScan({ workspaceId, name, projectPaths, p
       if (fresh !== workspaceId) {
         return { outcome: 'failed', workspaceId, error: `the project set now keys as ${fresh}, not ${workspaceId}: a member's repository root changed during the scan; nothing saved`, code: 'ID_MISMATCH' };
       }
-      // Persist the wizard's deliberate pick (explicit only) on creation — a scan that fell through
+      // Persist the wizard's deliberate (explicit or consented) pick on creation — a scan that fell through
       // to settings/defaults must not bake those into the workspace. Re-scans keep the stored pick.
       const scanModels = persist
         ? scanModelsPick(models)

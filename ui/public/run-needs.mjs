@@ -5,7 +5,7 @@
 import { canResolvePr } from './run-head.mjs';
 import { scopeSummaryText } from './graph/run-decor.mjs';
 import { normalizeLevel } from './ui-level.mjs';
-import { WATCH_WHY } from '../../src/shared/run-model.mjs';
+import { watchWhy } from '../../src/shared/run-model.mjs';
 import { awayAnswersSummary } from '../../src/shared/away-mode/labels.mjs';
 import { prWatchWaiting, prWatchReasonText } from './chat/pr-watch-words.mjs';
 
@@ -103,7 +103,8 @@ function cost(x, pause) {
 /** Case 9's words: how many fix runs, and why the watch stopped. */
 function watchStopped(x, watch) {
   const n = countOf(watch.fixRuns);
-  const why = Object.hasOwn(WATCH_WHY, watch.reason) ? cap(WATCH_WHY[watch.reason]) : 'It needs a person';
+  const words = watchWhy(watch.reason);
+  const why = words ? cap(words) : 'It needs a person';
   const chat = x.chat;
   const more = chat === undefined ? { disabled: true } : chat ? { title: "Opens the run's chat" } : { disabled: true, title: 'No chat follows this run' };
   return need('watch-stopped', 'warn', n ? `Watch stopped after ${plural(n, 'fix run')}. ${why}.` : `Watch stopped. ${why}.`,

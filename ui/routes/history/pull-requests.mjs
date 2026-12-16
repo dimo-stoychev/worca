@@ -20,6 +20,7 @@ import { CLAUDE_SIGNED_OUT_CODE, CLAUDE_SIGNED_OUT_MESSAGE } from '../../../src/
 import { chainBaseBranchesOf, stackedPrBaseOf } from '../../../src/core/scheduler.mjs';
 import { projectKey } from '../../../src/core/store.mjs';
 import { parseReleaseChoice } from '../../../src/shared/release-version.mjs';
+import { baseNotFetchedText } from '../../../src/shared/run-model.mjs';
 import { NO_PR_HOST, PR_TITLE_MAX, askThreadVisible, badRequest, broadcast, createRunPr, crosslinkMemberPrs, defaultPrRemotes, flipCard, isPrStoreKey, kickPrWatch, prTargetFor, prWatchFrame, prWatcher, resolvePrPipeline, resolveProjectDir, runSourceIssue } from '../../server.mjs';
 
 export function register(app) {
@@ -311,7 +312,7 @@ app.post('/api/pr/resolve', async (req, res) => {
     if (r.ok) return res.json(watchView(r.watch));
     const [status, error] = resolveRefusals(FORGE_LABEL[forgeOfPrUrl(t.pr.url)] || 'GitHub')[r.code] || [500, 'Could not start the conflict fix.'];
     const why = r.code === 'NEEDS_PERSON' ? r.watch?.reason : null;
-    res.status(status).json({ error: why ? `${error} (${why})` : error, code: r.code, watch: watchView(r.watch) });
+    res.status(status).json({ error: why ? `${error} (${baseNotFetchedText(why) || why})` : error, code: r.code, watch: watchView(r.watch) });
   } catch (err) { res.status(500).json({ error: err?.message || String(err) }); }
 });
 

@@ -4951,8 +4951,8 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     if (block.state === 'failed') body.appendChild(make('div', 'ask-mcard-failed', `Could not apply: ${block.error || (result && result.error) || 'unknown error'}`));
     else if (block.state === 'applied') {
       body.appendChild(make('div', 'ask-awcard-saved', result && result.detail ? result.detail : `Saved. ${note}`));
-      const open = make('a', 'ask-card-sched-link', 'Open Settings › Runs › Network proxy');
-      open.href = '#settings/runs/network-proxy';
+      const open = make('a', 'ask-card-sched-link', 'Open Settings › General › Network proxy');
+      open.href = '#settings/general/network-proxy';
       body.appendChild(open);
     } else body.appendChild(make('div', 'ask-pxcard-restart', note));
     rootEl.appendChild(body);

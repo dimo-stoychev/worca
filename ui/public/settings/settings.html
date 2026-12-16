@@ -17,7 +17,7 @@
             <button type="button" class="tab" data-tab="runs" data-min-level="simple" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 8v4l3 2"/></svg>Runs</button>
             <button type="button" class="tab" data-tab="presets" data-min-level="advanced" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>Presets</button>
             <button type="button" class="tab" data-tab="tags" data-min-level="simple" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11V4h7l10.5 10.5-7 7z"></path><circle cx="7.5" cy="8" r="1.2"></circle></svg>Tags</button>
-            <button type="button" class="tab" data-tab="automations" data-min-level="advanced" data-flag="gitAutomations" data-flag-chip aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"/></svg>Automations</button>
+            <button type="button" class="tab" data-tab="automations" data-min-level="advanced" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"/></svg>Automations</button>
             <button type="button" class="tab" data-tab="ask" data-min-level="advanced" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5H4.5A2.5 2.5 0 0 0 2 7.5v8A2.5 2.5 0 0 0 4.5 18H6v2.2c0 .9 1.1 1.3 1.7.6L10.5 18h6A2.5 2.5 0 0 0 19 15.5v-3"/><path d="M18 2.2Q18.8 5.2 21.8 6Q18.8 6.8 18 9.8Q17.2 6.8 14.2 6Q17.2 5.2 18 2.2z"/></svg>Chat</button>
             <button type="button" class="tab" data-tab="guardrails" data-min-level="advanced" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4.5"/></svg>Guardrails</button>
             <button type="button" class="tab" data-tab="memory" data-min-level="advanced" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18H6zM9.5 3v18M13 8h2M13 12h2"/></svg>Memory</button>
@@ -33,6 +33,18 @@
               </div>
               <span class="howto-slot" data-howto-slot="settings"></span>
             </div>
+
+            <!-- Setup assistant: Run setup reopens the seven-step dialog with the saved values
+                 (ui/public/setup-assistant/guide.mjs). No info-tip and no static .hint (the row explains itself). -->
+            <section class="card settings-card" id="setup-assistant-card" data-min-level="simple">
+              <div class="label-row"><h2>Setup assistant</h2></div>
+              <div class="gs-settings-row">
+                <p class="gs-settings-text">Configure your Worca installation.</p>
+                <button type="button" id="setupRunAgain" class="btn btn-sm">Run setup</button>
+              </div>
+              <!-- What the saved setup comes to (setup-assistant/summary.mjs): runs start on, network, the three jobs. -->
+              <div class="gs-setup-sum" id="setupSummary" hidden></div>
+            </section>
 
             <section class="card settings-card" id="appearance-card" data-min-level="simple">
               <div class="card-head">
@@ -122,6 +134,57 @@
               <button type="button" id="alertsTest" class="btn btn-sm alerts-test" disabled>Send test notification</button>
             </section>
 
+            <!-- Network proxy (docs/network-proxy.md, networkProxy.enabled): the corporate proxy Worca's local
+                 proxy logs in to, and the saved login (domain, user, NT hash). The body is built by
+                 settings-network-proxy.mjs; timeouts and the local port fold under "More". -->
+            <section class="card settings-card" id="network-proxy-settings-card" data-min-level="simple">
+              <div class="card-head">
+                <div class="label-row">
+                  <h2>Network proxy</h2>
+                  <button type="button" class="info-tip" aria-label="About the network proxy">i<span class="tip-content hidden">
+                    Worca logs in to your corporate proxy (NTLMv2) for every agent, tool and plugin. It saves your domain, user name and the NT hash of your password, never the password itself, in a file only you can read. A wrong password stops all logins at once, so your account is not locked.
+                  </span></button>
+                </div>
+              </div>
+              <div id="networkProxyBody"></div>
+            </section>
+            <!-- Wait for the network (network-wait.mjs): a step that loses the network waits for its
+                 endpoint and retries by itself, up to the longest wait from the first failure. -->
+            <section class="card settings-card" id="network-wait-settings-card" data-min-level="advanced">
+              <div class="card-head">
+                <div class="label-row">
+                  <h2>Wait for the network</h2>
+                  <button type="button" class="info-tip" aria-label="About waiting for the network">i<span class="tip-content hidden">
+                    When a step loses the network (internet down, provider unreachable), worca checks the endpoint that step uses and retries by itself once it answers. A run paused that way, or stopped by a restart while it waited, is resumed when the network is back, but only within the longest wait, counted from the first failure. Cost caps, usage limits, sign-in problems and your own pauses are never resumed.
+                  </span></button>
+                </div>
+              </div>
+              <div class="drows">
+              <label class="drow switch-drow" id="networkWaitEnabledRow">
+                <span class="drow-label">Wait for the network to come back</span>
+                <span class="drow-control"><input id="networkWaitEnabled" data-setting="networkWait.enabled" class="sw-input" type="checkbox" role="switch" checked><span class="switch"></span></span>
+              </label>
+              <div class="field drow">
+                <label class="drow-label" for="networkWaitMaxMin">Longest wait</label>
+                <div class="drow-control"><div class="select-wrap">
+                  <select id="networkWaitMaxMin" data-setting="networkWait.maxWaitMin" class="select">
+                    <option value="30">30 minutes</option>
+                    <option value="60">1 hour</option>
+                    <option value="120">2 hours</option>
+                    <option value="240">4 hours</option>
+                    <option value="480">8 hours</option>
+                    <option value="720">12 hours</option>
+                    <option value="1440">24 hours</option>
+                  </select>
+                </div></div>
+              </div>
+              </div>
+              <div class="add-project-actions" style="margin-top:14px">
+                <button type="button" id="networkWaitReset" class="btn btn-sm">Use defaults</button>
+                <button type="button" id="networkWaitSave" class="btn btn-primary btn-sm">Save</button>
+              </div>
+            </section>
+
             <!-- Credential broker (docs/credential-broker.md): shown only when worca runs with one. -->
             <section class="card settings-card" id="credentials-card" data-min-level="simple" hidden>
               <div class="card-head">
@@ -134,16 +197,6 @@
                 </div>
               </div>
               <div id="credentialsHost"></div>
-            </section>
-
-            <!-- Setup assistant: Run setup reopens the seven-step dialog with the saved values
-                 (ui/public/setup-assistant.mjs). No info-tip and no static .hint (the row explains itself). -->
-            <section class="card settings-card" id="setup-assistant-card" data-min-level="simple">
-              <div class="label-row"><h2>Setup assistant</h2></div>
-              <div class="gs-settings-row">
-                <p class="gs-settings-text">Configure your Worca installation.</p>
-                <button type="button" id="setupRunAgain" class="btn btn-sm">Run setup</button>
-              </div>
             </section>
 
             <!-- Getting started: the checklist's Hide is undone here. Only the checklist —
@@ -389,7 +442,7 @@
           <section class="settings-pane hidden" data-tab="automations">
             <!-- No intro line here: the row holds only How it works, on the same spot as in every other section. -->
             <div class="topbar"><div></div><span class="howto-slot" data-howto-slot="settings"></span></div>
-            <section class="card settings-card" id="automations-settings-card" data-min-level="advanced" data-flag="gitAutomations">
+            <section class="card settings-card" id="automations-settings-card" data-min-level="advanced">
               <div class="card-head"><div class="label-row"><h2>Automations</h2></div></div>
               <p class="hint">Start a workflow when an issue or PR is created. Each project and workspace sets its own in its Automations tab.</p>
               <div id="automations-body"></div>
@@ -828,57 +881,6 @@
               </div>
             </section>
 
-            <!-- Wait for the network (network-wait.mjs): a step that loses the network waits for its
-                 endpoint and retries by itself, up to the longest wait from the first failure. -->
-            <section class="card settings-card" id="network-wait-settings-card" data-min-level="advanced">
-              <div class="card-head">
-                <div class="label-row">
-                  <h2>Wait for the network</h2>
-                  <button type="button" class="info-tip" aria-label="About waiting for the network">i<span class="tip-content hidden">
-                    When a step loses the network (internet down, provider unreachable), worca checks the endpoint that step uses and retries by itself once it answers. A run paused that way, or stopped by a restart while it waited, is resumed when the network is back, but only within the longest wait, counted from the first failure. Cost caps, usage limits, sign-in problems and your own pauses are never resumed.
-                  </span></button>
-                </div>
-              </div>
-              <div class="drows">
-              <label class="drow switch-drow" id="networkWaitEnabledRow">
-                <span class="drow-label">Wait for the network to come back</span>
-                <span class="drow-control"><input id="networkWaitEnabled" data-setting="networkWait.enabled" class="sw-input" type="checkbox" role="switch" checked><span class="switch"></span></span>
-              </label>
-              <div class="field drow">
-                <label class="drow-label" for="networkWaitMaxMin">Longest wait</label>
-                <div class="drow-control"><div class="select-wrap">
-                  <select id="networkWaitMaxMin" data-setting="networkWait.maxWaitMin" class="select">
-                    <option value="30">30 minutes</option>
-                    <option value="60">1 hour</option>
-                    <option value="120">2 hours</option>
-                    <option value="240">4 hours</option>
-                    <option value="480">8 hours</option>
-                    <option value="720">12 hours</option>
-                    <option value="1440">24 hours</option>
-                  </select>
-                </div></div>
-              </div>
-              </div>
-              <div class="add-project-actions" style="margin-top:14px">
-                <button type="button" id="networkWaitReset" class="btn btn-sm">Use defaults</button>
-                <button type="button" id="networkWaitSave" class="btn btn-primary btn-sm">Save</button>
-              </div>
-            </section>
-
-            <!-- Network proxy (docs/network-proxy.md, networkProxy.enabled): the corporate proxy Worca's local
-                 proxy logs in to, and the saved login (domain, user, NT hash). The body is built by
-                 settings-network-proxy.mjs; timeouts and the local port fold under "More". -->
-            <section class="card settings-card" id="network-proxy-settings-card" data-min-level="simple">
-              <div class="card-head">
-                <div class="label-row">
-                  <h2>Network proxy</h2>
-                  <button type="button" class="info-tip" aria-label="About the network proxy">i<span class="tip-content hidden">
-                    Worca logs in to your corporate proxy (NTLMv2) for every agent, tool and plugin. It saves your domain, user name and the NT hash of your password, never the password itself, in a file only you can read. A wrong password stops all logins at once, so your account is not locked.
-                  </span></button>
-                </div>
-              </div>
-              <div id="networkProxyBody"></div>
-            </section>
             <!-- Execution environment (docs/local-sandbox.md, docs/e2b.md): the user default of run.execEnv and the selected
                  backend's limits. Rows carry data-exec-backend: only the selected backend's show (exec-env-settings-card.mjs),
                  and Save sends every backend's fields, so switching the select loses nothing. -->

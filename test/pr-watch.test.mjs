@@ -32,7 +32,7 @@ const openPr = (over = {}) => ({ url: URL, state: 'OPEN', branch: 'feat/x', head
 /** In-memory IO: a fake repo, GitHub and run launcher. */
 function harness({ pr = openPr(), clock = { t: Date.now() }, originOf = (o) => o } = {}) {
   const repo = { hasLocal: true, hasRemote: true, headSha: 'R1', remoteSha: 'R1', ahead: 0, behind: 0 };
-  const calls = { start: [], reply: [], comment: [], push: [], ff: [], notify: [], snapshot: 0, free: [], attach: [], fix: [], stop: [], audit: [] };
+  const calls = { fetch: [], pushRemotes: [], contains: [], start: [], reply: [], comment: [], push: [], ff: [], notify: [], snapshot: 0, free: [], attach: [], fix: [], stop: [], audit: [] };
   const live = new Map(); const durable = new Map();
   const io = {
     pr, repo, calls, live, durable, clock,
@@ -50,12 +50,13 @@ function harness({ pr = openPr(), clock = { t: Date.now() }, originOf = (o) => o
       comment: async (a) => { calls.comment.push(a.body); return { ok: true }; },
     },
     git: {
-      fetch: async () => ({ ok: true }),
+      fetch: async ({ remote }) => { calls.fetch.push(remote); return { ok: true }; },
       status: async () => ({ ok: true, checkedOutHere: false, checkedOutElsewhere: [], ...repo }),
       fastForward: async () => { calls.ff.push(1); if (repo.ahead > 0) return { ok: false, kind: 'diverged' }; repo.headSha = repo.remoteSha; repo.behind = 0; repo.hasLocal = true; return { ok: true }; },
-      push: async () => { calls.push.push(repo.headSha); repo.remoteSha = repo.headSha; return { ok: true }; },
+      push: async ({ remote }) => { calls.pushRemotes.push(remote); calls.push.push(repo.headSha); repo.remoteSha = repo.headSha; return { ok: true }; },
       subjects: async ({ from, to }) => { calls.subjects = [from, to]; return io.subjects ? { ok: true, subjects: io.subjects } : { ok: false, subjects: [] }; },
       checkMerge: async (a) => { calls.checkMerge = a; return io.merge || { ok: true, merged: true, markers: [] }; },
+      baseContains: async (a) => { calls.contains.push(a); return io.contains ? io.contains(a) : { ok: true, holds: true }; },
     },
     liveOnBranch: async () => io.liveOnBranch,
     freeCheckout: async (a) => { calls.free.push(a); return { released: false }; },
@@ -72,7 +73,7 @@ function harness({ pr = openPr(), clock = { t: Date.now() }, originOf = (o) => o
     liveRun: async ({ runId, pipelineId }) => (pipelineId ? live.get(pipelineId) : live.get(runId)) || null,
     pipelineStatus: async (id) => durable.get(id) || null,
     attachPr: async (pid, pr) => { calls.attach.push([pid, pr.url]); },
-    notify: (e) => calls.notify.push(e.kind),
+    notify: (e) => { calls.notify.push(e.kind); (calls.messages ||= []).push(e.message); },
     onFixRun: (e) => calls.fix.push(e),
     audit: (pid, text) => calls.audit.push(text),
     stopFix: async (a) => {
@@ -873,7 +874,7 @@ test('the watcher merges the base on a conflict, checks the merge, then pushes',
   const fetch = deps.git.fetch; deps.git.fetch = async (a) => { fetched.push(a.remote); return fetch(a); };
   deps.originOf = (w) => ({ pipelineId: w.pipelineId, projectKey: 'k', projectDir: '/repo', branch: 'feat/x', sourceBranch: 'main', baseRemote: 'upstream' });
   await watcher.tick();
-  assert.deepEqual(fetched, ['origin', 'upstream'], 'the base comes from the sync remote, fetched by Worca');
+  assert.deepEqual(fetched, ['origin', 'upstream'], 'no remote matches the PR: the base comes from the sync remote, fetched by Worca');
   const { body } = io.calls.start[0];
   assert.equal(body.title, 'Resolve PR #1 merge conflicts');
   assert.match(body.prompt, /git merge --no-ff upstream\/main/);
@@ -1325,4 +1326,312 @@ test('collectTriggers: a failing check still fires when a same-named run of anot
   const t = collectTriggers(openPr({ contexts: [run('FAILURE', '2026-12-05T14:00:00Z'), run('SUCCESS', '2026-12-05T14:00:05Z')] }), []);
   assert.equal(t.fire, true);
   assert.equal(t.failures.length, 1);
+});
+
+// ── The base comes from the PR's own repository ─────────────────────────────
+
+const BASE_SHA = '3e1500c46210427b58ffc001b72a58c6c86cc8c9';
+const PR_URL = 'https://github.com/worca-org/worca/pull/1';
+const conflictPr = () => openPr({ url: PR_URL, mergeable: 'CONFLICTING', base: 'dev', baseSha: BASE_SHA });
+const behindPr = () => openPr({ url: PR_URL, base: 'dev', baseSha: BASE_SHA, behindBy: 4, contexts: [named('unit')], basePassing: ['unit'], baseSettled: true });
+
+/** A watched PR on the `upstream` repository of a project that syncs with `sync`. `matched` is what git.baseRemote answers. */
+function upstreamWatch({ pr = conflictPr(), sync = 'origin', matched = 'upstream', enabled = true } = {}) {
+  const origin = seedOrigin();
+  setWatch({ prUrl: PR_URL, pipelineId: origin, enabled });
+  const h = harness({ pr });
+  h.deps.originOf = (w) => ({ pipelineId: w.pipelineId, projectKey: 'k', projectDir: '/repo', branch: 'feat/x', sourceBranch: 'main', baseRemote: sync });
+  h.asked = [];
+  h.deps.git.baseRemote = async (a) => { h.asked.push(a); return matched; };
+  return h;
+}
+
+test('the base is fetched, briefed and measured on the PR\'s repository; the push side stays on the push remote', async () => {
+  const { io, asked, watcher } = upstreamWatch();
+  await watcher.tick();
+  assert.deepEqual(asked, [{ projectDir: '/repo', prUrl: PR_URL, prefer: 'origin' }]);
+  assert.deepEqual(io.calls.fetch, ['origin', 'upstream']);
+  assert.match(io.calls.start[0].body.prompt, /git merge --no-ff upstream\/dev/);
+  assert.deepEqual(io.calls.start[0].opts.mergeIn, { ref: 'upstream/dev' });
+  assert.deepEqual(io.calls.contains, [{ projectDir: '/repo', remote: 'upstream', base: 'dev', sha: BASE_SHA }]);
+  finishRun(io, getWatch(PR_URL), 'M1');
+  io.calls.fetch.length = 0;
+  await watcher.tick(); await watcher.tick();
+  assert.deepEqual(io.calls.pushRemotes, ['origin']);
+  assert.deepEqual(io.calls.fetch, ['origin'], 'publishing reads the push remote only');
+});
+
+test('a behind PR merges the base of the PR\'s repository, with no agent or with one', async () => {
+  const { io, deps, watcher } = upstreamWatch({ pr: behindPr() });
+  deps.git.mergeBase = async (a) => { io.calls.mergeBase = a; return { ok: true, merged: false }; };
+  await watcher.tick();
+  assert.equal(io.calls.mergeBase.remote, 'upstream');
+  assert.match(io.calls.start[0].body.prompt, /git merge --no-ff upstream\/dev/);
+});
+
+test('no remote matches the PR, or the lookup fails: the sync remote, else the push remote', async () => {
+  for (const [matched, sync, want] of [[null, 'fork', 'fork'], ['throws', 'fork', 'fork'], [null, null, 'origin']]) {
+    getDb().exec('DELETE FROM pr_watch_runs; DELETE FROM pr_watches');
+    const { io, deps, watcher } = upstreamWatch({ matched, sync });
+    if (matched === 'throws') deps.git.baseRemote = async () => { throw new Error('git broke'); };
+    await watcher.tick();
+    assert.match(io.calls.start[0].body.prompt, new RegExp(`git merge --no-ff ${want}/dev`), `${matched} ${sync}`);
+  }
+});
+
+const missing = () => ({ ok: true, holds: false });
+const WORDS = /base commit is not in (\S+): fetch dev from its repository/;
+
+test('a base ref without the PR\'s base commit starts nothing and names the missing fetch', async () => {
+  const cases = [
+    [conflictPr, 'upstream', 'upstream', /Run `git fetch upstream \+refs\/heads\/dev:refs\/remotes\/upstream\/dev`, then Resolve\./],
+    [behindPr, 'upstream', 'upstream', /Run `git fetch upstream \+refs\/heads\/dev:refs\/remotes\/upstream\/dev`, then turn Watch PR off and on\./],
+    [conflictPr, null, 'origin', /No git remote here fetches from `worca-org\/worca`: add one, then Resolve\./],
+    [behindPr, null, 'origin', /No git remote here fetches from `worca-org\/worca`: add one, then turn Watch PR off and on\./],
+  ];
+  for (const [pr, matched, remote, hint] of cases) {
+    getDb().exec('DELETE FROM pr_watch_runs; DELETE FROM pr_watches');
+    const { io, deps, watcher } = upstreamWatch({ pr: pr(), matched });
+    io.contains = missing;
+    deps.git.mergeBase = async () => assert.fail('nothing is merged');
+    await watcher.tick();
+    const w = getWatch(PR_URL);
+    assert.deepEqual([w.status, w.reason], ['needs-person', `base-not-fetched:${remote}/dev`]);
+    assert.deepEqual([w.handled, w.fixRuns, w.pending], [[], 0, null]);
+    assert.deepEqual([io.calls.start, io.calls.push], [[], []]);
+    assert.equal(io.calls.fetch.filter((r) => r === remote).length, 2, 'one more fetch before stopping');
+    assert.deepEqual(io.calls.notify, ['needs-person']);
+    assert.equal(io.calls.messages[0], `the pull request's base commit is not in ${remote}/dev: fetch dev from its repository`);
+    assert.equal(io.calls.audit.length, 1);
+    assert.match(io.calls.audit[0], new RegExp(`^Watch PR did not start a fix run: \`${remote}/dev\` does not have the pull request's base commit 3e1500c\\. `));
+    assert.match(io.calls.audit[0], hint);
+  }
+});
+
+test('Resolve answers NEEDS_PERSON for a missing base commit; a stopped watch takes the new reason quietly', async () => {
+  const fresh = upstreamWatch({ enabled: false });
+  fresh.io.contains = missing;
+  assert.equal((await fresh.watcher.resolveOnce(getWatch(PR_URL))).code, 'NEEDS_PERSON');
+  assert.match(fresh.io.calls.messages[0], WORDS);
+
+  getDb().exec('DELETE FROM pr_watch_runs; DELETE FROM pr_watches');
+  const capped = upstreamWatch();
+  updateWatch(PR_URL, { status: 'needs-person', reason: 'cap' });
+  capped.io.contains = missing;
+  const r = await capped.watcher.resolveOnce(getWatch(PR_URL));
+  assert.deepEqual([r.code, r.watch.status, r.watch.reason], ['NEEDS_PERSON', 'needs-person', 'base-not-fetched:upstream/dev']);
+  assert.deepEqual(capped.io.calls.notify, []);
+  assert.equal(capped.io.calls.audit.length, 1);
+});
+
+test('a base commit that only the second fetch brings starts the fix run', async () => {
+  const { io, watcher } = upstreamWatch();
+  let asked = 0;
+  io.contains = () => ({ ok: true, holds: ++asked > 1 });
+  await watcher.tick();
+  assert.equal(asked, 2);
+  assert.deepEqual(io.calls.fetch, ['origin', 'upstream', 'upstream']);
+  assert.equal(io.calls.start.length, 1);
+});
+
+test('a git failure in the base check is a retry, never a stop', async () => {
+  const { io, watcher } = upstreamWatch();
+  io.contains = () => ({ ok: false, error: 'boom' });
+  await watcher.tick();
+  const w = getWatch(PR_URL);
+  assert.deepEqual([w.status, w.retryState.preflight.count, io.calls.start.length], ['watching', 1, 0]);
+});
+
+test('a local branch that already holds the base is pushed, whatever the remote ref holds', async () => {
+  const { io, watcher } = upstreamWatch();
+  io.contains = missing;
+  io.repo.headSha = 'M1'; io.repo.ahead = 1;
+  await watcher.tick();
+  assert.deepEqual([io.calls.push, io.calls.contains, getWatch(PR_URL).status], [['M1'], [], 'watching']);
+});
+
+test('a PR URL no remote can be matched to: the stop says to set the Sync remote', async () => {
+  const url = 'https://bitbucket.example.com/projects/P/repos/r/pull-requests/1';
+  for (const [over, then] of [[{ mergeable: 'CONFLICTING' }, 'Resolve'],
+    [{ behindBy: 4, contexts: [named('unit')], basePassing: ['unit'], baseSettled: true }, 'turn Watch PR off and on']]) {
+    getDb().exec('DELETE FROM pr_watch_runs; DELETE FROM pr_watches');
+    setWatch({ prUrl: url, pipelineId: seedOrigin(), enabled: true });
+    const { io, watcher } = harness({ pr: openPr({ url, base: 'dev', baseSha: BASE_SHA, ...over }) });
+    io.contains = missing;
+    await watcher.tick();
+    assert.equal(getWatch(url).reason, 'base-not-fetched:origin/dev');
+    assert.ok(io.calls.audit[0].endsWith("Set the project's Sync remote to the remote of the pull request's repository "
+      + `(if it already is, run \`git fetch origin +refs/heads/dev:refs/remotes/origin/dev\`), then ${then}.`), io.calls.audit[0]);
+  }
+});
+
+// ── A stop decided on an old read never replaces what happened meanwhile ─────
+
+/** Hold the first call of `deps[group][name]` until `release()`; `entered` resolves once it is waiting. */
+function holdFirst(deps, group, name) {
+  const at = group ? deps[group] : deps;
+  const real = at[name];
+  let release; let enter; let first = true;
+  const gate = new Promise((r) => { release = r; });
+  const entered = new Promise((r) => { enter = r; });
+  at[name] = async (...a) => {
+    if (!first) return real(...a);
+    first = false; enter(); await gate;
+    return real(...a);
+  };
+  return { entered, release };
+}
+
+test('a base-not-fetched stop that lost the race to a fix run writes, audits and notifies nothing', async () => {
+  for (const status of ['watching', 'needs-person']) {
+    getDb().exec('DELETE FROM pr_watch_runs; DELETE FROM pr_watches');
+    const { io, deps, watcher } = upstreamWatch();
+    if (status === 'needs-person') updateWatch(PR_URL, { status, reason: 'cap' });
+    const real = deps.git.baseContains;
+    let release; let first = true;
+    const gate = new Promise((r) => { release = r; });
+    // A reads the old base, which the ref holds; B reads the new one, which it does not.
+    deps.git.baseContains = async (a) => {
+      if (first) { first = false; return real(a); }
+      await gate;
+      return { ok: true, holds: false };
+    };
+    const launched = holdFirst(deps, null, 'startRun');
+    const a = watcher.resolveOnce(getWatch(PR_URL));
+    await launched.entered;
+    const stale = { ...getWatch(PR_URL), status, activeRunId: null, fixRuns: 0 };
+    const b = watcher.resolveOnce(stale);
+    release(); launched.release();
+    await Promise.all([a, b]);
+    const w = getWatch(PR_URL);
+    assert.deepEqual([w.status, w.reason], ['fixing', null], status);
+    assert.deepEqual([io.calls.notify, io.calls.audit], [['started'], []], status);
+  }
+});
+
+/** Another reader reserves a fix run while the flow under test is held at \`group.name\`. */
+async function overtaken({ group = 'git', name, setup = () => {}, run = (watcher) => watcher.tick(), pr } = {}) {
+  getDb().exec('DELETE FROM pr_watch_runs; DELETE FROM pr_watches');
+  const h = upstreamWatch(pr ? { pr } : {});
+  setup(h);
+  const hold = holdFirst(h.deps, group, name);
+  const flow = run(h.watcher);
+  await hold.entered;
+  const w = getWatch(PR_URL);
+  const pending = { handledKeys: ['conflict:other'] };
+  assert.ok(reserveBatch(PR_URL, { fixRuns: w.fixRuns, handled: w.handled }, pending, `other-${++seq}`));
+  hold.release();
+  await flow;
+  return { ...h, w: getWatch(PR_URL) };
+}
+
+test('no stop, end or waiting reason from an old read lands on a watch a fix run now owns', async () => {
+  const cases = {
+    'origin gone': { group: null, name: 'originOf', setup: (h) => { h.deps.originOf = async () => null; } },
+    'PR closed': { group: 'host', name: 'snapshot', setup: (h) => { h.io.pr = { ...h.io.pr, state: 'CLOSED' }; } },
+    'branch mismatch': { group: 'host', name: 'snapshot', setup: (h) => { h.io.pr = { ...h.io.pr, branch: 'other' }; } },
+    'waiting run': { group: null, name: 'liveOnBranch', setup: (h) => { h.io.liveOnBranch = true; } },
+    'checkout failed': { group: null, name: 'freeCheckout', setup: (h) => {
+      h.deps.freeCheckout = async () => { throw new Error('no'); }; } },
+    'checkout busy': { name: 'status', setup: (h) => { h.deps.git.status = async () => (
+      { ok: true, hasRemote: true, remoteSha: 'R1', headSha: 'R1', checkedOutHere: true, checkedOutElsewhere: [] }); } },
+    'push refused': { name: 'push', setup: (h) => { h.io.repo.headSha = 'M1'; h.io.repo.ahead = 1;
+      h.deps.git.push = async () => ({ ok: false }); } },
+    'base not merged': { name: 'mergeBase', pr: behindPr(), setup: (h) => {
+      h.io.merge = { ok: true, merged: false, markers: [] };
+      h.deps.git.mergeBase = async () => ({ ok: true, merged: true, to: 'M1', baseSha: BASE_SHA }); } },
+    'base not fetched': { name: 'baseContains', setup: (h) => { h.io.contains = missing; } },
+  };
+  for (const [label, c] of Object.entries(cases)) {
+    const { io, w } = await overtaken(c);
+    assert.deepEqual([w.status, w.reason, w.enabled, w.handled], ['starting', null, true, ['conflict:other']], label);
+    assert.deepEqual([io.calls.notify, io.calls.audit], [[], []], label);
+  }
+});
+
+test('a push made while a fix run was reserved keeps that run\'s claim and handled keys', async () => {
+  const { io, w } = await overtaken({ name: 'push', setup: (h) => { h.io.repo.headSha = 'M1'; h.io.repo.ahead = 1; },
+    run: (watcher) => watcher.resolveOnce(getWatch(PR_URL)) });
+  assert.equal(w.status, 'starting');
+  assert.deepEqual(w.handled, ['conflict:other', `conflict:R1@${BASE_SHA}`]);
+  assert.deepEqual(io.calls.notify, ['published']);
+});
+
+test('a PR comment check that outlasts a reservation keeps the reserved handled keys', async () => {
+  const comment = { databaseId: 7, body: 'thanks', author: { login: 'bot' }, createdAt: new Date().toISOString() };
+  const { io, w } = await overtaken({ group: null, name: 'triageComment', setup: (h) => {
+    h.deps.trustedLogins = () => ['bot'];
+    h.deps.triageComment = async () => false;
+    updateWatch(PR_URL, { retryState: { commentsSince: new Date(h.io.clock.t - 60_000).toISOString() } });
+    h.io.pr = openPr({ url: PR_URL, comments: [comment] });
+    h.io.clock.t += 5 * 60_000;
+  } });
+  assert.deepEqual(w.handled, ['conflict:other', `issue-comment:7@${comment.createdAt}`]);
+  assert.equal(io.calls.start.length, 0);
+});
+
+test('a start the pipeline attached to while its liveness was read is not called failed or lost', async () => {
+  for (const live of [{ status: 'stopped' }, null]) {
+    getDb().exec('DELETE FROM pr_watch_runs; DELETE FROM pr_watches');
+    setWatch({ prUrl: URL, pipelineId: seedOrigin(), enabled: true });
+    const { io, deps, watcher } = harness();
+    const runId = `late-${++seq}`;
+    assert.ok(reserveBatch(URL, { fixRuns: 0, handled: [] }, { handledKeys: ['k'] }, runId));
+    deps.liveRun = async () => {
+      const pid = `fix-late-${++seq}`; seedOrigin(pid);
+      tx(() => attachWatchPipeline(runId, pid));
+      io.clock.t += 60 * 60_000;
+      return live;
+    };
+    await watcher.tick();
+    assert.deepEqual([getWatch(URL).status, getWatch(URL).activeRunId, io.calls.notify], ['fixing', runId, []]);
+  }
+});
+
+// ── retry_state also holds commentsSince: a write from an old row must not undo a Watch off/on ──
+
+test('a retry state written after Watch was turned off and on keeps the new comment start', async () => {
+  const OLD = '2026-11-20T10:00:00.000Z';
+  const unread = () => ({ ok: false, class: 'failed' });
+  const cases = {
+    'tick, failed read': { group: 'host', name: 'snapshot', setup: (h) => { h.io.snapshotResult = unread; } },
+    'Resolve, failed fetch': { name: 'fetch', setup: (h) => { h.deps.git.fetch = async () => unread(); },
+      run: (watcher) => watcher.resolveOnce(getWatch(PR_URL)) },
+    'tick, read backoff cleared': { group: 'host', name: 'snapshot',
+      state: { commentsSince: OLD, read: { count: 1, retryAt: OLD } } },
+    'tick, base wait started': { group: 'host', name: 'snapshot', pr: openPr({ url: PR_URL, contexts: [named('slow')], baseSettled: false }) },
+    'tick, watch from before commentsSince': { group: 'host', name: 'snapshot', state: {} },
+  };
+  for (const [label, c] of Object.entries(cases)) {
+    getDb().exec('DELETE FROM pr_watch_runs; DELETE FROM pr_watches');
+    const h = upstreamWatch(c.pr ? { pr: c.pr } : {});
+    updateWatch(PR_URL, { retryState: c.state ?? { commentsSince: OLD } });
+    c.setup?.(h);
+    const hold = holdFirst(h.deps, c.group ?? 'git', c.name);
+    const flow = (c.run ?? ((watcher) => watcher.tick()))(h.watcher);
+    await hold.entered;
+    const origin = getWatch(PR_URL).pipelineId;
+    setWatch({ prUrl: PR_URL, pipelineId: origin, enabled: false });
+    const fresh = setWatch({ prUrl: PR_URL, pipelineId: origin, enabled: true }).retryState.commentsSince;
+    hold.release();
+    await flow;
+    assert.equal(getWatch(PR_URL).retryState.commentsSince, fresh, label);
+  }
+});
+
+test('a flow that read another flow\'s fix run does not report its end a second time', async () => {
+  getDb().exec('DELETE FROM pr_watch_runs; DELETE FROM pr_watches');
+  const { io, deps, watcher } = upstreamWatch();
+  deps.git.fetch = async () => ({ ok: false, class: 'failed' });
+  const checkout = holdFirst(deps, null, 'freeCheckout');
+  const fetch = holdFirst(deps, 'git', 'fetch');
+  const flow = watcher.tick();
+  await checkout.entered;
+  assert.ok(reserveBatch(PR_URL, { fixRuns: 0, handled: [] }, { handledKeys: ['conflict:other'] }, `other-${++seq}`));
+  checkout.release();
+  await fetch.entered;
+  updateWatch(PR_URL, { status: 'needs-person', reason: 'start-refused', activeRunId: null, pending: null });   // its owner said so
+  fetch.release();
+  await flow;
+  assert.deepEqual(io.calls.fix, []);
 });

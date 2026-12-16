@@ -191,7 +191,7 @@ a dialog names the engine and what it cannot hold: **Allow unguarded** creates t
 
 - **Codex** runs in its own sandbox, not under worca's guardrails. The sandbox holds its agents' writes to their
   own folder.
-- **Cursor**, **Gemini CLI**, **Qwen Code** and **OpenCode** cannot be held to worca's guardrails: worca cannot
+- **Cursor**, **Antigravity**, **Qwen Code** and **OpenCode** cannot be held to worca's guardrails: worca cannot
   stop a command their agents run, or a file they change outside the design.
 - **Copilot** reports no cost and cannot fully hold the rules.
 - **OpenCode** needs a model set first: a lead and a builders model for OpenCode (the design's pickers, the
@@ -205,8 +205,8 @@ A design keeps its engine: a later change to the Default engine does not move it
 missing model stops the design there.
 
 Engines other than Claude show files as they land on disk, and have no per-process spend cap: worca checks spend
-between their processes. Copilot, Gemini CLI, Qwen Code and Cursor show `cost unknown`, so worca's spend limits
-cannot stop them. Copilot, Gemini CLI, Qwen Code and OpenCode cannot read the picked project: their lead is not given
+between their processes. Copilot, Antigravity, Qwen Code and Cursor show `cost unknown`, so worca's spend limits
+cannot stop them. Copilot, Antigravity, Qwen Code and OpenCode cannot read the picked project: their lead is not given
 its path, and the dialog says so.
 
 ## What the agents can use

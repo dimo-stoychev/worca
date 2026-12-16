@@ -143,10 +143,10 @@ model {
     description 'The `cursor-agent` CLI. Written without the CLI installed: its own header says none of it is verified. No cost, no sub-agents, no skills; helper jobs run on Claude instead.'
     technology 'cursor-agent -p (src/core/engines/cursor.mjs)'
   }
-  geminiCli = harness 'Gemini CLI' {
+  antigravityCli = harness 'Antigravity' {
     #beta
-    description 'The `gemini` CLI with its own sign-in. Reports tokens, no cost; no sub-agents; helper jobs run on Claude instead. Deny rules ride an --admin-policy file; MCP servers are written to the checkout\'s .gemini/settings.json.'
-    technology 'gemini --output-format stream-json (src/core/engines/gemini.mjs)'
+    description 'Google\'s Antigravity CLI (`agy`) with its own sign-in. Reports tokens, no cost; no sub-agents, no chat; helper jobs run on Claude instead. Deny rules ride a --settings file; MCP servers are written to the checkout\'s .agents/mcp_config.json.'
+    technology 'agy --output-format stream-json (src/core/engines/gemini.mjs)'
   }
   goose = harness 'Goose' {
     #beta
@@ -188,7 +188,7 @@ model {
       description 'The Cursor CLI\'s own backend, reached with its sign-in or CURSOR_API_KEY.'
     }
     ownSignIn = external 'Harness sign-in providers' {
-      description 'The model services Gemini CLI, Goose, OpenCode and Qwen Code reach with their own sign-in or provider setup. Their models run only in that harness; Worca routes none of their calls.'
+      description 'The model services Antigravity, Goose, OpenCode and Qwen Code reach with their own sign-in or provider setup. Their models run only in that harness; Worca routes none of their calls.'
     }
   }
 
@@ -647,7 +647,7 @@ model {
   worca.app.engines -[spawns]-> codex 'one process per agent step (--engine codex)'
   worca.app.engines -[spawns]-> copilotCli 'one process per agent step (--engine copilot)'
   worca.app.engines -[spawns]-> cursorCli 'one process per agent step (--engine cursor)'
-  worca.app.engines -[spawns]-> geminiCli 'one process per agent step (--engine gemini)'
+  worca.app.engines -[spawns]-> antigravityCli 'one process per agent step (--engine gemini)'
   worca.app.engines -[spawns]-> goose 'one process per agent step (--engine goose)'
   worca.app.engines -[spawns]-> opencode 'one process per agent step (--engine opencode)'
   worca.app.engines -[spawns]-> qwenCode 'one process per agent step (--engine qwen)'
@@ -675,7 +675,7 @@ model {
   codex -> models.openai 'ChatGPT sign-in, or a Responses endpoint from the catalog, direct'
   copilotCli -> models.copilotApi 'its own sign-in'
   cursorCli -> models.cursorCloud 'its own sign-in or CURSOR_API_KEY'
-  geminiCli -> models.ownSignIn 'its own sign-in'
+  antigravityCli -> models.ownSignIn 'its own sign-in'
   goose -> models.ownSignIn 'the provider it is set up with'
   opencode -> models.ownSignIn 'the provider it is signed in to'
   qwenCode -> models.ownSignIn 'its own sign-in'
@@ -688,7 +688,7 @@ model {
   codex -> worca.state.worktrees 'reads and edits code'
   copilotCli -> worca.state.worktrees 'reads and edits code'
   cursorCli -> worca.state.worktrees 'reads and edits code'
-  geminiCli -> worca.state.worktrees 'reads and edits code'
+  antigravityCli -> worca.state.worktrees 'reads and edits code'
   goose -> worca.state.worktrees 'reads and edits code'
   opencode -> worca.state.worktrees 'reads and edits code'
   qwenCode -> worca.state.worktrees 'reads and edits code'
@@ -866,7 +866,7 @@ deployment {
       cursor = instanceOf cursorCli {
         technology 'Beta · Unverified'
       }
-      gemini = instanceOf geminiCli {
+      gemini = instanceOf antigravityCli {
         technology 'Beta'
       }
       goose = instanceOf goose {
@@ -910,7 +910,7 @@ views {
     title 'Worca in context'
     description 'You talk to Worca, Worca spawns a harness per run, and the harness talks to a model with its own sign-in.'
 
-    include developer, lead, worca, claudeCode, codex, copilotCli, cursorCli, geminiCli, goose, opencode, qwenCode, models, forge, chatPlatforms, mcpServers
+    include developer, lead, worca, claudeCode, codex, copilotCli, cursorCli, antigravityCli, goose, opencode, qwenCode, models, forge, chatPlatforms, mcpServers
     autoLayout TopBottom
   }
 
@@ -922,7 +922,7 @@ views {
       developer,
       worca.webui, worca.cli, worca.skill, worca.chat, worca.c4View,
       worca.app, worca.broker, worca.egress, worca.state,
-      claudeCode, codex, copilotCli, cursorCli, geminiCli, goose, opencode, qwenCode, models, forge, chatPlatforms, mcpServers
+      claudeCode, codex, copilotCli, cursorCli, antigravityCli, goose, opencode, qwenCode, models, forge, chatPlatforms, mcpServers
     autoLayout TopBottom
   }
 
@@ -934,7 +934,7 @@ views {
       worca.cli, worca.app.server, worca.app.harness, worca.app.orchestrator, worca.app.auto,
       worca.app.registries, worca.app.scheduler, worca.app.executor, worca.app.scriptRunner,
       worca.app.engines, worca.app.bridge, worca.app.guardrails, worca.app.budget,
-      claudeCode, codex, copilotCli, cursorCli, geminiCli, goose, opencode, qwenCode,
+      claudeCode, codex, copilotCli, cursorCli, antigravityCli, goose, opencode, qwenCode,
       worca.state.db, worca.state.files, worca.state.worktrees
     autoLayout TopBottom
   }
@@ -960,7 +960,7 @@ views {
       worca.app.harness, worca.app.guardrails, worca.app.budget, worca.app.policy,
       worca.app.mcp, worca.app.skills, worca.app.memory, worca.app.plugins, worca.app.registries,
       worca.app.metrics, worca.app.engines,
-      claudeCode, codex, copilotCli, cursorCli, geminiCli, goose, opencode, qwenCode, mcpServers, forge
+      claudeCode, codex, copilotCli, cursorCli, antigravityCli, goose, opencode, qwenCode, mcpServers, forge
     autoLayout TopBottom
   }
 
@@ -970,7 +970,7 @@ views {
 
     include
       worca.app.engines, worca.app.bridge, worca.app.brokerClient, worca.broker,
-      claudeCode, codex, copilotCli, cursorCli, geminiCli, goose, opencode, qwenCode,
+      claudeCode, codex, copilotCli, cursorCli, antigravityCli, goose, opencode, qwenCode,
       models, models.*
     autoLayout TopBottom
   }
@@ -1037,7 +1037,7 @@ views {
 
     include *
     include worca.app.harness, worca.app.schedules, worca.app.ask, worca.app.night, worca.app.actions,
-      worca.app.memory, worca.app.mcp, worca.app.engines, claudeCode, codex, copilotCli, cursorCli, geminiCli, goose, opencode, qwenCode
+      worca.app.memory, worca.app.mcp, worca.app.engines, claudeCode, codex, copilotCli, cursorCli, antigravityCli, goose, opencode, qwenCode
     autoLayout TopBottom
   }
 
